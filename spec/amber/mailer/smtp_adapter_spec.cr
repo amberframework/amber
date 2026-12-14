@@ -258,6 +258,12 @@ describe Amber::Mailer::SMTPAdapter do
         outcome.value_for("auth_plain_over_body").should eq("false")
       end
 
+      it "falls back to LOGIN when a PLAIN response would be oversized and LOGIN is also offered" do
+        outcome = HTTPSAppProbe.outcome
+        outcome.value_for("auth_plain_over_login").should eq("LOGIN verified"), outcome.output
+        outcome.value_for("auth_plain_over_login_body").should eq("true")
+      end
+
       it "refuses a stale offer and a partial mechanism name before the envelope" do
         outcome = HTTPSAppProbe.outcome
         {"stale", "partial"}.each do |label|

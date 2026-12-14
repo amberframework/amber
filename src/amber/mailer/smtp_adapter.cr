@@ -82,12 +82,19 @@ module Amber::Mailer
     )
     end
 
+    # RFC 4954 section 4: an AUTH response line holds at most 12,288
+    # bytes including CRLF.
+    AUTH_RESPONSE_MAX_BYTES = 12286_u32
+
+    # Raw bytes whose padded Base64 encoding fits `AUTH_RESPONSE_MAX_BYTES`.
+    AUTH_RESPONSE_MAX_RAW_BYTES = AUTH_RESPONSE_MAX_BYTES // 4_u32 * 3_u32
+
     # Raises `InvalidEmailError` when *encoded_bytes* for *field* exceed
     # the RFC 4954 section 4 response buffer budget before CRLF.
     # Base64 itself emits groups of four.
     def self.require_auth_line_size(encoded_bytes : UInt32, field : String) : Nil
-      return if encoded_bytes <= 12286_u16
-      raise InvalidEmailError.new("SMTP #{field} exceeds the 12286-byte encoded line limit")
+      return if encoded_bytes <= AUTH_RESPONSE_MAX_BYTES
+      raise InvalidEmailError.new("SMTP #{field} exceeds the #{AUTH_RESPONSE_MAX_BYTES}-byte encoded line limit")
     end
 
     # Delivers an email by connecting to the SMTP server and transmitting
@@ -267,7 +274,9 @@ module Amber::Mailer
 
       # RFC 4616 section 2 includes two NULs for an empty authorization ID.
       # Send a separate response so the AUTH command stays short.
-      if offers_plain && user.bytesize + password.bytesize + 2 <= 9213
+      # With LOGIN also offered, an oversized PLAIN response falls back to
+      # LOGIN, whose separate lines each fit the limit (checked earlier).
+      if offers_plain && user.bytesize.to_u32 + password.bytesize.to_u32 + 2_u32 <= AUTH_RESPONSE_MAX_RAW_BYTES
         send_command(io, "AUTH PLAIN", expected_code: 334)
         send_command(io, Base64.strict_encode("\0#{user}\0#{password}"), expected_code: 235)
       elsif offers_login
@@ -275,7 +284,7 @@ module Amber::Mailer
         send_command(io, Base64.strict_encode(user), expected_code: 334)
         send_command(io, Base64.strict_encode(password), expected_code: 235)
       elsif offers_plain
-        raise SMTPError.new("SMTP PLAIN response exceeds the 12286-byte encoded line limit")
+        raise SMTPError.new("SMTP PLAIN response exceeds the #{AUTH_RESPONSE_MAX_BYTES}-byte encoded line limit")
       else
         raise SMTPError.new("SMTP server did not advertise PLAIN or LOGIN")
       end

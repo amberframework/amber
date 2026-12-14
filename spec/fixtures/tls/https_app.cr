@@ -388,6 +388,7 @@ end
   {"plain", "auth pLaIn LOGIN", "u", "p", false},
   {"plain_maximum", "AUTH PLAIN", "u", "p" * 9210, false},
   {"plain_over", "AUTH PLAIN", "u", "p" * 9211, false},
+  {"plain_over_login", "AUTH PLAIN LOGIN", "u", "p" * 9211, false},
   {"stale", "SIZE 1000", "u", "p", false},
   {"partial", "AUTH XLOGIN", "u", "p", true},
 }.each do |label, offer, username, password, implicit|
