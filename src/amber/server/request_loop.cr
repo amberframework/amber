@@ -296,14 +296,19 @@ module Amber
           false
         end
 
-        # RFC 9112 §3. Crystal's slow reader can chomp CRLF across the
-        # limit. Count the original bytes before LF, then replay the line
-        # to the parser. Peekable connections keep their own reader.
+        # RFC 9112 §§2.2–3. Count bytes before LF, including CR. Crystal's
+        # character reader can consume LF or finish a multibyte character
+        # past the limit, so stop on the first excess byte before decoding.
         private def read_http1_request(io : IO) : HTTP::Request | HTTP::Status | Nil
           limit = max_request_line_size
           if limit >= 0 && !io.peek
-            line = io.gets(limit.to_u32 + 1_u32) || return nil
-            return HTTP::Status::URI_TOO_LONG if line.bytesize > limit && !line.ends_with?('\n')
+            line = IO::Memory.new
+            while byte = io.read_byte
+              return HTTP::Status::URI_TOO_LONG if line.size == limit && byte != 10_u8
+              line.write_byte(byte)
+              break if byte == 10_u8
+            end
+            return nil if line.size == 0_u8
             io = HTTP2::ReplayedIO.new(line.to_slice, io)
           end
           HTTP::Request.from_io(io, max_request_line_size: limit, max_headers_size: max_headers_size)

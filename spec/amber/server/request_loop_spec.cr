@@ -699,6 +699,43 @@ require "log/spec"
 
   describe Amber::Server::RequestLoop do
     describe "#process" do
+      it "ends quietly on an empty connection without peek" do
+        input = IO::Memory.new
+        output = IO::Memory.new
+        list_of_targets = [] of String
+        processor = Amber::Server::RequestLoop.new do |context|
+          list_of_targets << context.request.resource
+        end
+        processor.process(IOWithAddresses.new(input), output)
+        list_of_targets.should be_empty
+        input.pos.should eq 0_u8
+        output.size.should eq 0_u8
+      end
+
+      context "at the boundary: the first byte beyond the configured line limit" do
+        it "refuses a multibyte target before reading its continuation byte" do
+          # Fifteen ASCII bytes put the first byte of é in the LF slot.
+          input = IO::Memory.new("GET /0123456789é HTTP/1.1\r\nHost: x\r\n\r\n")
+          output = IO::Memory.new
+          list_of_targets = [] of String
+          processor = Amber::Server::RequestLoop.new do |context|
+            list_of_targets << context.request.resource
+          end
+          processor.max_request_line_size = 15_u8.to_i32
+
+          input.pos.should eq 0_u8
+          processor.process(IOWithAddresses.new(input), output)
+          input.pos.should eq 16_u8
+          input.read_byte.should eq 0xa9_u8
+          input.pos.should eq 17_u8
+          list_of_targets.should be_empty
+          head = "HTTP/1.1 414 URI Too Long\r\nContent-Type: text/plain\r\nContent-Length: 17\r\n"
+          body = "\r\n414 URI Too Long\n"
+          {head + body, head + "Connection: close\r\n" + body}.should contain output.to_s
+          output.size.should be <= 111_u8
+        end
+      end
+
       # RFC 9112 §3 leaves the numeric limit to the recipient. Crystal
       # counts CR against the limit, with the next byte reserved for LF.
       {
@@ -723,7 +760,11 @@ require "log/spec"
                   input.pos.should eq wire.bytesize
                   list_of_targets << context.request.resource
                 end
-                processor.max_request_line_size = limit.to_i32
+                if limit == 8192_u16
+                  processor.max_request_line_size.should eq 8192_u16
+                else
+                  processor.max_request_line_size = limit.to_i32
+                end
                 reader = build_request_line_reader(path, line + cr, input)
                 list_of_targets.should be_empty
                 processor.process(reader, output)
@@ -748,7 +789,11 @@ require "log/spec"
                 processor = Amber::Server::RequestLoop.new do |context|
                   list_of_targets << context.request.resource
                 end
-                processor.max_request_line_size = limit.to_i32
+                if limit == 8192_u16
+                  processor.max_request_line_size.should eq 8192_u16
+                else
+                  processor.max_request_line_size = limit.to_i32
+                end
                 reader = build_request_line_reader(path, line + cr, input)
                 list_of_targets.should be_empty
                 processor.process(reader, output)
