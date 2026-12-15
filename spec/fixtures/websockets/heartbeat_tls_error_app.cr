@@ -91,3 +91,48 @@ STDOUT.puts "wire_closed=#{wire.closed?}"
 STDOUT.puts "disconnects=#{client_socket.list_of_disconnects.size}"
 STDOUT.puts "present_after=#{client_socket.present?}"
 STDOUT.puts "reconnection_entry=#{Amber::WebSockets::ClientSockets.has_disconnected_connection?(client_socket.connection_id)}"
+
+# Exposes a real masked peer frame followed by a failed TLS close write.
+class RejectedFrameWire < ClosedTLSWire
+  getter flush_count = 0_u8
+
+  def initialize(frame : Bytes)
+    @incoming = IO::Memory.new(frame)
+  end
+
+  def read(slice : Bytes) : Int32
+    @incoming.read(slice)
+  end
+
+  def flush : Nil
+    @flush_count += 1_u8
+    super
+  end
+end
+
+struct HeartbeatProbeSocket
+  # Records the selected protocol code before releasing the socket's state.
+  def observe_rejected_frame(label : String) : Nil
+    @socket.on_close do |code, _reason|
+      STDOUT.puts "#{label}_code=#{code.value}"
+      clean_up_after_disconnect
+    end
+  end
+end
+
+{
+  {"fragmented_ping", Bytes[0x09, 0x80, 0, 0, 0, 0]},
+  {"invalid_text", Bytes[0x81, 0x81, 0, 0, 0, 0, 0xff]},
+}.each do |label, frame|
+  failed_wire = RejectedFrameWire.new(frame)
+  failed_connection = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(failed_wire, 125_u8, sync_close: false))
+  failed_context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/"), HTTP::Server::Response.new(IO::Memory.new))
+  failed_socket = HeartbeatProbeSocket.new(failed_connection, failed_context)
+  Amber::WebSockets::ClientSockets.add_client_socket(failed_socket)
+  failed_socket.join("probe_room:lobby")
+  failed_socket.observe_rejected_frame(label)
+  STDOUT.puts "#{label}_initial=#{failed_socket.registered?},#{failed_socket.present?},#{failed_socket.list_of_disconnects.size},#{failed_wire.flush_count}"
+  failed_connection.run
+  STDOUT.puts "#{label}_final=#{failed_socket.registered?},#{failed_socket.present?},#{failed_socket.list_of_disconnects.size},#{failed_wire.flush_count}"
+  STDOUT.puts "#{label}_closed=#{failed_connection.closed?},#{failed_wire.closed?}"
+end
