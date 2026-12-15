@@ -34,6 +34,8 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 | [JSON stays at the perimeter](#json-stays-at-the-perimeter) | `amber-review/json-stays-at-the-perimeter` | pattern scan |
 | [Character class edges](#character-class-edges) | `amber-review/character-class-edges` | review |
 | [Largest value through arithmetic](#largest-value-through-arithmetic) | `amber-review/largest-value-through-arithmetic` | review |
+| [Absent is not an in-range value](#absent-is-not-an-in-range-value) | `amber-review/absent-is-not-an-in-range-value` | review (a grep lists the candidates) |
+| [Partial requires compile alone](#partial-requires-compile-alone) | `amber-review/partial-requires-compile-alone` | review + a `--no-codegen` build of each partial-require program |
 
 "Pattern scan" means the rule's `line_regex` runs over the lines a pull request adds (pre-review step 3).
 "Review" means a reviewer judges the change against the rule's examples.
@@ -45,7 +47,7 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 **Why:** stdlib parsers change between releases. Crystal 1.22.1's `HTTP.parse_header` skips a leading VT, FF or CR in a field value; 1.22.3 refuses it. A spec run on one compiler passes a change that breaks the other.
 
 **Seen in:**
-- #1883 / #1887: `Content-Length: \v1` parsed as 1 on Crystal 1.22.1 and as a 400 on crystal-alpha. Fixed by `refused_line` in `src/amber/server/request_head_io.cr:180` (v2-dev).
+- #1883 / #1887: `Content-Length: \v1` parsed as 1 on Crystal 1.22.1 and as a 400 on crystal-alpha. Fixed by `refused_line` in `src/amber/server/request_head_io.cr:182` (v2-dev).
 - #1964: the trailer-at-limit ceiling held on the current reader and failed on the backported one ([`spec/amber/allocation_ceilings/chunked_body_allocation_spec.cr:23`](https://github.com/amberframework/amber/blob/954bf7082748c77a84fccca9639421ebfda99794/spec/amber/allocation_ceilings/chunked_body_allocation_spec.cr#L23)).
 
 **How to check:** the pattern scan flags each added `compare_versions(Crystal::VERSION`. Each CI compiler job compiles the side its Crystal version falls on: `Crystal 1.20.0` (the floor in `shard.yml`), `Crystal 1.22.1` and `crystal-alpha` 1.22.3. A split at 1.22.0 puts 1.20.0 alone on the older side; a split at 1.22.3 puts crystal-alpha alone on the newer side. Name a spec for each side under Testing, in a file the jobs on that side run.
@@ -93,7 +95,7 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 **Why:** RFC 9110 sections 5.6.1, 5.6.2 and 5.6.4. A quoted parameter may hold a comma, and a token cannot hold a space.
 
 **Seen in:**
-- #1963, fixed by #1974: `Transfer-Encoding: gzip, chunked` sent no last chunk. Now `transfer_coding_framing` in `src/amber/server/slot_response.cr:270` (v2-dev) reads the final coding.
+- #1963, fixed by #1974: `Transfer-Encoding: gzip, chunked` sent no last chunk. Now `transfer_coding_framing` in `src/amber/server/slot_response.cr:274` (v2-dev) reads the final coding.
 - #1992 and #1993 (open): `chunked;x="a,b"` is split into two codings, and `gzip chunked` is taken as one coding name.
 
 **How to check:** the pattern scan flags an added `.split(",")` or `.split(',')`. A `#token` field (no quoted strings in its grammar) may split on commas when it trims, drops empty elements, checks each token and names its grammar in a comment. Specs send a quoted comma, a space inside a name, and empty elements.
@@ -141,8 +143,8 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 **Why:** a loaded CI runner delays fibers by more than a few milliseconds. A wait with no timeout hangs the suite instead of failing one example (`spec/support/example_deadline.cr` is the last guard).
 
 **Seen in:**
-- #1968: a 450 ms wait against a 500 ms bound failed on macOS (`spec/amber/http2/websocket_over_http2_spec.cr:1067`, v2-dev).
-- #1972: two HTTP/2 specs waited on fiber scheduling with a deadline and failed on loaded Linux runners (`spec/amber/http2/reading_beside_inline_tunnel_spec.cr:531`, `spec/amber/http2/direct_send_race_spec.cr:410-427`, v2-dev).
+- #1968: a 450 ms wait against a 500 ms bound failed on macOS ([`spec/amber/http2/websocket_over_http2_spec.cr:1067`](https://github.com/amberframework/amber/blob/8243fcbb6d60cebe5a3c7d2df72af4875cbe8527/spec/amber/http2/websocket_over_http2_spec.cr#L1067)).
+- #1972: two HTTP/2 specs waited on fiber scheduling with a deadline and failed on loaded Linux runners ([`spec/amber/http2/reading_beside_inline_tunnel_spec.cr:531`](https://github.com/amberframework/amber/blob/8243fcbb6d60cebe5a3c7d2df72af4875cbe8527/spec/amber/http2/reading_beside_inline_tunnel_spec.cr#L531), [`spec/amber/http2/direct_send_race_spec.cr:410-427`](https://github.com/amberframework/amber/blob/8243fcbb6d60cebe5a3c7d2df72af4875cbe8527/spec/amber/http2/direct_send_race_spec.cr#L410-L427)).
 
 **How to check:** the pattern scan flags an added `.should be < N.milliseconds` or `.seconds`. Use `select ... when timeout(...)` with `fail "..."`.
 
@@ -249,7 +251,7 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 **Why:** RFC 9110 section 5.5 and RFC 5322 section 2.2 define fields by byte class. The edges sit at the class borders (0x1F and 0x20, 0x7E and 0x7F, 0x7F and 0x80).
 
 **Seen in:**
-- #1883: VT, FF and CR before a header value (`src/amber/server/request_head_io.cr:180`, v2-dev).
+- #1883: VT, FF and CR before a header value (`src/amber/server/request_head_io.cr:182`, v2-dev).
 - #1926: C1 controls were refused in mail headers with no spec at that edge ([`src/amber/mailer/header_field.cr:88-92`](https://github.com/amberframework/amber/blob/3474d2e58ec584f0f5875d26a6b09d9ed677d73c/src/amber/mailer/header_field.cr#L88-L92)).
 
 **How to check:** one accepted and one refused example at each class border, with the exact result.
@@ -265,3 +267,27 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 - #1923: a timestamp at the year-1000 edge normalized to a year-0999 value ([`src/amber/schema/type_coercion.cr:271`](https://github.com/amberframework/amber/blob/f9d9a9513e57998209c55554be664c66fb17aa79/src/amber/schema/type_coercion.cr#L271)).
 
 **How to check:** a spec runs the largest accepted value through the code that adds or converts it (`amber-review/boundary-largest-valid` covers the validation alone).
+
+## Absent is not an in-range value
+
+**Rule:** "no value" is kept apart from the values a field can legally hold: a nilable type, a flag or an enum, never a number the field can also carry. A sentinel is allowed only outside the legal range, when the code that reads the input refuses that value before it reaches the field.
+
+**Why:** a sentinel inside the legal range makes the largest (or smallest) legal value behave as "absent". RFC 9110 section 8.6 allows any decimal `Content-Length`, so `UInt64::MAX` is a length a handler can commit, not a free marker.
+
+**Seen in:**
+- #2080, round 1: `UInt64::MAX` meant "no length frames the body", so a committed `content-length: 18446744073709551615` with a 5-byte body ended the stream with END_STREAM instead of a reset ([`src/amber/http2/stream_response.cr:388`](https://github.com/amberframework/amber/blob/5abb2169cd93e6a680ecb7fe60966e46f60cee27/src/amber/http2/stream_response.cr#L388)). The fix in #2080 keeps "no length" in a separate `@has_declared_length` flag.
+- #1973: `declared_body_length` returned the same `UInt64::MAX` "no limit" for a missing `Content-Length`, a chunked body and a value too wide for `UInt64`, so an over-wide length was read as no length at all ([`src/amber/server/slot_output.cr:225`](https://github.com/amberframework/amber/blob/6ae82b660991dd4f907fe37a0b585f8daf236f91/src/amber/server/slot_output.cr#L225)).
+
+**How to check:** `git diff -U0 "$BASE" HEAD -- src | grep -nE '^\+.*(::MAX|::MIN|= -1([^0-9]|$))'` lists the candidates (`$BASE` is the merge base with v2-dev, as in pre-review). For each one, the reviewer asks whether a legal input can carry that value. If it can, "absent" needs its own state, and a spec drives the largest legal value through the path that tests for the sentinel.
+
+## Partial requires compile alone
+
+**Rule:** a file under `src/amber` that another `src/amber` file or a `spec/fixtures` program requires directly, without `src/amber.cr` (such as `amber/http2`, `amber/exceptions/exceptions`, `amber/tls`), calls only methods and names only types that its requires define, followed transitively. A method added to a stdlib class by `amber/extensions` is reachable only from code that requires it.
+
+**Why:** the spec suite requires all of Amber, so every method is defined there and the per-file specs pass. A program that requires part of Amber (an HTTP/2 client, the TLS fixtures) then fails to compile, and the failure shows only in the CI job that builds that program.
+
+**Seen in:**
+- #2033, round 2: `StreamOutput` called `discards_its_body?`, which only `Amber::Extensions::HTTPServerResponse` defines, so the three TLS fixtures that require `amber/http2` alone stopped compiling (CI 1.22.1: 38 errors) ([`src/amber/http2/stream_response.cr:442`](https://github.com/amberframework/amber/blob/ca52cc02899015629e37f585e839d38735a0a981/src/amber/http2/stream_response.cr#L442)). Fixed in 2384a95a by reading HEAD from the output's own stream.
+- #1893: `ValidationFailed` named `Amber::Validators::Error`, defined only under `src/amber/validators`, in `src/amber/exceptions/exceptions.cr`, which `src/amber/http2/client.cr:8` requires alone ([`src/amber/exceptions/exceptions.cr:129`](https://github.com/amberframework/amber/blob/49238b023f745df07d70d0665c1eaa19a6b77a20/src/amber/exceptions/exceptions.cr#L129)). Fixed in 298a4663 by moving the record to `src/amber/validators/error.cr` and requiring it.
+
+**How to check:** when a change adds a call or a type name in such a file, the author builds each program that requires it without `src/amber.cr` with `crystal build --no-codegen` (`grep -rlE '^require "(\.\./)+src/amber/' spec/fixtures --exclude-dir=compile | xargs grep -LE '^require "(\.\./)+src/amber"$'` lists them: today the three `spec/fixtures/http2/tls_*.cr` programs and `spec/fixtures/tls/https_app.cr`; the `compile/` fixtures are written not to compile) and names the builds under the pull request's Testing section. The reviewer checks that list against the changed files.
