@@ -155,23 +155,23 @@ if $PROGRAM_NAME == __FILE__
     case ARGV.shift
     when "github-output"
       puts CiSpecParts.github_output(ENV["EVENT_NAME"], root)
-when "show"
-  toolchain = ARGV.fetch(0)
-  config = CiSpecParts::TOOLCHAINS.fetch(toolchain)
-  recorded_times = CiSpecParts.times
-  CiSpecParts.plan(CiSpecParts.spec_files(root), config["steps"], recorded_times.dig("files", toolchain) || {},
-                   recorded_times.dig("steps", toolchain) || {}, config["parts"]).each_with_index do |load, index|
-    puts format("part %d: %d files, steps %s, %.0f s recorded", index + 1, load["files"].size,
-                load["steps"].join(" "), load["seconds"])
-  end
-when "refresh"
+    when "show"
+      toolchain = ARGV.fetch(0) { abort "usage: ci_spec_parts.rb show TOOLCHAIN" }
+      config = CiSpecParts::TOOLCHAINS.fetch(toolchain)
+      recorded_times = CiSpecParts.times
+      CiSpecParts.plan(CiSpecParts.spec_files(root), config["steps"], recorded_times.dig("files", toolchain) || {},
+                       recorded_times.dig("steps", toolchain) || {}, config["parts"]).each_with_index do |load, index|
+        puts format("part %d: %d files, steps %s, %.0f s recorded", index + 1, load["files"].size,
+                    load["steps"].join(" "), load["seconds"])
+      end
+    when "refresh"
       toolchain = ARGV.shift
       abort "usage: ci_spec_parts.rb refresh TOOLCHAIN JUNIT_XML..." if toolchain.nil? || ARGV.empty?
       CiSpecParts.refresh(toolchain, ARGV, root)
     else
       abort "usage: ci_spec_parts.rb github-output | show TOOLCHAIN | refresh TOOLCHAIN JUNIT_XML..."
     end
-  rescue CiSpecParts::PlanError, KeyError => error
+  rescue CiSpecParts::PlanError, KeyError, IndexError, SystemCallError, JSON::ParserError => error
     abort "ci_spec_parts.rb: #{error.message}"
   end
 end
