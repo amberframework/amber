@@ -55,11 +55,24 @@ private class RecordingSMTPServer
     end
   end
 
+  # Closes the listening socket and waits for the serving fiber to finish;
+  # fails, naming the port, when it is still serving 5 s later. The fake
+  # server's own 2 s read timeout ends a conversation the client abandoned,
+  # so a healthy close finishes within about 2 s.
   def close : Nil
+    return if close_and_wait_for_serving_to_end
+    fail "the recording SMTP server on port #{port} was still serving 5 s after close"
+  end
+
+  # Closes the listening socket and waits up to 5 s for the serving fiber to
+  # finish. Returns whether it finished.
+  def close_and_wait_for_serving_to_end : Bool
     @server.close
     select
     when @finished.receive
-    when timeout(2.seconds)
+      true
+    when timeout(5.seconds)
+      false
     end
   end
 
@@ -118,13 +131,17 @@ private class RecordingSMTPServer
   end
 end
 
+# Yields a recording server and closes it afterward. When the block fails,
+# the server is still closed, but the block's failure is the one reported.
 private def with_recording_server(&)
   server = RecordingSMTPServer.new
   begin
     yield server
-  ensure
-    server.close
+  rescue failure
+    server.close_and_wait_for_serving_to_end
+    raise failure
   end
+  server.close
 end
 
 private def adapter_for(server : RecordingSMTPServer, **options) : Amber::Mailer::SMTPAdapter
