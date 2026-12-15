@@ -891,6 +891,33 @@ describe Amber::HTTP2::DualProtocolServer do
   end
 
   describe "timeouts" do
+    it "serves a connection with every timeout at one day, the longest accepted" do
+      config = http2_config do |settings|
+        settings.preface_timeout_seconds = 86_400.0
+        settings.idle_timeout_seconds = 86_400.0
+        settings.header_timeout_seconds = 86_400.0
+        settings.ping_timeout_seconds = 86_400.0
+        settings.drain_timeout_seconds = 86_400.0
+      end
+      config.validate!
+      serving_http2(HTTP2SpecHandler.new, config) do |server, port|
+        server.policy.idle_timeout.should eq 1.day
+        client = h2c_client(port)
+        begin
+          client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+          # The deadline watchdog has checked the new connection, adding
+          # the day-long pauses to the clock, by the time a second request
+          # is answered on it.
+          sleep 100.milliseconds
+          client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+          client.wait_until_closed(200.milliseconds).should be_false
+          client.list_of_goaways.should be_empty
+        ensure
+          client.close
+        end
+      end
+    end
+
     it "closes an idle connection with GOAWAY" do
       config = http2_config(&.idle_timeout_seconds = 0.2)
       serving_http2(HTTP2SpecHandler.new, config) do |_server, port|

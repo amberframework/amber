@@ -121,12 +121,47 @@ module Amber::Configuration
         end
       end
 
-      it "accepts the longest interval a Time::Span holds" do
-        longest = (2.0 ** 63).prev_float
+      it "accepts one day, the longest interval, from the YAML and from the setter" do
+        ["polling_interval_seconds", "scheduler_interval_seconds"].each do |setting|
+          from_yaml = JobsConfig.from_yaml("#{setting}: 86400\n")
+          from_yaml.validate!
+          configuration = Amber::Jobs::Configuration.from_settings(from_yaml)
+          interval = setting == "polling_interval_seconds" ? configuration.polling_interval : configuration.scheduler_interval
+          interval.should eq 1.day
+        end
         config = JobsConfig.new
-        config.polling_interval_seconds = longest
-        config.scheduler_interval_seconds = longest
-        Amber::Jobs::Configuration.from_settings(config).polling_interval.total_seconds.should eq longest
+        config.polling_interval_seconds = 86_400.0
+        config.scheduler_interval_seconds = 86_400.0
+        config.validate!
+        config.polling_interval.should eq 1.day
+        config.scheduler_interval.should eq 1.day
+      end
+
+      it "refuses one step past one day from the YAML and from the setter, naming the setting and the limit" do
+        one_step_past = 86_400.0.next_float
+        ["polling_interval_seconds", "scheduler_interval_seconds"].each do |setting|
+          message = "jobs.#{setting} must be at most 86400 seconds (one day), got 86400.00000000001"
+          error = expect_raises(Amber::Exceptions::ConfigurationError) do
+            Amber::Jobs::Configuration.from_settings(JobsConfig.from_yaml("#{setting}: #{one_step_past}\n"))
+          end
+          error.message.should eq message
+        end
+        config = JobsConfig.new
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.polling_interval_seconds = one_step_past }
+        error.message.should eq "jobs.polling_interval_seconds must be at most 86400 seconds (one day), got 86400.00000000001"
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.scheduler_interval_seconds = one_step_past }
+        error.message.should eq "jobs.scheduler_interval_seconds must be at most 86400 seconds (one day), got 86400.00000000001"
+        config.polling_interval_seconds.should eq 1.0
+        config.scheduler_interval_seconds.should eq 5.0
+      end
+
+      it "refuses 0 with the positive-seconds message, as before the one-day limit" do
+        ["polling_interval_seconds", "scheduler_interval_seconds"].each do |setting|
+          error = expect_raises(Amber::Exceptions::ConfigurationError) do
+            JobsConfig.from_yaml("#{setting}: 0\n").validate!
+          end
+          error.message.should eq "jobs.#{setting} must be a positive number of seconds, got 0.0"
+        end
       end
 
       it "raises on zero scheduler interval" do
