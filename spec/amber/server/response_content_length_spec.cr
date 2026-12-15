@@ -139,16 +139,29 @@ require "../../spec_helper"
         bytes.should eq HEAD_OF_THREE + "abc"
       end
 
-      it "delivers the n bytes over a buffered socket that the loop shuts after the refusal" do
+      it "has flushed the n bytes to a buffered socket by the time the handler sees the refusal" do
         listener = TCPServer.new("127.0.0.1", 0)
         client = TCPSocket.new("127.0.0.1", listener.local_address.port)
         accepted = listener.accept? || raise "no connection accepted"
         accepted.sync = false # as HTTP::Server#handle_client sets it
+        client.read_timeout = 5.seconds
         calls = 0_u8
+        excess = 0_u32
+        at_refusal = ""
         processor = Amber::Server::RequestLoop.new do |context|
           calls += 1_u8
-          context.response.content_length = 3_u8
-          context.response.print "abcd"
+          response = context.response
+          response.content_length = 3_u8
+          response.print "abcd"
+          begin
+            response.flush
+          rescue error : Amber::Server::ResponseLengthExceeded
+            excess = error.excess
+            # The connection is still open: only a flush put these bytes on the wire.
+            received = Bytes.new(HEAD_OF_THREE.bytesize + 3)
+            client.read_fully(received)
+            at_refusal = String.new(received)
+          end
         end
         finished = Channel(Nil).new(1)
         begin
@@ -163,12 +176,13 @@ require "../../spec_helper"
           # A connection kept open would wait here for a second request.
           select
           when finished.receive
-          when timeout(5.seconds)
+          when timeout(10.seconds)
             fail "the loop kept the connection open after the refusal"
           end
           accepted.close rescue IO::Error
-          client.read_timeout = 5.seconds
-          client.gets_to_end.should eq HEAD_OF_THREE + "abc"
+          excess.should eq 1_u32
+          at_refusal.should eq HEAD_OF_THREE + "abc"
+          client.gets_to_end.should eq ""
           calls.should eq 1_u8
         ensure
           client.close
