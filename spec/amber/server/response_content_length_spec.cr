@@ -125,7 +125,8 @@ require "../../spec_helper"
           response.content_length = 3_u8
           response.print "ab"
           response.flush
-          response.content_length = 10_u8
+          # Content-Length= refuses once headers are sent; a direct field edit does not.
+          response.headers["Content-Length"] = "10"
           response.print "cd"
           begin
             response.flush
@@ -149,10 +150,22 @@ require "../../spec_helper"
           context.response.content_length = 3_u8
           context.response.print "abcd"
         end
+        finished = Channel(Nil).new(1)
         begin
-          client << FIRST_REQUEST << NEXT_REQUEST
+          # Only one request: an unread one would make the close a reset.
+          client << FIRST_REQUEST
           client.flush
-          processor.process(accepted)
+          spawn do
+            processor.process(accepted)
+          ensure
+            finished.send(nil)
+          end
+          # A connection kept open would wait here for a second request.
+          select
+          when finished.receive
+          when timeout(5.seconds)
+            fail "the loop kept the connection open after the refusal"
+          end
           accepted.close rescue IO::Error
           client.read_timeout = 5.seconds
           client.gets_to_end.should eq HEAD_OF_THREE + "abc"
