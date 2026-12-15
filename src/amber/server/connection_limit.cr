@@ -33,6 +33,7 @@ module Amber
       @stopped = Channel(Nil).new
       @taken_slot_count = Atomic(Int32).new(0)
       @waiting_listener_count = Atomic(Int32).new(0)
+      @accepted_connection_count = Atomic(UInt64).new(0_u64)
 
       def initialize(@max_connections : Int32)
         raise ArgumentError.new("max_connections must be at least 1, got #{@max_connections}") unless @max_connections >= 1
@@ -86,6 +87,28 @@ module Amber
       def waiting_listener_count : Int32
         @waiting_listener_count.get
       end
+
+      # :nodoc:
+      #
+      # Internal, for Amber's own specs; not for applications. Counts a
+      # connection a `ListenerWithConnectionLimit` has accepted under this
+      # limit, after its slot stopped counting as a waiting listener's.
+      def count_accepted_connection : Nil
+        @accepted_connection_count.add(1_u64)
+        nil
+      end
+
+      # :nodoc:
+      #
+      # Internal, for Amber's own specs; not for applications. How many
+      # connections listeners have accepted under this limit since it was
+      # made. It only grows, so a spec can wait until a connection has taken
+      # its slot even when the connection has closed and given the slot back
+      # since. Once it counts a connection, `open_connection_count` counts it
+      # too, until its slot is given back.
+      def accepted_connection_count : UInt64
+        @accepted_connection_count.get
+      end
     end
 
     # A listener that takes a `ConnectionLimit` slot before it accepts, so no
@@ -116,7 +139,11 @@ module Amber
           @connection_limit.give_back_slot
           raise error
         end
-        @connection_limit.give_back_slot unless io
+        if io
+          @connection_limit.count_accepted_connection
+        else
+          @connection_limit.give_back_slot
+        end
         io
       end
 
