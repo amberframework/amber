@@ -47,18 +47,6 @@ private def get_status_on(socket : TCPSocket) : Int32
   HTTP::Client::Response.from_io(socket).status_code
 end
 
-# Whether the server still answers a GET on *socket*. A socket the server
-# closed fails the write (`IO::Error`) or ends before a response, which
-# stdlib reports with a plain `Exception` ("Unexpected end of http request").
-private def still_answers?(socket : TCPSocket) : Bool
-  get_status_on(socket) == 200
-rescue IO::Error
-  false
-rescue error : Exception
-  raise error unless error.message.to_s.includes?("Unexpected end of http")
-  false
-end
-
 # Whether the server closed *socket* within *within*: a read sees the end.
 private def closed_by_server?(socket : TCPSocket, within : Time::Span) : Bool
   socket.read_timeout = within
@@ -148,10 +136,16 @@ describe Amber::Server::BuildHTTPServer do
       client.get("/").status_code.should eq 200
       server.http2_connection_count.should eq 1
 
-      sleep 3.seconds
-
-      server.http2_connection_count.should eq 0
-      list_of_idle_sockets.count { |socket| still_answers?(socket) }.should eq 0
+      # Wait for the closes themselves, up to 10 times the 1 s timeouts.
+      deadline = Time.instant + 10.seconds
+      until server.http2_connection_count == 0
+        fail "the idle HTTP/2 connection was still open 10 s after its 1 s idle timeout" if Time.instant > deadline
+        sleep 10.milliseconds
+      end
+      list_of_open_sockets = list_of_idle_sockets.reject do |socket|
+        closed_by_server?(socket, {deadline - Time.instant, 1.millisecond}.max)
+      end
+      list_of_open_sockets.size.should eq 0
     ensure
       list_of_idle_sockets.each(&.close)
       http2_client.try &.close
