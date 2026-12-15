@@ -64,12 +64,13 @@ module Amber::Router::Parsers::Multipart
     # leaves only that date unset. HTTP.parse_time rescues only
     # Time::Format::Error, while the stdlib raises other classes for
     # malformed client text: ArgumentError for hour 25, a Time::Error for
-    # a zone offset of +2600 and a plain Exception ("Unexpected char") for
-    # a stray character. The parse reads only this string, so every failure
-    # it raises means the date is malformed.
+    # a zone offset of +2600 and a plain Exception ("Unexpected char", from
+    # Time::Format::Parser#whitespace) for a stray character. Any other
+    # error is not a malformed date and is raised again.
     private def parse_optional_date(text : String) : Time?
       HTTP.parse_time(text)
-    rescue Exception
+    rescue error : Exception
+      raise error unless error.is_a?(ArgumentError) || error.is_a?(Time::Error) || error.class == Exception
       nil
     end
 
