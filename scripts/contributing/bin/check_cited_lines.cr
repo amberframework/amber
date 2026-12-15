@@ -1,10 +1,12 @@
 # Checks every `path:line` citation in the Markdown files named on the
-# command line against the checkout in the current directory, and exits 1
-# when one points at a file that is gone or a line past its end. Rule
+# command line against the checkout in the current directory, so run it
+# from the repository root. Exits 1 when any citation has a problem (a file
+# that is gone, a line past its end, line 0, a reversed range), printing one
+# line each, and 2 when no file is named or a named file is missing. Rule
 # amber-review/citations-match-head in docs/contributing/review_rules.yml.
 #
-#   gh pr view 1234 --json body --jq .body > body.md
-#   crystal run scripts/contributing/bin/check_cited_lines.cr -- body.md docs/rfc-map.md
+#   gh pr view 1234 --json body --jq .body > "${TMPDIR:-/tmp}/body.md"
+#   crystal run scripts/contributing/bin/check_cited_lines.cr -- "${TMPDIR:-/tmp}/body.md" docs/rfc-map.md
 require "../cited_lines_in_document"
 
 USAGE = "Usage: check_cited_lines MARKDOWN_FILE..."

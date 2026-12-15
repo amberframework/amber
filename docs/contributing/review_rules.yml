@@ -864,7 +864,7 @@ rules:
     applies_to: ["src/**"]
     severity: warning
     review_severity: MAJOR
-    message: "Name the spec that exercises each side of this version branch, and make sure the CI compiler job for each side runs it (Crystal 1.20.0, Crystal 1.22.1, crystal-alpha)."
+    message: "Name a spec for each side of this version branch, in a file the CI compiler jobs on that side run; each CI compiler job compiles the side its Crystal version falls on (Crystal 1.20.0, Crystal 1.22.1, crystal-alpha 1.22.3)."
     check:
       kind: line_regex
       pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?compare_versions\(\s*Crystal::VERSION'
@@ -876,7 +876,7 @@ rules:
       leaves older installations behind.
     source: "docs/contributing/defect-patterns.md#stdlib-parser-version-drift; amber #1883 and #1887; CI jobs `Crystal 1.20.0 on ubuntu-24.04` (the floor in shard.yml), `Crystal 1.22.1 on ubuntu-24.04` and `crystal-alpha` in .github/workflows/ci.yml"
     exceptions:
-      - "A version branch whose two sides are each exercised by a spec named in the pull request's Testing section, in a file the CI compiler job for that side runs (the `< 1.22.0` side runs only on `Crystal 1.20.0 on ubuntu-24.04`)."
+      - "A version branch whose two sides are each exercised by a spec named in the pull request's Testing section, in a file the CI compiler jobs on that side run (each CI compiler job compiles the side its Crystal version falls on (Crystal 1.20.0, Crystal 1.22.1, crystal-alpha 1.22.3): a split at 1.22.0 puts 1.20.0 alone on the older side, a split at 1.22.3 puts crystal-alpha alone on the newer side)."
     examples:
       good: |
         # Crystal before 1.22.3 strips leading VT, FF and CR from a field value,
@@ -888,12 +888,12 @@ rules:
         end
       bad: |
         {% if compare_versions(Crystal::VERSION, "1.22.3") < 0 %}
-          # untested: no spec runs on the Crystal 1.20.0 job, the only one that compiles this side
+          # untested: the jobs on this side (Crystal 1.20.0, 1.22.1) run no spec of it
           def field_value(raw : String) : String
             raw.lstrip
           end
         {% end %}
-    autofix_hint: "Put the spec in a file both compiler jobs run, assert the same outcome on both, and name it under Testing."
+    autofix_hint: "Find which CI compiler jobs fall on each side of the split (each CI compiler job compiles the side its Crystal version falls on (Crystal 1.20.0, Crystal 1.22.1, crystal-alpha 1.22.3)), put a spec for each side in a file those jobs run, and name it under Testing."
 
   - id: amber-review/narrow-rescue-for-client-errors
     title: Only the conversion of client input is rescued into a client error
@@ -1277,7 +1277,7 @@ rules:
       program: check_cited_lines
       # The author runs this on their own pull request (pre-review step 3). A
       # reviewer does not: it compiles the pull request's copy of the checker.
-      command: "gh pr view <N> --json body --jq .body > \"$TMPDIR/body.md\" && crystal run scripts/contributing/bin/check_cited_lines.cr -- \"$TMPDIR/body.md\" $(git diff --name-only \"$BASE\" HEAD -- 'docs/*.md' 'docs/**/*.md')"
+      command: "gh pr view <N> --json body --jq .body > \"${TMPDIR:-/tmp}/body.md\" && crystal run scripts/contributing/bin/check_cited_lines.cr -- \"${TMPDIR:-/tmp}/body.md\" $(git diff --name-only \"$BASE\" HEAD -- 'docs/*.md' 'docs/**/*.md')"
     why: >-
       A merge from v2-dev shifts lines, and a boundary table whose spec:line
       references point at other examples proves nothing; reviewers counted this
@@ -1290,7 +1290,7 @@ rules:
         | Content-Length | 0 | 4294967295 | spec/amber/server/rfc_9112_spec.cr:286 |
       bad: |
         | Content-Length | 0 | 4294967295 | spec/amber/server/rfc_9112_spec.cr:99999 |
-    autofix_hint: "Run `crystal run scripts/contributing/bin/check_cited_lines.cr -- body.md` after every merge from v2-dev and fix each line it names."
+    autofix_hint: "After every merge from v2-dev, run `gh pr view <N> --json body --jq .body > \"${TMPDIR:-/tmp}/body.md\" && crystal run scripts/contributing/bin/check_cited_lines.cr -- \"${TMPDIR:-/tmp}/body.md\"` from the repository root and fix each line it names."
 
   - id: amber-review/spec-can-fail
     title: Each assertion can fail when the behavior it names breaks
@@ -1401,7 +1401,7 @@ rules:
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
     modes: [contributor]
     applies_to: ["src/**"]
-    exclude_from: ["src/amber/schema/**", "src/amber/adapters/**", "src/amber/websockets/decoders/**"]
+    exclude_from: ["src/amber/schema/**", "src/amber/adapters/**", "src/amber/websockets/adapters/**", "src/amber/websockets/decoders/**"]
     severity: warning
     review_severity: MAJOR
     message: "Parse into a `JSON::Serializable` type with the fields you need, and pass that type inward."
@@ -1415,6 +1415,7 @@ rules:
     source: "docs/contributing/defect-patterns.md#json-stays-at-the-perimeter; the project lead's house rule (crystal-conventions rule 4); amber #1900 and #1908"
     exceptions:
       - "`Amber::Schema`, the pub/sub adapters and the WebSocket decoders, whose documented contracts are `JSON::Any` today (`exclude_from`); #2023 decides which of them change."
+      - "A line elsewhere that carries one of those contracts (Schema's validated data `Hash(String, JSON::Any)`, the pub/sub message `Proc(String, JSON::Any, Nil)`), with a comment on the line naming the contract."
       - "A public API whose documented contract is arbitrary JSON (a pass-through of a user's document), with a comment on the line saying so."
     examples:
       good: |

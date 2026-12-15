@@ -15,7 +15,7 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 
 | Pattern | Rule | Checked by |
 |---|---|---|
-| [Stdlib parser version drift](#stdlib-parser-version-drift) | `amber-review/stdlib-parser-version-drift` | pattern scan + both CI compiler jobs |
+| [Stdlib parser version drift](#stdlib-parser-version-drift) | `amber-review/stdlib-parser-version-drift` | pattern scan + the CI compiler jobs on each side |
 | [Narrow rescue for client errors](#narrow-rescue-for-client-errors) | `amber-review/narrow-rescue-for-client-errors` | review (a grep lists the candidates) |
 | [Committed response is final](#committed-response-is-final) | `amber-review/committed-response-is-final` | review |
 | [Close when framing fails](#close-when-framing-fails) | `amber-review/close-when-framing-fails` | review |
@@ -48,7 +48,7 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 - #1883 / #1887: `Content-Length: \v1` parsed as 1 on Crystal 1.22.1 and as a 400 on crystal-alpha. Fixed by `refused_line` in `src/amber/server/request_head_io.cr:180` (v2-dev).
 - #1964: the trailer-at-limit ceiling held on the current reader and failed on the backported one ([`spec/amber/allocation_ceilings/chunked_body_allocation_spec.cr:23`](https://github.com/amberframework/amber/blob/954bf7082748c77a84fccca9639421ebfda99794/spec/amber/allocation_ceilings/chunked_body_allocation_spec.cr#L23)).
 
-**How to check:** the pattern scan flags each added `compare_versions(Crystal::VERSION`. Name the spec for each side under Testing, in a file the CI job for that side runs: `Crystal 1.20.0 on ubuntu-24.04` (the floor in `shard.yml`) compiles the `< 1.22.0` side, and `Crystal 1.22.1` and `crystal-alpha` compile the newer sides.
+**How to check:** the pattern scan flags each added `compare_versions(Crystal::VERSION`. Each CI compiler job compiles the side its Crystal version falls on: `Crystal 1.20.0` (the floor in `shard.yml`), `Crystal 1.22.1` and `crystal-alpha` 1.22.3. A split at 1.22.0 puts 1.20.0 alone on the older side; a split at 1.22.3 puts crystal-alpha alone on the newer side. Name a spec for each side under Testing, in a file the jobs on that side run.
 
 ## Narrow rescue for client errors
 
@@ -60,7 +60,7 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 - #1957, fixed by #1991: every `ArgumentError` during the head read became 400. Now `src/amber/server/request_head_io.cr:66` re-raises a read failure (v2-dev).
 - #1905: a date with an out-of-range zone offset escaped as an exception and failed the whole upload ([`src/amber/router/parsers/multipart/part.cr:68`](https://github.com/amberframework/amber/blob/61673deb28ba9a4f6673d7f0f3402f099da76900/src/amber/router/parsers/multipart/part.cr#L68)).
 
-**How to check:** in the request-handling code (server, HTTP/2, router, pipes, schema, WebSockets, controllers), the reviewer reads each added broad rescue; `git diff -U0 "$BASE" HEAD | grep -nE '^\+\s*rescue( \w+)?( : (ArgumentError|Exception))?\s*$'` lists them. A rescue that cleans up and re-raises, or reports a server error, is correct. Prefer the `?` conversions (`to_u32?`). A spec stubs a non-client failure and asserts it is not a 4xx.
+**How to check:** in the request-handling code (server, HTTP/2, router, pipes, schema, WebSockets, controllers), the reviewer reads each added broad rescue; `git diff -U0 "$BASE" HEAD | grep -nE '^\+\s*rescue( \w+)?( : (::)?(ArgumentError|Exception))?\s*$'` lists them. A rescue that cleans up and re-raises, or reports a server error, is correct. Prefer the `?` conversions (`to_u32?`). A spec stubs a non-client failure and asserts it is not a 4xx.
 
 ## Committed response is final
 
@@ -192,7 +192,7 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 - #1894: the Boundaries table, Testing paragraph and `docs/rfc-map.md` cited spec lines from the previous commit.
 - #1928: Scope rows, Testing and Boundaries cited spec lines that had moved ([`spec/amber/mailer/smtp_adapter_spec.cr:261`](https://github.com/amberframework/amber/blob/9e51112bcfd6e9bf28f1d38d76cc0d8c04949e0a/spec/amber/mailer/smtp_adapter_spec.cr#L261)). On v2-dev, `docs/rfc-map.md` cites `encoding_label.cr:24-76` for a 74-line file.
 
-**How to check:** the author runs `crystal run scripts/contributing/bin/check_cited_lines.cr -- body.md` in pre-review; it names every citation past the end of its file or to a missing file. The rule is advisory until a CI job runs the v2-dev copy of the checker (a reviewer does not run a pull request's own copy).
+**How to check:** the author runs `gh pr view <N> --json body --jq .body > "${TMPDIR:-/tmp}/body.md"`, then `crystal run scripts/contributing/bin/check_cited_lines.cr -- "${TMPDIR:-/tmp}/body.md"` from the repository root, in pre-review; it names every citation past the end of its file or to a missing file. The rule is advisory until a CI job runs the v2-dev copy of the checker (a reviewer does not run a pull request's own copy).
 
 ## Spec can fail
 
@@ -240,7 +240,7 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 - #1900: the new request reader exposed raw JSON across its public interface ([`src/amber/router/json_request_object.cr:13`](https://github.com/amberframework/amber/blob/4ba92f87099154b43f5d3061118b9119a595d656/src/amber/router/json_request_object.cr#L13)).
 - #1908: new channel methods carried raw JSON through the application boundary ([`src/amber/websockets/channel.cr:173`](https://github.com/amberframework/amber/blob/eae958b4761fcea26103fe175a626d51e43d7c34/src/amber/websockets/channel.cr#L173)).
 
-**How to check:** the pattern scan flags an added `JSON::Any` or `JSON.parse` outside `Amber::Schema`, the pub/sub adapters and the WebSocket decoders, whose contracts are `JSON::Any` today (#2023 decides their future).
+**How to check:** the pattern scan flags an added `JSON::Any` or `JSON.parse` outside `Amber::Schema`, the pub/sub adapters (both folders) and the WebSocket decoders, whose contracts are `JSON::Any` today (#2023 decides their future). A line elsewhere that carries one of those contracts names it in a comment.
 
 ## Character class edges
 
