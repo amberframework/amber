@@ -5,8 +5,12 @@ require "../../spec_helper"
 # writes and can answer in any form RFC 5321 allows.
 private class RecordingSMTPServer
   getter received = IO::Memory.new
+  # How long `close` and `wait_for_conversation_to_end` wait.
+  CLOSE_WAIT = 5.seconds
+
   getter connection_count = 0
-  getter port : Int32
+  getter port : UInt16
+  getter? has_stopped_serving = false
 
   # Replies, written to the wire exactly as given.
   property greeting = "220 ready\r\n"
@@ -25,11 +29,13 @@ private class RecordingSMTPServer
 
   @server : TCPServer
   @finished = Channel(Nil).new(1)
-  @conversation_ended = Channel(Nil).new(1)
+  # One value per ended conversation; no example holds this many.
+  @conversation_ended = Channel(Nil).new(64)
+  @active_client : TCPSocket? = nil
 
   def initialize
     @server = TCPServer.new("127.0.0.1", 0)
-    @port = @server.local_address.port
+    @port = @server.local_address.port.to_u16
     spawn { serve }
   end
 
@@ -43,35 +49,51 @@ private class RecordingSMTPServer
     received.to_s.split("DATA\r\n", 2).last.split("\r\n.\r\n", 2).first
   end
 
-  # Waits until the conversation ends (the client hung up, or the
-  # server's own 2 s read timeout ended it), so `received` holds every byte
-  # the client sent, a command written just before a hang-up included;
-  # fails after 5 s.
-  def wait_for_conversation_to_end : Nil
-    select
-    when @conversation_ended.receive
-    when timeout(5.seconds)
-      fail "the SMTP conversation did not end within 5 s"
+  # Waits until *count* conversations have ended in all (each client hung
+  # up, or the server's own 2 s read timeout ended it), so `received` holds
+  # every byte those clients sent, a command written just before a hang-up
+  # included; fails after `CLOSE_WAIT`.
+  def wait_for_conversation_to_end(count : UInt8 = 1_u8) : Nil
+    give_up_at = Time.instant + CLOSE_WAIT
+    count.times do
+      select
+      when @conversation_ended.receive
+      when timeout(give_up_at - Time.instant)
+        fail "#{count} SMTP conversation(s) did not end within #{CLOSE_WAIT.total_seconds.to_i} s"
+      end
     end
   end
 
   # Closes the listening socket and waits for the serving fiber to finish;
-  # fails, naming the port, when it is still serving 5 s later. The fake
-  # server's own 2 s read timeout ends a conversation the client abandoned,
-  # so a healthy close finishes within about 2 s.
+  # fails, naming the port, when it is still serving `CLOSE_WAIT` later. The
+  # fake server's own 2 s read timeout ends a conversation the client
+  # abandoned, so a healthy close finishes within about 2 s.
   def close : Nil
     return if close_and_wait_for_serving_to_end
-    fail "the recording SMTP server on port #{port} was still serving 5 s after close"
+    fail "the recording SMTP server on port #{port} was still serving #{CLOSE_WAIT.total_seconds.to_i} s after close"
   end
 
-  # Closes the listening socket and waits up to 5 s for the serving fiber to
-  # finish. Returns whether it finished.
+  # Closes the listening socket and waits up to `CLOSE_WAIT` for the serving
+  # fiber to finish. Returns whether it finished.
   def close_and_wait_for_serving_to_end : Bool
     @server.close
+    wait_for_serving_to_end
+  end
+
+  # Closes the listening socket and the connection being served, so the
+  # serving fiber ends now instead of running on into the next example;
+  # waits up to `CLOSE_WAIT` for it. Returns whether it finished.
+  def stop_serving : Bool
+    @server.close
+    @active_client.try &.close
+    wait_for_serving_to_end
+  end
+
+  private def wait_for_serving_to_end : Bool
     select
     when @finished.receive
       true
-    when timeout(5.seconds)
+    when timeout(CLOSE_WAIT)
       false
     end
   end
@@ -79,19 +101,19 @@ private class RecordingSMTPServer
   private def serve : Nil
     while client = @server.accept?
       @connection_count += 1
+      @active_client = client
       begin
         converse(client)
       rescue IO::Error
       ensure
+        @active_client = nil
         client.close
-        select
-        when @conversation_ended.send(nil)
-        else
-        end
+        @conversation_ended.send(nil)
       end
     end
   rescue IO::Error
   ensure
+    @has_stopped_serving = true
     @finished.send(nil)
   end
 
@@ -132,20 +154,21 @@ private class RecordingSMTPServer
 end
 
 # Yields a recording server and closes it afterward. When the block fails,
-# the server is still closed, but the block's failure is the one reported.
+# the server stops serving at once (its client connection is closed too),
+# and the block's failure is the one reported.
 private def with_recording_server(&)
   server = RecordingSMTPServer.new
   begin
     yield server
   rescue failure
-    server.close_and_wait_for_serving_to_end
+    server.stop_serving
     raise failure
   end
   server.close
 end
 
 private def adapter_for(server : RecordingSMTPServer, **options) : Amber::Mailer::SMTPAdapter
-  Amber::Mailer::SMTPAdapter.new(**{host: "127.0.0.1", port: server.port, use_tls: false, read_timeout: 2.seconds}.merge(options))
+  Amber::Mailer::SMTPAdapter.new(**{host: "127.0.0.1", port: server.port.to_i32, use_tls: false, read_timeout: 2.seconds}.merge(options))
 end
 
 private def plain_email(**fields) : Amber::Mailer::Email
@@ -543,5 +566,56 @@ describe Amber::Mailer::SMTPAdapter do
         end
       end
     end
+  end
+end
+
+# Sends QUIT on a new connection to *server* and reads the reply, so that
+# conversation ends.
+private def quit_conversation(server : RecordingSMTPServer) : Nil
+  client = TCPSocket.new("127.0.0.1", server.port.to_i32)
+  client.read_timeout = 5.seconds
+  begin
+    client.gets # greeting
+    client << "QUIT\r\n"
+    client.flush
+    client.gets
+  ensure
+    client.close
+  end
+end
+
+describe "RecordingSMTPServer, the fake server these specs use" do
+  it "counts each conversation's end, so a wait for two sees both" do
+    with_recording_server do |server|
+      quit_conversation(server)
+      quit_conversation(server)
+      server.wait_for_conversation_to_end(2_u8)
+      server.connection_count.should eq 2
+    end
+  end
+
+  it "closes a still-open client when the example fails, so its serving fiber ends, and reports the example's own failure" do
+    captured = nil
+    expect_raises(Exception, "the example failed") do
+      with_recording_server do |server|
+        captured = server
+        client = TCPSocket.new("127.0.0.1", server.port.to_i32)
+        client.read_timeout = 5.seconds
+        client.gets # greeting: the conversation is being served
+        # Keeps the conversation alive past the server's 2 s read timeout.
+        spawn do
+          loop do
+            client << "EHLO keepalive\r\n"
+            client.flush
+            sleep 500.milliseconds
+          end
+        rescue IO::Error
+          client.close
+        end
+        raise "the example failed"
+      end
+    end
+    server = captured || fail "the block never ran"
+    server.has_stopped_serving?.should be_true
   end
 end
