@@ -991,23 +991,23 @@ describe Amber::Server::ConnectionReaper do
       Amber::Server::ConnectionReaper::PRESSURE_PERCENT.should eq 90
     end
 
-    context "at the boundary: 89 of 100 connections open" do
-      it "is not under pressure" do
-        limit = Amber::Server::ConnectionLimit.new(100)
-        reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive_under_pressure: 1.second), connection_limit: limit)
-        89.times { limit.take_slot.should be_true }
-        limit.open_connection_count.should eq 89
-        reaper.under_pressure?.should be_false
-      end
-    end
-
-    context "just past the boundary: 90 of 100 connections open" do
+    context "at the boundary: 90 of 100 connections open, the fewest that count as pressure" do
       it "is under pressure" do
         limit = Amber::Server::ConnectionLimit.new(100)
         reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive_under_pressure: 1.second), connection_limit: limit)
         90.times { limit.take_slot.should be_true }
         limit.open_connection_count.should eq 90
         reaper.under_pressure?.should be_true
+      end
+    end
+
+    context "just past the boundary: 89 of 100 connections open" do
+      it "is not under pressure" do
+        limit = Amber::Server::ConnectionLimit.new(100)
+        reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive_under_pressure: 1.second), connection_limit: limit)
+        89.times { limit.take_slot.should be_true }
+        limit.open_connection_count.should eq 89
+        reaper.under_pressure?.should be_false
       end
     end
 
@@ -1025,6 +1025,7 @@ describe Amber::Server::ConnectionReaper do
     end
   end
 
+  # collar: none, a fixed default with no input range; the examples pin its value and when the first scan runs
   describe "#interval" do
     it "is 250 ms by default" do
       Amber::Server::ConnectionReaper::DEFAULT_INTERVAL.should eq 250.milliseconds
@@ -1489,6 +1490,23 @@ describe Amber::Server do
       Amber::Server.connections_fitting(3_000, 100_i64).should eq 75
     end
 
+    context "at the boundary: the largest limit, Int32::MAX" do
+      it "keeps it with no open file limit and lowers it to fit the largest one" do
+        Amber::Server.connections_fitting(Int32::MAX, -1_i64).should eq Int32::MAX
+        Amber::Server.connections_fitting(Int32::MAX, Int64::MAX).should eq Int32::MAX
+        Amber::Server.connections_fitting(Int32::MAX, Int32::MAX.to_i64).should eq Int32::MAX - 256
+      end
+    end
+  end
+
+  describe ".fit_connections_to" do
+    it "keeps a limit the open file limit has plenty of room for, and logs nothing" do
+      logs = Log.capture("amber.server") do
+        Amber::Server.fit_connections_to(3_000, 524_288_i64).should eq 3_000
+      end
+      logs.empty
+    end
+
     context "at the boundary: an open file limit with room for every connection and the 256 other files" do
       it "keeps the limit and logs nothing" do
         logs = Log.capture("amber.server") do
@@ -1500,19 +1518,14 @@ describe Amber::Server do
 
     context "just past the boundary: one open file less" do
       it "lowers the limit by one and logs the lowering once" do
+        fitted = 0
         logs = Log.capture("amber.server") do
-          Amber::Server.fit_connections_to(3_000, 3_255_i64).should eq 2_999
+          fitted = Amber::Server.fit_connections_to(3_000, 3_255_i64)
         end
+        fitted.should_not eq 3_000
+        fitted.should eq 2_999
         logs.check(:warn, "server.max_connections lowered from 3000 to 2999 to fit the open file limit of 3255; raise LimitNOFILE to allow more")
         logs.empty
-      end
-    end
-
-    context "at the boundary: the largest limit, Int32::MAX" do
-      it "keeps it with no open file limit and lowers it to fit the largest one" do
-        Amber::Server.connections_fitting(Int32::MAX, -1_i64).should eq Int32::MAX
-        Amber::Server.connections_fitting(Int32::MAX, Int64::MAX).should eq Int32::MAX
-        Amber::Server.connections_fitting(Int32::MAX, Int32::MAX.to_i64).should eq Int32::MAX - 256
       end
     end
   end

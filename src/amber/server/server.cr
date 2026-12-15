@@ -213,6 +213,7 @@ module Amber
     # limit the server keeps. When the hard limit is too low to raise it far
     # enough, the limit shrinks to the files available, with one warning, so
     # accepts never fail with "Too many open files".
+    # collar: none, reads and raises this process's real open file limit; the lowering and its warning are `.fit_connections_to`'s, collared in connection_limit_spec.cr ".fit_connections_to"
     def self.effective_max_connections(max_connections : Int32) : Int32
       return 0 unless max_connections > 0
 
