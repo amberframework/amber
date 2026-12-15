@@ -21,7 +21,7 @@ class CiChanges
     scripts/check_beta_contract.sh scripts/install_pinned_iproute2.sh
   ].freeze
 
-  # macOS is chosen by the event alone (decision 0015), never by a path.
+  # macOS is chosen by the event alone (decision 0040), never by a path.
   def self.groups_for_path(path)
     groups_by_name(path) - %w[macos]
   end
@@ -87,7 +87,7 @@ class CiChanges
   end
 
   # macOS runs at release time only: a tag push, a push to a release/**
-  # branch, or a manual run (decision 0015). Every pull request and every
+  # branch, or a manual run (decision 0040). Every pull request and every
   # other push skips it.
   def self.release_event?(env)
     return true if env["EVENT_NAME"] == "workflow_dispatch"

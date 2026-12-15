@@ -1,4 +1,4 @@
-# 0015. Normalize request fields before Crystal evaluates them
+# 0039. Normalize request fields before Crystal evaluates them
 
 Date: 2026-12-14. Pull request: #1904. Issue: #1731.
 

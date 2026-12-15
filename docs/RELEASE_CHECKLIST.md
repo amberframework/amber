@@ -5,7 +5,7 @@ through an Amber CLI release. A framework release is announced only after the
 CLI that pins it passes the vision gate.
 
 1. Run the macOS jobs on the exact commit you will tag, and wait for them to
-   pass. Pull requests and pushes to `v2-dev` skip macOS (decision 0015), so
+   pass. Pull requests and pushes to `v2-dev` skip macOS (decision 0040), so
    this is the first macOS run of the release's changes. Commit every release
    edit first, then push that commit to a `release/**` branch (which starts the
    run) or run the workflow by hand on it:

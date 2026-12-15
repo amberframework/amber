@@ -17,7 +17,7 @@ class CiChangesTest < Minitest::Test
     "lock" => %w[lock-checksums],
     "macos" => %w[test-macos linkage-macos]
   }.freeze
-  # What a pull request or a non-release push can select (decision 0015).
+  # What a pull request or a non-release push can select (decision 0040).
   WITHOUT_MACOS = (GROUPS.keys - %w[macos]).freeze
   # The macOS jobs' own event condition, so a failed selection cannot run them.
   RELEASE_EVENT = "(github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || " \
@@ -52,7 +52,7 @@ class CiChangesTest < Minitest::Test
   end
 
   # No path selects macOS: platform code, C and Swift sources, the linkage
-  # programs and unclassified paths keep their other groups (decision 0015).
+  # programs and unclassified paths keep their other groups (decision 0040).
   def test_no_path_selects_macos
     {
       "spec/support/darwin_listen_backlog.c" => %w[spec regex],
