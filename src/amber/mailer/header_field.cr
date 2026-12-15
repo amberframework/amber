@@ -83,12 +83,21 @@ module Amber::Mailer
     # One header line, `Name: value`, for a text value (Subject, a custom
     # header), ending in CRLF.
     #
+    # Raises `InvalidEmailError` when the value holds a control character
+    # other than HTAB: C0, DEL and the C1 controls U+0080 to U+009F, since
+    # some readers take U+0085 (NEL) as a line break.
+    #
     # An ASCII value is written as it is and folded at spaces so that lines
     # stay within 78 characters where the words allow it. A value outside
     # ASCII, or one holding a word too long for a line of 998 characters, is
     # written as RFC 2047 encoded words.
     def self.text_line(name : String, value : String, described_as : String) : String
       require_single_line(value, described_as)
+      value.each_char do |char|
+        if char.control? && char != '\t'
+          raise InvalidEmailError.new("#{described_as} holds a control character")
+        end
+      end
       if value.ascii_only? && value.split(' ').all? { |word| word.size <= LINE_MAX_LENGTH - name.size - 2 }
         return folded_line(name, value.split(' '))
       end
@@ -97,6 +106,9 @@ module Amber::Mailer
 
     # One header line, `Name: mailbox, mailbox`, ending in CRLF and folded
     # between mailboxes and between encoded words in display names.
+    #
+    # Raises `InvalidEmailError` when a written line would exceed
+    # `LINE_MAX_LENGTH` (998) characters.
     def self.address_line(name : String, list_of_mailboxes : Array(Mailbox)) : String
       list_of_parts = [] of String
       has_encoded_words = false
@@ -112,7 +124,15 @@ module Amber::Mailer
           list_of_parts << part
         end
       end
-      folded_line(name, list_of_parts, encoded: has_encoded_words)
+      field = folded_line(name, list_of_parts, encoded: has_encoded_words)
+      # Check the written form because folding can leave a comma on the
+      # preceding line and encoded display names can expand on the wire.
+      field.each_line do |line|
+        if line.bytesize > LINE_MAX_LENGTH
+          raise InvalidEmailError.new("The #{name} header exceeds #{LINE_MAX_LENGTH} characters on one line")
+        end
+      end
+      field
     end
 
     # A display name as RFC 5322 writes it before `<address>`: plain words as

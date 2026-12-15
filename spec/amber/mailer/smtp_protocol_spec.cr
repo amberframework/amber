@@ -212,7 +212,12 @@ describe "Amber::Mailer::SMTPAdapter and the SMTP envelope" do
       header_block = server.message.split("\r\n\r\n", 2).first
       header_block.should contain("To: Alice Smith <alice@example.com>, bob@example.com\r\n")
       header_block.should contain(%(Cc: "Jones, Carol" <carol@example.com>\r\n))
-      header_block.scan(/[A-Za-z0-9.]+@example\.com/).map(&.[0]).uniq!.sort!.should eq(["alice@example.com", "app@example.com", "bob@example.com", "carol@example.com"])
+      # Check the generated ID separately because it shares the sender domain.
+      list_of_lines = header_block.split("\r\n")
+      list_of_ids = list_of_lines.select(&.starts_with?("Message-ID: "))
+      list_of_ids.size.should eq(1)
+      list_of_ids.first.matches?(/\AMessage-ID: <[0-9a-f]{32}@example\.com>\z/).should be_true
+      list_of_lines.reject(&.starts_with?("Message-ID: ")).join("\r\n").scan(/[A-Za-z0-9.]+@example\.com/).map(&.[0]).uniq!.sort!.should eq(["alice@example.com", "app@example.com", "bob@example.com", "carol@example.com"])
     end
   end
 

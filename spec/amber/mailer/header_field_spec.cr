@@ -93,7 +93,7 @@ describe "Amber::Mailer message headers" do
   it "writes exactly the headers the email holds" do
     mime = email_with(cc: ["carol@example.com"], reply_to: "reply@example.com", headers: {"X-Campaign" => "launch"}).to_mime
 
-    header_names(mime).should eq(["MIME-Version", "Date", "From", "To", "Subject", "Cc", "Reply-To", "X-Campaign", "Content-Type", "Content-Transfer-Encoding"])
+    header_names(mime).should eq(["MIME-Version", "Date", "Message-ID", "From", "To", "Subject", "Cc", "Reply-To", "X-Campaign", "Content-Type", "Content-Transfer-Encoding"])
   end
 
   it "writes a subject outside ASCII as encoded words of at most 75 characters" do
@@ -456,6 +456,167 @@ describe Amber::Mailer::HeaderField do
           email_with(to: ["#{"é" * 23}\n <a@b>"]).to_mime
         end
         error.message.should eq("A To address holds a line break or a NUL character")
+      end
+    end
+  end
+end
+
+describe Amber::Mailer::HeaderField, "RFC 5322 limits" do
+  describe ".address_line" do
+    it "writes the shortest To field" do
+      recipient = Amber::Mailer::Mailbox.parse("a@b", "To")
+      Amber::Mailer::HeaderField.address_line("To", [recipient]).should eq("To: a@b\r\n")
+    end
+
+    context "at the boundary: RFC 5322 section 2.1.1 allows 998 characters" do
+      it "includes the field prefix and angle brackets in its byte budget" do
+        recipient = "#{"a" * 988} <a@b>"
+        field = "To: #{recipient}"
+        field.bytesize.should eq(998)
+        header_block(email_with(to: [recipient]).to_mime).should contain("#{field}\r\n")
+      end
+    end
+
+    context "just past the boundary: an address or separator needs column 999" do
+      it "names the field for an overlong ASCII display name" do
+        error = expect_raises(Amber::Mailer::InvalidEmailError) do
+          email_with(to: ["#{"a" * 989} <a@b>"]).to_mime
+        end
+        error.message.should eq("The To header exceeds 998 characters on one line")
+      end
+
+      it "folds a long encoded display name between its encoded words instead" do
+        field = Amber::Mailer::HeaderField.address_line("To", [Amber::Mailer::Mailbox.parse("#{"é" * 330} <a@b>", "To")])
+        field.should end_with("<a@b>\r\n")
+        field.split("\r\n").each { |line| line.bytesize.should be <= 76 }
+      end
+
+      it "counts the comma left on the first line when the second mailbox folds" do
+        error = expect_raises(Amber::Mailer::InvalidEmailError) do
+          email_with(to: ["#{"a" * 988} <a@b>", "c@d"]).to_mime
+        end
+        error.message.should eq("The To header exceeds 998 characters on one line")
+      end
+    end
+  end
+
+  describe ".text_line" do
+    it "writes a one-character Subject and preserves an empty field" do
+      Amber::Mailer::HeaderField.text_line("Subject", "a", "The subject").should eq("Subject: a\r\n")
+      Amber::Mailer::HeaderField.text_line("Subject", "", "The subject").should eq("Subject: \r\n")
+    end
+
+    context "at the boundary: RFC 5322 sections 2.1.1 and 2.2" do
+      it "retains HTAB, space and tilde, and writes 989 characters after the prefix" do
+        header_block(email_with(subject: "a\t b~").to_mime).should contain("Subject: a\t b~\r\n")
+        word = "a" * 989
+        field = Amber::Mailer::HeaderField.text_line("Subject", word, "The subject")
+        field.should eq("Subject: #{word}\r\n")
+        field.bytesize.should eq(1000)
+      end
+    end
+
+    context "just past the boundary: a long word or forbidden control character" do
+      it "switches to encoded words at character 990" do
+        field = Amber::Mailer::HeaderField.text_line("Subject", "x" * 990, "The subject")
+        field.should start_with("Subject:\r\n =?UTF-8?B?")
+        field.should end_with("?=\r\n")
+        field.should_not contain("x" * 990)
+        field.split("\r\n").each { |line| line.bytesize.should be <= 998 }
+      end
+
+      it "refuses individual controls and accepts the next valid subject" do
+        {"\u0008", "\u001f", "\u007f", "\u0080", "\u009f"}.each do |control|
+          error = expect_raises(Amber::Mailer::InvalidEmailError) { email_with(subject: control).to_mime }
+          error.message.should eq("The subject holds a control character")
+        end
+        email_with(subject: "~").to_mime.should contain("Subject: ~\r\n")
+        # U+00A0, the first character past the C1 controls, is written as an encoded word.
+        email_with(subject: "\u00a0").to_mime.should contain("Subject: =?UTF-8?B?wqA=?=\r\n")
+      end
+
+      it "refuses the same controls in a custom header value and keeps HTAB, space and tilde" do
+        {"\u0008", "\u001f", "\u007f", "\u0080", "\u009f"}.each do |control|
+          error = expect_raises(Amber::Mailer::InvalidEmailError) { email_with(headers: {"X-Campaign" => control}).to_mime }
+          error.message.should eq("The X-Campaign header holds a control character")
+        end
+        header_block(email_with(headers: {"X-Campaign" => "a\t b~"}).to_mime).should contain("X-Campaign: a\t b~\r\n")
+      end
+    end
+  end
+
+  describe ".require_custom_header_name" do
+    it "keeps the spelling of a valid custom field" do
+      Amber::Mailer::HeaderField.require_custom_header_name("X-Campaign").should eq("X-Campaign")
+    end
+
+    context "at the boundary: 1 and 64 printable ASCII characters" do
+      it "serializes both names" do
+        {"X", "X" * 64}.each do |field_name|
+          header_block(email_with(headers: {field_name => "a"}).to_mime).should contain("#{field_name}: a\r\n")
+        end
+      end
+    end
+
+    context "just past the boundary: missing or 65 characters" do
+      it "identifies the exact name" do
+        {"", "X" * 65}.each do |field_name|
+          error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::HeaderField.require_custom_header_name(field_name) }
+          error.message.should eq("Header name \"#{field_name}\" is not a valid header name")
+        end
+      end
+    end
+  end
+end
+
+describe Amber::Mailer::MimeBuilder do
+  describe ".build" do
+    it "writes one new Message-ID per serialization under RFC 5322 section 3.6.4" do
+      email = email_with
+      first = header_block(email.to_mime).split("\r\n").select(&.starts_with?("Message-ID: "))
+      second = header_block(email.to_mime).split("\r\n").select(&.starts_with?("Message-ID: "))
+      first.size.should eq(1)
+      second.size.should eq(1)
+      first.first.matches?(/\AMessage-ID: <[0-9a-f]{32}@example\.com>\z/).should be_true
+      first.should_not eq(second)
+    end
+
+    context "at the boundary: one caller-supplied Message-ID" do
+      it "keeps the original value regardless of field name case" do
+        mime = email_with(headers: {"message-id" => "<one@example.com>"}).to_mime
+        header_block(mime).should contain("message-id: <one@example.com>\r\n")
+        header_names(mime).select { |field| field.downcase == "message-id" }.size.should eq(1)
+      end
+    end
+
+    context "just past the boundary: a second Message-ID" do
+      it "refuses duplicate IDs" do
+        email = email_with(headers: {"Message-ID" => "<one@example.com>", "message-id" => "<two@example.com>"})
+        error = expect_raises(Amber::Mailer::InvalidEmailError) { email.to_mime }
+        error.message.should eq("An email can hold only one Message-ID")
+      end
+    end
+  end
+
+  describe ".check_headers" do
+    it "checks an email that needs an automatic Message-ID" do
+      Amber::Mailer::MimeBuilder.check_headers(email_with).should be_nil
+    end
+
+    context "at the boundary: one supplied ID" do
+      it "accepts a nonempty ID" do
+        Amber::Mailer::MimeBuilder.check_headers(email_with(headers: {"Message-ID" => "<one@example.com>"})).should be_nil
+      end
+    end
+
+    context "just past the boundary: an empty or blank ID" do
+      it "rejects blank content before delivery" do
+        {"", " "}.each do |message_id|
+          error = expect_raises(Amber::Mailer::InvalidEmailError) do
+            Amber::Mailer::MimeBuilder.check_headers(email_with(headers: {"Message-ID" => message_id}))
+          end
+          error.message.should eq("Message-ID must not be blank")
+        end
       end
     end
   end
