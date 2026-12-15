@@ -231,18 +231,15 @@ module Amber
         # `#write_within_declared_length` still close the connection after
         # it. A HEAD response, a 1xx, 204 or 304, and a body framed by a
         # transfer coding have no length to miss. A value that is not
-        # 1*DIGIT is left for `SlotResponse#write_headers` to refuse.
-        # collar: none, private, called only by #close before the headers commit; response_content_length_spec.cr drives 9, 10 and 11 buffered bytes of 10, 5 of 10, 0 of 10, a flushed head, HEAD and 304
+        # 1*DIGIT within `UInt64` raises `InvalidContentLength` here, as
+        # `SlotResponse#write_headers` would a moment later.
+        # collar: none, private, called only by #close before the headers commit; response_content_length_spec.cr drives 9, 10 and 11 buffered bytes of 10, 5 and 15 of 10, 0 of 10, a flushed head, HEAD, 304, chunked with a length, and "5x"
         private def announce_close_for_a_buffered_body_off_its_length : Nil
           owner = slot_response
           return if owner.headers_written? || owner.discards_its_body? || owner.commits_only_headers?
           # RFC 9112 §6.2: on HTTP/1.1 a transfer coding replaces the length.
           return if owner.version != "HTTP/1.0" && owner.headers.has_key?("Transfer-Encoding")
-          declared = begin
-            InvalidContentLength.declared_length(owner.headers)
-          rescue InvalidContentLength
-            nil
-          end
+          declared = InvalidContentLength.declared_length(owner.headers)
           owner.close_after_response if declared && declared != @out_count.to_u64
         end
 

@@ -722,6 +722,20 @@ require "log/spec"
           end
         end
 
+        context "at the boundary: a length the head does not send" do
+          it "keeps the connection and logs nothing for a chunked body that also set Content-Length: 10 and wrote 5 bytes" do
+            bytes, calls, list_of_entries = serve_and_log(slots: slots) do |context|
+              context.response.headers["Transfer-Encoding"] = "chunked"
+              context.response.content_length = 10_u8
+              context.response.print "01234"
+            end
+            list_of_entries.should be_empty
+            calls.should eq 2_u8
+            bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n" \
+                            "5\r\n01234\r\n0\r\n\r\n" + NEXT_RESPONSE
+          end
+        end
+
         context "just past the boundary: a fully buffered body one byte short or one byte long" do
           it "announces the close in the head and logs one error naming 1 missing byte for 9 of 10" do
             bytes, calls, list_of_entries = serve_and_log(slots: slots) do |context|
