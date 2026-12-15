@@ -17,6 +17,79 @@ describe Amber::Schema::COSE do
     Amber::Schema::CBOR.decode_object(IO::Memory.new(opened)).should eq(data)
   end
 
+  context "at the boundary: RFC 9053 section 4.3 key, nonce and ciphertext sizes" do
+    it "opens an empty message with a 32-byte key, 12-byte IV and 16-byte tag" do
+      local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "k")
+      local_provider.current_key.size.should eq(32)
+      message = Amber::Schema::COSE.seal0(Bytes.empty, local_provider)
+      message.nonce.to_slice.size.should eq(12)
+      message.ciphertext.size.should eq(16)
+      wire = message.to_bytes
+      wire.size.should eq(42)
+      message.encoded_size.should eq(wire.size)
+      Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), local_provider).should eq(Bytes.empty)
+    end
+
+    it "preserves the last stack-sized message across the first larger ciphertext" do
+      local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "k")
+      # A one-entry map with an empty key and a two-byte text length
+      # has five bytes of overhead. Exercise the stack path in decrypt_object.
+      first = {"" => JSON::Any.new("a" * 1019)}
+      second = {"" => JSON::Any.new("b" * 1020)}
+      prior = Amber::Schema::COSE.seal_object(first, local_provider)
+      prior.ciphertext.size.should eq(1040)
+      wire = prior.to_bytes
+      wire.size.should eq(1068)
+      opened = Amber::Schema::COSE.decrypt_object(IO::Memory.new(wire), local_provider)
+      opened.should eq(first)
+
+      larger = Amber::Schema::COSE.seal_object(second, local_provider)
+      larger.ciphertext.size.should eq(1041)
+      larger.encoded_size.should eq(1069)
+      Amber::Schema::COSE.decrypt_object(IO::Memory.new(larger.to_bytes), local_provider).should eq(second)
+      opened.should eq(first)
+      Amber::Schema::COSE.decrypt_object(IO::Memory.new(wire), local_provider).should eq(first)
+    end
+  end
+
+  context "just past the boundary: missing or off-size RFC 9053 section 4.3 inputs" do
+    it "rejects each illegal key size before replacing the active key" do
+      local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "k")
+      {0_u8, 31_u8, 33_u8}.each do |count|
+        error = expect_raises(ArgumentError) { Amber::Schema::COSE::KeyProvider.new(Bytes.new(count, 0_u8), "k") }
+        error.message.should eq("COSE key must be 32 bytes")
+        error = expect_raises(ArgumentError) { local_provider.add("k", Bytes.new(count, 0_u8)) }
+        error.message.should eq("COSE key must be 32 bytes")
+        local_provider.current_key.should eq(Bytes.new(32, 7_u8))
+      end
+    end
+
+    it "refuses a missing, 11-byte or 13-byte IV and a missing or 15-byte tag" do
+      local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "k")
+      message = Amber::Schema::COSE.seal0(Bytes.empty, local_provider)
+      wire = message.to_bytes
+      wire[12].should eq(0x4c_u8)
+      { {0_u8, 16_u8}, {11_u8, 16_u8}, {13_u8, 16_u8}, {12_u8, 0_u8}, {12_u8, 15_u8} }.each do |iv_size, tag_size|
+        # Keep the CBOR framing valid and change one field length at a time.
+        malformed = IO::Memory.new
+        malformed.write(wire[0, 12])
+        iv = Bytes.new(iv_size, 0_u8)
+        if iv_size == 12
+          wire[13, 12].copy_to(iv)
+        end
+        Amber::Schema::CBOR.write_bytes(malformed, iv)
+        Amber::Schema::CBOR.write_bytes(malformed, message.ciphertext[0, tag_size])
+        error = expect_raises(Amber::Schema::COSE::Error) do
+          Amber::Schema::COSE.decrypt0(IO::Memory.new(malformed.to_slice), local_provider)
+        end
+        error.message.should eq("Encrypted request authentication failed")
+        error.http_status.should eq(400)
+        error.code.should eq("invalid_cose")
+      end
+      Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), local_provider).should eq(Bytes.empty)
+    end
+  end
+
   it "uses a fresh nonce for every message" do
     plaintext = Amber::Schema::CBOR.encode(data)
     Amber::Schema::COSE.encrypt0(plaintext, provider).should_not eq(
