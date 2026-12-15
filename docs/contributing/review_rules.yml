@@ -1345,7 +1345,7 @@ rules:
       the raw value, or a limit is checked before trimming and the value used after,
       the same request gets two answers. That gap is where routing, framing and
       access checks disagree.
-    source: "docs/contributing/defect-patterns.md#normalize-once-before-decisions; docs/decisions/0015-normalize-field-values-before-evaluation.md; RFC 9110 section 5.5 (field values exclude leading and trailing whitespace); amber #1904, #1883, #1897, #1899"
+    source: "docs/contributing/defect-patterns.md#normalize-once-before-decisions; docs/decisions/0039-normalize-field-values-before-evaluation.md; RFC 9110 section 5.5 (field values exclude leading and trailing whitespace); amber #1904, #1883, #1897, #1899"
     exceptions:
       - "A reader that needs the raw bytes (a signature check), with a comment naming why."
     examples:

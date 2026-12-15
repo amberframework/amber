@@ -213,7 +213,7 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 **Why:** RFC 9110 section 5.5 says field values exclude leading and trailing whitespace. A limit checked before trimming, or a trim kept in a local copy, gives one request two answers.
 
 **Seen in:**
-- #1904: field whitespace was normalized after `Content-Length` was evaluated ([`src/amber/server/request_loop.cr:81`](https://github.com/amberframework/amber/blob/c94363707dd5591c2b2d5e3feabee6952daa2d90/src/amber/server/request_loop.cr#L81); decision `0015-normalize-field-values-before-evaluation.md`).
+- #1904: field whitespace was normalized after `Content-Length` was evaluated ([`src/amber/server/request_loop.cr:81`](https://github.com/amberframework/amber/blob/c94363707dd5591c2b2d5e3feabee6952daa2d90/src/amber/server/request_loop.cr#L81); decision `0039-normalize-field-values-before-evaluation.md`).
 - #1883: Host validation dropped padding only in its local copy ([`src/amber/router/constraints/host.cr:12-15`](https://github.com/amberframework/amber/blob/1a986d26e6d3e71a391e5f383623234605f1e720/src/amber/router/constraints/host.cr#L12-L15)).
 
 **How to check:** a spec sends the padded or encoded form and asserts the same result from every reader (router, constraints, guards).
