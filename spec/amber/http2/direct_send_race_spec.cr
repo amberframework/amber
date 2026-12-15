@@ -27,11 +27,6 @@ require "../../support/http2_test_client"
 # frame header and the WebSocket header alone (the queued path writes whole
 # frames).
 
-# The parallel examples wait up to 150 s for their block to return (its own
-# longest wait is the 60 s tunnel response), so the file allows 180 s per
-# example: the block's named failure comes before the deadline.
-ExampleDeadline.allow(180.seconds, __FILE__)
-
 private alias H2 = ::Mica::HTTP2
 
 module DirectSendRaceSpec

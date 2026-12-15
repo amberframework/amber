@@ -116,10 +116,10 @@ describe ExampleDeadline do
   end
 
   describe ".limit_from" do
-    it "reads a whole number of seconds, and gives 90 s when the setting is not set" do
+    it "reads a whole number of seconds, and gives 300 s when the setting is not set" do
       ExampleDeadline.limit_from("120").should eq 120.seconds
       ExampleDeadline.limit_from(nil).should eq ExampleDeadline::DEFAULT_LIMIT
-      ExampleDeadline::DEFAULT_LIMIT.should eq 90.seconds
+      ExampleDeadline::DEFAULT_LIMIT.should eq 300.seconds
     end
 
     context "at the boundary: 1 s and UInt32::MAX seconds" do

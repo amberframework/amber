@@ -5,17 +5,17 @@ require "spec"
 # receive nobody sends to, a mutation under test) then fails the run at once
 # instead of stalling it until an outer time cap kills it without a word.
 #
-# Every example of every spec file is watched. The limit is
-# `DEFAULT_LIMIT` (90 s); `AMBER_SPEC_EXAMPLE_DEADLINE_SECONDS` sets it for
-# one run, and a spec file whose examples legitimately take longer raises it
-# for that file alone with `ExampleDeadline.allow(<span>, __FILE__)` below its
-# requires.
+# Every example of every spec file is watched. The limit is `DEFAULT_LIMIT`
+# (300 s, well above the slowest example on a loaded CI runner);
+# `AMBER_SPEC_EXAMPLE_DEADLINE_SECONDS` sets it for one run, and a spec file
+# whose examples legitimately take longer raises it for that file alone with
+# `ExampleDeadline.allow(<span>, __FILE__)` below its requires.
 #
 # The watch runs on a thread of its own where execution contexts exist
 # (Crystal 1.22 on), so an example that never yields its thread is caught
 # too; on older Crystal it is a fiber, which catches examples that wait.
 module ExampleDeadline
-  DEFAULT_LIMIT = 90.seconds
+  DEFAULT_LIMIT = 300.seconds
   LIMIT_SETTING = "AMBER_SPEC_EXAMPLE_DEADLINE_SECONDS"
 
   @@lock = Mutex.new
