@@ -170,7 +170,8 @@ jobs:
             fi
           }
           run_control original
-          run_control resume-after-eof 'beside_tunnel_eventually(beside_tunnel_time_left(deadline)) { reader_fiber.dead? && socket.closed? }.should be_true'
+          run_control resume-after-eof 'fail "timed out waiting for #{what}"'
+          grep -F "timed out waiting for the socket to close" "$work/resume-after-eof"
           run_control no-resume 'connection.@lock.synchronize { connection.@reader_generation.to_u32 }.should eq orphan_generation + 1_u32' 'fail "the GET after orphaned DATA timed out"'
           run_control restored
 

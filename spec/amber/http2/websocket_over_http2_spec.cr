@@ -709,6 +709,12 @@ private def next_flood_start : Time::Instant
   end
 end
 
+# The write timeout the tunnel flow control examples set
+# (`HTTP2Config#ping_timeout`). Credit comes at most halfway through it, so
+# the bound on when the credit was sent has the wait itself to spare on a
+# loaded runner.
+private H2WS_FLOW_CONTROL_WRITE_TIMEOUT = 1.second
+
 # Drops flood events an earlier spec left behind.
 private def forget_flood_events : Nil
   loop do
@@ -1043,11 +1049,11 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
   end
 
   describe "tunnel flow control (RFC 8441 section 5)" do
-    context "at the boundary: credit arrives before the 500 ms write timeout" do
-      {300_u16, 450_u16}.each do |delay|
+    context "at the boundary: credit arrives before the 1 s write timeout" do
+      {250_u16, 500_u16}.each do |delay|
         it "resumes a blocked send after #{delay} ms" do
           config = Amber::Configuration::HTTP2Config.new
-          config.ping_timeout_seconds = 0.5
+          config.ping_timeout_seconds = H2WS_FLOW_CONTROL_WRITE_TIMEOUT.total_seconds
           serving_h2ws(config) do |_server, port|
             forget_flood_events
             client = stalled_h2c_client(port)
@@ -1055,7 +1061,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
               stream_id = client.send_request("CONNECT", "/h2ws/flood", websocket_connect_fields, sends_body_later: true)
               started_at = next_flood_start
               eventually { client.received_data_bytesize.get == 65_535 }.should be_true
-              # A single long sleep can wake alongside the 500 ms deadline
+              # A single long sleep can wake alongside the 1 s deadline
               # on macOS. Poll the sender clock in the same 5 ms increments
               # used for the first window, then check when credit was flushed.
               eventually { Time.instant - started_at >= delay.milliseconds }.should be_true
@@ -1064,7 +1070,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
               client.send_window_update(stream_id, 200_000)
               elapsed = Time.instant - started_at
               elapsed.should be >= delay.milliseconds
-              elapsed.should be < 500.milliseconds
+              elapsed.should be < H2WS_FLOW_CONTROL_WRITE_TIMEOUT # the write timeout setting, twice the longest delay
               next_flood_event.should eq "sent"
               # One unmasked binary frame has a 10-byte header at this size.
               eventually { client.received_data_bytesize.get == 200_010 }.should be_true
@@ -1077,17 +1083,17 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
 
-    context "just past the boundary: the full 500 ms elapses without credit" do
+    context "just past the boundary: the full 1 s elapses without credit" do
       it "ends the writer with StreamClosedError and resets only its stream" do
         config = Amber::Configuration::HTTP2Config.new
-        config.ping_timeout_seconds = 0.5
+        config.ping_timeout_seconds = H2WS_FLOW_CONTROL_WRITE_TIMEOUT.total_seconds
         serving_h2ws(config) do |_server, port|
           forget_flood_events
           client = stalled_h2c_client(port)
           begin
             stream_id = client.send_request("CONNECT", "/h2ws/flood", websocket_connect_fields, sends_body_later: true)
             eventually { client.received_data_bytesize.get == 65_535 }.should be_true
-            next_flood_event.should eq "raised Amber::HTTP2::StreamClosedError: HTTP/2 stream #{stream_id} took no bytes for #{500_u16.milliseconds}"
+            next_flood_event.should eq "raised Amber::HTTP2::StreamClosedError: HTTP/2 stream #{stream_id} took no bytes for #{H2WS_FLOW_CONTROL_WRITE_TIMEOUT}"
             eventually { client.stream(stream_id).reset_code == H2::ErrorCode::Cancel.value }.should be_true
           ensure
             client.close

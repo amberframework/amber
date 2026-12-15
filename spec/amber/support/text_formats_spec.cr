@@ -185,11 +185,11 @@ describe Amber::Support::TextFormats do
     end
 
     context "just past the boundary: one step past each RFC 3339 clock and offset field, or missing text" do
-      it "refuses minute or second 60, offset hour 24 or offset minute 60, and empty or truncated text" do
+      it "refuses hour 24, minute or second 60, offset hour 24 or offset minute 60, and empty or truncated text" do
         {
           "", "2026-01-15T", "2026-01-15T23:59:Z", "2026-01-15T23:59:59+", "2026-01-15T23:59:59+23:5",
-          "2026-01-15T23:60:00Z", "2026-01-15T23:59:60Z",
-          "2026-01-15T23:59:59-24:00", "2026-01-15T23:59:59+23:60", "2026-01-15T23:59:59-23:60",
+          "2026-01-15T24:00:00Z", "2026-01-15T23:60:00Z", "2026-01-15T23:59:60Z",
+          "2026-01-15T23:59:59+24:00", "2026-01-15T23:59:59-24:00", "2026-01-15T23:59:59+23:60", "2026-01-15T23:59:59-23:60",
           "2026-01-15T23:59:59+2400", "2026-01-15T23:59:59-2400",
           "2026-01-15T23:59:59+2360", "2026-01-15T23:59:59-2360",
         }.each do |text|

@@ -55,6 +55,8 @@ private class BesideTunnelWatchedSocket < IO
   end
 
   getter close_write_started = Channel(Nil).new(1)
+  # Signals once the socket closed.
+  getter close_finished = Channel(Nil).new(1)
   getter fail_receive = Atomic(Bool).new(false)
 
   # The connection writer only waits for reader_stopped after a half-close.
@@ -65,6 +67,10 @@ private class BesideTunnelWatchedSocket < IO
 
   def close : Nil
     @socket.close
+    select
+    when @close_finished.send(nil)
+    else
+    end
   end
 
   def closed? : Bool
@@ -296,6 +302,12 @@ private def beside_tunnel_eventually(timeout : Time::Span = 5.seconds, &) : Bool
   true
 end
 
+# The longest the teardown after the peer's FIN or a failing read may take:
+# half the linger bound of a close in good order (`HTTP2Config#ping_timeout`,
+# the policy's write timeout), so a teardown that waits that bound out fails,
+# while a loaded runner has seconds to spare.
+private BESIDE_TUNNEL_TEARDOWN_LIMIT = Amber::Configuration::HTTP2Config.new.ping_timeout / 2
+
 # What remains of a shared deadline, never negative, so several waits
 # together stay within one budget.
 private def beside_tunnel_time_left(deadline : Time::Instant) : Time::Span
@@ -453,7 +465,9 @@ end
 # `ServeConnection` on the selected scheduler, reading through
 # `BesideTunnelWatchedSocket`; yields the raw client, the connection, the
 # socket and the fiber that runs `#perform` (its first reader).
-private def serving_beside_tunnel(handler : HTTP::Handler, inline_serve_limit : Time::Span = 30.seconds, *, parallel : Bool = true, &)
+# *performed*, when given, gets a signal once `#perform` returned.
+private def serving_beside_tunnel(handler : HTTP::Handler, inline_serve_limit : Time::Span = 30.seconds, *, parallel : Bool = true,
+                                  performed : Channel(Nil)? = nil, &)
   listener = TCPServer.new("127.0.0.1", 0)
   policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
   accepted = Channel({Amber::HTTP2::ServeConnection, BesideTunnelWatchedSocket, Fiber}).new(1)
@@ -463,6 +477,7 @@ private def serving_beside_tunnel(handler : HTTP::Handler, inline_serve_limit : 
       connection = Amber::HTTP2::ServeConnection.new(socket, handler, policy, inline_serve_limit: inline_serve_limit)
       accepted.send({connection, socket, Fiber.current})
       connection.perform
+      performed.try &.send(nil)
     end
   end
   {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
@@ -490,12 +505,13 @@ end
 describe Amber::HTTP2::ServeConnection do
   describe "#perform" do
     it "finishes a regular tunnel read on its original reader at EOF" do
-      serving_beside_tunnel(BesideTunnelHandler.new, parallel: false) do |client, connection, socket, reader|
+      performed = Channel(Nil).new(1)
+      serving_beside_tunnel(BesideTunnelHandler.new, parallel: false, performed: performed) do |client, connection, socket, _reader|
         open_beside_tunnel(client, "/drain")
         beside_tunnel_eventually { tunnel_handler_reads_socket?(connection) }.should be_true
         generation = connection.@lock.synchronize { connection.@reader_generation.to_u32 }
         client.close
-        beside_tunnel_eventually(1.second) { reader.dead? }.should be_true
+        receive_beside_tunnel_signal(performed, "#perform to return on its original reader", BESIDE_TUNNEL_TEARDOWN_LIMIT)
         connection.@lock.synchronize { connection.@reader_generation.to_u32 }.should eq generation
         socket.most_reads_under_way.should eq 1
       end
@@ -505,7 +521,8 @@ describe Amber::HTTP2::ServeConnection do
       {false, true}.each do |parallel|
         it "finishes perform without a replacement reader (parallel requested #{parallel})" do
           handler = BesideTunnelHandler.new
-          serving_beside_tunnel(handler, parallel: parallel) do |client, connection, socket, reader_fiber|
+          performed = Channel(Nil).new(1)
+          serving_beside_tunnel(handler, parallel: parallel, performed: performed) do |client, connection, socket, reader_fiber|
             open_beside_tunnel(client, "/spawned")
             beside_tunnel_eventually { tunnel_handler_reads_socket?(connection) }.should be_true
             generation = connection.@lock.synchronize { connection.@reader_generation.to_u32 }
@@ -524,12 +541,12 @@ describe Amber::HTTP2::ServeConnection do
             peer = client.@io.as?(TCPSocket) || fail "expected an h2c TCP peer"
             client.closes_when_server_closes = false
             # One budget from FIN to the end of #perform, shared by every wait.
-            deadline = Time.instant + 1.second
+            deadline = Time.instant + BESIDE_TUNNEL_TEARDOWN_LIMIT
             peer.close_write
             receive_beside_tunnel_signal(socket.close_write_started, "the writer to half-close", beside_tunnel_time_left(deadline))
             client.wait_until_closed(beside_tunnel_time_left(deadline)).should be_true
-            beside_tunnel_eventually(beside_tunnel_time_left(deadline)) { reader_fiber.dead? && socket.closed? }.should be_true
-            (Time.instant <= deadline).should be_true
+            receive_beside_tunnel_signal(socket.close_finished, "the socket to close", beside_tunnel_time_left(deadline))
+            receive_beside_tunnel_signal(performed, "#perform to return", beside_tunnel_time_left(deadline))
             connection.@lock.synchronize { connection.@has_read_to_end }.should be_true
             connection.@lock.synchronize { connection.@stream_served_inline }.should be_nil
             connection.@lock.synchronize { connection.@reader_generation.to_u32 }.should eq generation + 1_u32
@@ -549,7 +566,8 @@ describe Amber::HTTP2::ServeConnection do
     context "just past the boundary: the core raises after the handler returns" do
       it "ends both waiters while the peer is still connected" do
         handler = BesideTunnelHandler.new
-        serving_beside_tunnel(handler) do |client, connection, socket, reader|
+        performed = Channel(Nil).new(1)
+        serving_beside_tunnel(handler, performed: performed) do |client, connection, socket, _reader|
           tunnel_id = open_beside_tunnel(client, "/spawned")
           beside_tunnel_eventually { tunnel_handler_reads_socket?(connection) }.should be_true
           before = connection.@lock.synchronize { connection.@reader_generation.to_u32 }
@@ -562,13 +580,13 @@ describe Amber::HTTP2::ServeConnection do
           reads_before = socket.list_of_reads.size.to_u32
           socket.fail_receive.set(true)
           # One budget from the failing read to the end of #perform.
-          deadline = Time.instant + 1.second
+          deadline = Time.instant + BESIDE_TUNNEL_TEARDOWN_LIMIT
           client.write_bytes(beside_tunnel_data_frame(tunnel_id, 1))
           error = receive_beside_tunnel_signal(handler.receive_failure, "the core exception", beside_tunnel_time_left(deadline))
           error.message.should eq "orphaned tunnel frame refused by the core"
           receive_beside_tunnel_signal(socket.close_write_started, "the writer to half-close", beside_tunnel_time_left(deadline))
-          beside_tunnel_eventually(beside_tunnel_time_left(deadline)) { reader.dead? && socket.closed? }.should be_true
-          (Time.instant <= deadline).should be_true
+          receive_beside_tunnel_signal(socket.close_finished, "the socket to close", beside_tunnel_time_left(deadline))
+          receive_beside_tunnel_signal(performed, "#perform to return", beside_tunnel_time_left(deadline))
           connection.@lock.synchronize { connection.@reader_generation.to_u32 }.should eq orphan
           connection.@has_read_to_end.should be_true
           connection.@stream_served_inline.should be_nil
