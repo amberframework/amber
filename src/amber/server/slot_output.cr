@@ -3,6 +3,7 @@ require "./http1_shutdown"
 require "./request_slot_pool"
 require "./request_slot_counted_output"
 require "./output_call_lock"
+require "./response_length_exceeded"
 
 module Amber
   class Server
@@ -83,6 +84,13 @@ module Amber
       class SlotOutput < HTTP::Server::Response::Output
         include RequestSlotCountedOutput
 
+        # The body bytes the committed `Content-Length` still allows on the
+        # wire (RFC 9112 §6.3 item 6), set when the headers commit.
+        # `UInt64::MAX` means no declared length limits the body (chunked,
+        # close-delimited, bodyless or HEAD); a nilable field would take the
+        # output past ten granules.
+        @body_bytes_left : UInt64 = UInt64::MAX
+
         # The output takes its leases from its `SlotResponse`'s source; it
         # keeps no reference of its own, so it stays within ten 16-byte
         # granules of the collector's heap.
@@ -121,18 +129,48 @@ module Amber
             ensure_headers_written
             return
           end
+          # Crystal would select no chunking for a declared length, so commit
+          # here and let that length bound this first write too.
+          if !response.headers_written? && response.headers.has_key?("Content-Length") &&
+             !response.headers.has_key?("Transfer-Encoding")
+            ensure_headers_written
+            return if response.commits_only_headers?
+          end
           # Crystal checks the current header collection on every write.
           # A late field cannot change a length already sent on the wire.
           if response.headers_written? && !@chunked
-            @io.write(slice)
+            write_within_declared_length(slice)
             return
           end
           super
+        rescue error : ResponseLengthExceeded
+          raise error
         rescue error : IO::Error
           fail_header_write(error)
         rescue error : HTTP::Server::ClientError
           retire_failed_output
           raise error
+        end
+
+        # RFC 9112 §§6.3 and 9.3. Bytes past the committed length would be
+        # read as the next response, so only the bytes up to it are sent and
+        # flushed; the excess is dropped (buffered bytes included, so a
+        # later close does not offer it again), the connection is marked to
+        # close after this response, and the call raises.
+        private def write_within_declared_length(slice : Bytes) : Nil
+          left = @body_bytes_left
+          size = slice.size.to_u64
+          if size <= left
+            @io.write(slice)
+            @body_bytes_left = left - size unless left == UInt64::MAX
+            return
+          end
+          @io.write(slice[0, left.to_i32]) unless left == 0_u64
+          @body_bytes_left = 0_u64
+          @out_count = 0
+          slot_response.close_after_response
+          @io.flush
+          raise ResponseLengthExceeded.new((size - left).to_u32)
         end
 
         private def unbuffered_flush : Nil
@@ -157,6 +195,8 @@ module Amber
           else
             super
           end
+        rescue error : ResponseLengthExceeded
+          raise error
         rescue error : IO::Error
           fail_header_write(error)
         end
@@ -173,8 +213,18 @@ module Amber
             @chunked = true if owner.chunks_its_body?
           end
           super
+          @body_bytes_left = declared_body_length(owner)
         rescue error : IO::Error
           fail_header_write(error)
+        end
+
+        # The committed `Content-Length` when it frames the body on the wire,
+        # else `UInt64::MAX` (no limit).
+        private def declared_body_length(owner : SlotResponse) : UInt64
+          return UInt64::MAX if @chunked || owner.discards_its_body? || owner.commits_only_headers?
+          value = owner.headers["Content-Length"]?
+          return UInt64::MAX unless value
+          value.to_u64?(whitespace: false, underscore: false, prefix: false) || UInt64::MAX
         end
 
         # Ends both ordinary and upgrade writes at the last accepted byte.
