@@ -114,6 +114,36 @@ module Amber
         end
       end
 
+      # RFC 9110 sections 5.6.1, 12.4.2 and 12.5.1: the error page's media
+      # type follows the Accept weights, not the first range.
+      context "at the boundary: the error page's media type from Accept weights" do
+        {
+          {"application/json;q=0, text/html", "text/html"},
+          {"text/html;q=0.5, application/json", "application/json"},
+          {", application/json", "application/json"},
+          {"application/json, text/html", "application/json"},
+          {"text/html, application/json", "text/html"},
+          {"Text/HTML;q=0.001", "text/html"},
+        }.each do |accept, content_type|
+          it "answers #{content_type} for #{accept.inspect}" do
+            response = validate_code("?code=AB", accept)
+            response.status_code.should eq 400
+            response.headers["Content-Type"].should eq content_type
+          end
+        end
+      end
+
+      context "just past the boundary: Accept weights JSON and HTML at 0 or names neither" do
+        {"application/json;q=0", "application/json;q=0, text/html;q=0", ",", "*/*", "text/csv"}.each do |accept|
+          it "answers text/plain for #{accept.inspect}" do
+            response = validate_code("?code=AB", accept)
+            response.status_code.should eq 400
+            response.headers["Content-Type"].should eq "text/plain"
+            response.body.should eq "Validation failed. code: Invalid code"
+          end
+        end
+      end
+
       it "returns status code 404 when route not found" do
         router = Error.new
         request = HTTP::Request.new("GET", "/")
