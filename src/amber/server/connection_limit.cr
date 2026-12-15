@@ -46,17 +46,22 @@ module Amber
       # Returns `false`, without a slot, once `stop` has been called: at once
       # when `stop` came first, even with a slot free, and as soon as `stop`
       # is called for a call already waiting.
+      #
+      # The `select` alone decides between `stop` and a free slot: it locks
+      # both channels, then tries its branches in written order, so a `stop`
+      # that returned before the call reached the `select` (from any thread)
+      # wins over a free slot. A separate `closed?` check ahead of it would
+      # leave a window in which another thread's `stop` lands unseen.
       # collar: none, called by each ListenerWithConnectionLimit before it accepts; connection_limit_spec.cr "#take_slot" contexts drive it on both sides of stop, with a slot free and with every slot taken
       def take_slot : Bool
-        return false if @stopped.closed?
         @waiting_take_slot_count.add(1_u32)
         begin
           select
+          when @stopped.receive?
+            false
           when @list_of_slots.send(nil)
             @taken_slot_count.add(1)
             true
-          when @stopped.receive?
-            false
           end
         ensure
           @waiting_take_slot_count.sub(1_u32)
