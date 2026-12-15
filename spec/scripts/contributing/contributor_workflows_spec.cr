@@ -3,7 +3,8 @@ require "../../../scripts/contributing/check_recorded_results_belong_to_run"
 
 # Holds the workflows to the safety rules the contributor process states:
 # actions pinned to a full commit SHA, no `${{ }}` expression inside a
-# `run:` script, and v2-dev as the only code a privileged job checks out.
+# `run:` script, and trusted code from Amber's v2-dev branch for native
+# events or the caller's pinned Amber revision for reusable workflows.
 module ContributorWorkflowsSpec
   REPOSITORY_PATH = File.expand_path("../../..", __DIR__)
 
@@ -67,12 +68,18 @@ describe "contributor-process workflows" do
     end
   end
 
-  it "checks out v2-dev in every privileged job and in step one, never a pull request's code" do
+  it "checks out trusted Amber code at v2-dev or the reusable workflow revision for every job" do
     {".github/workflows/contributor-process.yml", ".github/workflows/contributor-process-pull-request.yml"}.each do |path|
       text = ContributorWorkflowsSpec.read(path)
       checkouts = text.lines.count(&.includes?("uses: actions/checkout@"))
       checkouts.should be > 0
-      text.lines.count { |line| line.strip == "ref: v2-dev" }.should eq checkouts
+      text.lines.count { |line| line.strip == "repository: amberframework/amber" }.should eq checkouts
+      revision = "ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}"
+      text.lines.count { |line| line.strip == revision }.should eq checkouts
+      text.should contain "  workflow_call:\n    inputs:"
+      text.should contain "      default_branch:"
+      text.should contain "      review_gates:"
+      text.should contain "      claim_label:"
       text.should_not contain "github.event.pull_request.head"
     end
   end
@@ -131,17 +138,46 @@ describe "contributor-process workflows" do
 
   it "runs the gates for a comment only from the author, a member or a collaborator" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
+    text.should contain "types: [created, edited]"
     text.should contain %(contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
   end
 
-  it "skips an edit of the title alone, and runs for an edit of the description or the target branch" do
+  it "records pushes and body or base edits while leaving close and draft conversion to project sync" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process-pull-request.yml")
-    condition = text.partition("  record-gates:\n")[2].partition("    runs-on:")[0]
-    condition.should contain "    if: github.event.action != 'edited' || github.event.changes.body || github.event.changes.base\n"
+    job = text.partition("  record-gates:\n")[2].partition("    runs-on:")[0]
+    condition = job.partition("    if: >-\n")[2].strip
+    condition.should eq "github.event_name == 'pull_request' && github.event.action != 'closed' &&\n" \
+                        "      github.event.action != 'converted_to_draft' &&\n" \
+                        "      (github.event.action != 'edited' || github.event.changes.body || github.event.changes.base)"
   end
 
   it "lets a running job finish, so later events cannot keep canceling the gates" do
     ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").should_not contain "cancel-in-progress: true"
-    ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").scan("cancel-in-progress: false").size.should eq 4
+    ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").scan("cancel-in-progress: false").size.should eq 5
+  end
+
+  it "queues consecutive claims and serializes both status writers together" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
+    ["claim-or-release", "sweep-claims"].each do |writer|
+      section = text.split("\n  #{writer}:\n", 2).last.split(/\n  [a-z-]+:\n/, 2).first
+      section.should contain "group: contributor-process-claims\n      queue: max\n      cancel-in-progress: false"
+    end
+    {"check-gates", "set-statuses-from-pull-request-run"}.each do |job|
+      section = text.partition("  #{job}:\n")[2].partition("    steps:")[0]
+      section.should contain "group: contributor-process-statuses\n      queue: max\n      cancel-in-progress: false"
+      section.should contain "statuses: write"
+    end
+  end
+
+  it "updates the project after claim changes and status checks" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
+    text.should contain "claim_changed: ${{ steps.respond.outputs.claim_changed }}"
+    text.should contain "id: respond"
+    text.should_not contain "needs.claim-or-release.result"
+    project = text.partition("  sync-project:\n")[2]
+    text.should contain "statuses_checked: ${{ steps.judge.outputs.statuses_checked }}"
+    project.should contain "needs.check-gates.outputs.statuses_checked == 'true'"
+    project.should_not contain "needs.check-gates.result"
+    project.should contain "needs.claim-or-release.outputs.claim_changed == 'true'"
   end
 end
