@@ -164,6 +164,46 @@ end
   STDOUT.puts "#{label}_body=#{response.body}"
 end
 
+# RFC 7301 §3.2. Exercise each HTTP/1.1-only listener after a rejected
+# handshake, first without ALPN and then with a mixed offer.
+disabled_config = Amber::Configuration::HTTP2Config.new
+disabled_config.enabled = false
+plain_server = HTTP::Server.new(TLSSpecHandler.new)
+disabled_server = Amber::HTTP2::DualProtocolServer.new(TLSSpecHandler.new, disabled_config)
+restricted_server = Amber::HTTP2::DualProtocolServer.new(TLSSpecHandler.new, Amber::Configuration::HTTP2Config.new)
+
+{"plain" => plain_server, "disabled" => disabled_server, "restricted" => restricted_server}.each do |label, listener|
+  before_binding = GC.stats.total_bytes
+  endpoint = if listener.same?(restricted_server)
+               Amber::TLS::Backend.bind_listener(listener, "127.0.0.1", 0, key_file, chain_file, false,
+                 list_of_alpn_protocols: ["http/1.1"])
+             else
+               Amber::TLS::Backend.bind_listener(listener, "127.0.0.1", 0, key_file, chain_file, false)
+             end
+  binding_bytes = GC.stats.total_bytes - before_binding
+  STDOUT.puts "#{label}_binding_bytes=#{binding_bytes}"
+  spawn(name: "tls #{label} server") { listener.listen }
+  begin
+    h2_only = tls_client(endpoint.port, ca_file, ["h2"])
+    STDOUT.puts "#{label}_unexpected_alpn=#{h2_only.alpn_protocol}"
+    h2_only.close
+  rescue error : BerylTLS::PeerAlert
+    STDOUT.puts "#{label}_alert=#{error.alert_description.value}"
+    STDOUT.puts "#{label}_message=#{error.message}"
+  end
+
+  {"omitted" => [] of String, "listener" => ["h2", "http/1.1"]}.each do |offer, protocols|
+    socket = tls_client(endpoint.port, ca_file, protocols)
+    STDOUT.puts "#{label}_#{offer}_alpn=#{socket.alpn_protocol || "none"}"
+    socket << "GET /listener HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    socket.flush
+    response = HTTP::Client::Response.from_io(socket)
+    STDOUT.puts "#{label}_#{offer}_response=#{response.version} #{response.status_code} #{response.body}"
+    socket.close
+  end
+  listener.close
+end
+
 # A client that picks h2, opens its windows to the maximum, asks for 64 MiB
 # and then never reads again: the server must close it within the PING
 # timeout plus the close grace period.
