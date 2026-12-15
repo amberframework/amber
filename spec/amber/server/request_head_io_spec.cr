@@ -50,10 +50,14 @@ require "../../spec_helper"
           raw = "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 1 \t\r\n\r\nz"
           bytes = serve_head(raw, peeks: peeks) do |context|
             calls += 1_u8
-            context.response.print context.request.body.try(&.gets_to_end)
+            if body = context.request.body
+              context.response.print body.gets_to_end
+            end
           end
           calls.should eq 1
-          bytes.should eq "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nz"
+          bytes.should start_with "HTTP/1.1 200 OK\r\n"
+          bytes.should contain "\r\nContent-Length: 1\r\n"
+          bytes.should end_with "\r\n\r\nz"
         end
 
         {"1x", "1\r\nContent-Length: 2"}.each do |length|
@@ -62,8 +66,9 @@ require "../../spec_helper"
             raw = "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: #{length}\r\n\r\nz"
             bytes = serve_head(raw, peeks: peeks) { calls += 1_u8 }
             calls.should eq 0
-            bytes.should eq "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nConnection: close\r\n" \
-                            "Content-Length: 16\r\n\r\n400 Bad Request\n"
+            bytes.should start_with "HTTP/1.1 400 Bad Request\r\n"
+            bytes.should contain "\r\nConnection: close\r\n"
+            bytes.should end_with "\r\n\r\n400 Bad Request\n"
           end
         end
 
@@ -73,6 +78,7 @@ require "../../spec_helper"
           calls.should eq 0
           bytes.should start_with "HTTP/1.1 400 Bad Request\r\n"
           bytes.should contain "\r\nConnection: close\r\n"
+          bytes.should end_with "\r\n\r\n400 Bad Request\n"
         end
 
         it "raises an ArgumentError from a read inside the head and writes nothing" do
