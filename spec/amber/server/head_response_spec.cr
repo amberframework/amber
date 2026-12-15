@@ -60,6 +60,15 @@ require "../../spec_helper"
     end
   end
 
+  # Answers with the routed path and the trimmed X-Value field.
+  private class EchoPathAndValue
+    include HTTP::Handler
+
+    def call(context : HTTP::Server::Context) : Nil
+      context.response.print("#{context.request.path} #{context.request.headers["X-Value"]?}")
+    end
+  end
+
   # Exercises the line reader used when the transport cannot offer a complete line.
   private class UnbufferedFieldInput < IO::Stapled
     def peek : Bytes?
@@ -67,10 +76,11 @@ require "../../spec_helper"
     end
   end
 
-  private def read_field_request(raw : String, *, buffered : Bool, limit : UInt32 = 1024_u32) : String
+  private def read_field_request(raw : String, *, buffered : Bool, limit : UInt32 = 1024_u32,
+                                 handler : HTTP::Handler = EchoRequestFields.new) : String
     input = IO::Memory.new(raw.gsub("\n", "\r\n"))
     output = IO::Memory.new
-    processor = Amber::Server::RequestLoop.new(EchoRequestFields.new)
+    processor = Amber::Server::RequestLoop.new(handler)
     processor.max_headers_size = limit.to_i
     processor.process(buffered ? input : UnbufferedFieldInput.new(input, output), output)
     output.to_s
@@ -121,6 +131,35 @@ require "../../spec_helper"
       end
     end
 
+    # Without a peek buffer the request line is read byte by byte and
+    # replayed through RequestLineReplay, so both readers are covered.
+    context "at the boundary: a request line that ends in SP" do
+      it "keeps the request line's bytes, including a colon in the target, and trims the fields" do
+        {true, false}.each do |buffered|
+          {"http://x/" => "/", "/a:b" => "/a:b"}.each do |target, path|
+            raw = "GET #{target} HTTP/1.1 \nHost: x\nX-Value: \t a \t\nConnection: close\n\n"
+            head, body = split_after_head(read_field_request(raw, buffered: buffered, handler: EchoPathAndValue.new))
+            head.should start_with("HTTP/1.1 200 OK\r\n")
+            body.should eq "#{path} a"
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: a request line that ends in HTAB" do
+      it "refuses the line with 400 instead of trimming it like a field" do
+        {true, false}.each do |buffered|
+          {"http://x/", "/a:b"}.each do |target|
+            raw = "GET #{target} HTTP/1.1\t\nHost: x\nX-Value: \t a \t\nConnection: close\n\n"
+            head, body = split_after_head(read_field_request(raw, buffered: buffered, handler: EchoPathAndValue.new))
+            head.should start_with("HTTP/1.1 400 Bad Request\r\n")
+            head.should contain("\r\nConnection: close\r\n")
+            body.should eq "400 Bad Request\n"
+          end
+        end
+      end
+    end
+
     it "keeps field-like body bytes intact and trims the next request on the same connection" do
       payload = "X: a \t\r\n"
       first = "POST / HTTP/1.1\nHost: x\nContent-Length: 8 \t\n\nX: a \t\n"
@@ -166,11 +205,17 @@ require "../../spec_helper"
         end
       end
 
-      it "returns 417 without dispatching mixed expectations" do
-        raw = "POST / HTTP/1.1\nHost: x\nContent-Length: 1\nExpect: 100-continue, foo\n\nx"
-        answer = exchange(raw, EchoRequestFields.new)
+      it "returns 417 with Connection: close without dispatching mixed expectations or a pipelined request" do
+        calls = 0_u8
+        raw = "POST / HTTP/1.1\nHost: x\nContent-Length: 1\nExpect: 100-continue, foo\n\nxGET / HTTP/1.1\nHost: x\n\n"
+        answer = exchange(raw, HTTP::Handler::HandlerProc.new { calls += 1_u8 })
         answer.should start_with("HTTP/1.1 417 Expectation Failed\r\n")
         answer.includes?("100 Continue").should be_false
+        head, body = split_after_head(answer)
+        head.should contain("\r\nConnection: close\r\n")
+        # One response only: the unread body and the next request get no answer.
+        body.should eq "417 Expectation Failed\n"
+        calls.should eq 0_u8
       end
     end
   end
