@@ -316,7 +316,7 @@ class CiChangesTest < Minitest::Test
       git("update-ref", "-d", "refs/remotes/origin/v2-dev")
       assert_equal WITHOUT_MACOS, cli(docs_only)
       _, err, = Open3.capture3(docs_only, RbConfig.ruby, @dir + "/scripts/ci_changes.rb", "github-output")
-      assert_equal "ci_changes.rb: falling back to all groups (base branch tip unavailable: origin/v2-dev)\n", err
+      assert_equal "ci_changes.rb: falling back to every path group (base branch tip unavailable: origin/v2-dev)\n", err
     end
   end
 

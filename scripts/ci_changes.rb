@@ -111,7 +111,7 @@ class CiChanges
     base = base_tip(root, env["BASE_REF"])
     select_for_paths(changed_paths_from_git(root, base, env["HEAD_SHA"], env["MERGE_SHA"]))
   rescue InputError, SystemCallError => error
-    warn "ci_changes.rb: falling back to all groups (#{error.message})"
+    warn "ci_changes.rb: falling back to every path group (#{error.message})"
     all
   end
 
