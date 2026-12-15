@@ -263,15 +263,17 @@ describe Amber::Schema::Parser::QueryParser do
     end
 
     context "at the boundary: signed integer limits and finite Float64" do
-      it "preserves both endpoints without rounding through floating point" do
+      it "preserves both endpoints, written plain or with a zero fraction, without rounding through floating point" do
         [{Int32::MIN, Int64::MIN, "-1.7976931348623157e308", -Float64::MAX},
          {Int32::MAX, Int64::MAX, "1.7976931348623157e308", Float64::MAX}].each do |small, large, ratio, expected|
-          data = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&change=#{small}.0&large_change=#{large}.0&ratio=#{ratio}")
-          schema = SubmittedAmountSchema.new(data)
-          schema.validate.success?.should be_true
-          schema.change.should eq small
-          schema.large_change.should eq large
-          schema.ratio.should eq expected
+          {"", ".0"}.each do |fraction|
+            data = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&change=#{small}#{fraction}&large_change=#{large}#{fraction}&ratio=#{ratio}")
+            schema = SubmittedAmountSchema.new(data)
+            schema.validate.success?.should be_true
+            schema.change.should eq small
+            schema.large_change.should eq large
+            schema.ratio.should eq expected
+          end
         end
       end
     end
@@ -313,11 +315,15 @@ describe Amber::Schema::Parser::QueryParser do
     end
 
     context "at the boundary: a one-digit value and a full five-byte budget" do
-      it "preserves the exact input at both ends" do
+      it "preserves the exact input at both ends, parsed directly and from a request" do
         limits = Amber::Configuration::ParamsConfig.new
         limits.max_value_bytes = 5
         Amber::Schema::Parser::QueryParser.parse_query_string("price=0", limits)["price"].as_s.should eq "0"
         Amber::Schema::Parser::QueryParser.parse_query_string("price=12.30", limits)["price"].as_s.should eq "12.30"
+        headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}
+        request = HTTP::Request.new("POST", "/", headers, "price=12.30")
+        request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+        Amber::Schema::Parser::ParserRegistry.parse_request(request)["price"].as_s.should eq "12.30"
       end
     end
 
@@ -334,6 +340,19 @@ describe Amber::Schema::Parser::QueryParser do
         limits.max_value_bytes = 5
         failure = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
           Amber::Schema::Parser::QueryParser.parse_query_string("price=12.300", limits)
+        end
+        failure.status_code.should eq 400
+        failure.message.should eq "Request parameters exceed the max_value_bytes limit of 5."
+      end
+
+      it "refuses six bytes with the same HTTP 400 when the form arrives as a request" do
+        limits = Amber::Configuration::ParamsConfig.new
+        limits.max_value_bytes = 5
+        headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}
+        request = HTTP::Request.new("POST", "/", headers, "price=12.300")
+        request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+        failure = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          Amber::Schema::Parser::ParserRegistry.parse_request(request)
         end
         failure.status_code.should eq 400
         failure.message.should eq "Request parameters exceed the max_value_bytes limit of 5."
