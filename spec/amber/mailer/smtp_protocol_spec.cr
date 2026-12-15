@@ -5,8 +5,12 @@ require "../../spec_helper"
 # writes and can answer in any form RFC 5321 allows.
 private class RecordingSMTPServer
   getter received = IO::Memory.new
+  # How long `close` and `wait_for_conversation_to_end` wait.
+  CLOSE_WAIT = 5.seconds
+
   getter connection_count = 0
-  getter port : Int32
+  getter port : UInt16
+  getter? has_stopped_serving = false
 
   # Replies, written to the wire exactly as given.
   property greeting = "220 ready\r\n"
@@ -15,16 +19,23 @@ private class RecordingSMTPServer
   property rcpt_reply = "250 OK\r\n"
   property data_reply = "354 Go\r\n"
   property acceptance_delay = 0.milliseconds
+  # When true the server never answers the DATA terminator: it waits for
+  # the client to close the connection, so only the client's read timeout
+  # can end the client's wait.
+  property? withholds_acceptance = false
   property accepted_reply = "250 OK queued\r\n"
   # `nil` closes the connection in place of answering QUIT.
   property quit_reply : String? = "221 Bye\r\n"
 
   @server : TCPServer
   @finished = Channel(Nil).new(1)
+  # One value per ended conversation; no example holds this many.
+  @conversation_ended = Channel(Nil).new(64)
+  @active_client : TCPSocket? = nil
 
   def initialize
     @server = TCPServer.new("127.0.0.1", 0)
-    @port = @server.local_address.port
+    @port = @server.local_address.port.to_u16
     spawn { serve }
   end
 
@@ -38,26 +49,71 @@ private class RecordingSMTPServer
     received.to_s.split("DATA\r\n", 2).last.split("\r\n.\r\n", 2).first
   end
 
+  # Waits until *count* conversations have ended in all (each client hung
+  # up, or the server's own 2 s read timeout ended it), so `received` holds
+  # every byte those clients sent, a command written just before a hang-up
+  # included; fails after `CLOSE_WAIT`.
+  def wait_for_conversation_to_end(count : UInt8 = 1_u8) : Nil
+    give_up_at = Time.instant + CLOSE_WAIT
+    count.times do
+      select
+      when @conversation_ended.receive
+      when timeout(give_up_at - Time.instant)
+        fail "#{count} SMTP conversation(s) did not end within #{CLOSE_WAIT.total_seconds.to_i} s"
+      end
+    end
+  end
+
+  # Closes the listening socket and waits for the serving fiber to finish;
+  # fails, naming the port, when it is still serving `CLOSE_WAIT` later. The
+  # fake server's own 2 s read timeout ends a conversation the client
+  # abandoned, so a healthy close finishes within about 2 s.
   def close : Nil
+    return if close_and_wait_for_serving_to_end
+    fail "the recording SMTP server on port #{port} was still serving #{CLOSE_WAIT.total_seconds.to_i} s after close"
+  end
+
+  # Closes the listening socket and waits up to `CLOSE_WAIT` for the serving
+  # fiber to finish. Returns whether it finished.
+  def close_and_wait_for_serving_to_end : Bool
     @server.close
+    wait_for_serving_to_end
+  end
+
+  # Closes the listening socket and the connection being served, so the
+  # serving fiber ends now instead of running on into the next example;
+  # waits up to `CLOSE_WAIT` for it. Returns whether it finished.
+  def stop_serving : Bool
+    @server.close
+    @active_client.try &.close
+    wait_for_serving_to_end
+  end
+
+  private def wait_for_serving_to_end : Bool
     select
     when @finished.receive
-    when timeout(2.seconds)
+      true
+    when timeout(CLOSE_WAIT)
+      false
     end
   end
 
   private def serve : Nil
     while client = @server.accept?
       @connection_count += 1
+      @active_client = client
       begin
         converse(client)
       rescue IO::Error
       ensure
+        @active_client = nil
         client.close
+        @conversation_ended.send(nil)
       end
     end
   rescue IO::Error
   ensure
+    @has_stopped_serving = true
     @finished.send(nil)
   end
 
@@ -71,6 +127,7 @@ private class RecordingSMTPServer
       if is_reading_message
         next unless line == ".\r\n"
         is_reading_message = false
+        next if withholds_acceptance?
         sleep(acceptance_delay) unless acceptance_delay.zero?
         client << accepted_reply
       elsif line.starts_with?("EHLO")
@@ -96,17 +153,22 @@ private class RecordingSMTPServer
   end
 end
 
+# Yields a recording server and closes it afterward. When the block fails,
+# the server stops serving at once (its client connection is closed too),
+# and the block's failure is the one reported.
 private def with_recording_server(&)
   server = RecordingSMTPServer.new
   begin
     yield server
-  ensure
-    server.close
+  rescue failure
+    server.stop_serving
+    raise failure
   end
+  server.close
 end
 
 private def adapter_for(server : RecordingSMTPServer, **options) : Amber::Mailer::SMTPAdapter
-  Amber::Mailer::SMTPAdapter.new(**{host: "127.0.0.1", port: server.port, use_tls: false, read_timeout: 2.seconds}.merge(options))
+  Amber::Mailer::SMTPAdapter.new(**{host: "127.0.0.1", port: server.port.to_i32, use_tls: false, read_timeout: 2.seconds}.merge(options))
 end
 
 private def plain_email(**fields) : Amber::Mailer::Email
@@ -287,6 +349,21 @@ describe "Amber::Mailer::SMTPAdapter and server replies" do
     end
   end
 
+  it "fails when the server refuses the message after the DATA terminator, and sends no QUIT" do
+    {"554 Transaction failed\r\n", "451 Try again later\r\n"}.each do |refusal|
+      with_recording_server do |server|
+        server.accepted_reply = refusal
+
+        result = adapter_for(server).deliver(plain_email)
+
+        result.is_successful.should be_false
+        result.error.should eq("Expected SMTP response 250, got: #{refusal.strip}")
+        server.wait_for_conversation_to_end
+        server.received.to_s.should end_with("\r\n.\r\n")
+      end
+    end
+  end
+
   it "fails on a line that is not a reply line" do
     with_recording_server do |server|
       server.ehlo_reply = "hello there\r\n"
@@ -414,11 +491,14 @@ describe Amber::Mailer::SMTPAdapter do
         end
       end
 
-      it "waits for DATA acceptance inside a 200 millisecond timeout" do
+      it "waits for DATA acceptance inside a 1 second timeout" do
         with_recording_server do |server|
-          server.acceptance_delay = 150.milliseconds
+          # The 1 s read timeout is four times the 250 ms delay (the
+          # spec-waits-on-events rule asks for at least twice), so a loaded
+          # runner has 750 ms of slack before the acceptance would miss it.
+          server.acceptance_delay = 250.milliseconds
           elapsed = Time.measure do
-            result = adapter_for(server, read_timeout: 200.milliseconds).deliver(plain_email)
+            result = adapter_for(server, read_timeout: 1.second).deliver(plain_email)
             result.error.should be_nil
             result.is_successful.should be_true
           end
@@ -473,16 +553,69 @@ describe Amber::Mailer::SMTPAdapter do
 
       it "stops after the DATA terminator if the acknowledgment misses the deadline" do
         with_recording_server do |server|
-          server.acceptance_delay = 300.milliseconds
-          elapsed = Time.measure do
-            result = adapter_for(server, read_timeout: 200.milliseconds).deliver(plain_email)
-            result.is_successful.should be_false
-            result.error.should eq("SMTP connection error: Read timed out")
-          end
-          elapsed.should be < 1.5.seconds
+          # The server answers the terminator only by waiting for the
+          # adapter to hang up, so the 200 ms read timeout is the one thing
+          # that can end the wait (the server's own 2 s read timeout would
+          # end it with a different error).
+          server.withholds_acceptance = true
+          result = adapter_for(server, read_timeout: 200.milliseconds).deliver(plain_email)
+          result.is_successful.should be_false
+          result.error.should eq("SMTP connection error: Read timed out")
+          server.wait_for_conversation_to_end
           server.received.to_s.should end_with("\r\n.\r\n")
         end
       end
     end
+  end
+end
+
+# Sends QUIT on a new connection to *server* and reads the reply, so that
+# conversation ends.
+private def quit_conversation(server : RecordingSMTPServer) : Nil
+  client = TCPSocket.new("127.0.0.1", server.port.to_i32)
+  client.read_timeout = 5.seconds
+  begin
+    client.gets # greeting
+    client << "QUIT\r\n"
+    client.flush
+    client.gets
+  ensure
+    client.close
+  end
+end
+
+describe "RecordingSMTPServer, the fake server these specs use" do
+  it "counts each conversation's end, so a wait for two sees both" do
+    with_recording_server do |server|
+      quit_conversation(server)
+      quit_conversation(server)
+      server.wait_for_conversation_to_end(2_u8)
+      server.connection_count.should eq 2
+    end
+  end
+
+  it "closes a still-open client when the example fails, so its serving fiber ends, and reports the example's own failure" do
+    captured = nil
+    expect_raises(Exception, "the example failed") do
+      with_recording_server do |server|
+        captured = server
+        client = TCPSocket.new("127.0.0.1", server.port.to_i32)
+        client.read_timeout = 5.seconds
+        client.gets # greeting: the conversation is being served
+        # Keeps the conversation alive past the server's 2 s read timeout.
+        spawn do
+          loop do
+            client << "EHLO keepalive\r\n"
+            client.flush
+            sleep 500.milliseconds
+          end
+        rescue IO::Error
+          client.close
+        end
+        raise "the example failed"
+      end
+    end
+    server = captured || fail "the block never ran"
+    server.has_stopped_serving?.should be_true
   end
 end

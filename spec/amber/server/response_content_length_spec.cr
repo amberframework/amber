@@ -75,6 +75,7 @@ require "../../spec_helper"
 
       it "refuses byte n + 1 at the handler's flush with the named error" do
         message = ""
+        excess = 0_u32
         closes = false
         bytes, calls = serve_with_next do |context|
           response = context.response
@@ -84,11 +85,12 @@ require "../../spec_helper"
             response.flush
           rescue error : Amber::Server::ResponseLengthExceeded
             message = error.message || ""
-            error.excess.should eq 1_u32
+            excess = error.excess
           end
           closes = response.closes_connection? if response.is_a?(Amber::Server::SlotResponse)
         end
         message.should eq OVERRUN_BY_ONE
+        excess.should eq 1_u32
         closes.should be_true
         calls.should eq 1_u8
         bytes.should eq HEAD_OF_THREE + "abc"
@@ -128,6 +130,24 @@ require "../../spec_helper"
           # Content-Length= refuses once headers are sent; a direct field edit does not.
           response.headers["Content-Length"] = "10"
           response.print "cd"
+          begin
+            response.flush
+          rescue error : Amber::Server::ResponseLengthExceeded
+            excess = error.excess
+          end
+        end
+        excess.should eq 1_u32
+        calls.should eq 1_u8
+        bytes.should eq HEAD_OF_THREE + "abc"
+      end
+
+      it "bounds the body by the last Content-Length set before the first flush" do
+        excess = 0_u32
+        bytes, calls = serve_with_next do |context|
+          response = context.response
+          response.content_length = 10_u8
+          response.content_length = 3_u8
+          response.print "abcd"
           begin
             response.flush
           rescue error : Amber::Server::ResponseLengthExceeded
@@ -185,6 +205,7 @@ require "../../spec_helper"
           client.gets_to_end.should eq ""
           calls.should eq 1_u8
         ensure
+          accepted.close rescue IO::Error
           client.close
           listener.close
         end

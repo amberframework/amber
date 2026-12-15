@@ -825,7 +825,10 @@ describe "Amber::HTTP2::Client request lifecycle" do
       expect_raises(Amber::HTTP2::Client::TimeoutError, /response head timeout of/) { client.get("/") }
       elapsed = Time.instant - started_at
       elapsed.should be >= head_bound * 0.9
-      elapsed.should be < head_bound * 2
+      # Three times the bound: more than twice the time waited, while a bound
+      # applied at three times its value or more, or not at all (the whole
+      # head takes about 13 s), still fails.
+      elapsed.should be < head_bound * 3
       client.close
       server.close
     end

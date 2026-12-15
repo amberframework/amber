@@ -15,8 +15,10 @@ event handling.
 
 A branch edit can land under another path after a rename on the base branch.
 The selector combines the branch diff with the tested merge diff, treating
-renames as a deletion and an addition. Both diffs must be nonempty. The
-10,000-path bound follows [Beryl's selector](https://github.com/amberframework/beryl/blob/a39c79e5d80c1527f0ed9a936c02e48e05e90e3d/scripts/ci_changes.rb).
+renames as a deletion and an addition. Both diffs must be nonempty.
+Both diffs start from the base branch tip the job fetches, never from
+`pull_request.base.sha`, which a reopen or a rerun leaves at the base of the
+last push (#1971). The 10,000-path bound follows [Beryl's selector](https://github.com/amberframework/beryl/blob/a39c79e5d80c1527f0ed9a936c02e48e05e90e3d/scripts/ci_changes.rb).
 An incomplete result or a failed selection runs all compute jobs.
 
 ## Evidence

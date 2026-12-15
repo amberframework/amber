@@ -17,6 +17,11 @@ class CiChangesTest < Minitest::Test
     "lock" => %w[lock-checksums],
     "macos" => %w[test-macos linkage-macos]
   }.freeze
+  # What a pull request or a non-release push can select (decision 0040).
+  WITHOUT_MACOS = (GROUPS.keys - %w[macos]).freeze
+  # The macOS jobs' own event condition, so a failed selection cannot run them.
+  RELEASE_EVENT = "(github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || " \
+                  "startsWith(github.ref, 'refs/heads/release/'))"
   # Each compute job, in workflow order, and every group it needs.
   JOB_GROUPS = {
     "test" => %w[spec], "test-macos" => %w[spec macos], "test-floor" => %w[spec],
@@ -34,14 +39,59 @@ class CiChangesTest < Minitest::Test
     assert_equal %w[spec regex], enabled("spec/amber/amber_spec.cr")
     assert_equal %w[spec regex], enabled("spec/support/a.cr", "spec/fixtures/a.txt")
     assert_equal %w[spec linkage regex], enabled("src/amber/router/router.cr")
-    assert_equal %w[spec linkage macos], enabled("scripts/linkage/minimal_json_app.cr")
-    assert_equal %w[linkage macos], enabled("scripts/check_linkage.sh")
+    assert_equal %w[spec linkage], enabled("scripts/linkage/minimal_json_app.cr")
+    assert_equal %w[linkage], enabled("scripts/check_linkage.sh")
     assert_equal %w[regex], enabled("scripts/check_regex_on_mica.sh")
     assert_equal %w[lock], enabled("scripts/install_pinned_minecart.sh")
     assert_equal %w[spec regex lock], enabled("docs/rfc-map.md", "spec/a.cr", "scripts/install_pinned_minecart.sh")
     %w[unknown shard.yml shard.lock src/amber.cr .github/workflows/ci.yml scripts/ci_changes.rb
-       docs/contributing/review_rules.yml docs/unknown.cr spec-other/a.cr].each do |path|
-      assert_equal GROUPS.keys, enabled("docs/rfc-map.md", path), path
+       spec-other/a.cr].each do |path|
+      assert_equal GROUPS.keys - %w[macos], enabled("docs/rfc-map.md", path), path
+    end
+    assert_equal GROUPS.keys - %w[macos], enabled("docs/rfc-map.md", "docs/contributing/review_rules.yml")
+  end
+
+  # No path selects macOS: platform code, C and Swift sources, the linkage
+  # programs and unclassified paths keep their other groups (decision 0040).
+  def test_no_path_selects_macos
+    {
+      "spec/support/darwin_listen_backlog.c" => %w[spec regex],
+      "src/amber/server/bridge.m" => %w[spec linkage regex],
+      "src/amber/server/raise_open_file_limit.cr" => %w[spec linkage regex],
+      "scripts/check_linkage.sh" => %w[linkage],
+      "scripts/contributing/check_issue_is_linked.cr" => GROUPS.keys - %w[macos],
+      ".github/workflows/ci.yml" => GROUPS.keys - %w[macos],
+      "shard.lock" => GROUPS.keys - %w[macos],
+      "docs/rfc-map.md" => [],
+      "spec/support/shim.h" => %w[spec regex],
+      # Markdown and release notes outside docs/ hold no platform code but
+      # still run every Linux group.
+      ".github/CONTRIBUTING.md" => WITHOUT_MACOS,
+      ".github/pull_request_template.md" => WITHOUT_MACOS,
+      ".claude/skills/take-work/SKILL.md" => WITHOUT_MACOS,
+      "RELEASE_NOTES_V2_BETA23.md" => WITHOUT_MACOS,
+      "RELEASE_NOTES_V2_BETA23.txt" => WITHOUT_MACOS,
+      "docs/plans/notes.txt" => WITHOUT_MACOS,
+      "docs/contributing/review_rules.yml" => WITHOUT_MACOS
+    }.each { |path, expected| assert_equal expected, enabled(path), path }
+  end
+
+  def test_platform_code_in_a_pull_request_selects_no_macos
+    fixture do |base|
+      FileUtils.mkdir_p(@dir + "/src/amber")
+      File.write(@dir + "/src/amber/darwin.cr", "{% if flag?(:darwin) %}\nX = 1\n{% end %}\n")
+      File.write(@dir + "/src/amber/binding.cr", "lib LibFoo\n  fun foo : Int32\nend\n")
+      head = commit
+      assert_equal %w[spec linkage regex], cli(event(base, head, head))
+      FileUtils.mkdir_p(@dir + "/.github/workflows")
+      File.write(@dir + "/.github/workflows/ci.yml", "on: push\n")
+      workflow = commit
+      pr = event(head, workflow, workflow)
+      assert_equal GROUPS.keys - %w[macos], cli(pr)
+      # A fork, a release-named head and a failed selection run every other group.
+      assert_equal GROUPS.keys - %w[macos], cli(pr.merge("HEAD_REPO" => "fork/amber"))
+      assert_equal GROUPS.keys - %w[macos], cli(pr.merge("HEAD_REF" => "release/v2"))
+      assert_equal GROUPS.keys - %w[macos], cli(pr.merge("HEAD_SHA" => "0" * 39))
     end
   end
 
@@ -66,7 +116,7 @@ class CiChangesTest < Minitest::Test
       assert_includes groups, "spec", path if path.start_with?("src/", "spec/")
       assert_includes groups, "regex", path if path.start_with?("src/", "spec/")
       assert_includes groups, "linkage", path if path.start_with?("src/", "scripts/linkage/")
-      assert_equal GROUPS.keys, groups, path if path.start_with?(".github/workflows/")
+      assert_equal WITHOUT_MACOS, groups, path if path.start_with?(".github/workflows/")
     end
   end
 
@@ -83,7 +133,7 @@ class CiChangesTest < Minitest::Test
   end
 
   def test_repository_relative_path_boundaries
-    assert_equal GROUPS.keys, enabled("a")
+    assert_equal WITHOUT_MACOS, enabled("a")
     refuses("changed path must be a String, got NilClass") { enabled(nil) }
     refuses("changed path must not be empty") { enabled("") }
     refuses("changed path must not contain NUL bytes") { enabled("docs/a\0.md") }
@@ -147,10 +197,14 @@ class CiChangesTest < Minitest::Test
     end
   end
 
+  # The workflow fetches the base branch's current tip into
+  # refs/remotes/origin/v2-dev; the selector diffs from it. Side effect:
+  # this moves that ref in the fixture repository to `base`.
   def event(base, head, merge)
+    git("update-ref", "refs/remotes/origin/v2-dev", base)
     {"EVENT_NAME" => "pull_request", "BASE_REF" => "v2-dev", "HEAD_REF" => "topic",
      "BASE_REPO" => "amberframework/amber", "HEAD_REPO" => "amberframework/amber",
-     "BASE_SHA" => base, "HEAD_SHA" => head, "MERGE_SHA" => merge}
+     "HEAD_SHA" => head, "MERGE_SHA" => merge}
   end
 
   def cli(env)
@@ -169,11 +223,11 @@ class CiChangesTest < Minitest::Test
       assert_empty enabled("docs/moved.md")
       git("mv", "src/amber.cr", "docs/moved.md")
       head = commit
-      assert_equal GROUPS.keys, cli(event(base, head, head))
+      assert_equal WITHOUT_MACOS, cli(event(base, head, head))
       assert_equal ["docs/moved.md", "src/amber.cr"], CiChanges.changed_paths_from_git(@dir, base, head, head)
       git("mv", "docs/moved.md", "src/amber.cr")
       tip = commit
-      assert_equal GROUPS.keys, cli(event(head, tip, tip))
+      assert_equal WITHOUT_MACOS, cli(event(head, tip, tip))
       unusual = "spec/file with\na newline.cr"
       File.write(File.join(@dir, unusual), "fixture")
       last = commit
@@ -195,7 +249,7 @@ class CiChangesTest < Minitest::Test
       merge = git("rev-parse", "HEAD")
       assert_equal ["docs/guide.md", "spec/promoted.cr"], CiChanges.changed_paths_from_git(@dir, base, head, merge)
       assert_equal %w[spec regex], cli(event(base, head, merge))
-      assert_equal GROUPS.keys, cli(event(base, head, nil))
+      assert_equal WITHOUT_MACOS, cli(event(base, head, nil))
     end
   end
 
@@ -207,29 +261,78 @@ class CiChangesTest < Minitest::Test
       assert_equal [], cli(good)
       %w[BASE_REPO HEAD_REPO].each do |field|
         [nil, "", "fork/amber"].each do |repo|
-          assert_equal GROUPS.keys, cli(good.merge(field => repo)), "#{field}=#{repo.inspect}"
+          assert_equal WITHOUT_MACOS, cli(good.merge(field => repo)), "#{field}=#{repo.inspect}"
         end
       end
-      %w[BASE_SHA HEAD_SHA MERGE_SHA].each do |field|
+      %w[HEAD_SHA MERGE_SHA].each do |field|
         [nil, "", "0" * 39, "f" * 41, "A" * 40, "z" * 40, "0" * 40, "f" * 40].each do |sha|
-          assert_equal GROUPS.keys, cli(good.merge(field => sha)), "#{field}=#{sha.inspect}"
+          assert_equal WITHOUT_MACOS, cli(good.merge(field => sha)), "#{field}=#{sha.inspect}"
         end
       end
-      assert_equal GROUPS.keys, cli(event(base, base, tip))
-      assert_equal GROUPS.keys, cli(event(base, tip, base))
-      assert_equal GROUPS.keys, cli(event(base, base, base))
+      assert_equal WITHOUT_MACOS, cli(event(base, base, tip))
+      assert_equal WITHOUT_MACOS, cli(event(base, tip, base))
+      assert_equal WITHOUT_MACOS, cli(event(base, base, base))
       {"EVENT_NAME" => [nil, "", "push", "workflow_dispatch", "release", "merge_group"],
        "HEAD_REF" => [nil, "", "release/v2", "release-beta", "main", "v2-dev", "master"],
        "BASE_REF" => [nil, "", "main", "master", "release/v2"]}.each do |key, values|
-        values.each { |value| assert_equal GROUPS.keys, cli(good.merge(key => value)) }
+        values.each do |value|
+          expected = value == "workflow_dispatch" ? GROUPS.keys : WITHOUT_MACOS
+          assert_equal expected, cli(good.merge(key => value)), "#{key}=#{value.inspect}"
+        end
       end
       assert_equal [], cli(good.merge("HEAD_REF" => "releases"))
     end
   end
 
+  # pull_request.base.sha is the base as of the last push. After v2-dev
+  # gains a workflow change, a reopen (new merge commit, old BASE_SHA) and a
+  # rerun (old merge commit, v2-dev moved again) still judge only the PR.
+  def test_stale_base_sha_is_ignored_on_reopen_and_rerun
+    fixture do |_base|
+      FileUtils.mkdir_p(@dir + "/src/amber")
+      File.write(@dir + "/src/amber/darwin.cr", "{% if flag?(:darwin) %}\nX = 1\n{% end %}\n")
+      stale = commit
+      git("checkout", "-qb", "v2-dev", stale)
+      FileUtils.mkdir_p(@dir + "/.github/workflows")
+      File.write(@dir + "/.github/workflows/ci.yml", "on: push\n")
+      File.write(@dir + "/src/amber/darwin.cr", "{% if flag?(:darwin) %}\nX = 2\n{% end %}\n")
+      tip = commit
+      cases = {
+        "spec only" => [-> { File.write(@dir + "/spec/a_spec.cr", "it \"a\" { }\n") }, %w[spec regex]],
+        "docs only" => [-> { File.write(@dir + "/docs/new.md", "new\n") }, []],
+        "platform code" => [-> { File.write(@dir + "/src/amber/unix.cr", "{% if flag?(:unix) %}\n{% end %}\n") },
+                            %w[spec linkage regex]]
+      }
+      cases.each do |name, (change, expected)|
+        git("checkout", "-q", "-B", "topic", stale)
+        change.call
+        head = commit
+        git("checkout", "-q", "-B", "merge", tip)
+        git("merge", "-q", "--no-edit", head)
+        merge = git("rev-parse", "HEAD")
+        assert_equal expected, cli(event(tip, head, merge).merge("BASE_SHA" => stale)), "reopen: #{name}"
+        git("checkout", "-q", "v2-dev")
+        File.write(@dir + "/.github/workflows/ci.yml", "on: [push, #{name.tr(' ', '_')}]\n")
+        later = commit
+        assert_equal expected, cli(event(later, head, merge).merge("BASE_SHA" => stale)), "rerun: #{name}"
+        git("reset", "-q", "--hard", tip)
+      end
+      # Without the fetched tip, the same docs-only PR runs every group but macOS.
+      git("checkout", "-q", "-B", "topic", stale)
+      File.write(@dir + "/docs/new.md", "new\n")
+      head = commit
+      docs_only = event(tip, head, head)
+      assert_equal [], cli(docs_only)
+      git("update-ref", "-d", "refs/remotes/origin/v2-dev")
+      assert_equal WITHOUT_MACOS, cli(docs_only)
+      _, err, = Open3.capture3(docs_only, RbConfig.ruby, @dir + "/scripts/ci_changes.rb", "github-output")
+      assert_equal "ci_changes.rb: falling back to every path group (base branch tip unavailable: origin/v2-dev)\n", err
+    end
+  end
+
   # Check the complete expression, including operators and grouping, before
   # using the same truth table for a missing, malformed or failed selection.
-  def scheduled(outputs, result: "success", canceled: false)
+  def scheduled(outputs, result: "success", canceled: false, event: "push", ref: "refs/tags/v2.0.0")
     groups = GROUPS.keys
     checks = groups.map do |group|
       "(steps.select.outputs.#{group} == 'true' || steps.select.outputs.#{group} == 'false')"
@@ -247,8 +350,12 @@ class CiChangesTest < Minitest::Test
       job = JOBS.fetch(id)
       assert_equal "changes", job["needs"]
       selected = needed.map { |group| "!contains(needs.changes.outputs.skip, '|#{group}|')" }.join(" && ")
-      assert_equal "${{ !cancelled() && (needs.changes.result != 'success' || #{selected}) }}", job["if"]
-      !canceled && (result != "success" || needed.none? { |group| skip.include?(group) })
+      macos = needed.include?("macos")
+      guard = macos ? "#{RELEASE_EVENT} && " : ""
+      assert_equal "${{ !cancelled() && #{guard}(needs.changes.result != 'success' || #{selected}) }}", job["if"]
+      release = event == "workflow_dispatch" || ref.start_with?("refs/tags/", "refs/heads/release/")
+      !canceled && (release || !macos) &&
+        (result != "success" || needed.none? { |group| skip.include?(group) })
     end.keys
   end
 
@@ -273,6 +380,16 @@ class CiChangesTest < Minitest::Test
       ["", "invalid", "0"].each { |bad| assert_equal all, scheduled(docs.merge(key => bad)) }
     end
     assert_equal all, scheduled(docs.merge("complete" => "false"))
+    # Outside a release event no macOS job is scheduled, even when the selection fails.
+    linux = all - %w[test-macos linkage-macos]
+    everything = docs.transform_values { "true" }
+    assert_equal linux, scheduled({}, result: "failure", event: "pull_request", ref: "refs/pull/1/merge")
+    assert_equal linux, scheduled(everything, event: "pull_request", ref: "refs/pull/1/merge")
+    assert_equal linux, scheduled({}, result: "failure", ref: "refs/heads/v2-dev")
+    assert_equal linux, scheduled(everything, ref: "refs/heads/releases/v2")
+    assert_equal all, scheduled(everything, event: "workflow_dispatch")
+    assert_equal all, scheduled({}, result: "failure", ref: "refs/tags/v2.0.0")
+    assert_equal all, scheduled(everything, ref: "refs/heads/release/v2")
   end
 
   def test_every_compute_check_keeps_its_name_and_selector_inputs
@@ -287,12 +404,18 @@ class CiChangesTest < Minitest::Test
     assert_equal 0, steps.first.dig("with", "fetch-depth")
     assert_equal false, steps.first.dig("with", "persist-credentials")
     assert_equal 'git config --global --add safe.directory "$GITHUB_WORKSPACE"', steps.fetch(1)["run"]
+    fetch = steps.fetch(-2)
+    assert_equal "Fetch the current base branch tip", fetch["name"]
+    assert_equal "${{ github.event_name == 'pull_request' }}", fetch["if"]
+    assert_equal({"BASE_REF" => "${{ github.base_ref }}"}, fetch["env"])
+    assert_equal 'git fetch --no-tags --filter=blob:none origin ' \
+                 '"+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"', fetch["run"]
     assert_equal "select", steps.last["id"]
     assert_equal 'ruby scripts/ci_changes.rb github-output >> "$GITHUB_OUTPUT"', steps.last["run"]
     assert_equal({"EVENT_NAME" => "${{ github.event_name }}", "BASE_REF" => "${{ github.base_ref }}",
                   "REF" => "${{ github.ref }}", "BASE_REPO" => "${{ github.repository }}",
                   "HEAD_REPO" => "${{ github.event.pull_request.head.repo.full_name }}",
-                  "HEAD_REF" => "${{ github.head_ref }}", "BASE_SHA" => "${{ github.event.pull_request.base.sha }}",
+                  "HEAD_REF" => "${{ github.head_ref }}",
                   "HEAD_SHA" => "${{ github.event.pull_request.head.sha }}", "MERGE_SHA" => "${{ github.sha }}"},
                  steps.last["env"])
     JOBS.each_value do |job|
@@ -302,74 +425,25 @@ class CiChangesTest < Minitest::Test
     end
   end
 
-  def test_macos_paths_by_name
-    assert_equal %w[spec regex macos], enabled("spec/support/darwin_listen_backlog.c")
-    assert_equal %w[spec regex macos], enabled("spec/support/shim.h")
-    assert_equal %w[linkage macos], enabled("scripts/check_linkage.sh")
-    assert_equal %w[spec linkage macos], enabled("scripts/linkage/minimal_json_app.cr")
-    assert_equal %w[spec linkage regex macos], enabled("src/amber/server/bridge.m")
-    refute_includes enabled("spec/amber/amber_spec.cr"), "macos"
-    refute_includes enabled("src/amber/router/router.cr"), "macos"
-    refute_includes enabled("docs/macos.md"), "macos"
-    assert_includes enabled("docs/rfc-map.md", "shard.lock"), "macos"
-  end
-
-  def test_tracked_platform_files_select_macos
-    # Read from Git: the selector job checks out only part of the tree.
-    holds = lambda do |path|
-      source, status = Open3.capture2("git", "-C", ROOT, "cat-file", "-p", "HEAD:#{path}")
-      assert status.success?, path
-      source.scrub.match?(CiChanges::PLATFORM_CODE)
-    end
-    %w[src/amber/server/raise_open_file_limit.cr src/amber/server/request_slot_lease.cr
-       src/amber/configuration/credentials_directory.cr spec/support/listen_backlog_reader.cr].each do |path|
-      assert holds.call(path), path
-    end
-    refute holds.call("src/amber/router/router.cr")
-  end
-
-  def test_platform_code_in_a_changed_crystal_file_selects_macos
-    fixture do |base|
-      FileUtils.mkdir_p(@dir + "/src/amber")
-      File.write(@dir + "/src/amber/darwin.cr", "{% if flag?(:darwin) %}\nX = 1\n{% end %}\n")
-      File.write(@dir + "/src/amber/plain.cr", "module Plain\nend\n")
-      start = commit
-      cases = {
-        "plain source" => [-> { File.write(@dir + "/src/amber/plain.cr", "module Plain\n  Y = 2\nend\n") }, %w[spec linkage regex]],
-        "file holding flag?(:darwin)" => [-> { File.write(@dir + "/src/amber/darwin.cr", "{% if flag?(:darwin) %}\nX = 2\n{% end %}\n") }, %w[spec linkage regex macos]],
-        "flag?(:unix) added" => [-> { File.write(@dir + "/src/amber/plain.cr", "{% if flag?(:unix) %}\n{% end %}\n") }, %w[spec linkage regex macos]],
-        "flag?(:arm64) added" => [-> { File.write(@dir + "/src/amber/plain.cr", "{% if flag?(:arm64) %}\n{% end %}\n") }, %w[spec linkage regex macos]],
-        "flag?(:armhf) added" => [-> { File.write(@dir + "/src/amber/plain.cr", "{% if flag?(:armhf) %}\n{% end %}\n") }, %w[spec linkage regex macos]],
-        "LibC call added" => [-> { File.write(@dir + "/src/amber/plain.cr", "module Plain\n  PID = LibC.getpid\nend\n") }, %w[spec linkage regex macos]],
-        "top-level fun added" => [-> { File.write(@dir + "/src/amber/callback.cr", "fun amber_callback(value : Int32) : Int32\n  value\nend\n") }, %w[spec linkage regex macos]],
-        "lib binding added" => [-> { File.write(@dir + "/src/amber/binding.cr", "lib LibFoo\n  fun foo : Int32\nend\n") }, %w[spec linkage regex macos]],
-        "@[Link] added" => [-> { File.write(@dir + "/src/amber/linked.cr", "@[Link(\"z\")]\nlib LibZ\nend\n") }, %w[spec linkage regex macos]],
-        "platform file deleted" => [-> { File.delete(@dir + "/src/amber/darwin.cr") }, %w[spec linkage regex macos]],
-        "flag?(:release) added" => [-> { File.write(@dir + "/src/amber/plain.cr", "{% if flag?(:release) %}\n{% end %}\n") }, %w[spec linkage regex]],
-        "spec only" => [-> { File.write(@dir + "/spec/a_spec.cr", "it \"a\" { }\n") }, %w[spec regex]],
-        "docs only" => [-> { File.write(@dir + "/docs/new.md", "new\n") }, []]
-      }
-      cases.each do |name, (change, expected)|
-        git("checkout", "-q", "-B", "case", start)
-        change.call
-        head = commit
-        assert_equal expected, cli(event(start, head, head)), name
-      end
-      # Adding the platform file itself selects macOS.
-      assert_equal %w[spec linkage regex macos], cli(event(base, start, start))
-    end
-  end
-
-  def test_macos_runs_at_release_time_and_skips_v2_dev_pushes
+  def test_macos_runs_at_release_time_only
     fixture do |_base|
-      everything_but_macos = GROUPS.keys - %w[macos]
-      assert_equal everything_but_macos, cli({"EVENT_NAME" => "push", "REF" => "refs/heads/v2-dev"})
       [{"EVENT_NAME" => "push", "REF" => "refs/tags/v2.0.0"},
        {"EVENT_NAME" => "push", "REF" => "refs/heads/release/v2.0"},
-       {"EVENT_NAME" => "push", "REF" => "refs/heads/v2-dev-other"},
-       {"EVENT_NAME" => "push"},
-       {"EVENT_NAME" => "workflow_dispatch", "REF" => "refs/heads/v2-dev"}].each do |env|
+       {"EVENT_NAME" => "workflow_dispatch", "REF" => "refs/heads/v2-dev"},
+       {"EVENT_NAME" => "workflow_dispatch"}].each do |env|
         assert_equal GROUPS.keys, cli(env), env.inspect
+      end
+      # One step outside each release trigger skips macOS.
+      [{"EVENT_NAME" => "push", "REF" => "refs/heads/v2-dev"},
+       {"EVENT_NAME" => "push", "REF" => "refs/heads/release"},
+       {"EVENT_NAME" => "push", "REF" => "refs/heads/releases/v2.0"},
+       {"EVENT_NAME" => "push", "REF" => "refs/heads/v2-dev-other"},
+       {"EVENT_NAME" => "push", "REF" => "refs/tags"},
+       {"EVENT_NAME" => "push"},
+       {"EVENT_NAME" => "pull_request", "REF" => "refs/tags/v2.0.0"},
+       {"EVENT_NAME" => "schedule", "REF" => "refs/heads/release/v2.0"},
+       {}].each do |env|
+        assert_equal WITHOUT_MACOS, cli(env), env.inspect
       end
     end
   end

@@ -256,6 +256,11 @@ class Amber::HTTP2::Client::Connection
   def spec_open_stream_count : Int32
     @lock.synchronize { @streams.size }
   end
+
+  # Whether a stream waits for flow-control window to send more DATA.
+  def spec_has_a_stream_waiting_to_send? : Bool
+    @lock.synchronize { !@list_of_streams_waiting_to_send.empty? }
+  end
 end
 
 # What the flood socket's 200 KB send did: "sent", or "raised" and the
@@ -709,6 +714,12 @@ private def next_flood_start : Time::Instant
   end
 end
 
+# The write timeout the tunnel flow control examples set
+# (`HTTP2Config#ping_timeout`). Credit comes at most halfway through it, so
+# the bound on when the credit was sent has the wait itself to spare on a
+# loaded runner.
+private H2WS_FLOW_CONTROL_WRITE_TIMEOUT = 1.second
+
 # Drops flood events an earlier spec left behind.
 private def forget_flood_events : Nil
   loop do
@@ -1043,11 +1054,11 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
   end
 
   describe "tunnel flow control (RFC 8441 section 5)" do
-    context "at the boundary: credit arrives before the 500 ms write timeout" do
-      {300_u16, 450_u16}.each do |delay|
+    context "at the boundary: credit arrives before the 1 s write timeout" do
+      {250_u16, 500_u16}.each do |delay|
         it "resumes a blocked send after #{delay} ms" do
           config = Amber::Configuration::HTTP2Config.new
-          config.ping_timeout_seconds = 0.5
+          config.ping_timeout_seconds = H2WS_FLOW_CONTROL_WRITE_TIMEOUT.total_seconds
           serving_h2ws(config) do |_server, port|
             forget_flood_events
             client = stalled_h2c_client(port)
@@ -1055,7 +1066,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
               stream_id = client.send_request("CONNECT", "/h2ws/flood", websocket_connect_fields, sends_body_later: true)
               started_at = next_flood_start
               eventually { client.received_data_bytesize.get == 65_535 }.should be_true
-              # A single long sleep can wake alongside the 500 ms deadline
+              # A single long sleep can wake alongside the 1 s deadline
               # on macOS. Poll the sender clock in the same 5 ms increments
               # used for the first window, then check when credit was flushed.
               eventually { Time.instant - started_at >= delay.milliseconds }.should be_true
@@ -1064,7 +1075,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
               client.send_window_update(stream_id, 200_000)
               elapsed = Time.instant - started_at
               elapsed.should be >= delay.milliseconds
-              elapsed.should be < 500.milliseconds
+              elapsed.should be < H2WS_FLOW_CONTROL_WRITE_TIMEOUT # the write timeout setting, twice the longest delay
               next_flood_event.should eq "sent"
               # One unmasked binary frame has a 10-byte header at this size.
               eventually { client.received_data_bytesize.get == 200_010 }.should be_true
@@ -1077,17 +1088,17 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
 
-    context "just past the boundary: the full 500 ms elapses without credit" do
+    context "just past the boundary: the full 1 s elapses without credit" do
       it "ends the writer with StreamClosedError and resets only its stream" do
         config = Amber::Configuration::HTTP2Config.new
-        config.ping_timeout_seconds = 0.5
+        config.ping_timeout_seconds = H2WS_FLOW_CONTROL_WRITE_TIMEOUT.total_seconds
         serving_h2ws(config) do |_server, port|
           forget_flood_events
           client = stalled_h2c_client(port)
           begin
             stream_id = client.send_request("CONNECT", "/h2ws/flood", websocket_connect_fields, sends_body_later: true)
             eventually { client.received_data_bytesize.get == 65_535 }.should be_true
-            next_flood_event.should eq "raised Amber::HTTP2::StreamClosedError: HTTP/2 stream #{stream_id} took no bytes for #{500_u16.milliseconds}"
+            next_flood_event.should eq "raised Amber::HTTP2::StreamClosedError: HTTP/2 stream #{stream_id} took no bytes for #{H2WS_FLOW_CONTROL_WRITE_TIMEOUT}"
             eventually { client.stream(stream_id).reset_code == H2::ErrorCode::Cancel.value }.should be_true
           ensure
             client.close
@@ -1720,7 +1731,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       serving_h2ws_connections(accepted_connections: accepted_connections) do |port|
         raw_client = stalled_h2c_client(port)
         raw_client.closes_when_server_closes = false
-        connection = accepted_connections.receive
+        connection = SpecSignal.receive_or_fail(accepted_connections, "the server's HTTP/2 connection")
         open_lone_echo_websocket(raw_client)
         aborted_at = Time.instant
         connection.abort
@@ -1991,19 +2002,23 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         rescue error : IO::Error
           sender_outcome.send(error.class.name)
         end
-        # The send spends the 64 KiB stream window, then waits.
-        sleep 1.second
-        started_at = Time.instant
-        session.abort
-        abort_duration = Time.instant - started_at
-        sender = select
-        when value = sender_outcome.receive
-          value
-        when timeout(1.second)
-          "sender still waiting 1 s after abort"
+        begin
+          # The send spends the 64 KiB stream window, then waits.
+          connection = client.spec_websocket_connection || fail "the WebSocket has no HTTP/2 connection"
+          eventually { connection.spec_has_a_stream_waiting_to_send? } || fail "the send never waited for flow-control window"
+          started_at = Time.instant
+          session.abort
+          abort_duration = Time.instant - started_at
+          sender = select
+          when value = sender_outcome.receive
+            value
+          when timeout(1.second)
+            "sender still waiting 1 s after abort"
+          end
+        ensure
+          release_stall_socket
+          client.close
         end
-        release_stall_socket
-        client.close
         {abort_duration < 500.milliseconds, sender}.should eq({true, "Amber::HTTP2::Client::StreamClosedError"})
       end
     end
@@ -2221,7 +2236,7 @@ module Amber::HTTP2
         serving_h2ws_connections(accepted_connections: accepted_connections) do |port|
           client = h2c_websocket_client(port)
           session = client.open_websocket("/h2ws/echo")
-          connection = accepted_connections.receive
+          connection = SpecSignal.receive_or_fail(accepted_connections, "the server's HTTP/2 connection")
           session.send("lease")
           session.receive.should eq "CONNECT lease"
           # The 32 KiB output went back to the server's pool at the hand-off
@@ -2240,14 +2255,18 @@ module Amber::HTTP2
         serving_h2ws_connections(inline_serve_limit: 50.milliseconds, accepted_connections: accepted_connections) do |port|
           client = h2c_websocket_client(port)
           session = client.open_websocket("/h2ws/echo")
-          connection = accepted_connections.receive
+          connection = SpecSignal.receive_or_fail(accepted_connections, "the server's HTTP/2 connection")
           session.send("warm")
           session.receive.should eq "CONNECT warm"
           # The watchdog's looks at the first inline serve have passed; its
-          # next one is a PING timeout away.
-          sleep 300.milliseconds
+          # next one is a PING timeout (20 s) away, and the sweep has let go.
+          settled = eventually do
+            next_due_at = connection.watchdog_due_at
+            !next_due_at.nil? && next_due_at - Time.instant > 10.seconds &&
+              !InlineTunnelSweep::INSTANCE.lists_at_work?(connection)
+          end
+          settled || fail "the watchdog never moved its next look a PING timeout away"
           due_at = connection.watchdog_due_at.should_not be_nil
-          InlineTunnelSweep::INSTANCE.lists_at_work?(connection).should be_false
           3.times do |index|
             session.send("read #{index}")
             session.receive.should eq "CONNECT read #{index}"

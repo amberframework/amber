@@ -85,6 +85,30 @@ module Amber::Support
       end
     end
 
+    # Returns what the block gives for the media range of *accept* with the
+    # highest weight above 0 for which the block gives a value (RFC 9110
+    # sections 12.4.2 and 12.5.1); the earlier range wins a tie. The block
+    # gets each range's media type in lowercase, without its parameters.
+    # Empty ranges are skipped (section 5.6.1) and a range weighted `q=0` is
+    # never chosen. Returns nil when no range gives a value.
+    #
+    # ```
+    # Amber::Support::AcceptHeader.preferred("application/json;q=0, text/html") { |type| type if type == "text/html" } # => "text/html"
+    # ```
+    # collar: none, internal; mime_types_spec.cr (get_request_format) and error_spec.cr (the error page) drive it through both boundary contexts
+    def self.preferred(accept : String, & : String -> String?) : String?
+      chosen = nil
+      chosen_quality = 0
+      each_media_range(accept) do |media_range, _, quality|
+        next unless quality > chosen_quality
+        if value = yield String.new(media_range).downcase
+          chosen = value
+          chosen_quality = quality
+        end
+      end
+      chosen
+    end
+
     # How specifically a media range (*media_range* with *range_parameters*)
     # names a format sent as *media_type* with *format_parameters*: one of
     # the constants above. Media types and parameters compare without
