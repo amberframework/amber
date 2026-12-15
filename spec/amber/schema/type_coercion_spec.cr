@@ -203,11 +203,9 @@ module Amber::Schema
             "1000-01-01T23:59:00+23:59" => "1000-01-01T00:00:00Z",
             "9999-12-31T00:00:59-23:59" => "9999-12-31T23:59:59Z",
           }.each do |input, normalized|
-            result = TypeCoercion.coerce(JSON::Any.new(input), "Time")
+            result = TypeCoercion.coerce(JSON::Any.new(input), "Time").should_not be_nil
             result.should eq(JSON::Any.new(normalized))
-            if result
-              result.as_s.bytesize.should eq(20)
-            end
+            result.as_s.bytesize.should eq(20)
           end
         end
 
@@ -218,11 +216,9 @@ module Amber::Schema
             "1000-01-01 23:59:00 +2359" => "1000-01-01T00:00:00Z",
           }.each do |input, normalized|
             input.bytesize.should eq(25)
-            result = TypeCoercion.coerce(JSON::Any.new(input), "Time")
+            result = TypeCoercion.coerce(JSON::Any.new(input), "Time").should_not be_nil
             result.should eq(JSON::Any.new(normalized))
-            if result
-              result.as_s.bytesize.should eq(20)
-            end
+            result.as_s.bytesize.should eq(20)
           end
         end
       end
@@ -244,6 +240,8 @@ module Amber::Schema
             "0999-12-31", "10000-01-01",
             # Accepted as written, but outside the range once moved to UTC.
             "1000-01-01T00:00:00+00:01", "9999-12-31T23:59:59-00:01",
+            # In range once moved to UTC (1000-01-01T00:00:59Z), but year 0999 as written.
+            "0999-12-31T23:59:59-00:01",
             "1000-01-01 00:00:00 +0001", "9999-12-31 23:59:59 -0001",
             "2026-01-15 23:59:59 +2400", "2026-01-15 23:59:59 -2400",
             "2026-01-15 23:59:59 +2360", "2026-01-15 23:59:59 -2360",
@@ -318,6 +316,9 @@ module Amber::Schema
           TypeCoercion.coerce(valid, "UUID").should eq valid
           ["550e8400e29b41d4a71644665544000g",
            "550e8400_e29b-41d4-a716-446655440000",
+           "550e8400-e29b_41d4-a716-446655440000",
+           "550e8400-e29b-41d4_a716-446655440000",
+           "550e8400-e29b-41d4-a716_446655440000",
            "urn:guid:#{text}",
            "urn:uuid:550e8400_e29b-41d4-a716-446655440000",
            "urn:uuid:550e8400-e29b_41d4-a716-446655440000",
@@ -326,6 +327,13 @@ module Amber::Schema
             TypeCoercion.coerce(JSON::Any.new(input), "UUID").should be_nil
           end
           TypeCoercion.coerce(valid, "UUID").should eq valid
+        end
+
+        it "refuses a URN with a two-byte character at a separator by its byte length" do
+          text = "urn:uuid:550e8400\u00E9e29b-41d4-a716-446655440000"
+          text.size.should eq 45
+          text.bytesize.should eq 46
+          TypeCoercion.coerce(JSON::Any.new(text), "UUID").should be_nil
         end
       end
 
