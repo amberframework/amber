@@ -1,3 +1,5 @@
+require "mica/encoding"
+
 module Amber::Router::Parsers
   module FormData
     # Parses a URL-encoded request body, checking each pair as it streams
@@ -53,17 +55,11 @@ module Amber::Router::Parsers
       raise Amber::Exceptions::UnsupportedCharset.new unless encoding
       return budget.parse_form(body) if encoding.utf8?
 
-      begin
-        # The raw bytes are bounded too, so an encoding that shrinks when
-        # decoded (such as UTF-16) cannot carry more than the limit.
-        max_form_body_bytes = budget.limits.max_form_body_bytes.to_i64
-        raw_body = BoundedIO.new(body, max_form_body_bytes, "max_form_body_bytes")
-        raw_body.set_encoding(encoding.decoder_name)
-        budget.parse_form(UTF8Reader.new(raw_body))
-      rescue ArgumentError
-        # The message leaves out the client's charset and decoder text.
-        raise Amber::Exceptions::BadRequest.new("The form body could not be decoded with its declared charset")
-      end
+      # WHATWG Encoding §6. Keep the raw and decoded byte limits on
+      # opposite sides of the decoder. An incomplete character can span reads.
+      raw_body = BoundedIO.new(body, budget.limits.max_form_body_bytes.to_i64, "max_form_body_bytes")
+      codec = Mica::Encoding.lookup!(encoding.name)
+      budget.parse_form(UTF8Reader.new(raw_body, codec.decoder(Mica::Encoding::ErrorMode::Replacement)))
     end
 
     private def self.declared_charset(request : HTTP::Request) : String?
@@ -135,13 +131,33 @@ module Amber::Router::Parsers
       end
     end
 
-    # Reads *io* as UTF-8, decoding the encoding set on it.
+    # Keeps any decoded bytes that did not fit the scanner's last read.
+    # The final empty input flushes a pending lead byte exactly once.
     private class UTF8Reader < IO
-      def initialize(@io : IO)
+      @pending_utf8 = Bytes.empty
+      @source_finished = false
+
+      # Reads bounded raw bytes from *io* and retains *form_decoder* across
+      # reads so a character can span several input chunks.
+      def initialize(@io : BoundedIO, @form_decoder : Mica::Encoding::Decoder)
       end
 
       def read(slice : Bytes) : Int32
-        @io.read_utf8(slice)
+        return 0 if slice.empty?
+
+        buffer = uninitialized UInt8[4_096]
+        while @pending_utf8.empty?
+          return 0 if @source_finished
+          count = @io.read(buffer.to_slice).to_u16
+          @source_finished = count == 0_u16
+          @pending_utf8 = @form_decoder.decode(buffer.to_slice[0_u8, count], last: @source_finished).to_slice
+        end
+
+        # Mica bounds one 4,096-byte block at 3 * 4,096 + 3 UTF-8 bytes.
+        written = Math.min(slice.size, @pending_utf8.size).to_u16
+        slice.copy_from(@pending_utf8[0_u8, written])
+        @pending_utf8 = @pending_utf8[written..]
+        written.to_i32
       end
 
       def write(slice : Bytes) : Nil

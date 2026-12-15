@@ -213,6 +213,89 @@ describe "Amber::Mailer header lines" do
   end
 end
 
+describe Amber::Mailer::MimeBuilder do
+  describe ".check_headers" do
+    it "accepts the shortest type and subtype in the attachment field" do
+      attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, "a/b")
+      email = email_with(attachments: [attachment])
+      Amber::Mailer::MimeBuilder.check_headers(email)
+      email.to_mime.should contain("Content-Type: a/b; name=\"a\"\r\n")
+    end
+
+    context "at the boundary: RFC 2045 section 5.1 with the complete 998-byte field" do
+      it "accounts for the file name when measuring the media type" do
+        media_type = "a/" + "b" * 972
+        field = "Content-Type: #{media_type}; name=\"a\""
+        field.bytesize.should eq(998)
+        attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, media_type)
+        email = email_with(attachments: [attachment])
+        Amber::Mailer::MimeBuilder.check_headers(email)
+        email.to_mime.should contain("#{field}\r\n")
+      end
+
+      it "accepts every RFC 2045 token character in the type and subtype" do
+        token = "!#$%&'*+-.^_`{|}~09AZaz"
+        attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, "#{token}/#{token}")
+        email = email_with(attachments: [attachment])
+        Amber::Mailer::MimeBuilder.check_headers(email)
+        email.to_mime.should contain("Content-Type: #{token}/#{token}; name=\"a\"\r\n")
+      end
+
+      it "counts a long ASCII name and an RFC 2231 encoded name toward the 998-byte field" do
+        {"a" * 100, "é" * 30}.each do |file_name|
+          parameter = Amber::Mailer::HeaderField.file_name_parameter("name", file_name)
+          media_type = "a/" + "b" * (998 - "Content-Type: a/; ".bytesize - parameter.bytesize)
+          field = "Content-Type: #{media_type}; #{parameter}"
+          field.bytesize.should eq(998)
+          email = email_with(attachments: [Amber::Mailer::Attachment.new(file_name, "x".to_slice, media_type)])
+          Amber::Mailer::MimeBuilder.check_headers(email)
+          email.to_mime.should contain("#{field}\r\n")
+
+          longer = email_with(attachments: [Amber::Mailer::Attachment.new(file_name, "x".to_slice, media_type + "b")])
+          expected = "Attachment media type and name exceed the 998-character Content-Type line limit"
+          error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::MimeBuilder.check_headers(longer) }
+          error.message.should eq(expected)
+          error = expect_raises(Amber::Mailer::InvalidEmailError) { longer.to_mime }
+          error.message.should eq(expected)
+        end
+      end
+    end
+
+    context "just past the boundary: an absent subtype or one extra byte" do
+      it "refuses each tspecial, a control character and a non-ASCII letter in the subtype" do
+        {"(", ")", "<", ">", "@", ",", ";", ":", "\\", "\"", "/", "[", "]", "?", "=", "\t", "\u007F", "é"}.each do |character|
+          value = "a/b#{character}"
+          attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, value)
+          error = expect_raises(Amber::Mailer::InvalidEmailError) do
+            Amber::Mailer::MimeBuilder.check_headers(email_with(attachments: [attachment]))
+          end
+          error.message.should eq("Attachment media type #{value.inspect} is not a valid media type")
+        end
+      end
+
+      it "names a missing or invalid type during preflight" do
+        {"", "a/", "a/ b"}.each do |value|
+          attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, value)
+          error = expect_raises(Amber::Mailer::InvalidEmailError) do
+            Amber::Mailer::MimeBuilder.check_headers(email_with(attachments: [attachment]))
+          end
+          error.message.should eq("Attachment media type \"#{value}\" is not a valid media type")
+        end
+      end
+
+      it "refuses an overlong field during preflight and serialization" do
+        attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, "a/" + "b" * 973)
+        email = email_with(attachments: [attachment])
+        expected = "Attachment media type and name exceed the 998-character Content-Type line limit"
+        error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::MimeBuilder.check_headers(email) }
+        error.message.should eq(expected)
+        error = expect_raises(Amber::Mailer::InvalidEmailError) { email.to_mime }
+        error.message.should eq(expected)
+      end
+    end
+  end
+end
+
 describe Amber::Mailer::HeaderField do
   describe ".text_line" do
     it "writes an RFC 2047 section 2 encoded word" do

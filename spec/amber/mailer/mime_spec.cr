@@ -2,6 +2,32 @@ require "../../spec_helper"
 
 describe Amber::Mailer::MimeBuilder do
   describe ".build" do
+    context "at the boundary: RFC 2045 section 6.8 Base64 line widths" do
+      it "emits zero, one or two body lines before the closing delimiter" do
+        {
+          ""       => "",
+          "x"      => "eA==\r\n",
+          "x" * 57 => Base64.strict_encode("x" * 57) + "\r\n",
+          "x" * 58 => Base64.strict_encode("x" * 57) + "\r\neA==\r\n",
+        }.each do |plain, expected|
+          attachment = Amber::Mailer::Attachment.new("a", plain.to_slice, "a/b")
+          email = Amber::Mailer::Email.new(to: ["a@b"], from: "c@d", text_body: "ok", attachments: [attachment])
+          tail = email.to_mime.split("Content-Disposition: attachment; filename=\"a\"\r\n\r\n", 2).last
+          tail.should start_with("#{expected}------=_Amber_")
+          tail.should end_with("--\r\n")
+        end
+      end
+    end
+
+    context "just past the boundary: a malformed attachment type" do
+      it "refuses an invalid media type before encoding the body" do
+        attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, "a/")
+        email = Amber::Mailer::Email.new(to: ["a@b"], from: "c@d", attachments: [attachment])
+        error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::MimeBuilder.build(email) }
+        error.message.should eq("Attachment media type \"a/\" is not a valid media type")
+      end
+    end
+
     it "generates headers for a basic email" do
       email = Amber::Mailer::Email.new(
         to: ["alice@example.com"],
@@ -291,6 +317,47 @@ describe Amber::Mailer::MimeBuilder do
   end
 
   describe ".generate_boundary" do
+    context "at the boundary: the fixed 44-byte token in RFC 2046 section 5.1.1" do
+      it "uses the allowed characters and fits both delimiter lines in their byte budgets" do
+        boundary = Amber::Mailer::MimeBuilder.generate_boundary
+        boundary.bytesize.should eq(44)
+        boundary.bytesize.should be <= 70
+        boundary.matches?(/\A[0-9A-Za-z'()+_,.\/:=?-]+\z/).should be_true
+        "--#{boundary}\r\n".bytesize.should eq(48)
+        "--#{boundary}--\r\n".bytesize.should eq(50)
+      end
+
+      it "writes 48-byte opening and 50-byte closing delimiter lines for every boundary on the wire" do
+        attachment = Amber::Mailer::Attachment.new("a.txt", "x".to_slice, "text/plain")
+        # Each multipart shape the builder writes, with the opening lines
+        # expected for each boundary in the order the headers name them.
+        {
+          {"Hi", "<p>Hi</p>", [] of Amber::Mailer::Attachment} => [2],
+          {"Hi", "<p>Hi</p>", [attachment]}                    => [2, 2],
+          {nil, "<p>Hi</p>", [attachment]}                     => [2],
+          {"Hi", nil, [attachment]}                            => [2],
+          {nil, nil, [attachment]}                             => [1],
+        }.each do |(text_body, html_body, list_of_attachments), list_of_opening_counts|
+          email = Amber::Mailer::Email.new(to: ["a@example.com"], from: "s@example.com", text_body: text_body, html_body: html_body, attachments: list_of_attachments)
+          mime = Amber::Mailer::MimeBuilder.build(email)
+          list_of_lines = mime.lines(chomp: false)
+
+          list_of_boundaries = mime.scan(/boundary="([^"]+)"/).map { |match| match[1] }
+          list_of_boundaries.size.should eq(list_of_opening_counts.size)
+          list_of_boundaries.zip(list_of_opening_counts).each do |boundary, opening_count|
+            boundary.bytesize.should eq(44)
+            list_of_openings = list_of_lines.select { |line| line == "--#{boundary}\r\n" }
+            list_of_closings = list_of_lines.select { |line| line == "--#{boundary}--\r\n" }
+            list_of_openings.size.should eq(opening_count)
+            list_of_openings.each { |line| line.bytesize.should eq(48) }
+            list_of_closings.size.should eq(1)
+            list_of_closings.first.bytesize.should eq(50)
+          end
+          list_of_lines.last.should eq("--#{list_of_boundaries.first}--\r\n")
+        end
+      end
+    end
+
     it "generates a unique boundary string" do
       b1 = Amber::Mailer::MimeBuilder.generate_boundary
       b2 = Amber::Mailer::MimeBuilder.generate_boundary
