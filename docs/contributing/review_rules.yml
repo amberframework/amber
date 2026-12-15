@@ -49,13 +49,19 @@
 # same patterns. Decision record:
 # docs/decisions/0029-defect-patterns-are-review-rules.md.
 #
+# Rules version 10 (2026-12-15): two more defect patterns become rules,
+# amber-review/absent-is-not-an-in-range-value and
+# amber-review/partial-requires-compile-alone, each with its two cases on
+# docs/contributing/defect-patterns.md. Same process as version 9 (decision
+# 0029-defect-patterns-are-review-rules.md).
+#
 # A change to any rule bumps rules_version here and on that rule. Every review,
 # grade and lint result records the rules_version it applied.
 
 pack: amber/review
 library: amber
 version: 1.0.0
-rules_version: 9
+rules_version: 10
 untouched_code_severity: MINOR # a match on a line the change did not add or modify
 
 modes:
@@ -1498,3 +1504,72 @@ rules:
           ServerSettings.new(read_timeout: ServerSettings::MAX_READ_TIMEOUT).read_timeout.should eq ServerSettings::MAX_READ_TIMEOUT
         end
     autofix_hint: "Find where the value is added or converted, test the maximum there, and lower the maximum (or saturate) when it overflows."
+  - id: amber-review/absent-is-not-an-in-range-value
+    title: An absent value has its own state, never a value the field can legally hold
+    rules_version: 10
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Keep \"absent\" apart from the legal values: a nilable type, a flag or an enum. A sentinel such as UInt64::MAX is allowed only when no legal input can carry it, and the reader refuses that value."
+    check:
+      kind: judgment
+      assisted_by: [amber-review/largest-value-through-arithmetic]
+    why: >-
+      A sentinel inside the legal range makes the largest legal value behave as
+      "absent": UInt64::MAX meant "no length frames the body", so a committed
+      content-length of 18446744073709551615 with a short body ended the stream
+      as complete, and a value too wide for UInt64 was read as no length at all.
+    source: "docs/contributing/defect-patterns.md#absent-is-not-an-in-range-value; RFC 9110 section 8.6; amber #2080, #1973"
+    exceptions:
+      - "A sentinel no legal input can reach, because the reader refuses it before it is stored, with a spec at that edge."
+    examples:
+      good: |
+        @declared_length : UInt64? = nil
+        def short_body? : Bool
+          length = @declared_length
+          !length.nil? && @bytes_sent < length
+        end
+      bad: |
+        @body_bytes_left : UInt64 = UInt64::MAX # no length
+        def short_body? : Bool
+          @body_bytes_left != 0_u64 && @body_bytes_left != UInt64::MAX
+        end
+    autofix_hint: "Replace the sentinel with a nilable field or a separate flag, narrow it into a local where it is read, and add a spec that drives the largest legal value through that read."
+  - id: amber-review/partial-requires-compile-alone
+    title: Code a program can require without the rest of Amber uses only what its own requires define
+    rules_version: 10
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Call only methods and name only types that this file's own requires define, or add the require; build each program that requires this file without the rest of Amber with --no-codegen."
+    check:
+      kind: judgment
+    why: >-
+      The spec suite requires all of Amber, so a method that only an extension
+      defines is present there and every spec passes. A program that requires
+      part of Amber, such as the TLS fixtures that require amber/http2 alone,
+      then fails to compile, and only the CI job that builds that program shows
+      it.
+    source: "docs/contributing/defect-patterns.md#partial-requires-compile-alone; amber #2033, #1893"
+    exceptions:
+      - "A file that only src/amber.cr requires, with no direct require from another src/amber file or a spec/fixtures program."
+    examples:
+      good: |
+        # src/amber/http2/stream_response.cr (required alone by amber/http2)
+        def declared_body_length(owner : ::HTTP::Server::Response) : UInt64?
+          return nil if stream.answers_head?
+          owner.headers["Content-Length"]?.try(&.to_u64?)
+        end
+      bad: |
+        # src/amber/http2/stream_response.cr (required alone by amber/http2)
+        def declared_body_length(owner : ::HTTP::Server::Response) : UInt64?
+          return nil if owner.discards_its_body? # defined only in amber/extensions/http
+          owner.headers["Content-Length"]?.try(&.to_u64?)
+        end
+    autofix_hint: "Read the value from an object this file's requires define, or require the file that defines the method; then build every spec/fixtures program that requires this file with crystal build --no-codegen."
