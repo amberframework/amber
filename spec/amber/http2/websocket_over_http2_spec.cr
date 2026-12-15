@@ -1896,7 +1896,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         original.@lock.synchronize { stream.received_content_bytes }.should eq 0_u64
         session.closed?.should be_false
         session.send("big-close")
-        message = "The server sent a control frame over 125 bytes or fragmented on stream #{session.stream_id}"
+        message = "The server broke the WebSocket protocol on stream #{session.stream_id}: WebSocket control frames must be final and at most 125 bytes"
         error = expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
         error.message.should eq message
         session.closed?.should be_true
