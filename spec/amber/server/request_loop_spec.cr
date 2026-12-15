@@ -262,49 +262,55 @@ require "log/spec"
   end
 
   {false, true}.each do |deadlines|
-    describe "RFC 9112 §6.1 request framing with deadlines #{deadlines}" do
-      {
-        {"Content-Length: 3", "abc"},
-        {"Transfer-Encoding: chunked", "3\r\nabc\r\n0\r\n\r\n"},
-      }.each do |field, payload|
-        it "decodes exactly three bytes with #{field} alone" do
-          input = IO::Memory.new("POST / HTTP/1.1\r\nHost: x\r\n#{field}\r\n\r\n#{payload}")
-          trace = RequestFramingTrace.new
-          wire = process_framing_example(input, trace, deadlines)
+    describe deadlines ? Amber::Server::RequestProcessorWithDeadlines : Amber::Server::RequestLoop do
+      describe "#process" do
+        context "at the boundary: one RFC 9112 §6.1 framing field, or neither" do
+          {
+            {"Content-Length: 3", "abc"},
+            {"Transfer-Encoding: chunked", "3\r\nabc\r\n0\r\n\r\n"},
+          }.each do |field, payload|
+            it "decodes exactly three bytes with #{field} alone" do
+              input = IO::Memory.new("POST / HTTP/1.1\r\nHost: x\r\n#{field}\r\n\r\n#{payload}")
+              trace = RequestFramingTrace.new
+              wire = process_framing_example(input, trace, deadlines)
 
-          trace.list_of_events.should eq ["enter", "abc", "return"]
-          input.gets_to_end.should eq ""
-          wire.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
-          wire.bytesize.should eq 62_u8
+              trace.list_of_events.should eq ["enter", "abc", "return"]
+              input.gets_to_end.should eq ""
+              wire.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+              wire.bytesize.should eq 62_u8
+            end
+          end
+
+          it "dispatches once with no body when both fields are absent" do
+            input = IO::Memory.new("POST / HTTP/1.1\r\nHost: x\r\n\r\n")
+            trace = RequestFramingTrace.new
+            wire = process_framing_example(input, trace, deadlines)
+
+            trace.list_of_events.should eq ["enter", "return"]
+            wire.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+          end
         end
-      end
 
-      it "dispatches once with no body when both fields are absent" do
-        input = IO::Memory.new("POST / HTTP/1.1\r\nHost: x\r\n\r\n")
-        trace = RequestFramingTrace.new
-        wire = process_framing_example(input, trace, deadlines)
+        context "just past the boundary: chunked beside a Content-Length (RFC 9112 §6.1)" do
+          {
+            {"decimal", "Content-Length: 3\r\nTransfer-Encoding: chunked"},
+            {"invalid", "Transfer-Encoding: chunked\r\nContent-Length: x"},
+          }.each do |kind, fields|
+            it "returns one 400 and ends processing for chunked with a #{kind} length" do
+              following = "GET /next HTTP/1.1\r\nHost: x\r\n\r\n"
+              input = IO::Memory.new("POST / HTTP/1.1\r\nHost: x\r\n#{fields}\r\n\r\n#{following}")
+              trace = RequestFramingTrace.new
+              wire = process_framing_example(input, trace, deadlines)
 
-        trace.list_of_events.should eq ["enter", "return"]
-        wire.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
-      end
-
-      {
-        {"decimal", "Content-Length: 3\r\nTransfer-Encoding: chunked"},
-        {"invalid", "Transfer-Encoding: chunked\r\nContent-Length: x"},
-      }.each do |kind, fields|
-        it "returns one 400 and ends processing for chunked with a #{kind} length" do
-          following = "GET /next HTTP/1.1\r\nHost: x\r\n\r\n"
-          input = IO::Memory.new("POST / HTTP/1.1\r\nHost: x\r\n#{fields}\r\n\r\n#{following}")
-          trace = RequestFramingTrace.new
-          wire = process_framing_example(input, trace, deadlines)
-
-          trace.list_of_events.should be_empty
-          input.gets_to_end.should end_with following
-          # Returning ends the connection. The writer may also announce close.
-          head = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 16\r\n"
-          error = "\r\n400 Bad Request\n"
-          {head + error, head + "Connection: close\r\n" + error}.should contain wire
-          wire.bytesize.should be <= 109_u8
+              trace.list_of_events.should be_empty
+              input.gets_to_end.should end_with following
+              # Returning ends the connection. The writer may also announce close.
+              head = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 16\r\n"
+              error = "\r\n400 Bad Request\n"
+              {head + error, head + "Connection: close\r\n" + error}.should contain wire
+              wire.bytesize.should be <= 109_u8
+            end
+          end
         end
       end
     end
@@ -1914,26 +1920,30 @@ require "log/spec"
       end
 
       context "at the boundary: the first byte beyond the configured line limit" do
-        it "refuses a multibyte target before reading its continuation byte" do
-          # Fifteen ASCII bytes put the first byte of é in the LF slot.
-          input = IO::Memory.new("GET /0123456789é HTTP/1.1\r\nHost: x\r\n\r\n")
-          output = IO::Memory.new
-          list_of_targets = [] of String
-          processor = Amber::Server::RequestLoop.new do |context|
-            list_of_targets << context.request.resource
-          end
-          processor.max_request_line_size = 15_u8.to_i32
+        # Each reader reaches the byte count: the peekable ones show only GET and its space.
+        {:non_peekable, :peek_then_read, :two_buffers}.each do |path|
+          it "refuses a multibyte target before reading its continuation byte with #{path} input" do
+            # Fifteen ASCII bytes put the first byte of é in the LF slot.
+            input = IO::Memory.new("GET /0123456789é HTTP/1.1\r\nHost: x\r\n\r\n")
+            output = IO::Memory.new
+            list_of_targets = [] of String
+            processor = Amber::Server::RequestLoop.new do |context|
+              list_of_targets << context.request.resource
+            end
+            processor.max_request_line_size = 15_u8.to_i32
 
-          input.pos.should eq 0_u8
-          processor.process(IOWithAddresses.new(input), output)
-          input.pos.should eq 16_u8
-          input.read_byte.should eq 0xa9_u8
-          input.pos.should eq 17_u8
-          list_of_targets.should be_empty
-          head = "HTTP/1.1 414 URI Too Long\r\nContent-Type: text/plain\r\nContent-Length: 17\r\n"
-          body = "\r\n414 URI Too Long\n"
-          {head + body, head + "Connection: close\r\n" + body}.should contain output.to_s
-          output.size.should be <= 111_u8
+            input.pos.should eq 0_u8
+            reader = path == :non_peekable ? IOWithAddresses.new(input) : build_request_line_reader(path, "", input)
+            processor.process(reader, output)
+            input.pos.should eq 16_u8
+            input.read_byte.should eq 0xa9_u8
+            input.pos.should eq 17_u8
+            list_of_targets.should be_empty
+            head = "HTTP/1.1 414 URI Too Long\r\nContent-Type: text/plain\r\nContent-Length: 17\r\n"
+            body = "\r\n414 URI Too Long\n"
+            {head + body, head + "Connection: close\r\n" + body}.should contain output.to_s
+            output.size.should be <= 111_u8
+          end
         end
       end
 
@@ -2018,6 +2028,53 @@ require "log/spec"
                 head = "HTTP/1.1 #{status}\r\nContent-Type: text/plain\r\nContent-Length: #{body.bytesize}\r\n"
                 {head + "\r\n" + body, head + "Connection: close\r\n\r\n" + body}.should contain output.to_s
                 output.size.should be <= 111_u8
+              end
+            end
+
+            {
+              {8192_u16, "HEAD /" + "x" * (largest - 14_u16) + " HTTP/1.1"},
+              {15_u16, "HEAD /" + "x" * (small_limit_edge - 14_u16) + " HTTP/1.1"},
+            }.each do |limit, line|
+              it "answers a HEAD line of #{line.bytesize} bytes at limit #{limit} with 414 headers and no body" do
+                following = "GET /next HTTP/1.1\r\nHost: x\r\n\r\n"
+                input = IO::Memory.new("#{line}#{cr}\nHost: x\r\n\r\n#{following}")
+                output = IO::Memory.new
+                list_of_targets = [] of String
+                processor = Amber::Server::RequestLoop.new do |context|
+                  list_of_targets << context.request.resource
+                end
+                processor.max_request_line_size = limit.to_i32 unless limit == 8192_u16
+                reader = build_request_line_reader(path, line + cr, input)
+                processor.process(reader, output)
+
+                list_of_targets.should be_empty
+                input.pos.should eq(path == :direct ? 0_u16 : limit + 1_u16)
+                input.gets_to_end.should end_with following
+                output.to_s.should eq "HTTP/1.1 414 URI Too Long\r\nContent-Type: text/plain\r\nContent-Length: 17\r\nConnection: close\r\n\r\n"
+              end
+            end
+
+            # RFC 9112 §3: a request line has no field whitespace to strip.
+            # Crystal before 1.22.3 parses a private copy with NUL in place
+            # of VT, FF and CR (RequestHeadIO#refused_line); every compiler
+            # refuses the line, split or not.
+            {"G\vET / HTTP/1.1", "GET /\f HTTP/1.1", "GET /a\rb HTTP/1.1", "GET / HTTP/1.1\v"}.each do |line|
+              it "ends processing with 400 Bad Request for the request line #{line.inspect}" do
+                following = "GET /next HTTP/1.1\r\nHost: x\r\n\r\n"
+                input = IO::Memory.new("#{line}#{cr}\nHost: x\r\n\r\n#{following}")
+                output = IO::Memory.new
+                list_of_targets = [] of String
+                processor = Amber::Server::RequestLoop.new do |context|
+                  list_of_targets << context.request.resource
+                end
+                reader = build_request_line_reader(path, line + cr, input)
+                processor.process(reader, output)
+
+                list_of_targets.should be_empty
+                input.gets_to_end.should end_with following
+                head = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 16\r\n"
+                body = "400 Bad Request\n"
+                {head + "\r\n" + body, head + "Connection: close\r\n\r\n" + body}.should contain output.to_s
               end
             end
           end

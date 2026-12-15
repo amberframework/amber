@@ -38,6 +38,27 @@ require "../../spec_helper"
     end
   end
 
+  # Shows only the request line through peek, so Crystal reads the field
+  # lines with gets, which decodes through the encoding set on this IO.
+  private class EncodedFieldLines < IO
+    def initialize(raw : String, @request_line_end : UInt8)
+      @bytes = IO::Memory.new(raw)
+    end
+
+    def read(slice : Bytes) : Int32
+      @bytes.read(slice)
+    end
+
+    def peek : Bytes?
+      position = @bytes.pos
+      position < @request_line_end ? @bytes.peek[0, @request_line_end - position] : nil
+    end
+
+    def write(slice : Bytes) : Nil
+      raise IO::Error.new("Read-only transport")
+    end
+  end
+
   private def serve_head(raw : String, *, peeks : Bool, fails : Bool = false, &handler : HTTP::Handler::HandlerProc) : String
     output = IO::Memory.new
     Amber::Server::RequestLoop.new(handler).process(HeadReadFailure.new(raw, peeks, fails), output)
@@ -106,6 +127,22 @@ require "../../spec_helper"
           output.should be_empty
         end
       end
+    end
+
+    # A connection IO with an encoding set decodes field lines in gets. The
+    # decoder's ArgumentError is a read failure, so it propagates rather
+    # than answering 400 (#1991 review follow-up).
+    it "raises the decoder's ArgumentError for an undecodable field line and writes nothing" do
+      request_line = "GET / HTTP/1.1\r\n"
+      transport = EncodedFieldLines.new(request_line + "Host: x\r\nX: \xFF\r\n\r\n", request_line.bytesize.to_u8)
+      transport.set_encoding("ASCII")
+      output = IO::Memory.new
+      calls = 0_u8
+      expect_raises(ArgumentError, "Invalid multibyte sequence") do
+        Amber::Server::RequestLoop.new(HTTP::Handler::HandlerProc.new { calls += 1_u8 }).process(transport, output)
+      end
+      calls.should eq 0_u8
+      output.to_s.should be_empty
     end
 
     it "raises an ArgumentError from the skip past a peeked request line" do
