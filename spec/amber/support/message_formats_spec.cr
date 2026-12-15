@@ -84,6 +84,49 @@ module Amber::Support
         end
       end
 
+      context "at the boundary: 44 bytes for the header, nonce and RFC 8439 section 2.8 tag" do
+        it "opens the complete empty message within the format 2 byte budget" do
+          encryptor = MessageEncryptor.new(MessagesWrittenOnOpenSSL::SECRET)
+          sealed = encryptor.encrypt_and_sign("")
+          sealed.size.should eq(44)
+          String.new(sealed[0, 4]).should eq("AMB2")
+          encryptor.verify_and_decrypt(sealed).should eq(Bytes.empty)
+        end
+      end
+
+      context "just past the boundary: only the first 43 bytes remain" do
+        it "refuses a truncated message and still opens the original" do
+          encryptor = MessageEncryptor.new(MessagesWrittenOnOpenSSL::SECRET)
+          sealed = encryptor.encrypt_and_sign("")
+          sealed.size.should eq(44)
+          {sealed[0, 43], Bytes.empty}.each do |incomplete|
+            # The public API raises Exception with this exact text for both formats.
+            error = expect_raises(Exception, "Decryption failed with all available secrets") do
+              encryptor.verify_and_decrypt(incomplete)
+            end
+            error.class.should eq(Exception)
+            error.message.should eq("Decryption failed with all available secrets")
+          end
+          encryptor.verify_and_decrypt(sealed).should eq(Bytes.empty)
+        end
+
+        it "reads a missing or truncated cookie as nil and a complete cookie as empty" do
+          secret = MessagesWrittenOnOpenSSL::SECRET
+          jar = Amber::Router::Cookies::Store.new(nil, secret)
+          jar.encrypted.get("token").should be_nil
+          sealed = MessageEncryptor.new(secret).encrypt("", purpose: "token")
+          sealed.size.should eq(44)
+          cookie = HTTP::Cookie.new("token", Base64.strict_encode(sealed))
+          jar.update({"token" => cookie})
+          jar.encrypted.get("token").should eq("")
+          short = HTTP::Cookie.new("token", Base64.strict_encode(sealed[0, 43]))
+          jar.update({"token" => short})
+          jar.encrypted.get("token").should be_nil
+          jar.update({"token" => cookie})
+          jar.encrypted.get("token").should eq("")
+        end
+      end
+
       it "encrypts an empty message" do
         encryptor = MessageEncryptor.new(MessagesWrittenOnOpenSSL::SECRET)
         encryptor.verify_and_decrypt(encryptor.encrypt_and_sign("")).should eq(Bytes.empty)
