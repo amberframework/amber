@@ -16,7 +16,7 @@ module Amber::Support
   struct TrustedProxyNetwork
     alias AddressBytes = StaticArray(UInt8, 16)
 
-    private IPV4_MAPPED_PREFIX_LENGTH = 96
+    private IPV4_MAPPED_PREFIX_LENGTH = 96_u8
 
     # `::ffff:0:0`, the start of the block that IPv4 addresses are mapped into.
     private IPV4_MAPPED_NETWORK = AddressBytes.new { |index| index.in?(10..11) ? 0xff_u8 : 0_u8 }
@@ -25,9 +25,9 @@ module Amber::Support
     getter notation : String
 
     @network : AddressBytes
-    @prefix_length : Int32
+    @prefix_length : UInt8
 
-    private def initialize(@notation : String, @network : AddressBytes, @prefix_length : Int32)
+    private def initialize(@notation : String, @network : AddressBytes, @prefix_length : UInt8)
     end
 
     # Copies *list_of_networks* into a slice that raises on any write.
@@ -61,17 +61,18 @@ module Amber::Support
       return unless parsed_address
 
       bytes, is_ipv4 = parsed_address
-      maximum_length = is_ipv4 ? 32 : 128
+      maximum_length = is_ipv4 ? 32_u8 : 128_u8
       prefix_length = maximum_length
       unless separator.empty?
-        written_length = length_text.to_i?
-        return unless written_length
-        return unless written_length.in?(0..maximum_length)
+        # RFC 4632 §3.1 and RFC 4291 §2.3 specify decimal prefix lengths.
+        return unless length_text.each_char.all?(&.ascii_number?)
+        written_length = length_text.to_u8?
+        return unless written_length && written_length <= maximum_length
         prefix_length = written_length
       end
       prefix_length += IPV4_MAPPED_PREFIX_LENGTH if is_ipv4
 
-      new(notation, masked(bytes, prefix_length), prefix_length)
+      new(notation, masked(bytes, prefix_length.to_i), prefix_length)
     end
 
     # Returns `true` when this network covers every IPv4 address or every
@@ -81,7 +82,7 @@ module Amber::Support
       return true if @prefix_length == 0
       return false if @prefix_length > IPV4_MAPPED_PREFIX_LENGTH
 
-      self.class.masked(IPV4_MAPPED_NETWORK, @prefix_length) == @network
+      self.class.masked(IPV4_MAPPED_NETWORK, @prefix_length.to_i) == @network
     end
 
     # Returns `true` when *address* falls inside this network. Peers that are
@@ -101,7 +102,7 @@ module Amber::Support
     # Returns `true` when *bytes*, an address as `.address_bytes?` returns it,
     # falls inside this network.
     def includes_address_bytes?(bytes : AddressBytes) : Bool
-      self.class.masked(bytes, @prefix_length) == @network
+      self.class.masked(bytes, @prefix_length.to_i) == @network
     end
 
     # :nodoc:
