@@ -723,6 +723,37 @@ describe "request parameter limits, at the limit and one unit past it" do
   end
 
   describe "max_multipart_body_bytes" do
+    context "at the boundary: an RFC 2046 section 5.1.1 epilogue fills the body budget" do
+      it "returns the original field before and after the final allowed epilogue byte" do
+        body = multipart_body([{"note", nil, "x"}])
+        body.should end_with("--#{BOUNDARY}--\r\n")
+        maximum = body.bytesize.to_i64 + 2_i64
+        config = limits_with(&.max_multipart_body_bytes = maximum)
+        {"", "x", "xy"}.each do |suffix|
+          message = body + suffix
+          message.bytesize.should be <= maximum
+          parse_multipart(multipart_request(message, config))["note"]?.should eq("x")
+        end
+      end
+    end
+
+    context "just past the boundary: an extra byte after the closing delimiter" do
+      it "charges the third epilogue byte and keeps the next request independent" do
+        body = multipart_body([{"note", nil, "x"}]) + "xy"
+        maximum = body.bytesize.to_i64
+        config = limits_with(&.max_multipart_body_bytes = maximum)
+        parse_multipart(multipart_request(body, config))["note"]?.should eq("x")
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          parse_multipart(multipart_request(body + "z", config))
+        end
+        error.status_code.should eq(400)
+        error.limit_name.should eq("max_multipart_body_bytes")
+        error.limit_value.should eq(maximum)
+        error.message.should eq("Request parameters exceed the max_multipart_body_bytes limit of #{maximum}.")
+        parse_multipart(multipart_request(body, config))["note"]?.should eq("x")
+      end
+    end
+
     at_limit = multipart_body([{"note", nil, "x" * 10}])
     one_past = multipart_body([{"note", nil, "x" * 11}])
     config = limits_with(&.max_multipart_body_bytes = at_limit.bytesize.to_i64)
