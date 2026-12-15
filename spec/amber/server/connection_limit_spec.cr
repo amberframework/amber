@@ -1783,6 +1783,51 @@ describe Amber::Server::ListenerWithConnectionLimit do
       end
     end
 
+    context "at the boundary: a slot is free and the limit not yet stopped" do
+      it "accepts the waiting client through the wrapped listener and holds its slot" do
+        limit = Amber::Server::ConnectionLimit.new(2)
+        tcp_server = TCPServer.new("127.0.0.1", 0)
+        wrapped = ListenerThatCountsAccepts.new(tcp_server)
+        listener = Amber::Server::ListenerWithConnectionLimit.new(wrapped, limit)
+        client = TCPSocket.new("127.0.0.1", tcp_server.local_address.port)
+        connection = nil
+        begin
+          connection = listener.accept? || fail "the listener returned no connection"
+          wrapped.accepted_count.get.should eq 1
+          limit.accepted_connection_count.should eq 1_u64
+          limit.open_connection_count.should eq 1
+          limit.given_back_slot_count.should eq 0_u64
+        ensure
+          connection.try &.close
+          client.close
+          tcp_server.close
+        end
+      end
+    end
+
+    context "just past the boundary: the limit stopped while a slot is free" do
+      it "returns nil without calling the wrapped listener, and takes or gives back no slot" do
+        limit = Amber::Server::ConnectionLimit.new(2)
+        tcp_server = TCPServer.new("127.0.0.1", 0)
+        wrapped = ListenerThatCountsAccepts.new(tcp_server)
+        listener = Amber::Server::ListenerWithConnectionLimit.new(wrapped, limit)
+        # A client waits in the backlog, so a call to the wrapped listener would accept it.
+        client = TCPSocket.new("127.0.0.1", tcp_server.local_address.port)
+        begin
+          limit.stop
+          listener.accept?.should be_nil
+          wrapped.accepted_count.get.should eq 0
+          limit.accepted_connection_count.should eq 0_u64
+          limit.open_connection_count.should eq 0
+          limit.given_back_slot_count.should eq 0_u64
+          limit.waiting_listener_count.should eq 0
+        ensure
+          client.close
+          tcp_server.close
+        end
+      end
+    end
+
     context "just past the boundary: the listener is closed" do
       it "counts nothing and holds no slot when the listener is closed" do
         limit = Amber::Server::ConnectionLimit.new(1)
