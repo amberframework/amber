@@ -15,12 +15,17 @@ private class RecordingSMTPServer
   property rcpt_reply = "250 OK\r\n"
   property data_reply = "354 Go\r\n"
   property acceptance_delay = 0.milliseconds
+  # When true the server never answers the DATA terminator: it waits for
+  # the client to close the connection, so only the client's read timeout
+  # can end the client's wait.
+  property? withholds_acceptance = false
   property accepted_reply = "250 OK queued\r\n"
   # `nil` closes the connection in place of answering QUIT.
   property quit_reply : String? = "221 Bye\r\n"
 
   @server : TCPServer
   @finished = Channel(Nil).new(1)
+  @conversation_ended = Channel(Nil).new(1)
 
   def initialize
     @server = TCPServer.new("127.0.0.1", 0)
@@ -36,6 +41,18 @@ private class RecordingSMTPServer
 
   def message : String
     received.to_s.split("DATA\r\n", 2).last.split("\r\n.\r\n", 2).first
+  end
+
+  # Waits until the conversation ends (the client hung up, or the
+  # server's own 2 s read timeout ended it), so `received` holds every byte
+  # the client sent, a command written just before a hang-up included;
+  # fails after 5 s.
+  def wait_for_conversation_to_end : Nil
+    select
+    when @conversation_ended.receive
+    when timeout(5.seconds)
+      fail "the SMTP conversation did not end within 5 s"
+    end
   end
 
   def close : Nil
@@ -54,6 +71,10 @@ private class RecordingSMTPServer
       rescue IO::Error
       ensure
         client.close
+        select
+        when @conversation_ended.send(nil)
+        else
+        end
       end
     end
   rescue IO::Error
@@ -71,6 +92,7 @@ private class RecordingSMTPServer
       if is_reading_message
         next unless line == ".\r\n"
         is_reading_message = false
+        next if withholds_acceptance?
         sleep(acceptance_delay) unless acceptance_delay.zero?
         client << accepted_reply
       elsif line.starts_with?("EHLO")
@@ -287,6 +309,21 @@ describe "Amber::Mailer::SMTPAdapter and server replies" do
     end
   end
 
+  it "fails when the server refuses the message after the DATA terminator, and sends no QUIT" do
+    {"554 Transaction failed\r\n", "451 Try again later\r\n"}.each do |refusal|
+      with_recording_server do |server|
+        server.accepted_reply = refusal
+
+        result = adapter_for(server).deliver(plain_email)
+
+        result.is_successful.should be_false
+        result.error.should eq("Expected SMTP response 250, got: #{refusal.strip}")
+        server.wait_for_conversation_to_end
+        server.received.to_s.should end_with("\r\n.\r\n")
+      end
+    end
+  end
+
   it "fails on a line that is not a reply line" do
     with_recording_server do |server|
       server.ehlo_reply = "hello there\r\n"
@@ -476,13 +513,15 @@ describe Amber::Mailer::SMTPAdapter do
 
       it "stops after the DATA terminator if the acknowledgment misses the deadline" do
         with_recording_server do |server|
-          server.acceptance_delay = 300.milliseconds
-          elapsed = Time.measure do
-            result = adapter_for(server, read_timeout: 200.milliseconds).deliver(plain_email)
-            result.is_successful.should be_false
-            result.error.should eq("SMTP connection error: Read timed out")
-          end
-          elapsed.should be < 1.5.seconds
+          # The server answers the terminator only by waiting for the
+          # adapter to hang up, so the 200 ms read timeout is the one thing
+          # that can end the wait (the server's own 2 s read timeout would
+          # end it with a different error).
+          server.withholds_acceptance = true
+          result = adapter_for(server, read_timeout: 200.milliseconds).deliver(plain_email)
+          result.is_successful.should be_false
+          result.error.should eq("SMTP connection error: Read timed out")
+          server.wait_for_conversation_to_end
           server.received.to_s.should end_with("\r\n.\r\n")
         end
       end
