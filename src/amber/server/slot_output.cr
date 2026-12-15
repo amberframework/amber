@@ -85,18 +85,16 @@ module Amber
       class SlotOutput < HTTP::Server::Response::Output
         include RequestSlotCountedOutput
 
-        # Whether a committed `Content-Length` frames the body on the wire
-        # (RFC 9112 §6.3 item 6), set when the headers commit. Kept apart
-        # from `@body_bytes_left`, since `UInt64::MAX` is also a legal
-        # length. It takes the output from 160 to 168 bytes, eleven 16-byte
-        # granules of the collector's heap (decision 0041).
-        @has_declared_length : Bool = false
         # The body bytes the committed `Content-Length` still allows on the
-        # wire; read only while `@has_declared_length`.
+        # wire (RFC 9112 §6.3 item 6), set when the headers commit; read only
+        # while `SlotResponse#has_declared_length?`. That flag lives on the
+        # response, since `UInt64::MAX` is also a legal length and a field
+        # of its own here would take the output past ten granules
+        # (decision 0041).
         @body_bytes_left : UInt64 = UInt64::MAX
 
         # The output takes its leases from its `SlotResponse`'s source; it
-        # keeps no reference of its own, so it stays within eleven 16-byte
+        # keeps no reference of its own, so it stays within ten 16-byte
         # granules of the collector's heap.
         def initialize(io : IO, source : RequestSlotSource)
           super(io)
@@ -165,7 +163,7 @@ module Amber
         # counted, so `#close` can tell a body that ended short of it.
         # collar: none, private, called only by #unbuffered_write; response_content_length_spec.cr drives n, n + 1, 0 + 1, one write past the buffer, and 5 of 18446744073709551615
         private def write_within_declared_length(slice : Bytes) : Nil
-          unless @has_declared_length
+          unless slot_response.has_declared_length?
             @io.write(slice)
             return
           end
@@ -227,18 +225,19 @@ module Amber
         # first, so a second close does not raise again.
         # collar: none, private, called only by #close; the "just past the boundary" short-body cases of response_content_length_spec.cr assert its wire bytes, close and error at 1, 5, 10 and 18446744073709551610 bytes short
         private def refuse_short_body : Nil
+          owner = slot_response
           missing = @body_bytes_left
-          return unless @has_declared_length && missing > 0_u64
+          return unless owner.has_declared_length? && missing > 0_u64
           @body_bytes_left = 0_u64
-          slot_response.close_after_response
+          owner.close_after_response
           raise ResponseLengthShort.new(missing)
         end
 
         # Output#close has supplied the length by this point. A flush
         # reaches here before close, while the length can still be absent.
-        # Records whether the committed `Content-Length` frames the body
-        # apart from the bytes it allows, since `UInt64::MAX` is a legal
-        # length too.
+        # Records on the response whether the committed `Content-Length`
+        # frames the body, apart from the bytes it allows here, since
+        # `UInt64::MAX` is a legal length too.
         # collar: none, private, called by stdlib's output and #unbuffered_write; response_content_length_spec.cr drives a length committed by a flush and by close, and 18446744073709551615
         private def ensure_headers_written : Nil
           owner = slot_response
@@ -251,7 +250,7 @@ module Amber
           end
           super
           declared = declared_body_length(owner)
-          @has_declared_length = !declared.nil?
+          owner.record_declared_length(!declared.nil?)
           @body_bytes_left = declared || UInt64::MAX
         rescue error : IO::Error
           fail_header_write(error)

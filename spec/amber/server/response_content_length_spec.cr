@@ -150,6 +150,16 @@ require "log/spec"
       end
     end
 
+    context "at the boundary: the per-request allocation keeps whether a length was committed (decision 0041)" do
+      it "keeps SlotOutput at 160 bytes, ten 16-byte granules of the collector's heap" do
+        instance_sizeof(Amber::Server::SlotOutput).should eq 160
+      end
+
+      it "keeps SlotResponse at 168 bytes, with the flag in its padding" do
+        instance_sizeof(Amber::Server::SlotResponse).should eq 168
+      end
+    end
+
     context "just past the boundary: a body that ends short of its committed Content-Length (RFC 9112 §§6.3 and 9.6)" do
       it "sends 5 of 10 bytes, closes the connection and raises from close with 5 missing" do
         error : Exception? = nil

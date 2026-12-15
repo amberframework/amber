@@ -39,6 +39,11 @@ module Amber
         @handoff_started = false
         @headers_started = false
         @handoff_canceled = false
+        # Whether a committed `Content-Length` frames the body on the wire.
+        # Kept here, in this response's padding after the flags above, so
+        # the per-request `SlotOutput` stays within ten 16-byte granules
+        # (decision 0041).
+        @has_declared_length = false
 
         # How a handler's `Transfer-Encoding` list frames the body.
         # :nodoc:
@@ -61,6 +66,24 @@ module Amber
         def commits_only_headers? : Bool
           @handler_response_refused || @status.informational? || @status.no_content? || @status.not_modified? ||
             @handoff_started || (@answers_connect && @status.success?)
+        end
+
+        # Whether the `Content-Length` committed with the headers frames the
+        # body on the wire (RFC 9112 §6.3 item 6). Kept apart from the bytes
+        # `SlotOutput` still allows, since `UInt64::MAX` is also a legal
+        # length. `false` until the headers commit.
+        # collar: none, read only by SlotOutput's writes and #close; the short-body and "at the boundary" cases of response_content_length_spec.cr drive 0, 10 and 18446744073709551615, HEAD, 304 and chunked
+        def has_declared_length? : Bool
+          @has_declared_length
+        end
+
+        # :nodoc:
+        #
+        # Records, as the headers commit, whether a `Content-Length` frames
+        # the body (*is_declared*).
+        # collar: none, :nodoc: called only by SlotOutput#ensure_headers_written; response_content_length_spec.cr drives a length committed by a flush and by close, and none for HEAD, 304 and chunked
+        def record_declared_length(is_declared : Bool) : Nil
+          @has_declared_length = is_declared
         end
 
         # Marks this response as the last one on the connection.
@@ -351,6 +374,7 @@ module Amber
             raise IO::Error.new("Headers already sent") if @headers_started
             super
             @upgrade_handler = nil
+            @has_declared_length = false
           end
         end
 
