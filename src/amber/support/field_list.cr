@@ -40,6 +40,7 @@ module Amber::Support
     # does not end an element. Returns `false` when *value* ends inside a
     # quoted string (the list is malformed; the elements before the
     # unterminated one were already yielded), `true` otherwise.
+    # collar: none, module function; field_list_spec.cr ".each_element" and response_transfer_coding_spec.cr (through SlotResponse) drive it
     def self.each_element(value : String, & : Bytes ->) : Bool
       bytes = value.to_slice
       start = 0_u32
@@ -58,7 +59,8 @@ module Amber::Support
     # before it without trailing SP and HTAB (an element's name, such as a
     # coding name), and the parameters from that `;` on (empty when the
     # element has no `;`).
-    def self.name_and_parameters(element : Bytes) : {Bytes, Bytes}
+    # collar: none, module function; field_list_spec.cr ".name_and_parameters" and response_transfer_coding_spec.cr drive it
+    def self.name_and_parameters(element : Bytes) : Tuple(Bytes, Bytes)
       stop = unquoted_offset(element, SEMICOLON, 0_u32) || element.size.to_u32
       {trimmed(element[0, stop]), element[stop, element.size.to_u32 - stop]}
     end
@@ -67,6 +69,7 @@ module Amber::Support
     # on, as `name_and_parameters` returns it) is well formed under
     # *grammar*: each parameter is a token name, `=`, and a token or a
     # complete quoted string as the value.
+    # collar: none, module function; field_list_spec.cr ".valid_parameters?" covers both grammars and response_transfer_coding_spec.cr the transfer one
     def self.valid_parameters?(parameters : Bytes, grammar : ParameterGrammar = ParameterGrammar::Shared) : Bool
       return true if parameters.empty?
       return false unless parameters[0] == SEMICOLON
@@ -87,6 +90,7 @@ module Amber::Support
     end
 
     # Whether *bytes* is a token (RFC 9110 §5.6.2): one or more `tchar`.
+    # collar: none, module function; field_list_spec.cr ".token?" checks every byte 0x00-0xFF
     def self.token?(bytes : Bytes) : Bool
       return false if bytes.empty?
       bytes.all? { |byte| tchar?(byte) }
@@ -94,6 +98,7 @@ module Amber::Support
 
     # Whether *byte* is a `tchar`: an ASCII letter or digit, or one of
     # ``!#$%&'*+-.^_`|~``.
+    # collar: none, module function; field_list_spec.cr ".token?" checks it on every byte 0x00-0xFF
     def self.tchar?(byte : UInt8) : Bool
       return true if 'a'.ord <= byte <= 'z'.ord || 'A'.ord <= byte <= 'Z'.ord || '0'.ord <= byte <= '9'.ord
       case byte
@@ -107,6 +112,7 @@ module Amber::Support
 
     # Whether *bytes* and *word* hold the same text in any ASCII letter
     # case, as token names such as coding and field names compare.
+    # collar: none, module function; field_list_spec.cr ".same_token?" and the case rows of response_transfer_coding_spec.cr
     def self.same_token?(bytes : Bytes, word : String) : Bool
       return false unless bytes.size == word.bytesize
       bytes.each_with_index do |byte, index|
@@ -118,6 +124,7 @@ module Amber::Support
     # Whether *bytes* is one complete quoted string (RFC 9110 §5.6.4):
     # `"`, then `qdtext` or quoted pairs, then the closing `"` as the last
     # byte.
+    # collar: none, module function; field_list_spec.cr ".quoted_string?" and the parameter rows of ".valid_parameters?"
     def self.quoted_string?(bytes : Bytes) : Bool
       return false unless bytes.size >= 2 && bytes[0] == DOUBLE_QUOTE
       index = 1_u32
@@ -136,6 +143,7 @@ module Amber::Support
     end
 
     # One `name=value` parameter, already trimmed and nonempty.
+    # collar: none, private; reached through valid_parameters? (field_list_spec.cr ".valid_parameters?")
     private def self.valid_parameter?(parameter : Bytes, grammar : ParameterGrammar) : Bool
       equals = parameter.index(EQUALS) || return false
       name = parameter[0, equals]
@@ -151,6 +159,7 @@ module Amber::Support
     # The offset of the first *delimiter* at or after *start* that is not
     # inside a quoted string, or the size of *bytes* when there is none;
     # `nil` when *bytes* ends inside a quoted string.
+    # collar: none, private; reached through each_element, name_and_parameters and valid_parameters? (field_list_spec.cr)
     private def self.unquoted_offset(bytes : Bytes, delimiter : UInt8, start : UInt32) : UInt32?
       quoted = false
       index = start
@@ -175,6 +184,7 @@ module Amber::Support
     end
 
     # *bytes* without leading and trailing SP and HTAB (OWS).
+    # collar: none, private; reached through each_element and name_and_parameters (field_list_spec.cr OWS rows)
     private def self.trimmed(bytes : Bytes) : Bytes
       first = 0_u32
       last = bytes.size.to_u32
@@ -187,21 +197,25 @@ module Amber::Support
       bytes[first, last - first]
     end
 
+    # collar: none, private; reached through same_token? (field_list_spec.cr ".same_token?")
     private def self.ascii_lowercase(byte : UInt8) : UInt8
       'A'.ord <= byte <= 'Z'.ord ? byte + 32_u8 : byte
     end
 
+    # collar: none, private; reached through trimmed (field_list_spec.cr OWS rows)
     private def self.blank?(byte : UInt8) : Bool
       byte == SPACE || byte == HTAB
     end
 
     # `qdtext`: HTAB, SP, `!`, `#`-`[`, `]`-`~`, or obs-text (0x80-0xFF).
+    # collar: none, private; reached through quoted_string? (field_list_spec.cr control-byte rows)
     private def self.qdtext?(byte : UInt8) : Bool
       byte == HTAB || byte == SPACE || byte == 0x21_u8 || (0x23_u8 <= byte <= 0x5B_u8) ||
         (0x5D_u8 <= byte <= 0x7E_u8) || byte >= 0x80_u8
     end
 
     # The byte after `\` in a quoted pair: HTAB, SP, VCHAR or obs-text.
+    # collar: none, private; reached through quoted_string? (field_list_spec.cr escaped-byte rows)
     private def self.quoted_pair_byte?(byte : UInt8) : Bool
       byte == HTAB || byte == SPACE || (0x21_u8 <= byte <= 0x7E_u8) || byte >= 0x80_u8
     end

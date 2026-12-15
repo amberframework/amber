@@ -45,19 +45,27 @@ describe Amber::Support::FieldList do
 
     context "just past the boundary: a quoted string never closed" do
       it "returns false for an open quote" do
-        list_elements(%(chunked;x="a)).should eq({[] of String, false})
+        elements, is_well_formed = list_elements(%(chunked;x="a))
+        is_well_formed.should be_false
+        elements.should eq([] of String)
       end
 
       it "returns false when the closing quote is escaped" do
-        list_elements(%(chunked;x="a\\")).should eq({[] of String, false})
+        elements, is_well_formed = list_elements(%(chunked;x="a\\"))
+        is_well_formed.should be_false
+        elements.should eq([] of String)
       end
 
       it "returns false for a backslash as the last byte inside quotes" do
-        list_elements(%(chunked;x="a\\)).should eq({[] of String, false})
+        elements, is_well_formed = list_elements(%(chunked;x="a\\))
+        is_well_formed.should be_false
+        elements.should eq([] of String)
       end
 
       it "yields the elements before the unterminated one, then returns false" do
-        list_elements(%(gzip, chunked;x="a, b)).should eq({["gzip"], false})
+        elements, is_well_formed = list_elements(%(gzip, chunked;x="a, b))
+        is_well_formed.should be_false
+        elements.should eq(["gzip"])
       end
     end
 
@@ -99,17 +107,32 @@ describe Amber::Support::FieldList do
   end
 
   describe ".name_and_parameters" do
-    {
-      {"chunked", {"chunked", ""}},
-      {"chunked;x=1", {"chunked", ";x=1"}},
-      {"chunked \t; x=1", {"chunked", "; x=1"}},
-      {"chunked;", {"chunked", ";"}},
-      {"x;a=\"b;c\";d=e", {"x", ";a=\"b;c\";d=e"}},
-      {"gzip chunked", {"gzip chunked", ""}},
-      {";x=1", {"", ";x=1"}},
-    }.each do |element, expected|
-      it "splits #{element.inspect} into #{expected.inspect}" do
-        element_parts(element).should eq expected
+    it "splits chunked;x=1 into its name and its parameters" do
+      element_parts("chunked;x=1").should eq({"chunked", ";x=1"})
+    end
+
+    context "at the boundary: names with and without parameters" do
+      {
+        {"chunked", {"chunked", ""}},
+        {"chunked;x=1", {"chunked", ";x=1"}},
+        {"chunked \t; x=1", {"chunked", "; x=1"}},
+        {"chunked;", {"chunked", ";"}},
+        {"x;a=\"b;c\";d=e", {"x", ";a=\"b;c\";d=e"}},
+        {"gzip chunked", {"gzip chunked", ""}},
+        {";x=1", {"", ";x=1"}},
+      }.each do |element, expected|
+        it "splits #{element.inspect} into #{expected.inspect}" do
+          element_parts(element).should eq expected
+        end
+      end
+    end
+
+    context "just past the boundary: an element whose name is empty or not a token" do
+      {";x=1", " ;x=1", "gzip chunked", "\"gzip\";x=1"}.each do |element|
+        it "gives #{element.inspect} a name that is not a token" do
+          name, _ = Amber::Support::FieldList.name_and_parameters(element.to_slice)
+          Amber::Support::FieldList.token?(name).should be_false
+        end
       end
     end
   end
@@ -153,58 +176,83 @@ describe Amber::Support::FieldList do
   end
 
   describe ".token?" do
-    it "accepts every tchar alone and all of them together" do
-      FIELD_LIST_TCHARS.each_byte do |byte|
-        Amber::Support::FieldList.token?(Bytes[byte]).should be_true
-      end
-      Amber::Support::FieldList.token?(FIELD_LIST_TCHARS.to_slice).should be_true
+    it "accepts a coding name" do
+      Amber::Support::FieldList.token?("chunked".to_slice).should be_true
     end
 
-    it "refuses every byte from 0x00 to 0xFF that is not a tchar" do
-      (0_u16..0xFF_u16).each do |code|
-        byte = code.to_u8
-        next if FIELD_LIST_TCHARS.to_slice.includes?(byte)
-        Amber::Support::FieldList.tchar?(byte).should be_false
-        Amber::Support::FieldList.token?(Bytes[0x61_u8, byte]).should be_false
+    context "at the boundary: every tchar" do
+      it "accepts every tchar alone and all of them together" do
+        FIELD_LIST_TCHARS.each_byte do |byte|
+          Amber::Support::FieldList.tchar?(byte).should be_true
+          Amber::Support::FieldList.token?(Bytes[byte]).should be_true
+        end
+        Amber::Support::FieldList.token?(FIELD_LIST_TCHARS.to_slice).should be_true
       end
     end
 
-    it "refuses an empty name and a name with a space" do
-      Amber::Support::FieldList.token?(Bytes.empty).should be_false
-      Amber::Support::FieldList.token?("gzip chunked".to_slice).should be_false
+    context "just past the boundary: any other byte, an empty name or a space" do
+      it "refuses every byte from 0x00 to 0xFF that is not a tchar" do
+        (0_u16..0xFF_u16).each do |code|
+          byte = code.to_u8
+          next if FIELD_LIST_TCHARS.to_slice.includes?(byte)
+          Amber::Support::FieldList.tchar?(byte).should be_false
+          Amber::Support::FieldList.token?(Bytes[0x61_u8, byte]).should be_false
+        end
+      end
+
+      it "refuses an empty name and a name with a space" do
+        Amber::Support::FieldList.token?(Bytes.empty).should be_false
+        Amber::Support::FieldList.token?("gzip chunked".to_slice).should be_false
+      end
     end
   end
 
   describe ".same_token?" do
-    it "compares in any ASCII letter case on either side" do
+    it "finds chunked equal to chunked" do
+      Amber::Support::FieldList.same_token?("chunked".to_slice, "chunked").should be_true
+    end
+
+    context "at the boundary: any ASCII letter case on either side" do
       {"chunked", "CHUNKED", "Chunked", "cHuNkEd"}.each do |name|
-        Amber::Support::FieldList.same_token?(name.to_slice, "chunked").should be_true
-        Amber::Support::FieldList.same_token?(name.to_slice, "CHUNKED").should be_true
+        it "finds #{name.inspect} equal to chunked and CHUNKED" do
+          Amber::Support::FieldList.same_token?(name.to_slice, "chunked").should be_true
+          Amber::Support::FieldList.same_token?(name.to_slice, "CHUNKED").should be_true
+        end
       end
     end
 
-    it "folds only ASCII letters" do
-      Amber::Support::FieldList.same_token?("[".to_slice, "{").should be_false
-      Amber::Support::FieldList.same_token?("\u00C9".to_slice, "\u00E9").should be_false
-    end
-
-    it "refuses a name one byte longer, one byte shorter or one byte different" do
+    context "just past the boundary: one byte longer, shorter or different, or a non-letter fold" do
       {"chunkedx", "chunke", "chunkee", "chunked "}.each do |name|
-        Amber::Support::FieldList.same_token?(name.to_slice, "chunked").should be_false
+        it "finds #{name.inspect} different from chunked" do
+          Amber::Support::FieldList.same_token?(name.to_slice, "chunked").should be_false
+        end
+      end
+
+      it "folds only ASCII letters" do
+        Amber::Support::FieldList.same_token?("[".to_slice, "{").should be_false
+        Amber::Support::FieldList.same_token?("\u00C9".to_slice, "\u00E9").should be_false
       end
     end
   end
 
   describe ".quoted_string?" do
-    {"\"\"", %("a"), %("a\\"b"), %("a,b;c"), %("\\\\")}.each do |text|
-      it "accepts #{text.inspect}" do
-        Amber::Support::FieldList.quoted_string?(text.to_slice).should be_true
+    it "accepts a quoted word" do
+      Amber::Support::FieldList.quoted_string?(%("a").to_slice).should be_true
+    end
+
+    context "at the boundary: empty, escaped and separator-holding quoted strings" do
+      {"\"\"", %("a\\"b"), %("a,b;c"), %("\\\\"), %("\t \u00E9")}.each do |text|
+        it "accepts #{text.inspect}" do
+          Amber::Support::FieldList.quoted_string?(text.to_slice).should be_true
+        end
       end
     end
 
-    {"\"", %("a), %(a"), %("a"b"), %("a\\"), %("a"x), %("\u007F")}.each do |text|
-      it "refuses #{text.inspect}" do
-        Amber::Support::FieldList.quoted_string?(text.to_slice).should be_false
+    context "just past the boundary: unterminated, unescaped or control bytes" do
+      {"\"", %("a), %(a"), %("a"b"), %("a\\"), %("a"x), %("\u007F"), %("\u0000")}.each do |text|
+        it "refuses #{text.inspect}" do
+          Amber::Support::FieldList.quoted_string?(text.to_slice).should be_false
+        end
       end
     end
   end
