@@ -8,6 +8,8 @@ module Amber
       # How many bytes of the refused call fell past the declared length.
       getter excess : UInt32
 
+      # Names how many bytes past the declared length the call carried.
+      # collar: none, raised only by SlotOutput; response_content_length_spec.cr asserts the message and excess at n + 1 and at 70,000 over
       def initialize(@excess : UInt32)
         unit = excess == 1_u32 ? "byte" : "bytes"
         super("Response body passed its declared Content-Length by #{excess} #{unit}; " \

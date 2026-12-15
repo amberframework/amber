@@ -23,7 +23,7 @@ require "../../spec_helper"
   end
 
   describe Amber::Server::SlotOutput do
-    context "RFC 9112 §§6.3 and 9.3 a body past its committed Content-Length" do
+    context "at the boundary: a body of exactly its committed Content-Length (RFC 9112 §§6.3 and 9.3)" do
       it "keeps the connection for the next response at exactly n bytes" do
         bytes, calls = serve_with_next do |context|
           context.response.content_length = 3_u8
@@ -33,6 +33,37 @@ require "../../spec_helper"
         bytes.should eq HEAD_OF_THREE + "abc" + NEXT_RESPONSE
       end
 
+      it "keeps the connection at exactly n bytes when a flush committed the headers first" do
+        bytes, calls = serve_with_next do |context|
+          response = context.response
+          response.content_length = 3_u8
+          response.print "ab"
+          response.flush
+          response.print "c"
+        end
+        calls.should eq 2_u8
+        bytes.should eq HEAD_OF_THREE + "abc" + NEXT_RESPONSE
+      end
+
+      it "keeps the connection for a body declared empty that writes nothing" do
+        bytes, calls = serve_with_next do |context|
+          context.response.content_length = 0_u8
+        end
+        calls.should eq 2_u8
+        bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" + NEXT_RESPONSE
+      end
+
+      it "leaves a HEAD response alone, since none of its body reaches the wire" do
+        bytes, calls = serve_with_next("HEAD / HTTP/1.1\r\nHost: x\r\n\r\n") do |context|
+          context.response.content_length = 3_u8
+          context.response.print "abcd"
+        end
+        calls.should eq 2_u8
+        bytes.should eq HEAD_OF_THREE + NEXT_RESPONSE
+      end
+    end
+
+    context "just past the boundary: byte n + 1 of a body whose committed Content-Length is n" do
       it "sends n bytes and closes when n + 1 are buffered and the loop commits them" do
         bytes, calls = serve_with_next do |context|
           context.response.content_length = 3_u8
@@ -61,18 +92,6 @@ require "../../spec_helper"
         closes.should be_true
         calls.should eq 1_u8
         bytes.should eq HEAD_OF_THREE + "abc"
-      end
-
-      it "keeps the connection at exactly n bytes when a flush committed the headers first" do
-        bytes, calls = serve_with_next do |context|
-          response = context.response
-          response.content_length = 3_u8
-          response.print "ab"
-          response.flush
-          response.print "c"
-        end
-        calls.should eq 2_u8
-        bytes.should eq HEAD_OF_THREE + "abc" + NEXT_RESPONSE
       end
 
       it "refuses byte n + 1 after a flush committed the headers, and every byte after it" do
@@ -130,15 +149,6 @@ require "../../spec_helper"
         excess.should eq 70_000_u32
         calls.should eq 1_u8
         bytes.should eq HEAD_OF_THREE + "abc"
-      end
-
-      it "leaves a HEAD response alone, since none of its body reaches the wire" do
-        bytes, calls = serve_with_next("HEAD / HTTP/1.1\r\nHost: x\r\n\r\n") do |context|
-          context.response.content_length = 3_u8
-          context.response.print "abcd"
-        end
-        calls.should eq 2_u8
-        bytes.should eq HEAD_OF_THREE + NEXT_RESPONSE
       end
     end
   end
