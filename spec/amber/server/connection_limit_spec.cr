@@ -541,7 +541,7 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
       rescue IO::TimeoutError
         true
       end
-      is_open || fail "the server closed the keep-alive connection during the 1 s pause, before the next request's first byte"
+      is_open || fail "the keep-alive connection was not open and quiet after the 1 s pause (the server closed it or sent a byte) before the next request's first byte"
 
       closed_after = trickle_until_closed(socket, SLOW_REQUEST_HEAD, trickle_interval)
       closed_after.should_not be_nil
