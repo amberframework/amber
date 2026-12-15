@@ -280,17 +280,9 @@ describe Amber::Server::ConnectionLimit do
   it "returns false from a waiting take_slot once stopped" do
     limit = Amber::Server::ConnectionLimit.new(1)
     limit.take_slot
-    started = Channel(Nil).new(1)
     taken = Channel(Bool).new(1)
-    spawn do
-      started.send(nil)
-      taken.send(limit.take_slot)
-    end
-    select
-    when started.receive
-    when timeout(2.seconds)
-      fail "the fiber calling take_slot never started"
-    end
+    spawn { taken.send(limit.take_slot) }
+    wait_until("the fiber never waited inside take_slot within 2 s", 2.seconds) { limit.waiting_take_slot_count == 1_u32 }
     # Still waiting: the only slot is taken, so take_slot does not return.
     select
     when taken.receive
@@ -440,8 +432,14 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
         keep_alive_request(socket).body.should eq "ok"
       end
       # All 10 hold a slot at once; that lasts until the first is shed,
-      # about the shortened keep-alive after the first went idle.
-      wait_until("the 10 idle connections did not hold every slot at once within 10 s") { limit.open_connection_count == 10 }
+      # about the shortened keep-alive after the first went idle. The
+      # accepted count is read first: a slot given back after that read can
+      # only lower the difference, so it never reads more connections than
+      # held a slot together.
+      wait_until("the 10 idle connections did not hold every slot at once within 10 s") do
+        accepted = limit.accepted_connection_count
+        accepted.to_i64 - limit.given_back_slot_count.to_i64 == 10
+      end
 
       # Every slot is held by an idle keep-alive connection, so the new
       # client waits in the backlog until the reaper sheds idle ones: each
@@ -1584,6 +1582,93 @@ describe Amber::Server::ConnectionLimit do
     end
     limit.open_connection_count.should eq 2
     limit.waiting_listener_count.should eq 0
+  end
+
+  describe "#take_slot" do
+    it "takes a free slot, which then counts as an open connection" do
+      limit = Amber::Server::ConnectionLimit.new(2)
+      limit.take_slot.should be_true
+      limit.open_connection_count.should eq 1
+      limit.waiting_take_slot_count.should eq 0_u32
+    end
+
+    context "at the boundary: the last free slot" do
+      it "takes it at once" do
+        limit = Amber::Server::ConnectionLimit.new(1)
+        limit.take_slot.should be_true
+        limit.open_connection_count.should eq 1
+      end
+    end
+
+    context "just past the boundary: every slot taken, then the limit stopped" do
+      it "returns false without a slot" do
+        limit = Amber::Server::ConnectionLimit.new(1)
+        limit.take_slot
+        limit.stop
+        limit.take_slot.should be_false
+        limit.open_connection_count.should eq 1
+      end
+    end
+  end
+
+  describe "#given_back_slot_count" do
+    it "counts each slot given back, and keeps the count when a slot is taken again" do
+      limit = Amber::Server::ConnectionLimit.new(2)
+      limit.take_slot
+      limit.give_back_slot
+      limit.given_back_slot_count.should eq 1_u64
+      limit.take_slot
+      limit.given_back_slot_count.should eq 1_u64
+      limit.open_connection_count.should eq 1
+    end
+
+    context "at the boundary: a new limit" do
+      it "reads 0" do
+        Amber::Server::ConnectionLimit.new(1).given_back_slot_count.should eq 0_u64
+      end
+    end
+
+    context "just past the boundary: a take_slot refused once the limit is stopped" do
+      it "gives nothing back, so the count stays 0" do
+        limit = Amber::Server::ConnectionLimit.new(1)
+        limit.stop
+        limit.take_slot.should be_false
+        limit.given_back_slot_count.should eq 0_u64
+      end
+    end
+  end
+
+  describe "#waiting_take_slot_count" do
+    it "counts a caller waiting inside take_slot, and drops it once take_slot returns" do
+      limit = Amber::Server::ConnectionLimit.new(1)
+      limit.take_slot
+      taken = Channel(Bool).new(1)
+      spawn { taken.send(limit.take_slot) }
+      wait_until("the fiber never waited inside take_slot within 2 s", 2.seconds) { limit.waiting_take_slot_count == 1_u32 }
+      limit.give_back_slot
+      select
+      when result = taken.receive
+        result.should be_true
+      when timeout(2.seconds)
+        fail "take_slot did not take the slot given back within 2 s"
+      end
+      limit.waiting_take_slot_count.should eq 0_u32
+    end
+
+    context "at the boundary: no caller" do
+      it "reads 0" do
+        Amber::Server::ConnectionLimit.new(1).waiting_take_slot_count.should eq 0_u32
+      end
+    end
+
+    context "just past the boundary: a take_slot refused once the limit is stopped" do
+      it "reads 0 once it returns false" do
+        limit = Amber::Server::ConnectionLimit.new(1)
+        limit.stop
+        limit.take_slot.should be_false
+        limit.waiting_take_slot_count.should eq 0_u32
+      end
+    end
   end
 
   it "is not under pressure because of the slots idle listeners hold" do
