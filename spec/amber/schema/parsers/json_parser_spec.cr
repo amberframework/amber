@@ -86,12 +86,21 @@ module Amber::Schema::Parser
     end
 
     describe ".parse_params" do
+      it "retains the submitted price and reference in both direct form helpers" do
+        params = HTTP::Params.parse("price=12.30&reference=00123")
+        values = {"price" => "12.30", "reference" => "00123"}
+        [JSONParser.parse_params(params), JSONParser.parse_multipart(values)].each do |record|
+          record["price"].raw.should eq "12.30"
+          record["reference"].raw.should eq "00123"
+        end
+      end
+
       it "parses simple parameters" do
         params = HTTP::Params.parse("name=John&age=30")
         result = JSONParser.parse_params(params)
 
         result["name"].as_s.should eq("John")
-        result["age"].as_i.should eq(30)
+        result["age"].as_s.should eq("30")
       end
 
       it "parses array parameters with []" do
@@ -106,7 +115,7 @@ module Amber::Schema::Parser
         result = JSONParser.parse_params(params)
 
         result["user"].as_h["name"].as_s.should eq("John")
-        result["user"].as_h["age"].as_i.should eq(30)
+        result["user"].as_h["age"].as_s.should eq("30")
       end
 
       it "parses deeply nested parameters" do
@@ -114,7 +123,7 @@ module Amber::Schema::Parser
         result = JSONParser.parse_params(params)
 
         result["user"].as_h["address"].as_h["city"].as_s.should eq("NYC")
-        result["user"].as_h["address"].as_h["zip"].as_i.should eq(10001)
+        result["user"].as_h["address"].as_h["zip"].as_s.should eq("10001")
       end
 
       it "parses boolean values" do
@@ -125,13 +134,13 @@ module Amber::Schema::Parser
         result["admin"].as_bool.should be_false
       end
 
-      it "parses numeric values" do
+      it "keeps numbers as text for the declared field" do
         params = HTTP::Params.parse("int=42&float=3.14&negative=-10")
         result = JSONParser.parse_params(params)
 
-        result["int"].as_i.should eq(42)
-        result["float"].as_f.should eq(3.14)
-        result["negative"].as_i.should eq(-10)
+        result["int"].as_s.should eq("42")
+        result["float"].as_s.should eq("3.14")
+        result["negative"].as_s.should eq("-10")
       end
 
       it "parses null values" do
@@ -186,7 +195,7 @@ module Amber::Schema::Parser
         result = JSONParser.parse_multipart(params)
 
         result["name"].as_s.should eq("John")
-        result["age"].as_i.should eq(30)
+        result["age"].as_s.should eq("30")
       end
 
       it "parses array values" do
@@ -230,7 +239,7 @@ module Amber::Schema::Parser
                    "--#{boundary}--\r\n"
         req = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, req_body)
         req_result = JSONParser.parse_multipart(req)
-        req_result["a"].as_i64.should eq(1_i64)
+        req_result["a"].as_s.should eq("1")
         req_result["tags"].as_a.map(&.as_s).should eq(["ruby", "crystal"])
       end
 
@@ -408,13 +417,13 @@ module Amber::Schema::Parser
     end
 
     describe "type coercion" do
-      it "coerces string numbers to numeric types" do
+      it "retains the exact submitted numeric notation" do
         params = HTTP::Params.parse("int=42&float=3.14&sci=1.23e-4")
         result = JSONParser.parse_params(params)
 
-        result["int"].as_i.should eq(42)
-        result["float"].as_f.should eq(3.14)
-        result["sci"].as_f.should be_close(0.000123, 0.000001)
+        result["int"].as_s.should eq("42")
+        result["float"].as_s.should eq("3.14")
+        result["sci"].as_s.should eq("1.23e-4")
       end
 
       it "handles various boolean representations" do
