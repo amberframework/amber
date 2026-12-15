@@ -1028,13 +1028,7 @@ module Amber::HTTP2
         field_name = name.downcase
         next if LIST_OF_DROPPED_FIELD_NAMES.includes?(field_name)
         next if connection && Amber::Support::FieldList.lists?(connection, field_name)
-        if field_name == "te"
-          # RFC 9113 §8.2.2: `te` may carry only `trailers`, sent once when
-          # the caller's list names it.
-          list_of_fields << HPACK::Header.new("te", "trailers") if values.any? { |value| Amber::Support::FieldList.lists?(value, "trailers") }
-          next
-        end
-        values.each { |value| list_of_fields << HPACK::Header.new(field_name, value) }
+        add_request_field(list_of_fields, field_name, values)
       end
       unless headers.has_key?("Content-Length")
         if body_bytes
@@ -1071,7 +1065,8 @@ module Amber::HTTP2
     # Returns the header block of a WebSocket's extended CONNECT (RFC 8441
     # section 5): the five pseudo-header fields, `sec-websocket-version`,
     # then *headers* with lowercase names, less the ones HTTP/2 leaves out
-    # and the HTTP/1.1 handshake's `sec-websocket-key`.
+    # (as for a request: every field named in `Connection`, and `te` except
+    # as `trailers`) and the HTTP/1.1 handshake's `sec-websocket-key`.
     private def websocket_fields(path : String, headers : ::HTTP::Headers?) : Array(HPACK::Header)
       authority = headers.try(&.["Host"]?) || origin_authority
       list_of_fields = [HPACK::Header.new(":method", "CONNECT"), HPACK::Header.new(":protocol", "websocket"),
@@ -1084,10 +1079,23 @@ module Amber::HTTP2
         next if LIST_OF_DROPPED_FIELD_NAMES.includes?(field_name) || field_name == "sec-websocket-key"
         next if connection && Amber::Support::FieldList.lists?(connection, field_name)
         has_version = true if field_name == "sec-websocket-version"
-        values.each { |value| list_of_fields << HPACK::Header.new(field_name, value) }
+        add_request_field(list_of_fields, field_name, values)
       end
       list_of_fields << HPACK::Header.new("sec-websocket-version", ::HTTP::WebSocket::Protocol::VERSION) unless has_version
       list_of_fields
+    end
+
+    # Appends each of *values* as a *field_name* field to *list_of_fields*,
+    # except `te`: RFC 9113 §8.2.2 lets `te` carry only `trailers`, so it
+    # goes out once, as `trailers`, when one of its values lists
+    # `trailers`, and not at all otherwise.
+    # collar: none, private; hostile_server_spec.cr drives it through requests ("a TE list that names trailers" contexts) and the extended CONNECT ("the TE of an extended CONNECT" contexts)
+    private def add_request_field(list_of_fields : Array(HPACK::Header), field_name : String, values : Array(String)) : Nil
+      if field_name == "te"
+        list_of_fields << HPACK::Header.new("te", "trailers") if values.any? { |value| Amber::Support::FieldList.lists?(value, "trailers") }
+        return
+      end
+      values.each { |value| list_of_fields << HPACK::Header.new(field_name, value) }
     end
 
     # Sends *body* on *stream*: *body_bytes* when the body is buffered,

@@ -31,6 +31,33 @@ private def get_concurrently(client : Amber::HTTP2::Client, count : Int32) : Arr
   Array.new(count) { results.receive }.sort_by!(&.[0]).map(&.[1])
 end
 
+# The header block the client sends for an extended CONNECT opened with
+# *headers*, as a peer that allows extended CONNECT decodes it.
+private def extended_connect_fields(headers : HTTP::Headers) : Array(HPACK::Header)
+  observed = Channel(Array(HPACK::Header)).new(1)
+  server = HTTP2HostileServer.new do |peer, _index|
+    peer.send_settings([H2::Setting.new(H2::SettingId::EnableConnectProtocol, 1_u32)])
+    while frame = peer.next_frame
+      if frame.is_a?(H2::HeadersFrame)
+        peer.take_request(frame)
+        observed.send(peer.open_request_headers(frame.stream_id.to_i) || [] of HPACK::Header)
+        peer.respond(frame.stream_id.to_i, body: "\x88\x00")
+      else
+        peer.take_request(frame)
+      end
+    end
+  end
+  client = h2c_client(server.port)
+  begin
+    session = client.open_websocket("/ws", headers)
+    session.receive?.should be_nil
+    observed.receive
+  ensure
+    client.close
+    server.close
+  end
+end
+
 describe "Amber::HTTP2::Client against a hostile server" do
   it "replays the requests above a GOAWAY's last stream id on a new connection" do
     server = HTTP2HostileServer.new do |peer, index|
@@ -665,30 +692,27 @@ describe "RFC 8441 section 3, SETTINGS_ENABLE_CONNECT_PROTOCOL" do
   end
 
   it "leaves a field named in Connection out of the extended CONNECT (RFC 9113 §8.2.2)" do
-    observed = Channel(Array(HPACK::Header)).new(1)
-    server = HTTP2HostileServer.new do |peer, _index|
-      peer.send_settings([H2::Setting.new(H2::SettingId::EnableConnectProtocol, 1_u32)])
-      while frame = peer.next_frame
-        if frame.is_a?(H2::HeadersFrame)
-          peer.take_request(frame)
-          observed.send(peer.open_request_headers(frame.stream_id.to_i) || [] of HPACK::Header)
-          peer.respond(frame.stream_id.to_i, body: "\x88\x00")
-        else
-          peer.take_request(frame)
-        end
+    sent = extended_connect_fields(HTTP::Headers{"Connection" => "X-Hop", "X-Hop" => "hop", "X-Kept" => "kept"})
+    sent.find { |field| field.name == "x-hop" }.should be_nil
+    sent.find { |field| field.name == "connection" }.should be_nil
+    sent.find { |field| field.name == "x-kept" }.try(&.value).should eq "kept"
+  end
+
+  context "at the boundary: the TE of an extended CONNECT names trailers (RFC 9113 §8.2.2)" do
+    {"trailers", "Trailers, deflate", "deflate;q=0.5, TRAILERS"}.each do |te|
+      it "sends one te: trailers for TE #{te.inspect}" do
+        sent = extended_connect_fields(HTTP::Headers{"TE" => te})
+        sent.select { |field| field.name == "te" }.map(&.value).should eq ["trailers"]
       end
     end
-    client = h2c_client(server.port)
-    begin
-      session = client.open_websocket("/ws", HTTP::Headers{"Connection" => "X-Hop", "X-Hop" => "hop", "X-Kept" => "kept"})
-      session.receive?.should be_nil
-      sent = observed.receive
-      sent.find { |field| field.name == "x-hop" }.should be_nil
-      sent.find { |field| field.name == "connection" }.should be_nil
-      sent.find { |field| field.name == "x-kept" }.try(&.value).should eq "kept"
-    ensure
-      client.close
-      server.close
+  end
+
+  context "just past the boundary: the TE of an extended CONNECT does not name trailers" do
+    {"gzip", "trailersx", "deflate;x=\"trailers\""}.each do |te|
+      it "sends no te for TE #{te.inspect}" do
+        sent = extended_connect_fields(HTTP::Headers{"TE" => te})
+        sent.any? { |field| field.name == "te" }.should be_false
+      end
     end
   end
 
