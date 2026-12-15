@@ -37,8 +37,9 @@ module Amber::Mailer
     private HEADER_NAME            = /\A[\x21-\x39\x3B-\x7E]+\z/
     private HEADER_NAME_MAX_LENGTH = 64
 
-    # RFC 2045, section 5.1: `type/subtype`, each a token.
-    private MEDIA_TYPE = /\A[A-Za-z0-9!#$&^_.+\-]+\/[A-Za-z0-9!#$&^_.+\-]+\z/
+    # RFC 2045, section 5.1: `type/subtype`, each a token of printable
+    # US-ASCII other than the tspecials `()<>@,;:\"/[]?=`.
+    private MEDIA_TYPE = /\A[!#$%&'*+\-.0-9A-Z^_`a-z{|}~]+\/[!#$%&'*+\-.0-9A-Z^_`a-z{|}~]+\z/
 
     # RFC 5321, section 4.1.2: a domain, or an address literal in brackets.
     private HELO_DOMAIN = /\A(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*|\[[A-Za-z0-9:.\-]+\])\z/
@@ -66,7 +67,8 @@ module Amber::Mailer
       name
     end
 
-    # Raises `InvalidEmailError` unless *media_type* is `type/subtype`.
+    # Raises `InvalidEmailError` unless *media_type* is `type/subtype` with
+    # each part an RFC 2045 section 5.1 token.
     def self.require_media_type(media_type : String) : String
       return media_type if MEDIA_TYPE.matches?(media_type)
       raise InvalidEmailError.new("Attachment media type #{media_type.inspect} is not a valid media type")
@@ -122,16 +124,29 @@ module Amber::Mailer
       %("#{display_name.gsub('\\', "\\\\").gsub('"', "\\\"")}")
     end
 
-    # A file name as the value of a `name` or `filename` parameter:
-    # `name="report.pdf"` for ASCII, and the RFC 2231 form
-    # `name*=UTF-8''r%C3%A9sum%C3%A9.pdf` otherwise.
+    private DISPOSITION_PREFIX = "Content-Disposition: attachment; "
+    private FILE_NAME_TOO_LONG = "Attachment file name exceeds the 998-character Content-Disposition line limit"
+
+    # Formats *file_name* as a quoted parameter or an RFC 2231 UTF-8 value.
+    # Raises `InvalidEmailError` for an empty name or one that needs parameter
+    # continuations to fit the RFC 5322 section 2.1.1 line limit.
     def self.file_name_parameter(parameter : String, file_name : String) : String
       require_single_line(file_name, "Attachment file name")
-      if file_name.ascii_only? && file_name.each_char.none?(&.control?)
-        escaped = file_name.gsub('\\', "\\\\").gsub('"', "\\\"")
-        return %(#{parameter}="#{escaped}")
+      raise InvalidEmailError.new("Attachment file name must not be empty") if file_name.empty?
+
+      # Bound the input before escaping can expand it. Count the final wire
+      # representation because a quote or a UTF-8 byte can take several bytes.
+      raise InvalidEmailError.new(FILE_NAME_TOO_LONG) if file_name.bytesize > LINE_MAX_LENGTH
+      formatted = if file_name.ascii_only? && file_name.each_char.none?(&.control?)
+                    escaped = file_name.gsub('\\', "\\\\").gsub('"', "\\\"")
+                    %(#{parameter}="#{escaped}")
+                  else
+                    "#{parameter}*=UTF-8''#{URI.encode_path_segment(file_name)}"
+                  end
+      if parameter == "filename" && formatted.bytesize > LINE_MAX_LENGTH - DISPOSITION_PREFIX.bytesize
+        raise InvalidEmailError.new(FILE_NAME_TOO_LONG)
       end
-      "#{parameter}*=UTF-8''#{URI.encode_path_segment(file_name)}"
+      formatted
     end
 
     # Folds at a space, including the one after the colon when an encoded

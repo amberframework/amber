@@ -90,8 +90,11 @@ describe Amber::Router::Router do
         router.match("GET", "/users/.%2e.").found?.should be_true
       end
 
-      it "takes a cut-short or different escape as an ordinary segment" do
-        {"/users/.%2", "/users/%2", "/users/%2f", "/users/%3e", "/users/a.b"}.each do |path|
+      it "rejects incomplete escapes and accepts complete non-dot escapes" do
+        {"/users/.%2", "/users/%2"}.each do |path|
+          router.match("GET", path).found?.should be_false
+        end
+        {"/users/%2f", "/users/%3e", "/users/a.b"}.each do |path|
           router.match("GET", path).found?.should be_true
         end
       end

@@ -146,3 +146,16 @@ module Amber::Configuration
     end
   end
 end
+
+module Amber::Configuration
+  describe "RFC 9113 §§6.5.2 and 6.9.1 window sizes from YAML" do
+    {"initial_window_size", "connection_window_size"}.each do |setting|
+      it "refuses #{setting} at one past the 31-bit window" do
+        error = expect_raises(YAML::ParseException) do
+          HTTP2Config.from_yaml("#{setting}: 2147483648")
+        end
+        error.message.should eq "Couldn't parse (Int32 | Nil) at line 1, column #{setting.bytesize + 3}"
+      end
+    end
+  end
+end

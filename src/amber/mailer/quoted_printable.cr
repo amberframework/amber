@@ -1,3 +1,5 @@
+require "./error"
+
 module Amber::Mailer
   # Encodes text as quoted-printable (RFC 2045, section 6.7).
   #
@@ -15,48 +17,57 @@ module Amber::Mailer
 
     private HEX_DIGITS = "0123456789ABCDEF"
 
+    # Encodes UTF-8 text, folding between complete characters.
     def self.encode(text : String) : String
-      String.build(text.bytesize + text.bytesize // 8) do |io|
+      String.build do |io|
         encode(text, io)
       end
     end
 
+    # Writes quoted-printable UTF-8 text. Raises `InvalidEmailError` before
+    # writing any bytes when *text* is malformed.
     def self.encode(text : String, io : IO) : Nil
+      raise InvalidEmailError.new("Quoted-printable text must be valid UTF-8") unless text.valid_encoding?
+
       bytes = text.to_slice
-      line_length = 0
-      index = 0
+      line_length = 0_u8
+      index = 0_u32
+      previous_was_cr = false
 
-      while index < bytes.size
-        byte = bytes[index]
-
-        if byte == 0x0D_u8 || byte == 0x0A_u8
-          index += 1 if byte == 0x0D_u8 && bytes[index + 1]? == 0x0A_u8
-          index += 1
-          io << CRLF
-          line_length = 0
+      text.each_char do |char|
+        if char == '\r' || char == '\n'
+          io << CRLF unless previous_was_cr && char == '\n'
+          previous_was_cr = char == '\r'
+          index += 1_u32
+          line_length = 0_u8
           next
         end
+        previous_was_cr = false
 
-        next_byte = bytes[index + 1]?
+        # Reserve all encoded octets for a character together. Only the
+        # last character on a hard line may use column 76 for data.
+        byte_count = char.bytesize.to_u8
+        next_index = index + byte_count.to_u32
+        next_byte = bytes[next_index]?
         is_at_end_of_line = next_byte.nil? || next_byte == 0x0D_u8 || next_byte == 0x0A_u8
-        is_written_literally = literal?(byte, is_at_end_of_line)
-        width = is_written_literally ? 1 : 3
-
-        # A line may hold 76 characters; when more text follows on the same
-        # line, the last of them has to be the soft line break.
-        room = is_at_end_of_line ? MAX_LINE_LENGTH : MAX_LINE_LENGTH - 1
+        is_written_literally = literal?(bytes[index], is_at_end_of_line)
+        width = is_written_literally ? 1_u8 : byte_count * 3_u8
+        room = is_at_end_of_line ? MAX_LINE_LENGTH.to_u8 : MAX_LINE_LENGTH.to_u8 - 1_u8
         if line_length + width > room
           io << '=' << CRLF
-          line_length = 0
+          line_length = 0_u8
         end
 
-        if is_written_literally
-          io.write_byte(byte)
-        else
-          io << '=' << HEX_DIGITS[byte >> 4] << HEX_DIGITS[byte & 0x0F]
+        while index < next_index
+          byte = bytes[index]
+          if is_written_literally
+            io.write_byte(byte)
+          else
+            io << '=' << HEX_DIGITS[byte >> 4] << HEX_DIGITS[byte & 0x0F]
+          end
+          index += 1_u32
         end
         line_length += width
-        index += 1
       end
     end
 

@@ -1,19 +1,15 @@
 module Amber::Router::Parsers
   # Resolves the `charset` a request declares to an encoding Amber decodes.
   #
-  # Only the labels of the WHATWG Encoding Standard resolve
-  # (https://encoding.spec.whatwg.org/#names-and-labels), so a client cannot
-  # pick a converter out of the platform's iconv by name. Four encodings of
-  # that table have no decoder here and their labels do not resolve:
-  # `replacement` (the standard's own refusal of `ISO-2022-KR`, `ISO-2022-CN`,
-  # `ISO-2022-CN-EXT` and `HZ-GB-2312`), `x-user-defined`, and `windows-1255`
-  # and `windows-1258`, whose glibc decoders hold back the last letter of the
-  # input to combine it with a mark that may follow.
+  # FormData selects a Mica decoder by the canonical WHATWG name
+  # (https://encoding.spec.whatwg.org/#names-and-labels). Amber keeps its
+  # existing label policy across decoders. It rejects `replacement`,
+  # `x-user-defined`, `windows-1255` and `windows-1258`. The last two
+  # exclusions date from the platform iconv implementation, where glibc
+  # could retain the final letter while waiting for a combining mark.
   module EncodingLabel
-    # An encoding of the standard: its *name* there and the *decoder_name*
-    # handed to `IO#set_encoding`. The decoder is the one whose table matches
-    # the standard's, which is why `Shift_JIS` decodes as `CP932` and `GBK`
-    # as `GB18030`.
+    # Provides the canonical WHATWG name for Mica and the corresponding
+    # platform decoder name for callers using `IO#set_encoding`.
     record Encoding, name : String, decoder_name : String do
       def utf8? : Bool
         name == "UTF-8"

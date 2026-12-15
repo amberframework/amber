@@ -17,7 +17,7 @@ This file maps each protocol or format feature Amber implements to the RFC (or o
 
 ## Counts
 
-345 rows: 49 yes, 92 partial, 78 no, 126 n/a.
+345 rows: 50 yes, 92 partial, 77 no, 126 n/a.
 
 ## Contents
 
@@ -522,7 +522,7 @@ The brief expected AES-GCM; Amber writes XChaCha20-Poly1305 and only reads AES-2
 | Feature | RFC section | Source | Specs | Limits | Boundary-tested | Gap issue |
 |---|---|---|---|---|---|---|
 | Sends HSTS only when the request is HTTPS (TLS by Amber or a trusted proxy) | RFC 6797 7.1 HSTS Response Header Field Processing; 7.2 HTTP Request Type ("MUST NOT include the STS header field in HTTP responses conveyed over non-secure transport") | src/amber/pipes/security_headers.cr:65-67; src/amber/router/request.cr:288-298 | spec/amber/pipes/security_headers_spec.cr "is sent on an HTTPS request", "is sent on every request when Amber terminates TLS itself", "is not sent on a plain HTTP request", "is not sent when an untrusted peer claims HTTPS", "follows the same HTTPS decision as the cookie jar's Secure flag", "is not sent when its value is empty, even over HTTPS" | none | n/a | - |
-| Default value `max-age=63072000`; value syntax not checked | RFC 6797 6.1 Strict-Transport-Security Response Header Field Syntax; 6.1.1 The max-age Directive (REQUIRED); 6.1.2 The includeSubDomains Directive | src/amber/configuration/security_headers_config.cr:71, 117-120 | spec/amber/configuration/security_headers_config_spec.cr "pins only this host with HSTS, leaving sibling subdomains alone", "is true by default and false when the value is empty" | max-age 63_072_000 s (2 years); no includeSubDomains or preload by default; any header-safe string accepted (preload list needs max-age at least 31_536_000, includeSubDomains, preload) | no | [#1771](https://github.com/amberframework/amber/issues/1771) |
+| Validates the HSTS policy on assignment and YAML loading | RFC 6797 §§6.1, 6.1.1 and 6.1.2 | `src/amber/configuration/security_headers_config.cr:76-99,144-169,176-271` | `spec/amber/configuration/security_headers_config_spec.cr:166-333,369-386` ("accepts zero, an unbounded decimal and the optional directives", "keeps the last valid setting after each refusal", "allows zero in YAML") and `spec/amber/pipes/security_headers_spec.cr:166-191` ("emits the last accepted HSTS policy on each HTTPS response") | The default is `max-age=63072000`. Empty disables HSTS. Enabled policies require one decimal max-age with no digit cap. Each directive appears at most once. | yes | - |
 
 ## RFC 7034: HTTP Header Field X-Frame-Options
 
@@ -719,7 +719,6 @@ Each line names the requirement, what the code does instead, and the issue that 
 - rfc6265bis-22 4.1.3 Cookie Name Prefixes: no Amber support; the stdlib raises `ArgumentError` on misuse, and a `__Host-` session key raises in development and test because the session sets `secure: false` there (src/amber/router/session/cookie_store.cr:122, adapter_session_store.cr:171). Gap issue: [#1859](https://github.com/amberframework/amber/issues/1859)
 - RFC 6265 4.1.1 Syntax: servers SHOULD NOT send a cookie-value outside cookie-octet -- `PermanentStore` sends raw values and the stdlib allows SP (src/amber/router/cookies/permanent_store.cr:15; stdlib/http/cookie.cr:95-103). Gap issue: [#1859](https://github.com/amberframework/amber/issues/1859)
 - RFC 9110 9.2.1 Safe Methods: CONNECT is not a safe method -- the CSRF pipe skips CONNECT, src/amber/pipes/csrf.cr:13. Gap issue: [#1731](https://github.com/amberframework/amber/issues/1731)
-- RFC 6797 6.1 Strict-Transport-Security Response Header Field Syntax: max-age is REQUIRED -- the value is not parsed, src/amber/configuration/security_headers_config.cr:124-141. Gap issue: [#1771](https://github.com/amberframework/amber/issues/1771)
 - RFC 7034 2.1 Syntax: the value is DENY, SAMEORIGIN or ALLOW-FROM -- any header-safe string is accepted, src/amber/configuration/security_headers_config.cr:124-141. Gap issue: [#1772](https://github.com/amberframework/amber/issues/1772)
 - Fetch 3.3.3 / 4.8: Access-Control-Max-Age is non-negative seconds, 5 by default -- Amber sends 0 by default and accepts negative values, src/amber/pipes/cors.cr:99, 260. Gap issue: [#1741](https://github.com/amberframework/amber/issues/1741)
 - RFC 5322 3.6.4 Identification Fields: every message SHOULD have a Message-ID -- the builder writes none (`src/amber/mailer/mime.cr:51-71`); an app may add one as a custom header. Gap issue: [#1860](https://github.com/amberframework/amber/issues/1860)

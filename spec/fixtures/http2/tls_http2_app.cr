@@ -1,10 +1,13 @@
 # Compiled and run by spec/amber/http2/tls_http2_spec.cr. It serves a
 # handler with `Amber::HTTP2::DualProtocolServer` on Amber's TLS 1.3
-# listener (Beryl), offering `h2` and `http/1.1` in ALPN, then reaches it as
-# three clients: one that picks h2 and sends a GET and a POST as HTTP/2
-# frames, one that offers only http/1.1, and one that offers no ALPN.
-# A fourth picks h2, asks for a large body and stops reading; the time the
-# server takes to close that connection is printed. A fifth reads a 1 MiB
+# listener (Beryl), offering `h2` and `http/1.1` in ALPN, then tests ALPN
+# selection with several clients: one that offers `h2, http/1.1` and sends a
+# GET and a POST as HTTP/2 frames, one that offers `http/1.1, h2` (the
+# reversed order), one that offers only `h3` and must receive alert 120,
+# then, after that refusal, one that offers only http/1.1 and one that
+# offers no ALPN.
+# Another picks h2, asks for a large body and stops reading; the time the
+# server takes to close that connection is printed. One reads a 1 MiB
 # body slowly during a drain while it keeps sending PINGs; what it received
 # is printed.
 #
@@ -127,9 +130,30 @@ end
 STDOUT.puts "h2_late_body=#{client.response(late_stream_id).body_text}"
 client.close
 
+# RFC 7301 §3.2. Only opposite preference orders distinguish which
+# endpoint chooses. The first client above exercises the agreed order.
+reversed_socket = tls_client(address.port, ca_file, ["http/1.1", "h2"])
+STDOUT.puts "reversed_alpn=#{reversed_socket.alpn_protocol}"
+reversed_socket.close
+
+# Read the alert received by the client. An unrelated handshake failure
+# must fail the fixture, as must a successful handshake followed by EOF.
+h3_was_refused = false
+begin
+  unsupported_socket = tls_client(address.port, ca_file, ["h3"])
+  STDOUT.puts "unsupported_alpn=#{unsupported_socket.alpn_protocol}"
+  unsupported_socket.close
+rescue h3_alert : BerylTLS::PeerAlert
+  h3_was_refused = true
+  STDOUT.puts "unsupported_alert=#{h3_alert.alert_description.value}"
+  STDOUT.puts "unsupported_message=#{h3_alert.message}"
+end
+
 # HTTP/1.1 on the same listener, chosen through ALPN, then with no ALPN.
+# Both connect after the h3 refusal, so they show the listener still serves.
 {"http1" => ["http/1.1"], "no_alpn" => [] of String}.each do |label, list_of_protocols|
   socket = tls_client(address.port, ca_file, list_of_protocols)
+  STDOUT.puts "#{label}_after_h3_refusal=#{h3_was_refused}"
   STDOUT.puts "#{label}_alpn=#{socket.alpn_protocol || "none"}"
   socket << "GET /plain HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
   socket.flush

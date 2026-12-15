@@ -96,3 +96,20 @@ module Amber::Configuration
     end
   end
 end
+
+# draft-ietf-httpbis-rfc6265bis-22 section 5.5
+describe Amber::Configuration::SessionConfig do
+  it "accepts zero and 400 days and reports each out-of-range expires value" do
+    config = Amber::Configuration::SessionConfig.new
+    {0, 34_560_000}.each do |seconds|
+      config.expires = seconds
+      config.validate!
+      config.expires.should eq seconds
+    end
+    {-1, 34_560_001}.each do |seconds|
+      config.expires = seconds
+      error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+      error.message.should eq "session.expires must be between 0 and 34560000 seconds, got #{seconds}"
+    end
+  end
+end
