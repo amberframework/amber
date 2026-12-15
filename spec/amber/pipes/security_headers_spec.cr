@@ -12,11 +12,11 @@ private DEFAULT_HEADER_VALUES = {
 # response's status line and headers as the client reads them. *upgrade*
 # is the `Upgrade` header's value; *sends_key* leaves `Sec-WebSocket-Key`
 # out when `false`.
-private def handshake_response_head(port : Int32, path : String, version : String, upgrade : String = "websocket", sends_key : Bool = true, extra_header : String? = nil) : String
+private def handshake_response_head(port : Int32, path : String, version : String, upgrade : String = "websocket", sends_key : Bool = true, extra_header : String? = nil, key : String = "dGhlIHNhbXBsZSBub25jZQ==", http_version : String = "HTTP/1.1", host : String = "127.0.0.1") : String
   socket = TCPSocket.new("127.0.0.1", port)
-  socket << "GET #{path} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: #{upgrade}\r\nConnection: Upgrade\r\n"
+  socket << "GET #{path} #{http_version}\r\nHost: #{host}\r\nUpgrade: #{upgrade}\r\nConnection: Upgrade\r\n"
   socket << extra_header << "\r\n" if extra_header
-  socket << "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" if sends_key
+  socket << "Sec-WebSocket-Key: #{key}\r\n" if sends_key
   socket << "Sec-WebSocket-Version: #{version}\r\n\r\n"
   socket.flush
   head = String.build do |builder|
@@ -400,6 +400,27 @@ module Amber
             accepted = handshake_response_head(port, "/securityheaders-socket-case", version: "13", upgrade: "WebSocket")
             accepted.should start_with "HTTP/1.1 101"
             accepted.should contain "X-Frame-Options: DENY"
+          end
+        end
+
+        it "keeps configured headers when an opening field is invalid" do
+          path = "/securityheaders-invalid-websocket"
+          Amber::WebSockets::Server.create_endpoint(path, UserSocket)
+          pipeline = Pipeline.new
+          pipeline.build :web do
+            plug SecurityHeaders.new
+          end
+          pipeline.prepare_pipelines
+          serving(pipeline) do |port|
+            {
+              {"HTTP/1.1", handshake_response_head(port, path, "13", key: "invalid")},
+              {"HTTP/1.0", handshake_response_head(port, path, "13", http_version: "HTTP/1.0")},
+              {"HTTP/1.1", handshake_response_head(port, path, "13", host: "")},
+            }.each do |response_version, refused|
+              refused.should start_with "#{response_version} 400 Bad Request\r\n"
+              refused.should contain "X-Frame-Options: DENY"
+              refused.should contain "X-Content-Type-Options: nosniff"
+            end
           end
         end
 

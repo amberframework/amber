@@ -214,6 +214,56 @@ module Amber::Schema
         end
       end
 
+      # RFC 9562 §4 defines the hyphenated representation. Amber also
+      # accepts Crystal's compact hex form and the UUID URN.
+      context "at the boundary: UUID text forms" do
+        it "normalizes 32, 36 and 45 bytes to one lowercase UUID" do
+          expected = JSON::Any.new("550e8400-e29b-41d4-a716-446655440000")
+          ["550E8400E29B41D4A716446655440000",
+           "550E8400-E29B-41D4-A716-446655440000",
+           "urn:uuid:550E8400-E29B-41D4-A716-446655440000"].each do |text|
+            TypeCoercion.coerce(JSON::Any.new(text), "UUID").should eq expected
+          end
+        end
+
+        it "bounds allocations for the longest accepted form" do
+          value = JSON::Any.new("urn:uuid:550E8400-E29B-41D4-A716-446655440000")
+          expect_allocation_under(1_024_u64, "UUID URN coercion") do
+            TypeCoercion.coerce(value, "UUID")
+          end
+        end
+      end
+
+      context "just past the boundary: UUID text forms" do
+        it "refuses a missing value and one digit either side of each form" do
+          TypeCoercion.coerce(JSON::Any.new(nil), "UUID").should be_nil
+          ["550e8400e29b41d4a71644665544000",
+           "550e8400e29b41d4a7164466554400000",
+           "550e8400-e29b-41d4-a716-44665544000",
+           "550e8400-e29b-41d4-a716-4466554400000",
+           "urn:uuid:550e8400-e29b-41d4-a716-44665544000",
+           "urn:uuid:550e8400-e29b-41d4-a716-4466554400000"].each do |text|
+            TypeCoercion.coerce(JSON::Any.new(text), "UUID").should be_nil
+          end
+        end
+
+        it "rejects malformed text of the right length between valid calls" do
+          text = "550e8400-e29b-41d4-a716-446655440000"
+          valid = JSON::Any.new(text)
+          TypeCoercion.coerce(valid, "UUID").should eq valid
+          ["550e8400e29b41d4a71644665544000g",
+           "550e8400_e29b-41d4-a716-446655440000",
+           "urn:guid:#{text}",
+           "urn:uuid:550e8400_e29b-41d4-a716-446655440000",
+           "urn:uuid:550e8400-e29b_41d4-a716-446655440000",
+           "urn:uuid:550e8400-e29b-41d4_a716-446655440000",
+           "urn:uuid:550e8400-e29b-41d4-a716_446655440000"].each do |input|
+            TypeCoercion.coerce(JSON::Any.new(input), "UUID").should be_nil
+          end
+          TypeCoercion.coerce(valid, "UUID").should eq valid
+        end
+      end
+
       context "UUID coercion" do
         it "validates and returns valid UUID" do
           uuid_str = "550e8400-e29b-41d4-a716-446655440000"
