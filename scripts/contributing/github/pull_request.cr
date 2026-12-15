@@ -12,7 +12,7 @@ module Contributing
       # in this repository yet.
       LIST_OF_FIRST_TIME_ASSOCIATIONS = {"FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "NONE"}
 
-      getter number : Int32
+      getter number : UInt32
       getter title : String = ""
       getter body : String? = nil
       getter state : String = "open"
@@ -23,7 +23,7 @@ module Contributing
       getter author_association : String = "NONE"
 
       def initialize(
-        @number : Int32,
+        @number : UInt32,
         @user : User,
         @head : CommitRef,
         @base : CommitRef,

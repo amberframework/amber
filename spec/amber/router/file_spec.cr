@@ -1,5 +1,6 @@
 require "../../spec_helper"
 require "file_utils"
+require "log/spec"
 
 private def build_upload(content : String) : Amber::Router::File
   boundary = "FileSpecBoundary"
@@ -11,15 +12,253 @@ private def build_upload(content : String) : Amber::Router::File
 end
 
 module Amber::Router
+  struct File
+    # Exercises the production selection logic with predictable candidates.
+    def self.upload_directory_for_spec(preferred : String, & : -> String) : String
+      select_upload_directory(preferred) { yield }
+    end
+
+    # Runs the production cache path with deterministic candidate names.
+    def self.cached_upload_directory_for_spec(preferred : String, & : String? -> String) : String
+      # The candidate callback runs while UPLOAD_DIRECTORY_LOCK is held.
+      cached_upload_directory(preferred) { yield @@fallback_upload_directory }
+    end
+
+    # Reads the cached path between selections.
+    def self.upload_cache_for_spec : String?
+      UPLOAD_DIRECTORY_LOCK.synchronize { @@fallback_upload_directory }
+    end
+
+    # Restores the process cache even when an example raises.
+    def self.with_fresh_upload_cache_for_spec(& : ->) : Nil
+      previous = UPLOAD_DIRECTORY_LOCK.synchronize do
+        saved = @@fallback_upload_directory
+        @@fallback_upload_directory = nil
+        saved
+      end
+      begin
+        yield
+      ensure
+        UPLOAD_DIRECTORY_LOCK.synchronize { @@fallback_upload_directory = previous }
+      end
+    end
+
+    # Gives a capacity example its own queue and restores the previous flag
+    # and entries even if an assertion interrupts the example.
+    def self.with_fresh_retry_queue_for_spec(& : ->) : Nil
+      entries, pending = LEFTOVER_LOCK.synchronize do
+        saved = {@@list_of_leftovers, LEFTOVERS_PENDING.get}
+        @@list_of_leftovers = [] of Tuple(String, ::File::Info)
+        LEFTOVERS_PENDING.set(false)
+        saved
+      end
+      begin
+        yield
+      ensure
+        LEFTOVER_LOCK.synchronize do
+          @@list_of_leftovers = entries
+          LEFTOVERS_PENDING.set(pending)
+        end
+      end
+    end
+
+    # Captures every path and file identity while the retry list is locked.
+    def self.pending_uploads_for_spec : Array(Tuple(String, ::File::Info))
+      LEFTOVER_LOCK.synchronize { @@list_of_leftovers.dup }
+    end
+
+    # Exposes the synchronized retry count to the capacity examples.
+    def self.pending_upload_count_for_spec : UInt16
+      LEFTOVER_LOCK.synchronize { @@list_of_leftovers.size.to_u16 }
+    end
+  end
+
   describe File do
+    describe ".upload_directory" do
+      it "uses the preferred private directory without requesting a fallback" do
+        path = ::File.tempname("amber-preferred")
+        begin
+          selected = File.upload_directory_for_spec(path) { fail "Unexpected fallback" }
+          selected.should eq path
+          (::File.info(path).permissions.value & 0o077).should eq 0
+        ensure
+          Dir.delete(path) if Dir.exists?(path)
+        end
+      end
+
+      context "at the boundary: only the tenth fallback is private" do
+        it "checks every candidate and reuses the selected directory" do
+          blocked = ::File.tempname("amber-unavailable")
+          tenth = ::File.tempname("amber-available")
+          replacement = ::File.tempname("amber-replacement")
+          ::File.write(blocked, "occupied")
+          begin
+            File.with_fresh_upload_cache_for_spec do
+              attempts = 0_u8
+              File.upload_cache_for_spec.should be_nil
+              selected = File.cached_upload_directory_for_spec(blocked) do |cached|
+                cached.should be_nil
+                attempts += 1_u8
+                Dir.exists?(tenth).should be_false
+                attempts == 10_u8 ? tenth : blocked
+              end
+              attempts.should eq 10_u8
+              selected.should eq tenth
+              File.upload_cache_for_spec.should eq tenth
+              (::File.info(selected).permissions.value & 0o077).should eq 0
+              File.cached_upload_directory_for_spec(blocked) { fail "Expected reuse" }.should eq tenth
+              File.upload_cache_for_spec.should eq tenth
+
+              ::File.chmod(tenth, 0o755)
+              next_path = File.cached_upload_directory_for_spec(blocked) do |cached|
+                cached.should eq tenth
+                Dir.exists?(replacement).should be_false
+                replacement
+              end
+              next_path.should eq replacement
+              File.upload_cache_for_spec.should eq replacement
+              File.cached_upload_directory_for_spec(blocked) { fail "Expected replacement reuse" }.should eq replacement
+              File.upload_cache_for_spec.should eq replacement
+            end
+          ensure
+            Dir.delete(replacement) if Dir.exists?(replacement)
+            ::File.delete?(blocked)
+            Dir.delete(tenth) if Dir.exists?(tenth)
+          end
+        end
+      end
+
+      context "just past the boundary: no candidate is private" do
+        it "fails after exactly ten attempts" do
+          blocked = ::File.tempname("amber-unavailable")
+          recovered = ::File.tempname("amber-recovered")
+          ::File.write(blocked, "occupied")
+          begin
+            File.with_fresh_upload_cache_for_spec do
+              attempts = 0_u8
+              File.upload_cache_for_spec.should be_nil
+              failure = expect_raises(IO::Error) do
+                File.cached_upload_directory_for_spec(blocked) do |cached|
+                  cached.should be_nil
+                  attempts += 1_u8
+                  blocked
+                end
+              end
+              failure.message.should eq "Could not create a private upload directory in #{Dir.tempdir}"
+              attempts.should eq 10_u8
+              File.upload_cache_for_spec.should be_nil
+              File.cached_upload_directory_for_spec(blocked) { recovered }.should eq recovered
+              File.upload_cache_for_spec.should eq recovered
+              File.cached_upload_directory_for_spec(blocked) { fail "Expected recovery" }.should eq recovered
+            end
+          ensure
+            Dir.delete(recovered) if Dir.exists?(recovered)
+            ::File.delete?(blocked)
+          end
+        end
+      end
+    end
+
+    describe ".remember_leftover" do
+      around_each do |example|
+        File.with_fresh_retry_queue_for_spec { example.run }
+      end
+
+      it "deletes one remembered file and resets the queue on retry" do
+        path = ::File.tempname("amber-retry")
+        ::File.write(path, "one")
+        begin
+          File.pending_upload_count_for_spec.should eq 0
+          File.remember_leftover(path, ::File.info(path))
+          File.pending_upload_count_for_spec.should eq 1
+          File.retry_leftover_deletions
+          ::File.exists?(path).should be_false
+          File.pending_upload_count_for_spec.should eq 0
+          File.retry_leftover_deletions
+          File.pending_upload_count_for_spec.should eq 0
+        ensure
+          ::File.delete?(path)
+        end
+      end
+
+      context "at the boundary: the last available retry slot" do
+        it "retains the first and ten-thousandth identities through the drain" do
+          first = ::File.tempname("amber-retry-first")
+          last = ::File.tempname("amber-retry-last")
+          ::File.write(first, "first")
+          ::File.write(last, "last")
+          begin
+            identity = ::File.info(first)
+            last_identity = ::File.info(last)
+            list_of_expected = [{first, identity}]
+            File.remember_leftover(first, identity)
+            9_998_u16.times do |index|
+              path = "#{first}.#{index}"
+              expected = index.even? ? identity : last_identity
+              list_of_expected << {path, expected}
+              File.remember_leftover(path, expected)
+            end
+            File.pending_upload_count_for_spec.should eq 9_999
+            File.pending_uploads_for_spec.should eq list_of_expected
+            list_of_expected << {last, last_identity}
+            File.remember_leftover(last, last_identity)
+            File.pending_upload_count_for_spec.should eq 10_000
+            File.pending_uploads_for_spec.should eq list_of_expected
+            File.retry_leftover_deletions
+            File.pending_upload_count_for_spec.should eq 0
+            ::File.exists?(first).should be_false
+            ::File.exists?(last).should be_false
+          ensure
+            ::File.delete?(first)
+            ::File.delete?(last)
+          end
+        end
+      end
+
+      context "just past the boundary: a full queue" do
+        it "reports only the refused path and leaves it out of the drain" do
+          tracked = ::File.tempname("amber-retry-tracked")
+          refused = ::File.tempname("amber-retry-refused")
+          ::File.write(tracked, "tracked")
+          ::File.write(refused, "refused")
+          begin
+            identity = ::File.info(tracked)
+            list_of_expected = [{tracked, identity}]
+            File.remember_leftover(tracked, identity)
+            9_999_u16.times do |index|
+              path = "#{tracked}.#{index}"
+              list_of_expected << {path, identity}
+              File.remember_leftover(path, identity)
+            end
+            File.pending_upload_count_for_spec.should eq 10_000
+            File.pending_uploads_for_spec.should eq list_of_expected
+            ::Log.capture("*", :error) do |logs|
+              File.remember_leftover(refused, ::File.info(refused))
+              logs.check(:error, "Too many undeletable upload tempfiles; #{refused} is not tracked for retry")
+              logs.empty
+            end
+            File.pending_upload_count_for_spec.should eq 10_000
+            File.pending_uploads_for_spec.should eq list_of_expected
+            File.retry_leftover_deletions
+            File.pending_upload_count_for_spec.should eq 0
+            ::File.exists?(tracked).should be_false
+            ::File.exists?(refused).should be_true
+          ensure
+            ::File.delete?(tracked)
+            ::File.delete?(refused)
+          end
+        end
+      end
+    end
+
     it "supports the upload of a file with a path as the filename" do
       formdata = <<-FORMDATA
-    -----------------------------735323031399963166993862150
-    Content-Disposition: form-data; name="yourfile.txt"; filename="/home/somewhere/yourfile.txt"
+        -----------------------------735323031399963166993862150
+        Content-Disposition: form-data; name="yourfile.txt"; filename="/home/somewhere/yourfile.txt"
 
-    text
-    -----------------------------735323031399963166993862150--
-    FORMDATA
+        text
+        -----------------------------735323031399963166993862150--
+        FORMDATA
 
       parser = HTTP::FormData::Parser.new IO::Memory.new(formdata.gsub('\n', "\r\n")), "---------------------------735323031399963166993862150"
       parser.next do |part|
