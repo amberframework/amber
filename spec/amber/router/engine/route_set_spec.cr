@@ -171,12 +171,18 @@ describe Amber::Router::RouteSet do
     end
     {"/get/x/b", "/get/x/b/a"}.each do |path|
       expected = path.ends_with?("/a") ? :long : :short
-      before = GC.stats.total_bytes
       results = {router.find(path), router.find_best(path), router.find_span(path)}
-      (GC.stats.total_bytes - before).should be < 262_144_u32
       results.each do |result|
         result.payload?.should eq expected
         result["path"].should eq "x"
+      end
+      # Measured with crystal-alpha 1.22.3 on m4-mini-02 (2026-12-15): 1,175 to
+      # 2,031 bytes per call over six runs of 64 calls. The collector counts
+      # small objects by the block it carves them from, so one refill can move
+      # a run by a few hundred bytes; 256 calls dilute that, and the bound sits
+      # about 25% above the highest reading.
+      expect_allocation_under(2_560_u64, "find, find_best and find_span for #{path}", calls: 256) do
+        {router.find(path), router.find_best(path), router.find_span(path)}
       end
     end
   end

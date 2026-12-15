@@ -28,6 +28,21 @@ describe Amber::Mailer::MimeBuilder do
       end
     end
 
+    context "just past the boundary: body text holding the boundary prefix (RFC 2046 section 5.1.1)" do
+      it "encodes the prefix as =3D_Amber_ so only the real delimiters start a line with it" do
+        email = Amber::Mailer::Email.new(to: ["a@b"], from: "c@d", text_body: "----=_Amber_x", html_body: "<p>----=_Amber_y</p>")
+        mime = Amber::Mailer::MimeBuilder.build(email)
+        mime.should contain("----=3D_Amber_x")
+        mime.should contain("<p>----=3D_Amber_y</p>")
+        boundary = mime.scan(/boundary="([^"]+)"/).first[1]
+        list_of_prefixed_lines = mime.lines.select(&.includes?("=_Amber_"))
+        list_of_prefixed_lines.should eq [
+          %(Content-Type: multipart/alternative; boundary="#{boundary}"),
+          "--#{boundary}", "--#{boundary}", "--#{boundary}--",
+        ]
+      end
+    end
+
     it "generates headers for a basic email" do
       email = Amber::Mailer::Email.new(
         to: ["alice@example.com"],

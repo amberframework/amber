@@ -45,6 +45,9 @@ module Amber::HTTP2
     getter? was_reset = false
     getter? has_sent_headers = false
     getter? has_ended_response = false
+    # Whether the request's `:method` is HEAD: its response carries no
+    # content (RFC 9110 section 9.3.2), so its output drops every body byte.
+    getter? answers_head = false
     # The byte stream an extended CONNECT opened, once its handler accepted
     # it; the connection tells it when it starts draining.
     getter tunnel : StreamTunnel? = nil
@@ -438,7 +441,9 @@ module Amber::HTTP2
     # Builds the request from the header fields the core validated, or
     # returns nil when one is still unusable (a method or path stdlib
     # refuses). Cookie fields, which HTTP/2 may split, are joined with "; "
-    # (RFC 9113 section 8.2.3), and `:authority` becomes `Host`.
+    # (RFC 9113 section 8.2.3), and `:authority` becomes `Host`. Records
+    # whether the method is HEAD (`#answers_head?`).
+    # collar: none, private, called only by #serve in a live connection; every HTTP/2 request spec drives it, the HEAD and GET cases of response_body_limits_spec.cr its `answers_head` flag
     private def build_request : ::HTTP::Request?
       method = nil
       path = nil
@@ -465,6 +470,7 @@ module Amber::HTTP2
         end
       end
       return nil unless method
+      @answers_head = method == "HEAD"
 
       # Stdlib knows HTTP/1.0 and HTTP/1.1 only; the request carries the
       # semantics of HTTP/1.1, which HTTP/2 shares (RFC 9110).

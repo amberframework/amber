@@ -1720,9 +1720,10 @@ describe "RFC 9113 connection transitions" do
             fail "the two-byte sender did not reach its credit wait"
           end
         end
-        started = Time.instant
+        # Two seconds into the first five-second wait, one byte of credit.
         sleep 2.seconds
         client.stream_send_window(stream_id).should eq 0_i64
+        credited_at = Time.instant
         client.@window_lock.synchronize { client.@stream_send_windows[stream_id] = 1_i64 }
         select
         when client.@window_opened.send(nil)
@@ -1735,28 +1736,18 @@ describe "RFC 9113 connection transitions" do
           fail "the handler did not receive the first DATA byte"
         end
         client.stream_send_window(stream_id).should eq 0_i64
-        # The first deadline expires at five seconds. The write at two
-        # seconds extends the wait for the second byte to seven seconds.
-        select
-        when result = outcome.receive
-          fail "the partial send ended before its renewed deadline: #{result}"
-        when timeout(3500.milliseconds)
+        # No credit for the second byte. A wait renewed when the first byte
+        # was sent gives up no sooner than five seconds after the credit; the
+        # first wait would have given up about three seconds after it. Only
+        # that lower bound is checked, so a slow runner can only add time.
+        result, gave_up_at = select
+        when value = outcome.receive
+          {value, Time.instant}
+        when timeout(15.seconds)
+          fail "the sender never gave up waiting for the second byte's credit"
         end
-        started.elapsed.should be > 5.seconds
-        client.@window_lock.synchronize { client.@stream_send_windows[stream_id] = 1_i64 }
-        select
-        when client.@window_opened.send(nil)
-        when timeout(1.second)
-          fail "a window notification remained pending"
-        end
-        select
-        when result = outcome.receive
-          result.should eq "sent"
-        when timeout(1.second)
-          fail "the final byte of credit did not release the sender"
-        end
-        client.response(stream_id).body_text.should eq "xy"
-        client.stream_send_window(stream_id).should eq 0_i64
+        result.should eq "timed out waiting for send credit on stream #{stream_id}"
+        (gave_up_at - credited_at).should be >= 5.seconds
       ensure
         client.close
       end

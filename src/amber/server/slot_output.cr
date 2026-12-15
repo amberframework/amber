@@ -4,6 +4,7 @@ require "./request_slot_pool"
 require "./request_slot_counted_output"
 require "./output_call_lock"
 require "./response_length_exceeded"
+require "./invalid_content_length"
 
 module Amber
   class Server
@@ -219,12 +220,13 @@ module Amber
         end
 
         # The committed `Content-Length` when it frames the body on the wire,
-        # else `UInt64::MAX` (no limit).
+        # else `UInt64::MAX` (no limit). `SlotResponse#write_headers` has
+        # already refused a field that is not 1*DIGIT within `UInt64`, and
+        # this reads it by the same rule (`InvalidContentLength.declared_length`).
+        # collar: none, private, called only by #ensure_headers_written after the headers commit; the "at the boundary" cases of response_content_length_spec.cr drive 0, 007 and 18446744073709551615, and the n + 1 cases the limit
         private def declared_body_length(owner : SlotResponse) : UInt64
           return UInt64::MAX if @chunked || owner.discards_its_body? || owner.commits_only_headers?
-          value = owner.headers["Content-Length"]?
-          return UInt64::MAX unless value
-          value.to_u64?(whitespace: false, underscore: false, prefix: false) || UInt64::MAX
+          InvalidContentLength.declared_length(owner.headers) || UInt64::MAX
         end
 
         # Ends both ordinary and upgrade writes at the last accepted byte.

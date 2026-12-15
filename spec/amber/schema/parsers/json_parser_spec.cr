@@ -460,11 +460,13 @@ describe Amber::Schema::Parser::JSONParser do
         end
       end
 
-      it "refuses a second token after a plain-value root" do
+      it "refuses a second token after a plain-value root with HTTP 400 invalid_request_body" do
         {"0 1", %("a" 1), "true false", "1 [", "1.5 2"}.each do |body|
-          expect_raises(Amber::Schema::RequestParseError, "Invalid JSON request body") do
+          error = expect_raises(Amber::Schema::RequestParseError, "Invalid JSON request body") do
             Amber::Schema::Parser::JSONParser.parse_request_body(body)
           end
+          error.http_status.should eq 400
+          error.code.should eq "invalid_request_body"
         end
       end
     end

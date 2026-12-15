@@ -1,4 +1,4 @@
-# 0015. Route comparisons keep reserved escapes distinct
+# 0038. Route comparisons keep reserved escapes distinct
 
 Date: 2026-12-13. Issue: #1862.
 
