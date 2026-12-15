@@ -17,7 +17,8 @@ module Amber::HTTP2
   class Stream
     # The connection-specific header fields RFC 9113 section 8.2.2 forbids
     # in HTTP/2; a response drops them.
-    LIST_OF_HOP_BY_HOP_HEADER_NAMES = {"connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade"}
+    # RFC 9113 §8.2.2 permits TE: trailers only on requests.
+    LIST_OF_HOP_BY_HOP_HEADER_NAMES = {"connection", "keep-alive", "proxy-connection", "te", "transfer-encoding", "upgrade"}
 
     # The `:status` field values of codes 100-599, made once, so a
     # response does not build its status as a new String.

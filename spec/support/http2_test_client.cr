@@ -113,17 +113,19 @@ class HTTP2TestClient
   # Sends a request and returns its stream id. A *body* goes out as DATA
   # frames of at most 16 KiB, the last with END_STREAM, as the server's
   # flow-control windows allow. With *sends_body_later* the HEADERS frame
-  # leaves the stream open for a body sent with `#send_body`.
+  # leaves the stream open for a body sent with `#send_body`. Set *sends_path*
+  # to false to exercise the peer's handling of a missing `:path` field.
   def send_request(method : String, path : String, list_of_fields : Array({String, String}) = [] of {String, String},
                    body : Bytes? = nil, authority : String = "localhost", scheme : String = "http",
-                   sends_body_later : Bool = false) : Int32
+                   sends_body_later : Bool = false, sends_path : Bool = true) : Int32
     stream_id = 0
     @write_lock.synchronize do
       stream_id = @next_stream_id
       @next_stream_id += 2
       @streams_lock.synchronize { @streams[stream_id] = StreamResult.new }
       list_of_headers = [HPACK::Header.new(":method", method), HPACK::Header.new(":scheme", scheme),
-                         HPACK::Header.new(":authority", authority), HPACK::Header.new(":path", path)]
+                         HPACK::Header.new(":authority", authority)]
+      list_of_headers << HPACK::Header.new(":path", path) if sends_path
       list_of_fields.each { |(name, value)| list_of_headers << HPACK::Header.new(name, value) }
       block = @encoder.encode(list_of_headers)
       @window_lock.synchronize { @stream_send_windows[stream_id] = @peer_initial_window }
@@ -209,9 +211,11 @@ class HTTP2TestClient
 
   # Sends *body* on *stream_id* as DATA frames of at most 16 KiB, the last
   # with END_STREAM unless *ends_stream* is false, waiting whenever the
-  # server's windows are spent.
+  # server's windows are spent. Each wait ends on close or after five
+  # seconds without progress, even if other streams keep receiving credit.
   def send_body(stream_id : Int32, body : Bytes, ends_stream : Bool = true) : Nil
     offset = 0
+    window_deadline = Time.instant + 5.seconds
     loop do
       size = 0
       @window_lock.synchronize do
@@ -221,13 +225,24 @@ class HTTP2TestClient
         @stream_send_windows[stream_id] -= size
       end
       if size == 0 && offset < body.size
-        @window_opened.receive
-        next
+        remaining = window_deadline - Time.instant
+        if remaining > 0.seconds
+          select
+          when @window_opened.receive
+            next
+          when @closed.receive
+            @closed.send(nil)
+            raise IO::Error.new("connection closed waiting for send credit on stream #{stream_id}")
+          when timeout(remaining)
+          end
+        end
+        raise Timeout.new("timed out waiting for send credit on stream #{stream_id}")
       end
       last = offset + size == body.size
       write_frame(H2::DataFrame.new(stream_id.to_u32, body[offset, size], end_stream: last && ends_stream))
       offset += size
       break if last
+      window_deadline = Time.instant + 5.seconds
     end
   end
 

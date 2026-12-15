@@ -140,6 +140,33 @@ module Amber::Support
         String.new(opened).should eq(MessagesWrittenOnOpenSSL::PLAINTEXT)
       end
 
+      context "at the boundary: one NIST SP 800-38A section 6.2 block and IV plus the signature" do
+        it "reads the complete empty message within the 64-byte format 1 budget" do
+          sealed = Base64.decode(MessagesWrittenOnOpenSSL::VERSION_1_SIGNED_EMPTY)
+          sealed.size.should eq(64)
+          encryptor = MessageEncryptor.new(MessagesWrittenOnOpenSSL::SECRET)
+          encryptor.verify_and_decrypt(sealed).should eq(Bytes.empty)
+        end
+      end
+
+      context "just past the boundary: only the last 63 bytes remain" do
+        it "refuses the shortened and absent forms and keeps the original readable" do
+          encryptor = MessageEncryptor.new(MessagesWrittenOnOpenSSL::SECRET)
+          sealed = Base64.decode(MessagesWrittenOnOpenSSL::VERSION_1_SIGNED_EMPTY)
+          sealed.size.should eq(64)
+          encryptor.verify_and_decrypt(sealed).should eq(Bytes.empty)
+          {sealed[1, 63], Bytes.empty}.each do |incomplete|
+            # The public API raises Exception with this exact text for both formats.
+            error = expect_raises(Exception, "Decryption failed with all available secrets") do
+              encryptor.verify_and_decrypt(incomplete)
+            end
+            error.class.should eq(Exception)
+            error.message.should eq("Decryption failed with all available secrets")
+          end
+          encryptor.verify_and_decrypt(sealed).should eq(Bytes.empty)
+        end
+      end
+
       it "reads a signed empty message" do
         encryptor = MessageEncryptor.new(MessagesWrittenOnOpenSSL::SECRET)
         encryptor.verify_and_decrypt(Base64.decode(MessagesWrittenOnOpenSSL::VERSION_1_SIGNED_EMPTY)).should eq(Bytes.empty)

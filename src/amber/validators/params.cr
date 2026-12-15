@@ -1,7 +1,6 @@
-module Amber::Validators
-  # Holds a validation error message
-  record Error, param : String, value : String?, message : String
+require "./error"
 
+module Amber::Validators
   # This struct holds the validation rules to be performed
   class BaseRule
     getter predicate : (String -> Bool)

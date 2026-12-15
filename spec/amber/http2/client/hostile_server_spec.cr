@@ -220,3 +220,494 @@ describe "Amber::HTTP2::Client against a hostile server" do
     server.close
   end
 end
+
+describe "HTTP/2 client retry and PING boundaries" do
+  # RFC 9113 §8.7. The initial request is separate from the retry budget.
+  it "returns the fourth response after three refusals" do
+    count = Atomic(UInt8).new(0_u8)
+    server = HTTP2HostileServer.new do |peer, _index|
+      peer.send_settings
+      while request = peer.next_request
+        if count.add(1_u8) < 3
+          peer.reset(request.stream_id, H2::ErrorCode::RefusedStream)
+        else
+          peer.respond(request.stream_id, body: "accepted")
+        end
+      end
+    end
+    client = h2c_client(server.port)
+    begin
+      client.max_retries = 3
+      response = client.get("/retry")
+      response.was_retried?.should be_true
+      response.body.should eq "accepted"
+      count.get.should eq 4
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  {0_u8, 3_u8}.each do |retries|
+    it "ends after #{retries + 1} refusals with #{retries} retries" do
+      count = Atomic(UInt8).new(0_u8)
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        while request = peer.next_request
+          count.add(1_u8)
+          peer.reset(request.stream_id, H2::ErrorCode::RefusedStream)
+        end
+      end
+      client = h2c_client(server.port)
+      begin
+        client.max_retries = retries.to_i
+        message = "HTTP/2 stream #{1 + 2 * retries} was reset with RefusedStream"
+        error = expect_raises(Amber::HTTP2::Client::StreamRefusedError) { client.get("/retry") }
+        error.message.should eq message
+        error.error_code.should eq H2::ErrorCode::RefusedStream
+        count.get.should eq retries + 1
+      ensure
+        client.close
+        server.close
+      end
+    end
+  end
+
+  # RFC 9113 §6.7. The client checks liveness after half a second of silence.
+  it "allows a 300 ms wait inside the read and PING deadlines" do
+    server = HTTP2HostileServer.new do |peer, _index|
+      peer.send_settings
+      if request = peer.next_request
+        sleep 300.milliseconds
+        peer.respond(request.stream_id, body: "first")
+      end
+      if request = peer.next_request
+        while frame = peer.next_frame
+          if frame.is_a?(H2::PingFrame)
+            sleep 300.milliseconds
+            peer.write_frame(H2::PingFrame.new(frame.opaque_data, ack: true))
+            peer.respond(request.stream_id, body: "after ACK")
+            break
+          end
+        end
+      end
+      answer_every_request(peer)
+    end
+    client = h2c_client(server.port)
+    begin
+      client.ping_timeout = 500.milliseconds
+      client.read_timeout = 500.milliseconds
+      client.get("/first").body.should eq "first"
+      client.read_timeout = 2.seconds
+      client.get("/second").body.should eq "after ACK"
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "times out after a missing PING acknowledgment" do
+    server = HTTP2HostileServer.new do |peer, _index|
+      peer.send_settings
+      while peer.next_frame
+      end
+    end
+    client = h2c_client(server.port)
+    begin
+      client.ping_timeout = 500.milliseconds
+      message = "The server did not acknowledge a PING within #{client.ping_timeout}"
+      error = expect_raises(Amber::HTTP2::Client::TimeoutError) { client.get("/silent") }
+      error.message.should eq message
+    ensure
+      client.close
+      server.close
+    end
+  end
+end
+
+describe "HTTP/2 client field limits" do
+  it "forwards only te trailers and uses Host as the authority (§8.2.2)" do
+    observed = Channel(Array(HPACK::Header)).new(2)
+    server = HTTP2HostileServer.new do |peer, _index|
+      peer.send_settings
+      while request = peer.next_request
+        observed.send(request.list_of_headers)
+        peer.respond(request.stream_id)
+      end
+    end
+    client = h2c_client(server.port)
+    begin
+      headers = HTTP::Headers{"Host" => "example.test", "TE" => "trailers"}
+      client.get("/valid", headers).status_code.should eq 200
+      accepted = observed.receive
+      accepted.find { |field| field.name == ":authority" }.try(&.value).should eq "example.test"
+      accepted.find { |field| field.name == "te" }.try(&.value).should eq "trailers"
+      accepted.find { |field| field.name == "host" }.should be_nil
+      dropped = HTTP::Headers{"TE" => "gzip", "Connection" => "close", "Transfer-Encoding" => "chunked"}
+      client.get("/drop", dropped).status_code.should eq 200
+      sent = observed.receive
+      {"te", "connection", "transfer-encoding"}.each do |field_name|
+        sent.find { |field| field.name == field_name }.should be_nil
+      end
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  {"te" => "gzip", "connection" => "close", "transfer-encoding" => "chunked"}.each do |field_name, value|
+    it "drops #{field_name} on its own (§8.2.2)" do
+      observed = Channel(Array(HPACK::Header)).new(1)
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        while request = peer.next_request
+          observed.send(request.list_of_headers)
+          peer.respond(request.stream_id)
+        end
+      end
+      client = h2c_client(server.port)
+      begin
+        client.get("/drop/#{field_name}", HTTP::Headers{field_name => value}).status_code.should eq 200
+        observed.receive.find { |field| field.name == field_name }.should be_nil
+      ensure
+        client.close
+        server.close
+      end
+    end
+  end
+
+  it "accepts exactly 65,536 header-list bytes and refuses the next byte (§10.5.1)" do
+    recovered_on = Channel(UInt32).new(1)
+    server = HTTP2HostileServer.new do |peer, index|
+      peer.send_settings
+      while request = peer.next_request
+        # :status 200 costs 42 and x costs 33 before its value.
+        fields = [HPACK::Header.new(":status", "200")]
+        recovered_on.send(index.to_u32) if request.path == "/after"
+        case request.path
+        when "/edge"
+          fields << HPACK::Header.new("x", "a" * 65_461)
+        when "/past"
+          fields << HPACK::Header.new("x", "a" * 65_462)
+        end
+        peer.respond_with_header_list(request.stream_id, fields)
+      end
+    end
+    client = h2c_client(server.port)
+    begin
+      client.get("/status").status_code.should eq 200
+      client.get("/edge").headers["x"].bytesize.should eq 65_461
+      error = expect_raises(Amber::HTTP2::Client::StreamResetError) do
+        client.get("/past")
+      end
+      error.message.should eq "HTTP/2 stream 5 was reset with EnhanceYourCalm"
+      error.error_code.should eq H2::ErrorCode::EnhanceYourCalm
+      client.get("/after").status_code.should eq 200
+      select
+      when peer_index = recovered_on.receive
+        peer_index.should eq 0_u32
+      when timeout(5.seconds)
+        fail "missing the recovery request on the original HTTP/2 peer"
+      end
+      server.connection_count.get.should eq 1
+    ensure
+      client.close
+      server.close
+    end
+  end
+end
+
+describe "RFC 9113 §5.1.2 client stream admission" do
+  it "holds request 101 until the first of 100 streams finishes before SETTINGS" do
+    full = Channel(Nil).new(1)
+    release = Channel(Nil).new(1)
+    server = HTTP2HostileServer.new do |peer, _index|
+      # Withhold both server SETTINGS and its ACK until 100 requests have
+      # arrived. A SETTINGS ACK alone cannot be the server's first frame.
+      requests = [] of HTTP2HostileServer::Request
+      while frame = peer.next_frame
+        next if frame.is_a?(H2::SettingsFrame)
+        if request = peer.take_request(frame)
+          requests << request
+          break if requests.size == 100
+        end
+      end
+      full.send(nil)
+      release.receive
+      peer.send_settings([H2::Setting.new(H2::SettingId::MaxConcurrentStreams, 100_u32)])
+      peer.write_frame(H2::SettingsFrame.new(ack: true))
+      requests.each { |request| peer.respond(request.stream_id, body: "ok #{request.path}") }
+      answer_every_request(peer)
+    end
+    client = h2c_client(server.port)
+    replies = Channel(Array(String)).new(1)
+    begin
+      spawn(name: "101 requests before peer settings") { replies.send(get_concurrently(client, 101)) }
+      select
+      when full.receive
+      when timeout(5.seconds)
+        fail "the server never received 100 request headers"
+      end
+      connection = client.@connection_lock.synchronize { client.@connection } || fail("missing client connection")
+      deadline = Time.instant + 3.seconds
+      until connection.@lock.synchronize { connection.@list_of_slot_waiters.size == 1 }
+        fail "request 101 did not wait for a slot" if Time.instant > deadline
+        sleep 1.millisecond
+      end
+      connection.@lock.synchronize { connection.@core.open_stream_count }.should eq 100
+      connection.@lock.synchronize { connection.@core.peer_max_concurrent_streams }.should be_nil
+      release.send(nil)
+      replies.receive.should eq (1..101).map { |number| "ok /#{number}" }
+      connection.@lock.synchronize { connection.@list_of_slot_waiters.empty? }.should be_true
+      connection.@lock.synchronize { connection.@core.open_stream_count }.should eq 0
+    ensure
+      select
+      when release.send(nil)
+      else
+      end
+      client.close
+      server.close
+    end
+  end
+
+  it "removes a timed-out waiter at a peer limit of zero" do
+    server = HTTP2HostileServer.new do |peer, _index|
+      # The first request has already left the client when the limit
+      # becomes zero. The next one must wait without opening a stream.
+      while frame = peer.next_frame
+        next if frame.is_a?(H2::SettingsFrame)
+        if request = peer.take_request(frame)
+          peer.send_settings([H2::Setting.new(H2::SettingId::MaxConcurrentStreams, 0_u32)])
+          peer.write_frame(H2::SettingsFrame.new(ack: true))
+          peer.respond(request.stream_id, body: "first")
+          break
+        end
+      end
+      answer_every_request(peer)
+    end
+    client = h2c_client(server.port)
+    begin
+      client.get("/first").body.should eq "first"
+      connection = client.@connection_lock.synchronize { client.@connection } || fail("missing client connection")
+      connection.@lock.synchronize { connection.@core.peer_max_concurrent_streams }.should eq 0
+      client.read_timeout = 200.milliseconds
+      message = "No HTTP/2 stream became free within the read timeout of #{client.read_timeout}"
+      connection.@lock.synchronize { connection.@list_of_slot_waiters.empty? }.should be_true
+      connection.@lock.synchronize { connection.@core.open_stream_count }.should eq 0
+      result = Channel(Exception).new(1)
+      started = Time.instant
+      spawn(name: "GET with no HTTP/2 stream slots") do
+        begin
+          client.get("/wait")
+          result.send(Exception.new("a zero stream limit allowed the request"))
+        rescue error
+          result.send(error)
+        end
+      end
+      until connection.@lock.synchronize { connection.@list_of_slot_waiters.size == 1 }
+        select
+        when early = result.receive
+          fail "request finished before registering a waiter: #{early.message}"
+        else
+          fail "no stream waiter registered" if Time.instant - started >= client.read_timeout
+          sleep 1.millisecond
+        end
+      end
+      connection.@lock.synchronize { connection.@core.open_stream_count }.should eq 0
+      select
+      when early = result.receive
+        fail "request finished before the read deadline: #{early.message}"
+      when timeout(50.milliseconds)
+        connection.@lock.synchronize { connection.@list_of_slot_waiters.size }.should eq 1
+      end
+      error = select
+      when outcome = result.receive
+        outcome
+      when timeout(1.second)
+        fail "the zero-stream waiter missed its read deadline"
+      end
+      elapsed = Time.instant - started
+      elapsed.should be >= 190.milliseconds
+      elapsed.should be < 1.second
+      error.should be_a(Amber::HTTP2::Client::TimeoutError)
+      error.message.should eq message
+      connection.@lock.synchronize { connection.@list_of_slot_waiters.empty? }.should be_true
+      connection.@lock.synchronize { connection.@core.open_stream_count }.should eq 0
+    ensure
+      client.close
+      server.close
+    end
+  end
+end
+
+describe "RFC 8441 section 3, SETTINGS_ENABLE_CONNECT_PROTOCOL" do
+  context "at the boundary: the peer advertises 1" do
+    {false, true}.each do |repeats_setting|
+      it "opens a session when the peer sends 1 #{repeats_setting ? "twice" : "once"}" do
+        server = HTTP2HostileServer.new do |peer, _index|
+          setting = H2::Setting.new(H2::SettingId::EnableConnectProtocol, 1_u32)
+          peer.send_settings([setting])
+          peer.send_settings([setting]) if repeats_setting
+          while frame = peer.next_frame
+            if frame.is_a?(H2::HeadersFrame)
+              # A tunnel's request stream stays open during the handshake.
+              peer.respond(frame.stream_id.to_i, body: "\x88\x00")
+            else
+              peer.take_request(frame)
+            end
+          end
+        end
+        client = h2c_client(server.port)
+        begin
+          session = client.open_websocket("/ws")
+          session.receive?.should be_nil
+          server.connection_count.get.should eq 1
+        ensure
+          client.close
+          server.close
+        end
+      end
+    end
+  end
+
+  context "just past the boundary: the peer omits the setting or sends 0" do
+    {false, true}.each do |sends_zero|
+      it "refuses extended CONNECT with #{sends_zero ? "zero" : "no setting"} and allows a GET" do
+        server = HTTP2HostileServer.new do |peer, _index|
+          if sends_zero
+            peer.send_settings([H2::Setting.new(H2::SettingId::EnableConnectProtocol, 0_u32)])
+          else
+            peer.send_settings
+          end
+          answer_every_request(peer)
+        end
+        client = h2c_client(server.port)
+        begin
+          error = expect_raises(Amber::HTTP2::Client::ExtendedConnectUnavailableError) { client.open_websocket("/ws") }
+          error.message.should eq "127.0.0.1:#{server.port} did not send SETTINGS_ENABLE_CONNECT_PROTOCOL 1"
+          client.get("/ordinary").body.should eq "ok /ordinary"
+          server.connection_count.get.should eq 1
+        ensure
+          client.close
+          server.close
+        end
+      end
+    end
+  end
+
+  context "just past the boundary: the peer retracts or exceeds the setting" do
+    {0_u32, 2_u32}.each do |invalid|
+      it "rejects 1 followed by #{invalid} with PROTOCOL_ERROR and uses a fresh connection" do
+        server = HTTP2HostileServer.new do |peer, index|
+          peer.send_settings([H2::Setting.new(H2::SettingId::EnableConnectProtocol, 1_u32)])
+          if index == 0
+            if peer.next_request
+              peer.send_settings([H2::Setting.new(H2::SettingId::EnableConnectProtocol, invalid)])
+              while frame = peer.next_frame
+                break if frame.is_a?(H2::GoawayFrame)
+                peer.take_request(frame)
+              end
+            end
+          else
+            answer_every_request(peer)
+          end
+        end
+        client = h2c_client(server.port)
+        begin
+          error = expect_raises(Amber::HTTP2::Client::ProtocolError) { client.get("/before") }
+          error.error_code.should eq H2::ErrorCode::ProtocolError
+          detail = invalid == 0 ? "SETTINGS_ENABLE_CONNECT_PROTOCOL went from 1 to 0" : "SETTINGS EnableConnectProtocol of 2, not 0 or 1"
+          error.message.should eq "HTTP/2 connection error ProtocolError: #{detail}"
+          server.connection_count.get.should eq 1
+          client.get("/after").body.should eq "ok /after"
+          server.connection_count.get.should eq 2
+        ensure
+          client.close
+          server.close
+        end
+      end
+    end
+  end
+end
+
+# Extended CONNECT keeps its request open. Read HEADERS directly, then
+# answer the first excess attempt so a retry regression terminates.
+private def refusing_websocket_peer(refusals : UInt8, &record_attempt : -> UInt8) : HTTP2HostileServer
+  HTTP2HostileServer.new do |peer, _index|
+    peer.send_settings([H2::Setting.new(H2::SettingId::EnableConnectProtocol, 1_u32)])
+    while frame = peer.next_frame
+      if frame.is_a?(H2::HeadersFrame)
+        if record_attempt.call < refusals
+          peer.reset(frame.stream_id.to_i, H2::ErrorCode::RefusedStream)
+        else
+          peer.respond(frame.stream_id.to_i, body: "\x88\x00")
+        end
+      else
+        peer.take_request(frame)
+      end
+    end
+  end
+end
+
+# Exercise the same decision as both transports at the last legal retry
+# without making two billion requests. Only the spec exposes the seam.
+class Amber::HTTP2::Client
+  # Checks the next attempt against the configured retry budget.
+  def next_retry_for_spec(attempt : UInt32) : UInt32?
+    next_retry(attempt, max_retries)
+  end
+end
+
+describe "HTTP/2 client retry budgets at the transport boundary" do
+  context "at the boundary: the last legal retry" do
+    it "uses the final retry and stops on the next refusal" do
+      client = Amber::HTTP2::Client.new("localhost", max_retries: Int32::MAX)
+      begin
+        client.next_retry_for_spec(2_147_483_646_u32).should eq 2_147_483_647_u32
+        client.next_retry_for_spec(2_147_483_647_u32).should be_nil
+      ensure
+        client.close
+      end
+    end
+  end
+
+  {0, 3, Int32::MAX}.each do |budget|
+    it "opens a WebSocket after #{budget == 0 ? 0 : 3} refusals with a budget of #{budget}" do
+      refusals = budget == 0 ? 0_u8 : 3_u8
+      count = Atomic(UInt8).new(0_u8)
+      server = refusing_websocket_peer(refusals) { count.add(1_u8) }
+      client = h2c_client(server.port)
+      begin
+        client.max_retries = budget
+        count.get.should eq 0
+        session = client.open_websocket("/ws")
+        session.receive?.should be_nil
+        count.get.should eq refusals + 1
+        server.connection_count.get.should eq 1
+      ensure
+        client.close
+        server.close
+      end
+    end
+  end
+
+  {0_u8, 3_u8}.each do |budget|
+    it "returns the last WebSocket refusal after exactly #{budget} retries" do
+      count = Atomic(UInt8).new(0_u8)
+      server = refusing_websocket_peer(budget + 1_u8) { count.add(1_u8) }
+      client = h2c_client(server.port)
+      begin
+        client.max_retries = budget.to_i
+        count.get.should eq 0
+        error = expect_raises(Amber::HTTP2::Client::StreamRefusedError) { client.open_websocket("/ws") }
+        error.message.should eq "HTTP/2 stream #{1 + 2 * budget} was reset with RefusedStream"
+        error.error_code.should eq H2::ErrorCode::RefusedStream
+        count.get.should eq budget + 1
+        server.connection_count.get.should eq 1
+      ensure
+        client.close
+        server.close
+      end
+    end
+  end
+end

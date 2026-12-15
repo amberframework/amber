@@ -230,7 +230,7 @@ module Amber::Router::RouteAudit
       list_of_drawn_routes.each_with_index do |route, drawn_order|
         next if route.drawn_as_companion?
         list_of_present = (@collection_of_paths_by_drawn_order[drawn_order]? || [] of ExpandedPath).map(&.stored_path)
-        list_of_expected = expansions_of(route.trail)
+        list_of_expected = stored_paths_of(route)
         list_of_missing = list_of_expected - list_of_present
         next if list_of_missing.empty?
 
@@ -253,7 +253,7 @@ module Amber::Router::RouteAudit
       leading = list_of_segments[0, glob_index]
 
       list_of_later_routes.find do |later|
-        expansions_of(later.trail).any? do |later_path|
+        stored_paths_of(later).any? do |later_path|
           later_segments = later_path.split('/', remove_empty: true)
           later_segments.size > glob_index && later_segments[0, glob_index] == leading &&
             later_segments[glob_index].starts_with?('*') && later_segments[glob_index] != list_of_segments[glob_index]
@@ -263,6 +263,18 @@ module Amber::Router::RouteAudit
 
     private def expansions_of(trail : String) : Array(String)
       Parsers::OptionalSegmentResolver.necessary?(trail) ? Parsers::OptionalSegmentResolver.resolve(trail) : [trail]
+    end
+
+    # The paths the tree stores for *route*: each optional expansion of its
+    # resource with dot segments removed and unreserved escapes decoded,
+    # under its verb. Matches `RouteSet#add_under_verb`.
+    private def stored_paths_of(route : DrawnRoute) : Array(String)
+      verb = route.verb.to_s.downcase
+      expansions_of("#{route.scope}#{route.resource}").compact_map do |expanded_path|
+        if normalized = RoutePath.for_match(expanded_path)
+          normalized.starts_with?('/') ? verb + normalized : "#{verb}/#{normalized}"
+        end
+      end
     end
 
     private def readable(stored_path : String) : String

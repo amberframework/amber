@@ -124,3 +124,78 @@ module Amber::Router
     end
   end
 end
+
+# draft-ietf-httpbis-rfc6265bis-22 sections 4.1.3, 4.1.2.7 and 5.7.
+describe Amber::Router::Cookies::Store do
+  it "rejects SameSite=None without Secure before any store changes" do
+    jar = Amber::Router::Cookies::Store.new(secure: true)
+    none = HTTP::Cookie::SameSite::None
+    jar.set("a", "good", samesite: none, secure: true)
+    jar.set("b", "lax", samesite: HTTP::Cookie::SameSite::Lax)
+    jar.set("c", "default")
+    message = "SameSite=None requires Secure"
+    expect_raises(ArgumentError, message) { jar.set("a", "bad", samesite: none) }
+    expect_raises(ArgumentError, message) { jar.signed.set("s", "bad", samesite: none) }
+    expect_raises(ArgumentError, message) { jar.encrypted.set("e", "bad", samesite: none) }
+    expect_raises(ArgumentError, message) { jar.permanent.set("p", "bad", samesite: none) }
+    jar.get("a").should eq "good"
+    headers = HTTP::Headers.new
+    jar.write(headers)
+    fields = headers.get("Set-Cookie")
+    fields.size.should eq 3
+    fields.first.should contain("SameSite=None")
+    fields.first.should contain("Secure")
+    fields.should contain("b=lax; path=/; SameSite=Lax")
+    fields.last.should eq "c=default; path=/"
+  end
+
+  it "checks each prefix prerequisite before replacing a pending value" do
+    jar = Amber::Router::Cookies::Store.new(secure: true)
+    secure_error = "Invalid cookie name. Has '__Secure-' prefix, but is not secure."
+    host_error = "Invalid cookie name. Does not meet '__Host-' prefix requirements of: secure: true, path: \"/\", domain: nil."
+    expect_raises(ArgumentError, secure_error) { jar.set("__Secure-id", "a") }
+    jar.get("__Secure-id").should be_nil
+    jar.has_cookies_to_write?.should be_false
+    jar.set("__Secure-id", "a", secure: true)
+    jar.set("__Host-id", "b", secure: true, path: "/")
+    expect_raises(ArgumentError, host_error) { jar.set("__Host-id", "c") }
+    expect_raises(ArgumentError, host_error) { jar.set("__Host-id", "d", secure: true, path: "/a") }
+    expect_raises(ArgumentError, host_error) { jar.set("__Host-id", "e", secure: true, domain: "example.com") }
+    jar.get("__Host-id").should eq "b"
+    headers = HTTP::Headers.new
+    jar.write(headers)
+    fields = headers.get("Set-Cookie")
+    fields.size.should eq 2
+    fields.first.should start_with("__Secure-id=a;")
+    fields.last.should start_with("__Host-id=b;")
+  end
+
+  it "checks prefix prerequisites on a built cookie changed after construction" do
+    jar = Amber::Router::Cookies::Store.new(secure: true)
+    secure_error = "Invalid cookie name. Has '__Secure-' prefix, but is not secure."
+    host_error = "Invalid cookie name. Does not meet '__Host-' prefix requirements of: secure: true, path: \"/\", domain: nil."
+    host_cookie = HTTP::Cookie.new("__Host-id", "a", path: "/", secure: true)
+    jar["__Host-id"] = host_cookie
+    jar.get("__Host-id").should eq "a"
+    # A change after queueing reaches only the caller's object.
+    host_cookie.domain = "example.com"
+    host_cookie.path = "/a"
+    {-> { HTTP::Cookie.new("__Host-id", "b", path: "/", secure: true).tap { |cookie| cookie.path = "/a" } },
+     -> { HTTP::Cookie.new("__Host-id", "c", path: "/", secure: true).tap { |cookie| cookie.domain = "example.com" } },
+     -> { HTTP::Cookie.new("__Host-id", "d", path: "/", secure: true).tap { |cookie| cookie.secure = false } }}.each do |build|
+      expect_raises(ArgumentError, host_error) { jar["__Host-id"] = build.call }
+      jar.get("__Host-id").should eq "a"
+    end
+    secure_cookie = HTTP::Cookie.new("__Secure-id", "e", secure: true).tap { |cookie| cookie.secure = false }
+    expect_raises(ArgumentError, secure_error) { jar["__Secure-id"] = secure_cookie }
+    jar.get("__Secure-id").should be_nil
+    headers = HTTP::Headers.new
+    jar.write(headers)
+    fields = headers.get("Set-Cookie")
+    fields.size.should eq 1
+    fields.first.should start_with("__Host-id=a;")
+    fields.first.should contain("path=/")
+    fields.first.should_not contain("domain=")
+    fields.first.should_not contain("path=/a")
+  end
+end
