@@ -630,8 +630,18 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
       rescue IO::Error
       end
       # Past the write deadline of the responses it stopped reading: the
-      # reaper has shut that connection down while its fiber waits to flush.
-      sleep 4.seconds
+      # reaper shuts that connection down while its fiber waits to flush,
+      # and its slot comes back. Wait for that, not for a fixed time: first
+      # the slot taken, then given back, both on one 10 s clock.
+      deadline = Time.instant + 10.seconds
+      has_seen_the_slot_taken = false
+      until has_seen_the_slot_taken && limit.open_connection_count == 0
+        has_seen_the_slot_taken ||= limit.open_connection_count == 1
+        if Time.instant > deadline
+          fail(has_seen_the_slot_taken ? "the pipelining connection still held its slot 10 s after its 1 s write deadline" : "the pipelining connection never took a slot within 10 s")
+        end
+        sleep 10.milliseconds
+      end
 
       idle_socket = TCPSocket.new("127.0.0.1", port)
       idle = idle_socket
