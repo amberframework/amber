@@ -193,6 +193,16 @@ private def eventually(timeout : Time::Span = 5.seconds, &) : Bool
   true
 end
 
+# Receives what *channel* sends, or fails naming *what* after *timeout*.
+private def receive_h2ws_signal(channel : Channel(T), what : String, timeout : Time::Span = 5.seconds) : T forall T
+  select
+  when value = channel.receive
+    value
+  when timeout(timeout)
+    fail "timed out waiting for #{what}"
+  end
+end
+
 # Returns how many fibers named *name* have not finished.
 private def live_fiber_count(name : String) : Int32
   count = 0
@@ -1731,7 +1741,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       serving_h2ws_connections(accepted_connections: accepted_connections) do |port|
         raw_client = stalled_h2c_client(port)
         raw_client.closes_when_server_closes = false
-        connection = accepted_connections.receive
+        connection = receive_h2ws_signal(accepted_connections, "the server's HTTP/2 connection")
         open_lone_echo_websocket(raw_client)
         aborted_at = Time.instant
         connection.abort
@@ -2002,20 +2012,23 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         rescue error : IO::Error
           sender_outcome.send(error.class.name)
         end
-        # The send spends the 64 KiB stream window, then waits.
-        connection = client.spec_websocket_connection || fail "the WebSocket has no HTTP/2 connection"
-        eventually { connection.spec_has_a_stream_waiting_to_send? } || fail "the send never waited for flow-control window"
-        started_at = Time.instant
-        session.abort
-        abort_duration = Time.instant - started_at
-        sender = select
-        when value = sender_outcome.receive
-          value
-        when timeout(1.second)
-          "sender still waiting 1 s after abort"
+        begin
+          # The send spends the 64 KiB stream window, then waits.
+          connection = client.spec_websocket_connection || fail "the WebSocket has no HTTP/2 connection"
+          eventually { connection.spec_has_a_stream_waiting_to_send? } || fail "the send never waited for flow-control window"
+          started_at = Time.instant
+          session.abort
+          abort_duration = Time.instant - started_at
+          sender = select
+          when value = sender_outcome.receive
+            value
+          when timeout(1.second)
+            "sender still waiting 1 s after abort"
+          end
+        ensure
+          release_stall_socket
+          client.close
         end
-        release_stall_socket
-        client.close
         {abort_duration < 500.milliseconds, sender}.should eq({true, "Amber::HTTP2::Client::StreamClosedError"})
       end
     end
@@ -2233,7 +2246,7 @@ module Amber::HTTP2
         serving_h2ws_connections(accepted_connections: accepted_connections) do |port|
           client = h2c_websocket_client(port)
           session = client.open_websocket("/h2ws/echo")
-          connection = accepted_connections.receive
+          connection = receive_h2ws_signal(accepted_connections, "the server's HTTP/2 connection")
           session.send("lease")
           session.receive.should eq "CONNECT lease"
           # The 32 KiB output went back to the server's pool at the hand-off
@@ -2252,7 +2265,7 @@ module Amber::HTTP2
         serving_h2ws_connections(inline_serve_limit: 50.milliseconds, accepted_connections: accepted_connections) do |port|
           client = h2c_websocket_client(port)
           session = client.open_websocket("/h2ws/echo")
-          connection = accepted_connections.receive
+          connection = receive_h2ws_signal(accepted_connections, "the server's HTTP/2 connection")
           session.send("warm")
           session.receive.should eq "CONNECT warm"
           # The watchdog's looks at the first inline serve have passed; its

@@ -302,10 +302,10 @@ describe Amber::HTTP2::ServeConnection do
       until has_server_settings && has_settings_ack
         begin
           socket.read_fully(header)
+          socket.skip((header[0].to_i << 16) | (header[1].to_i << 8) | header[2].to_i)
         rescue IO::TimeoutError
           fail "the server's SETTINGS and its ACK of ours did not arrive within 2 s"
         end
-        socket.skip((header[0].to_i << 16) | (header[1].to_i << 8) | header[2].to_i)
         if header[3] == 4
           is_ack = header[4] & 1 == 1
           has_settings_ack ||= is_ack

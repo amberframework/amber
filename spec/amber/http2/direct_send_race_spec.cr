@@ -117,7 +117,7 @@ module DirectSendRaceSpec
         rescue IO::EOFError
           # The client ended its side.
         end
-        if error = sender_done.receive
+        if error = DirectSendRaceSpec.receive_or_fail(sender_done, "the tunnel's sender to finish its messages", 10.seconds)
           raise error
         end
       end
@@ -300,7 +300,7 @@ module DirectSendRaceSpec
       rescue error
         finished.send(error)
       end
-      if error = finished.receive
+      if error = receive_or_fail(finished, "the example's block in the parallel context to return", 60.seconds)
         raise error
       end
     end
@@ -567,14 +567,14 @@ describe Amber::HTTP2::ServeConnection do
       end
       DirectSendRaceSpec.with_held_direct_send(performed) do |client, gated_socket, connection|
         gated_socket.release_held_write(fails: true)
-        first_error = DirectSendRaceSpec.answer_errors.receive
+        first_error = DirectSendRaceSpec.receive_or_fail(DirectSendRaceSpec.answer_errors, "the error of the held direct write")
         first_error.should be_a(IO::Error)
         first_error.message.should eq "the held write failed"
         DirectSendRaceSpec.wait_until { connection.over? }.should be_true
         # The connection is over: the next send finds the tunnel (or its
         # stream) closed and raises at once, writing nothing.
         DirectSendRaceSpec.later_send_allowed.send(nil)
-        later_error = DirectSendRaceSpec.answer_errors.receive
+        later_error = DirectSendRaceSpec.receive_or_fail(DirectSendRaceSpec.answer_errors, "the error of the send after the connection ended")
         later_error.should be_a(IO::Error)
         later_error.message.should_not eq "the held write failed"
         client.wait_until_closed.should be_true
