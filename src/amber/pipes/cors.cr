@@ -302,7 +302,7 @@ module Amber
       # names nothing, or names something that is not a field name (a
       # token), is malformed.
       # collar: none, called by CORS#call for each preflight; cors_fetch_protocol_spec.cr drives it through the pipe (the empty-element and non-token boundary contexts)
-      def valid_headers?(request, headers)
+      def valid_headers?(request : HTTP::Request, headers : Array(String)) : Bool
         request_headers = request.headers[Headers::REQUEST_HEADERS]?
         return true if request_headers.nil?
 
