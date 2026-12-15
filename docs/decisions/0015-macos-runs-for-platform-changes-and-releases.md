@@ -1,29 +1,35 @@
-# 0015. macOS jobs run for platform-specific changes and at release time
+# 0015. macOS jobs run at release time only
 
-Date: 2026-12-14. Pull request: #1970. Issue: #1969.
+Date: 2026-12-14, revised 2026-12-15. Pull requests: #1970, #2049 and
+#2052. Issue: #1969.
 
 ## What was chosen
 
-`test-macos` and `linkage-macos` run on a same-repository pull request into
-`v2-dev` only when the change is platform-specific: a Crystal file that holds
-an OS or architecture flag, `lib`, `fun`, `@[Link]` or `LibC` at the merge base,
-the head or the tested merge; C, Objective-C, Swift or assembly source; the
-linkage check and its programs; and every path that already runs all checks
-(workflows, the selector, `shard.yml`, `shard.lock`, unclassified paths).
-Pushes to `v2-dev` skip macOS. Tags, `release/**` branches, manual runs, fork
-pull requests and any selection that fails run both macOS jobs. One `macOS`
-check passes when each macOS job passed or was skipped.
-Paths that hold no platform code never select macOS, even when they run
-every other check: everything under `docs/`, Markdown anywhere, `RELEASE_NOTES_*`
-and the contributor-process programs under `scripts/contributing/`, which run
-on Linux in CI.
+`test-macos` and `linkage-macos` run on three events only: a tag push, a push
+to a `release/**` branch, and a manual run (`workflow_dispatch`). Every pull
+request, from this repository or a fork, and every push to `v2-dev` skips
+them, whatever the change holds, platform code included. The selector
+(`scripts/ci_changes.rb`) decides `macos` from the event alone; changed paths
+still choose the spec, linkage, regex and lock groups as before (decision
+0014). Each macOS job also carries the same three-event condition, so a failed
+selection on a pull request or a `v2-dev` push runs every Linux job and no
+macOS job. One
+`macOS` check passes when each macOS job passed or was skipped.
+
+The release checklist (`docs/RELEASE_CHECKLIST.md`) starts with a macOS run
+on the release commit. That run is the first macOS run of every change since
+the last release, including the contributor-process programs: their specs
+under `spec/scripts/contributing` run in the macOS spec job, so a macOS-only
+break there also shows first at release time.
 
 ## Why
 
-GitHub's hosted macOS runners are scarce, and the platform-independent change
-that most pull requests make is already proven by three Linux jobs. The
-content check finds platform code wherever it sits, so the path list stays
-short. Reading the file at both ends catches a flag that is added or removed.
+GitHub's hosted macOS runners are scarce: queued macOS jobs wait an hour or
+more and are dropped when no runner frees up, which held the whole merge queue
+behind them. Three Linux jobs already prove the platform-independent change
+that most pull requests make. The first revision (#1970) still ran macOS for
+platform-specific pull requests; on 2026-12-15 the maintainer moved all macOS
+work to release time until our own macOS test machines run it.
 
 ## Evidence
 
@@ -43,11 +49,13 @@ today, none is a mail, crypto, codec or HTTP message file. Run
 ## Rejected
 
 - Our own macOS runner for this repository: it is a separate decision for the
-  maintainer, because the repository is public.
-- A path list alone: platform code sits in ordinary `src/amber/server/` files
-  beside platform-independent ones.
+  maintainer, because the repository is public. It is the planned way to bring
+  macOS back to pull requests.
+- macOS for platform-specific pull requests only (the first revision): the
+  queue still stalled on the pull requests that touched platform code.
 
 ## What would change it
 
-A macOS-only failure found at release time that a pull request could have
-caught: add the path or the pattern that would have selected it, with a test.
+Our own macOS test machines taking the macOS jobs: pull requests that change
+platform code can then run macOS again, selected by the content check the
+first revision used (#1970 holds it).
