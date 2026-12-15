@@ -15,13 +15,19 @@ on:
     paths:
       - scripts/contributing/**
       - spec/scripts/contributing/**
+      - spec/support/contributing/**
       - .github/actions/build-contributor-process/**
       - .github/workflows/contributor-process*.yml
       - .github/ISSUE_TEMPLATE/**
+      - .github/CONTRIBUTING.md
       - .github/pull_request_template.md
       - docs/contributing/review_rules.yml
       - SECURITY.md
       - MAINTAINERS.md
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 }}
 
 permissions:
   contents: read
@@ -38,11 +44,24 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Lint provider workflows and both documented callers
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            https://github.com/kjanat/actionlint/releases/download/v1.17.1/actionlint_1.17.1_linux_amd64.tar.gz
+          echo "6bfe0f49f0e108b9b23732baf7de63bfa4d89174fa40f9cb98feb9676df3318f  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          bash spec/scripts/contributing/lint_callers.sh "$RUNNER_TEMP/actionlint"
       - uses: ./.github/actions/build-contributor-process
       - name: Run the contributor-process specs
         run: crystal spec spec/scripts/contributing
+      - name: Check explicit pull request numbers and event fallback
+        run: bash spec/scripts/contributing/cli_spec.sh
+      - name: Test project transitions against a local GitHub fixture
+        run: bash spec/scripts/contributing/sync_project_spec.sh
       - name: Check formatting
-        run: crystal tool format --check scripts spec/scripts
+        run: crystal tool format --check scripts spec/scripts spec/support/contributing
 
   dry-run:
     name: Dry run against this pull request and the open claims
@@ -88,3 +107,28 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" sweep-claims --dry-run'
+
+      - name: Check caller issue gates and claims without Amber policy files
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CONTRIBUTOR_BRANCH: v2-dev
+          CONTRIBUTOR_REVIEW_GATES: none
+          CONTRIBUTOR_CLAIM_LABEL: in progress
+          CONTRIBUTOR_POLICY: ${{ runner.temp }}/empty-policy
+        run: |
+          set -euo pipefail
+          mkdir "$CONTRIBUTOR_POLICY"
+          program="$RUNNER_TEMP/contributor_process"
+          "$program" check-gates --dry-run --record-to "$RUNNER_TEMP/caller.json"
+          jq -e '[.statuses[].context] == ["contributor-process/issue-linked", "contributor-process/issue-claimed"]' "$RUNNER_TEMP/caller.json"
+          GITHUB_EVENT_PATH="$RUNNER_TEMP/workflow_run_event.json" \
+            "$program" set-statuses-from-run --dry-run --recorded "$RUNNER_TEMP/caller.json"
+          # A PR thread must reach the command dispatcher and leave assignments alone.
+          jq '{action:"created",issue:(.pull_request + {pull_request:{}}),
+            comment:{id:1,body:"/claim",user:.pull_request.user,created_at:.pull_request.created_at}}' \
+            "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/comment.json"
+          GITHUB_EVENT_PATH="$RUNNER_TEMP/comment.json" "$program" respond-to-comment --dry-run
+          jq '.comment.body = "/recheck"' "$RUNNER_TEMP/comment.json" > "$RUNNER_TEMP/recheck.json"
+          GITHUB_EVENT_PATH="$RUNNER_TEMP/recheck.json" GITHUB_OUTPUT="$RUNNER_TEMP/recheck-output" \
+            "$program" check-gates --dry-run
+          grep -Fxq 'statuses_checked=true' "$RUNNER_TEMP/recheck-output"
