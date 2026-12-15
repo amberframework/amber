@@ -2,6 +2,7 @@ require "../server/request_slot_counted_output"
 require "../server/output_call_lock"
 require "../server/slot_output"
 require "../server/response_length_exceeded"
+require "../server/invalid_content_length"
 
 module Amber::HTTP2
   # The `HTTP::Server::Response` of one HTTP/2 request. Handlers use it as
@@ -255,9 +256,13 @@ module Amber::HTTP2
     # :nodoc:
     #
     # Public, unlike the method it overrides, because stdlib's output calls
-    # it from outside this class's namespace.
-    # collar: none, :nodoc: called by stdlib's output inside a counted call; the header-field cases of spare_output_safety_spec.cr drive it
+    # it from outside this class's namespace. Stages nothing and raises
+    # `Amber::Server::InvalidContentLength` when the `Content-Length` field
+    # is not 1*DIGIT within `UInt64` (RFC 9110 section 8.6), so no HEADERS
+    # frame can carry it (decision 0036).
+    # collar: none, :nodoc: called by stdlib's output inside a counted call; the header-field cases of spare_output_safety_spec.cr drive it, and the refused content-length cases of response_body_limits_spec.cr its refusal
     def write_headers : Bool
+      Amber::Server::InvalidContentLength.declared_length(headers)
       request_stream = stream
       output = @original_output
       if output.is_a?(StreamOutput)
@@ -277,8 +282,9 @@ module Amber::HTTP2
 
       @is_closing = false
       # The body bytes the committed `content-length` still allows;
-      # `UInt64::MAX` when no length frames the body (none was committed, it
-      # is not a decimal, or the response drops its body).
+      # `UInt64::MAX` when no length frames the body (none was committed, or
+      # the response drops its body). A field that is not 1*DIGIT within
+      # `UInt64` is never committed (`StreamResponse#write_headers`).
       @body_bytes_left = UInt64::MAX
       # This output's own call lock (see `Amber::Server::OutputCallLock`).
       @call_lock = Amber::Server::OutputCallLock.new
@@ -451,13 +457,13 @@ module Amber::HTTP2
       end
 
       # The committed `content-length` when it frames the body, else
-      # `UInt64::MAX` (no limit).
-      # collar: none, private, called only by #ensure_headers_written; response_body_limits_spec.cr drives a length of 0, 5 and a HEAD's dropped length
+      # `UInt64::MAX` (no limit). `StreamResponse#write_headers` has already
+      # refused a field that is not 1*DIGIT within `UInt64`, and this reads
+      # it by the same rule (`Amber::Server::InvalidContentLength.declared_length`).
+      # collar: none, private, called only by #ensure_headers_written; response_body_limits_spec.cr drives a length of 0, 007 and 5 and a HEAD's dropped length; invalid_content_length_spec.cr drives the shared rule at 18446744073709551615 and one past it
       private def declared_body_length(owner : ::HTTP::Server::Response) : UInt64
         return UInt64::MAX if answers_head?
-        value = owner.headers["Content-Length"]?
-        return UInt64::MAX unless value
-        value.to_u64?(whitespace: false, underscore: false, prefix: false) || UInt64::MAX
+        Amber::Server::InvalidContentLength.declared_length(owner.headers) || UInt64::MAX
       end
 
       # The connection's writer fiber sends what the stream queued as soon
