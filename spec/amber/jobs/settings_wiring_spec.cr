@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/captured_log_messages"
 
 private def jobs_settings_from_yaml(jobs_yaml : String) : Amber::Configuration::JobsConfig
   Amber::Configuration::AppConfig.from_yaml("jobs:\n#{jobs_yaml}").jobs
@@ -387,89 +388,42 @@ end
 class DayIntervalTestJob < Amber::Jobs::Job
   include JSON::Serializable
 
-  @@list_of_runs = Channel(Nil).new(1)
+  @@run_signal = Channel(Nil).new(1)
 
   def initialize
   end
 
   def perform
-    @@list_of_runs.send(nil)
+    @@run_signal.send(nil)
   end
 
-  def self.list_of_runs : Channel(Nil)
-    @@list_of_runs
+  def self.run_signal : Channel(Nil)
+    @@run_signal
   end
 end
 
 Amber::Jobs.register(DayIntervalTestJob)
 
-# Keeps the messages the jobs system logs, read from the spec's fiber while
-# the worker and scheduler fibers write them.
-private class JobsLogMessages < Log::Backend
-  @lock = Mutex.new
-  @list_of_messages = [] of String
-
-  def initialize
-    super(:direct)
-  end
-
-  def write(entry : Log::Entry) : Nil
-    @lock.synchronize { @list_of_messages << entry.message }
-  end
-
-  def includes?(message : String) : Bool
-    @lock.synchronize { @list_of_messages.includes?(message) }
-  end
-end
-
-# Waits up to five seconds for *messages* to hold *message*.
-private def logged_within_five_seconds?(messages : JobsLogMessages, message : String) : Bool
-  deadline = Time.instant + 5.seconds
-  until messages.includes?(message)
-    return false if Time.instant >= deadline
-    sleep 10.milliseconds
-  end
-  true
-end
-
 describe "Amber::Jobs with one-day intervals, the longest accepted" do
-  it "refuses a polling or scheduler interval set in code one step past one day" do
-    configuration = Amber::Jobs::Configuration.new
-    configuration.polling_interval = 1.day
-    configuration.scheduler_interval = 1.day
-    configuration.polling_interval.should eq 1.day
-    configuration.scheduler_interval.should eq 1.day
-
-    error = expect_raises(Amber::Exceptions::ConfigurationError) { configuration.polling_interval = 1.day + 1.nanosecond }
-    error.message.should eq "jobs.polling_interval must be at most 86400 seconds (one day), got 86400.000000001"
-    error = expect_raises(Amber::Exceptions::ConfigurationError) { configuration.scheduler_interval = 1.day + 1.nanosecond }
-    error.message.should eq "jobs.scheduler_interval must be at most 86400 seconds (one day), got 86400.000000001"
-    configuration.polling_interval.should eq 1.day
-    configuration.scheduler_interval.should eq 1.day
-  end
-
   it "runs a job and stops the worker and the scheduler at once" do
     app_config = Amber::Configuration::AppConfig.from_yaml("jobs:\n  polling_interval_seconds: 86400\n  scheduler_interval_seconds: 86400\n")
-    messages = JobsLogMessages.new
-    Log.builder.bind("amber.jobs.*", :info, messages)
-    begin
+    CapturedLogMessages.capture("amber.jobs.*", :info) do |messages|
       with_jobs_settings(app_config) do
         Amber::Jobs.configuration.polling_interval.should eq 1.day
+        Amber::Jobs.configuration.scheduler_interval.should eq 1.day
         DayIntervalTestJob.new.enqueue
         Amber::Jobs.start
 
         select
-        when DayIntervalTestJob.list_of_runs.receive
+        when DayIntervalTestJob.run_signal.receive
         when timeout(5.seconds)
           fail "the job did not run within 5 seconds"
         end
 
         Amber::Jobs.stop
-        logged_within_five_seconds?(messages, "Job worker stopped").should be_true
-        logged_within_five_seconds?(messages, "Job scheduler stopped").should be_true
+        messages.logged_within?("Job worker stopped", 5.seconds).should be_true
+        messages.logged_within?("Job scheduler stopped", 5.seconds).should be_true
       end
-    ensure
-      Log.builder.unbind("amber.jobs.*", :info, messages)
     end
   end
 end

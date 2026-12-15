@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/captured_log_messages"
 
 # Test job that tracks execution for worker specs
 class WorkerTestJob < Amber::Jobs::Job
@@ -56,6 +57,16 @@ end
 
 Amber::Jobs.register(WorkerTestJob)
 Amber::Jobs.register(FailingTestJob)
+
+# Waits up to five seconds for a WorkerTestJob with *value* to run.
+private def wait_for_worker_test_value(value : String) : Bool
+  deadline = Time.instant + 5.seconds
+  until WorkerTestJob.list_of_executed_values.includes?(value)
+    return false if Time.instant >= deadline
+    sleep 10.milliseconds
+  end
+  true
+end
 
 describe Amber::Jobs::Worker do
   before_each do
@@ -227,6 +238,48 @@ describe Amber::Jobs::Worker do
       result = worker.process_next_job
       result.should be_true
       WorkerTestJob.list_of_executed_values.should contain("stolen")
+    end
+  end
+
+  describe "#start" do
+    it "runs a job queued before it started" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new
+      Amber::Jobs.adapter = adapter
+      WorkerTestJob.new(value: "queued first").enqueue
+      worker = Amber::Jobs::Worker.new(adapter: adapter, polling_interval: 50.milliseconds)
+      worker.start
+      begin
+        wait_for_worker_test_value("queued first").should be_true
+        WorkerTestJob.list_of_executed_values.should eq ["queued first"]
+      ensure
+        worker.stop
+      end
+    end
+
+    context "at the boundary: a one-day polling interval, the longest accepted" do
+      it "runs a job, and stop ends the wait between polls at once" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new
+        Amber::Jobs.adapter = adapter
+        WorkerTestJob.new(value: "one day").enqueue
+        worker = Amber::Jobs::Worker.new(adapter: adapter, polling_interval: 1.day)
+        CapturedLogMessages.capture("amber.jobs.worker", :info) do |messages|
+          worker.start
+          wait_for_worker_test_value("one day").should be_true
+          WorkerTestJob.list_of_executed_values.should eq ["one day"]
+
+          worker.stop
+          messages.logged_within?("Job worker stopped", 5.seconds).should be_true
+        end
+      end
+    end
+
+    context "just past the boundary: one nanosecond past one day" do
+      it "is refused by the configuration Amber::Jobs.start builds workers from" do
+        configuration = Amber::Jobs::Configuration.new
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { configuration.polling_interval = 1.day + 1.nanosecond }
+        error.message.should eq "jobs.polling_interval must be at most 86400 seconds (one day), got 86400.000000001"
+        configuration.polling_interval.should eq 1.second
+      end
     end
   end
 
