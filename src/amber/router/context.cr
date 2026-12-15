@@ -82,12 +82,7 @@ class HTTP::Server::Context
   def websocket? : Bool
     return true if request.opens_websocket_over_http2?
 
-    headers = request.headers
-    upgrade = headers["Upgrade"]?
-    return false unless upgrade
-    return false unless upgrade.compare("websocket", case_insensitive: true) == 0
-
-    Amber::Support::ConnectionHeader.lists?(headers, "upgrade")
+    Amber::Support::ConnectionHeader.upgrades_to_websocket?(request.headers)
   end
 
   # TODO rename this method to something move descriptive
