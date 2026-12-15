@@ -80,6 +80,7 @@ require "../../spec_helper"
                 {"chunked;x=\"a\\\",b\"", false},
                 {"GZIP, Chunked", false},
                 {"chunked;x=\"\"", false},
+                {"chunked;x=\"a\"", false},
                 {"chunked ; x = 1", false},
               }.each do |coding, with_length|
                 it "chunks a #{body} body with one last chunk for #{coding.inspect}#{with_length ? " and a length" : ""}, and reuses the connection" do
@@ -120,7 +121,7 @@ require "../../spec_helper"
             end
 
             context "just past the boundary: an element that is not a transfer coding, with a #{body} body" do
-              {"chunked;x=\"a", "chunked;x=\"a\\\"", "gzip chunked", "gzip@", "gz\"ip\"", "gz\u00EDp", "chunked;x=",
+              {"chunked;x=\"a", "chunked;x=\"a\\\"", "gzip chunked", "gzip@", "gz\"ip", "gz\"ip\"", "gz\u00EDp", "chunked;x=",
                "chunked;x=a b", "chunked;=1", "chunked;x", "chunked;", "chunked;;x=1"}.each do |coding|
                 it "refuses #{coding.inspect} with a #{body} body before any handler byte and closes" do
                   wire, calls = serve_with_coding(coding, body, slots: slots, deadlines: deadlines)

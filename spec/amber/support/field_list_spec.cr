@@ -94,14 +94,24 @@ describe Amber::Support::FieldList do
       list_elements(%(a\\,b)).should eq({["a\\", "b"], true})
     end
 
-    it "allocates nothing while it reads a long list" do
+    it "allocates nothing while it reads, splits and checks a long list" do
       value = (["gzip;q=\"1,2\""] * 64).join(", ") + ", chunked"
       count = 0_u32
-      Amber::Support::FieldList.each_element(value) { count += 1_u32 }
+      scan = -> do
+        Amber::Support::FieldList.each_element(value) do |element|
+          name, parameters = Amber::Support::FieldList.name_and_parameters(element)
+          count += 1_u32 if Amber::Support::FieldList.token?(name) &&
+                            Amber::Support::FieldList.valid_parameters?(parameters, :transfer_coding) &&
+                            !Amber::Support::FieldList.same_token?(name, "identity")
+        end
+      end
+      scan.call
       bytes_before = GC.stats.total_bytes
-      100.times { Amber::Support::FieldList.each_element(value) { count += 1_u32 } }
+      100.times { scan.call }
       allocated = GC.stats.total_bytes - bytes_before
       count.should eq 65_u32 * 101_u32
+      # Under one byte per scan: other fibers of the suite may allocate
+      # while it runs, and one allocation of any object is 16 bytes or more.
       (allocated / 100).should be < 1
     end
   end

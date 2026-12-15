@@ -67,10 +67,10 @@ module Amber::Support
 
     # Whether *parameters* (empty, or the text from an element's first `;`
     # on, as `name_and_parameters` returns it) is well formed under
-    # *grammar*: each parameter is a token name, `=`, and a token or a
+    # *grammar*, which each caller names for the RFC its field follows: each parameter is a token name, `=`, and a token or a
     # complete quoted string as the value.
     # collar: none, module function; field_list_spec.cr ".valid_parameters?" covers both grammars and response_transfer_coding_spec.cr the transfer one
-    def self.valid_parameters?(parameters : Bytes, grammar : ParameterGrammar = ParameterGrammar::Shared) : Bool
+    def self.valid_parameters?(parameters : Bytes, grammar : ParameterGrammar) : Bool
       return true if parameters.empty?
       return false unless parameters[0] == SEMICOLON
       start = 1_u32
