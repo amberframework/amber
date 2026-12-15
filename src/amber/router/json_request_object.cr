@@ -13,10 +13,13 @@ class Amber::Router::JSONRequestObject
   # Opens a pull parser over *body* with Amber's request nesting limit. An
   # object envelope does not count, so each of its members may hold
   # `MAX_FIELD_DEPTH` containers; any other root counts as the first of its
-  # `MAX_FIELD_DEPTH` containers. The field reader and `Params#json_as` share it.
+  # `MAX_FIELD_DEPTH` containers. A plain-value root must be the whole body:
+  # a second token after it raises `JSON::ParseException` here. The field
+  # reader, `Params#json_as` and the schema reader share it.
   def self.pull_parser(body : String) : ::JSON::PullParser
     pull = ::JSON::PullParser.new(body)
     pull.max_nesting = pull.kind.begin_object? ? MAX_FIELD_DEPTH.to_i + 1 : MAX_FIELD_DEPTH.to_i
+    require_single_scalar(pull, body) unless pull.kind.begin_object? || pull.kind.begin_array?
     pull
   end
 
@@ -32,9 +35,6 @@ class Amber::Router::JSONRequestObject
     if object_root
       document = new(pull)
     else
-      # A top-level scalar can leave the pull reader at EOF while another
-      # token remains, so the lexer confirms the scalar is the whole body.
-      require_single_scalar(pull, body) unless pull.kind.begin_array?
       pull.skip
       document = new
     end
@@ -44,6 +44,8 @@ class Amber::Router::JSONRequestObject
     document
   end
 
+  # A top-level plain value can leave the pull reader at EOF while another
+  # token remains, so the lexer confirms the value is the whole body.
   private def self.require_single_scalar(pull : ::JSON::PullParser, body : String) : Nil
     lexer = ::JSON::Lexer.new(body)
     lexer.next_token

@@ -87,5 +87,19 @@ describe Amber::Router::JSONRequestObject do
         expect_raises(JSON::ParseException, "Nesting of 514 is too deep") { pull.skip }
       end
     end
+
+    context "a plain-value root" do
+      it "opens a reader when the value is the whole body" do
+        Amber::Router::JSONRequestObject.pull_parser("0").kind.int?.should be_true
+      end
+
+      it "raises when a second token follows the value" do
+        {"0 1", %("a" 1), "true false", "1.5 2"}.each do |body|
+          expect_raises(JSON::ParseException, "Expected the end of the JSON body") do
+            Amber::Router::JSONRequestObject.pull_parser(body)
+          end
+        end
+      end
+    end
   end
 end

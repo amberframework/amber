@@ -450,6 +450,14 @@ describe Amber::Schema::Parser::JSONParser do
           Amber::Schema::Parser::JSONParser.parse_request_body("{}{}")
         end
       end
+
+      it "refuses a second token after a plain-value root" do
+        {"0 1", %("a" 1), "true false", "1 [", "1.5 2"}.each do |body|
+          expect_raises(Amber::Schema::RequestParseError, "Invalid JSON request body") do
+            Amber::Schema::Parser::JSONParser.parse_request_body(body)
+          end
+        end
+      end
     end
   end
 end

@@ -41,15 +41,12 @@ module Amber::Schema::Parser
     def self.parse_request_body(body : String) : Hash(String, JSON::Any)
       return {} of String => JSON::Any if body.empty?
 
-      pull = ::JSON::PullParser.new(body)
-      limit = Amber::Router::JSONRequestObject::MAX_FIELD_DEPTH
-      if pull.kind.begin_object?
-        pull.max_nesting = limit.to_i + 1
-        fields = RequestFields.new(pull).json_unmapped
-      else
-        pull.max_nesting = limit.to_i
-        fields = extract_fields(::JSON::Any.new(pull))
-      end
+      pull = Amber::Router::JSONRequestObject.pull_parser(body)
+      fields = if pull.kind.begin_object?
+                 RequestFields.new(pull).json_unmapped
+               else
+                 extract_fields(::JSON::Any.new(pull))
+               end
       pull.raise("Expected the end of the JSON body") unless pull.kind.eof?
       fields
     rescue JSON::ParseException
