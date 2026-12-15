@@ -977,24 +977,26 @@ describe "RFC 7578 multipart input" do
     end
   end
 
-  it "preserves same-name file parts in arrival order in both schema paths" do
-    body = multipart_body("AmberBudgetBoundary", [{"doc", "a.txt", "first"}, {"doc", "b.txt", "second"}, {"doc", "c.txt", "third"}])
-    parser = Amber::Schema::Parser::MultipartParser
-    request = multipart_post(body)
-    before = upload_tempfile_count
-    begin
-      direct = parser.parse_multipart_request(multipart_post(body))
-      cached = parser.parse_router_params(request.params.multipart_params, request.params.files)
-      {direct, cached}.each do |parsed|
-        parts = parsed["doc"].as_a
-        parts.map { |part| part["content"].as_s }.should eq ["first", "second", "third"]
-        parts.map { |part| part["filename"].as_s }.should eq ["a.txt", "b.txt", "c.txt"]
+  context "same-name file parts on the direct and cached schema paths" do
+    it "preserves same-name file parts in arrival order in both schema paths" do
+      body = multipart_body("AmberBudgetBoundary", [{"doc", "a.txt", "first"}, {"doc", "b.txt", "second"}, {"doc", "c.txt", "third"}])
+      parser = Amber::Schema::Parser::MultipartParser
+      request = multipart_post(body)
+      before = upload_tempfile_count
+      begin
+        direct = parser.parse_multipart_request(multipart_post(body))
+        cached = parser.parse_router_params(request.params.multipart_params, request.params.files)
+        {direct, cached}.each do |parsed|
+          parts = parsed["doc"].as_a
+          parts.map { |part| part["content"].as_s }.should eq ["first", "second", "third"]
+          parts.map { |part| part["filename"].as_s }.should eq ["a.txt", "b.txt", "c.txt"]
+        end
+        upload_tempfile_count.should eq before + 3
+      ensure
+        request.params.delete_uploaded_files
       end
-      upload_tempfile_count.should eq before + 3
-    ensure
-      request.params.delete_uploaded_files
+      upload_tempfile_count.should eq before
     end
-    upload_tempfile_count.should eq before
   end
 end
 
