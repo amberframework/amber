@@ -3,19 +3,27 @@ require "../spec_helper"
 private EXAMPLE_DEADLINE_FIXTURE = "spec/fixtures/example_deadline/hang.cr"
 
 # How long the parent waits for the fixture program to end on its own,
-# well past the largest limit these examples give it (2 s, checked once a
+# well past the largest limit these examples give it (3 s, checked once a
 # second), before it stops the program and fails.
 private FIXTURE_RUN_WAIT = 30.seconds
 
 private record FixtureRun, exit_code : Int32, output : String, error : String, elapsed : Time::Span
 
+private EXAMPLE_DEADLINE_FIXTURE_BINARY = File.join(Dir.tempdir, "amber_example_deadline_fixture_#{Process.pid}")
+
+# The flags that select execution contexts when this suite was built with
+# them, so the fixture's deadline watch runs the way the suite's does.
+private EXAMPLE_DEADLINE_FIXTURE_FLAGS = {% if flag?(:execution_context) %} ["-Dpreview_mt", "-Dexecution_context"] {% else %} [] of String {% end %}
+
+Spec.after_suite { File.delete?(EXAMPLE_DEADLINE_FIXTURE_BINARY) }
+
 # Builds the fixture program once per spec run.
 private def example_deadline_fixture : String
-  path = File.join(Dir.tempdir, "amber_example_deadline_fixture_#{Process.pid}")
+  path = EXAMPLE_DEADLINE_FIXTURE_BINARY
   unless File.exists?(path)
     build_output = IO::Memory.new
-    status = Process.run(FixtureCompiler.executable, ["build", "--no-debug", EXAMPLE_DEADLINE_FIXTURE, "-o", path],
-      output: build_output, error: build_output)
+    arguments = ["build", "--no-debug"] + EXAMPLE_DEADLINE_FIXTURE_FLAGS + [EXAMPLE_DEADLINE_FIXTURE, "-o", path]
+    status = Process.run(FixtureCompiler.executable, arguments, output: build_output, error: build_output)
     raise "the example deadline fixture did not build: #{build_output}" unless status.success?
   end
   path
@@ -23,14 +31,15 @@ end
 
 # Runs the fixture program with the deadline limit set to *limit* (the
 # text of AMBER_SPEC_EXAMPLE_DEADLINE_SECONDS) and its first example hanging
-# when *is_hanging*; fails when the program is still running after
+# when *is_hanging*, its file allowing *allowed_seconds* when given; fails when the program is still running after
 # `FIXTURE_RUN_WAIT`.
-private def run_example_deadline_fixture(limit : String, is_hanging : Bool) : FixtureRun
+private def run_example_deadline_fixture(limit : String, is_hanging : Bool, allowed_seconds : String? = nil) : FixtureRun
   output = IO::Memory.new
   error = IO::Memory.new
   environment = {
     "AMBER_SPEC_EXAMPLE_DEADLINE_SECONDS" => limit,
     "EXAMPLE_DEADLINE_FIXTURE"            => is_hanging ? "hang" : "return",
+    "EXAMPLE_DEADLINE_FIXTURE_ALLOW"      => allowed_seconds,
   }
   started_at = Time.instant
   process = Process.new(example_deadline_fixture, ["--no-color"], env: environment, output: output, error: error)
@@ -67,6 +76,14 @@ describe ExampleDeadline do
       run.error.lines.should contain timed_out_line(2)
       run.output.should_not contain "the second example ran"
       run.elapsed.should be >= 2.seconds
+    end
+
+    it "waits out the longer limit a file allows itself with ExampleDeadline.allow" do
+      run = run_example_deadline_fixture("1", is_hanging: true, allowed_seconds: "3")
+
+      run.exit_code.should eq 1
+      run.error.lines.should contain timed_out_line(3)
+      run.elapsed.should be >= 3.seconds
     end
 
     context "at the boundary: a 1 s limit, the smallest" do
