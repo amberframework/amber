@@ -1,11 +1,12 @@
 require "http/server"
 require "./parsers/*"
 require "./file"
+require "./uploaded_files"
 
 module Amber::Router
   module Types
     alias Key = String | Symbol
-    alias Files = Hash(String, Amber::Router::File)
+    alias Files = Amber::Router::UploadedFiles
     alias Params = Hash(String, String)
   end
 
@@ -48,13 +49,12 @@ module Amber::Router
     # removed and the request's own error, if any, is kept.
     def delete_uploaded_files : Nil
       if uploaded_files = @files
-        uploaded_files.each_value do |uploaded_file|
+        uploaded_files.release_files do |uploaded_file|
           uploaded_file.delete_tempfile
         rescue ex : IO::Error
           Amber::Router::File::Log.warn(exception: ex) { "Could not delete the upload tempfile #{uploaded_file.path}; retrying later" }
           uploaded_file.defer_deletion
         end
-        uploaded_files.clear
       end
 
       if body_copy = @body_copy
@@ -273,7 +273,7 @@ module Amber::Router
     # Returns nil, reading nothing, when the body's length is unknown or past
     # what Amber copies. Also returns nil for a body the parse rejects; the
     # request remembers the rejection, and routing and `params` raise it.
-    # collar: none, HTTP::Request#method calls this internal entry point. request_spec.cr checks JSON preservation and refusal.
+    # collar: none, HTTP::Request#method calls this internal entry point across types. See the #override_in_form_body? cases in request_budget_spec.cr; request_spec.cr checks JSON preservation and refusal.
     def override_in_form_body?(key : String) : String?
       is_multipart = content_type?(MULTIPART_FORM)
       return unless is_multipart || url_encoded_form?
@@ -287,6 +287,12 @@ module Amber::Router
       return unless body_length && body_length <= longest_copy
 
       copy_streaming_body(is_multipart, body_length)
+      read_form_key_in_place(key, is_multipart)
+    end
+
+    # Keep a cached multipart read and the next request reader at the same position.
+    # collar: none, The internal #override_in_form_body? entry exercises this helper. See its budget and rewind cases in request_budget_spec.cr.
+    private def read_form_key_in_place(key : String, is_multipart : Bool) : String?
       body = @request.body
       body_start = body.try do |stream|
         # Longer than it declared: the copy and the rest stay unread.

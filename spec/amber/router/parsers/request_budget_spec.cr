@@ -223,16 +223,21 @@ module Amber::Router::Parsers
       files["doc"].delete_tempfile
     end
 
-    it "removes the tempfile of an upload replaced by a later part with the same name" do
+    it "keeps both uploads until cleanup and the last one in the single-file view" do
       body = multipart_body("AmberBudgetBoundary", [{"doc", "first.txt", "first"}, {"doc", "second.txt", "second"}])
       before = upload_tempfile_count
-
-      _fields, files = parse_multipart(body)
-
-      files.size.should eq 1
-      ::File.read(files["doc"].path).should eq "second"
-      upload_tempfile_count.should eq before + 1
-      files["doc"].delete_tempfile
+      request = multipart_post(body)
+      files = request.params.files
+      begin
+        files.size.should eq 1
+        ::File.read(files["doc"].path).should eq "second"
+        files.get_all("doc").map { |file| ::File.read(file.path) }.should eq ["first", "second"]
+        files.get_all("missing").should be_empty
+        upload_tempfile_count.should eq before + 2
+      ensure
+        request.params.delete_uploaded_files
+      end
+      files.get_all("doc").should be_empty
       upload_tempfile_count.should eq before
     end
 
@@ -900,6 +905,395 @@ module Amber::Router::Parsers
         Amber::Schema::Parser::JSONParser.parse_params(HTTP::Params.parse("tags[-1][]=x"))
       end
       Amber::Schema::Parser::JSONParser.parse_params(HTTP::Params.parse("tags[]=a&tags[]=b"))["tags"].as_a.map(&.as_s).should eq ["a", "b"]
+    end
+  end
+end
+
+describe "RFC 7578 multipart input" do
+  context "at the boundary: RFC 7578 section 4.1 and RFC 2046 section 5.1.1" do
+    it "reads one and seventy boundary characters" do
+      {"a", "a" * 70}.each do |boundary|
+        body = multipart_body(boundary, [{"note", nil, "accepted"}])
+        parse_multipart(body, boundary)[0]["note"].should eq "accepted"
+      end
+    end
+  end
+
+  context "just past the boundary: invalid multipart delimiters" do
+    it "rejects a missing boundary with HTTP 400" do
+      request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data"}, "content")
+      error = expect_raises(Amber::Exceptions::BadRequest) { request.params.files }
+      error.message.should eq "The multipart request has no boundary in its Content-Type."
+      error.status_code.should eq 400
+    end
+
+    it "rejects empty, overlong, non-ASCII, forbidden and space-terminated boundaries" do
+      {"", "a" * 71, "é", "a@b", "a "}.each do |boundary|
+        body = multipart_body(boundary, [{"note", nil, "refused"}])
+        request = multipart_post(body, %("#{boundary}"))
+        error = expect_raises(Amber::Exceptions::BadRequest) { request.params.files }
+        error.status_code.should eq 400
+        expected = boundary.empty? ? "The multipart request has no boundary in its Content-Type." : "Invalid multipart boundary."
+        error.message.should eq expected
+        expect_raises(Amber::Exceptions::BadRequest) { request.params.files }.should be(error)
+      end
+    end
+  end
+
+  it "checks every byte against max_file_bytes on the direct and cached schema paths" do
+    config = limits_with(&.max_file_bytes = 16_i64)
+    parser = Amber::Schema::Parser::MultipartParser
+    {"", "x" * 16}.each do |content|
+      body = multipart_body("AmberBudgetBoundary", [{"doc", "a.txt", content}])
+      budget = Amber::Router::Parsers::ParamBudget.new(config)
+      direct = parser.parse_multipart_request(multipart_post(body), budget)
+      direct["doc"]["size"].as_i.should eq content.bytesize
+      request = multipart_post(body)
+      begin
+        cached = parser.parse_router_params(request.params.multipart_params, request.params.files, config)
+        cached["doc"]["content"].as_s.should eq content
+        cached["doc"]["size"].as_i.should eq content.bytesize
+      ensure
+        request.params.delete_uploaded_files
+      end
+    end
+
+    body = multipart_body("AmberBudgetBoundary", [{"doc", "a.txt", "x" * 17}])
+    request = multipart_post(body)
+    begin
+      direct_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+        parser.parse_multipart_request(multipart_post(body), Amber::Router::Parsers::ParamBudget.new(config))
+      end
+      cached_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+        parser.parse_router_params(request.params.multipart_params, request.params.files, config)
+      end
+      {direct_error, cached_error}.each do |error|
+        error.status_code.should eq 400
+        error.limit_name.should eq "max_file_bytes"
+        error.message.should eq "Request parameters exceed the max_file_bytes limit of 16."
+      end
+    ensure
+      request.params.delete_uploaded_files
+    end
+  end
+
+  it "preserves same-name file parts in arrival order in both schema paths" do
+    body = multipart_body("AmberBudgetBoundary", [{"doc", "a.txt", "first"}, {"doc", "b.txt", "second"}, {"doc", "c.txt", "third"}])
+    parser = Amber::Schema::Parser::MultipartParser
+    request = multipart_post(body)
+    before = upload_tempfile_count
+    begin
+      direct = parser.parse_multipart_request(multipart_post(body))
+      cached = parser.parse_router_params(request.params.multipart_params, request.params.files)
+      {direct, cached}.each do |parsed|
+        parts = parsed["doc"].as_a
+        parts.map { |part| part["content"].as_s }.should eq ["first", "second", "third"]
+        parts.map { |part| part["filename"].as_s }.should eq ["a.txt", "b.txt", "c.txt"]
+      end
+      upload_tempfile_count.should eq before + 3
+    ensure
+      request.params.delete_uploaded_files
+    end
+    upload_tempfile_count.should eq before
+  end
+end
+
+describe Amber::Router::Parsers::Multipart do
+  describe ".each_part" do
+    it "reads a field with a quoted boundary containing an internal space" do
+      body = multipart_body("a b", [{"x", nil, "field"}])
+      request = multipart_post(body, %("a b"))
+      values = [] of String
+      Amber::Router::Parsers::Multipart.each_part(request, Amber::Configuration::ParamsConfig.new) do |part|
+        values << part.body.gets_to_end
+      end
+      values.should eq ["field"]
+    end
+
+    context "at the boundary: 70 bytes" do
+      it "consumes a complete field and closing delimiter" do
+        boundary = "a" * 70
+        body = multipart_body(boundary, [{"key", nil, "value"}])
+        parse_multipart(body, boundary)[0]["key"].should eq "value"
+      end
+    end
+
+    context "just past the boundary: 71 bytes" do
+      it "rejects the header before reading any part" do
+        boundary = "a" * 71
+        body = multipart_body(boundary, [{"key", nil, "value"}])
+        expect_raises(Amber::Exceptions::BadRequest, "Invalid multipart boundary.") do
+          parse_multipart(body, boundary)
+        end
+      end
+    end
+  end
+end
+
+describe Amber::Schema::Parser::MultipartParser do
+  describe ".parse_multipart_request" do
+    it "keeps the single upload shape" do
+      body = multipart_body("AmberBudgetBoundary", [{"avatar", "profile.png", "photo"}])
+      result = Amber::Schema::Parser::MultipartParser.parse_multipart_request(multipart_post(body))
+      result["avatar"]["filename"].as_s.should eq "profile.png"
+    end
+
+    context "at the boundary: the second file under one name" do
+      it "promotes only the repeated file to a list" do
+        body = multipart_body("AmberBudgetBoundary", [{"x", "a", "1"}, {"y", "b", "2"}, {"x", "c", "3"}])
+        result = Amber::Schema::Parser::MultipartParser.parse_multipart_request(multipart_post(body))
+        result["x"].as_a.map { |part| part["content"].as_s }.should eq ["1", "3"]
+        result["y"]["content"].as_s.should eq "2"
+      end
+    end
+
+    context "just past the boundary: the second file exceeds the cap" do
+      it "rejects the entire group at the first extra byte" do
+        body = multipart_body("AmberBudgetBoundary", [{"x", "a", "1"}, {"x", "b", "22"}])
+        config = limits_with(&.max_file_bytes = 1_i64)
+        budget = Amber::Router::Parsers::ParamBudget.new(config)
+        expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_file_bytes limit of 1.") do
+          Amber::Schema::Parser::MultipartParser.parse_multipart_request(multipart_post(body), budget)
+        end
+      end
+    end
+  end
+end
+
+# RFC 7578 section 4.3. Each file occupies one slot even under a repeated name.
+describe Amber::Schema::Parser::MultipartParser do
+  it "retains both literal bracket-key uploads on both schema paths" do
+    {"[]", "[][]"}.each do |key|
+      body = multipart_body("AmberBudgetBoundary", [{key, "a", "1"}, {key, "b", "2"}])
+      parser = Amber::Schema::Parser::MultipartParser
+      request = multipart_post(body)
+      begin
+        direct = parser.parse_multipart_request(multipart_post(body))
+        cached = parser.parse_router_params(request.params.multipart_params, request.params.files)
+        {direct, cached}.each do |parsed|
+          parts = parsed[key].as_a
+          parts.map { |part| part["filename"].as_s }.should eq ["a", "b"]
+          parts.map { |part| part["content"].as_s }.should eq ["1", "2"]
+        end
+      ensure
+        request.params.delete_uploaded_files
+      end
+    end
+  end
+
+  context "at the boundary: single-segment bracketed keys beside an independent plain key" do
+    it "keeps promoted uploads under the literal bracketed key on both schema paths without overwriting the plain key" do
+      {"[doc]", "doc["}.each do |bracketed_key|
+        body = multipart_body(
+          "AmberBudgetBoundary",
+          [
+            {"doc", "plain.txt", "plain"},
+            {bracketed_key, "first.txt", "1"},
+            {bracketed_key, "second.txt", "2"},
+          ]
+        )
+        parser = Amber::Schema::Parser::MultipartParser
+        request = multipart_post(body)
+        begin
+          direct = parser.parse_multipart_request(multipart_post(body))
+          cached = parser.parse_router_params(request.params.multipart_form_params, request.params.files)
+          {direct, cached}.each do |parsed|
+            parsed.keys.sort.should eq [bracketed_key, "doc"].sort
+            parsed["doc"]["filename"].as_s.should eq "plain.txt"
+            parsed["doc"]["content"].as_s.should eq "plain"
+            promoted = parsed[bracketed_key].as_a
+            promoted.map { |part| part["filename"].as_s }.should eq ["first.txt", "second.txt"]
+            promoted.map { |part| part["content"].as_s }.should eq ["1", "2"]
+          end
+        ensure
+          request.params.delete_uploaded_files
+        end
+      end
+    end
+  end
+
+  context "just past the boundary: promoting a single-segment bracketed key at max_nesting_depth 1" do
+    it "raises ParameterLimitExceeded on both schema paths before reading the second file" do
+      config = limits_with(&.max_nesting_depth = 1)
+      body = multipart_body("AmberBudgetBoundary", [{"[doc]", "first.txt", "1"}, {"[doc]", "second.txt", "2"}])
+      parser = Amber::Schema::Parser::MultipartParser
+      request = multipart_post(body)
+      begin
+        direct_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          parser.parse_multipart_request(multipart_post(body), Amber::Router::Parsers::ParamBudget.new(config))
+        end
+        cached_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          parser.parse_router_params(request.params.multipart_form_params, request.params.files, config)
+        end
+        {direct_error, cached_error}.each do |error|
+          error.status_code.should eq 400
+          error.limit_name.should eq "max_nesting_depth"
+          error.message.should eq "Request parameters exceed the max_nesting_depth limit of 1."
+        end
+      ensure
+        request.params.delete_uploaded_files
+      end
+    end
+  end
+
+  context "at the boundary: mixed text and file parts under the same field name" do
+    it "keeps repeated uploads in order whether a same-name text part arrives before, between or after them" do
+      orders = [
+        [{"doc", nil, "note"}, {"doc", "a.txt", "1"}, {"doc", "b.txt", "2"}],
+        [{"doc", "a.txt", "1"}, {"doc", nil, "note"}, {"doc", "b.txt", "2"}],
+        [{"doc", "a.txt", "1"}, {"doc", "b.txt", "2"}, {"doc", nil, "note"}],
+      ]
+      parser = Amber::Schema::Parser::MultipartParser
+      orders.each do |parts|
+        body = multipart_body("AmberBudgetBoundary", parts)
+        request = multipart_post(body)
+        begin
+          direct = parser.parse_multipart_request(multipart_post(body))
+          cached = parser.parse_router_params(request.params.multipart_form_params, request.params.files)
+          {direct, cached}.each do |parsed|
+            parsed.keys.should eq ["doc"]
+            uploads = parsed["doc"].as_a
+            uploads.map { |part| part["filename"].as_s }.should eq ["a.txt", "b.txt"]
+            uploads.map { |part| part["content"].as_s }.should eq ["1", "2"]
+          end
+        ensure
+          request.params.delete_uploaded_files
+        end
+      end
+    end
+
+    it "keeps a single upload when a same-name text part follows it on both schema paths" do
+      body = multipart_body("AmberBudgetBoundary", [{"doc", "a.txt", "1"}, {"doc", nil, "note"}])
+      parser = Amber::Schema::Parser::MultipartParser
+      request = multipart_post(body)
+      begin
+        direct = parser.parse_multipart_request(multipart_post(body))
+        cached = parser.parse_router_params(request.params.multipart_form_params, request.params.files)
+        {direct, cached}.each do |parsed|
+          parsed.keys.should eq ["doc"]
+          parsed["doc"]["filename"].as_s.should eq "a.txt"
+          parsed["doc"]["content"].as_s.should eq "1"
+        end
+      ensure
+        request.params.delete_uploaded_files
+      end
+    end
+  end
+
+  context "just past the boundary: an ignored trailing same-name text part exceeds max_value_bytes" do
+    it "still raises ParameterLimitExceeded on both schema paths" do
+      config = limits_with(&.max_value_bytes = 4)
+      body = multipart_body("AmberBudgetBoundary", [{"doc", "a.txt", "1"}, {"doc", "b.txt", "2"}, {"doc", nil, "12345"}])
+      parser = Amber::Schema::Parser::MultipartParser
+      request = multipart_post(body)
+      begin
+        direct_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          parser.parse_multipart_request(multipart_post(body), Amber::Router::Parsers::ParamBudget.new(config))
+        end
+        cached_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          parser.parse_router_params(request.params.multipart_form_params, request.params.files, config)
+        end
+        {direct_error, cached_error}.each do |error|
+          error.status_code.should eq 400
+          error.limit_name.should eq "max_value_bytes"
+          error.message.should eq "Request parameters exceed the max_value_bytes limit of 4."
+        end
+      ensure
+        request.params.delete_uploaded_files
+      end
+    end
+  end
+
+  context "at the boundary: two files at depth two" do
+    it "admits exactly two parts through direct and cached conversion" do
+      config = limits_with(&.max_params = 2)
+      config.max_nesting_depth = 2
+      parser = Amber::Schema::Parser::MultipartParser
+      body = multipart_body("AmberBudgetBoundary", [{"doc", "a", "1"}, {"doc", "b", "2"}])
+      request = multipart_post(body)
+      begin
+        direct = parser.parse_multipart_request(multipart_post(body), Amber::Router::Parsers::ParamBudget.new(config))
+        files = request.params.files
+        before = GC.stats.total_bytes
+        cached = parser.parse_router_params(request.params.multipart_params, files, config)
+        (GC.stats.total_bytes - before).should be < 1_048_576_u32
+        {direct, cached}.each do |parsed|
+          parsed["doc"].as_a.map { |part| part["content"].as_s }.should eq ["1", "2"]
+        end
+      ensure
+        request.params.delete_uploaded_files
+      end
+    end
+  end
+
+  context "just past the boundary: a third part or promotion above depth one" do
+    it "reports each configured limit on both schema paths" do
+      parser = Amber::Schema::Parser::MultipartParser
+      {"max_params", "max_nesting_depth"}.each do |limit|
+        config = limits_with(&.max_params = 2)
+        parts = [{"doc", "a", "1"}, {"doc", "b", "2"}] of Tuple(String, String?, String)
+        if limit == "max_params"
+          parts << {"doc", "c", "3"}
+        else
+          config.max_nesting_depth = 1
+        end
+        body = multipart_body("AmberBudgetBoundary", parts)
+        request = multipart_post(body)
+        begin
+          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+            parser.parse_multipart_request(multipart_post(body), Amber::Router::Parsers::ParamBudget.new(config))
+          end
+          cached_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+            parser.parse_router_params(request.params.multipart_params, request.params.files, config)
+          end
+          {error, cached_error}.each do |failure|
+            failure.status_code.should eq 400
+            failure.limit_name.should eq limit
+            failure.message.should eq(limit == "max_params" ? "Request parameters exceed the max_params limit of 2." : "Request parameters exceed the max_nesting_depth limit of 1.")
+          end
+        ensure
+          request.params.delete_uploaded_files
+        end
+      end
+    end
+  end
+end
+
+describe Amber::Router::Params do
+  describe "#override_in_form_body?" do
+    it "reads the method and keeps both files available to the next reader" do
+      body = multipart_body("AmberBudgetBoundary", [{"doc", "a", "1"}, {"_method", nil, "PUT"}, {"doc", "b", "2"}])
+      request = multipart_post(body)
+      begin
+        request.params.override_in_form_body?("_method").should eq "PUT"
+        request.params.files.get_all("doc").map(&.filename).should eq ["a", "b"]
+        request.params.override_in_form_body?("absent").should be_nil
+        request.body.try(&.gets_to_end).should eq body
+      ensure
+        request.params.delete_uploaded_files
+      end
+    end
+
+    context "at the boundary: the last admitted part is the method" do
+      it "reuses the charged value on the next read" do
+        body = multipart_body("AmberBudgetBoundary", [{"_method", nil, "PUT"}])
+        request = multipart_post(body)
+        request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits_with(&.max_params = 1))
+        request.params.override_in_form_body?("_method").should eq "PUT"
+        request.params.override_in_form_body?("_method").should eq "PUT"
+      end
+    end
+
+    context "just past the boundary: the method exceeds the part budget" do
+      it "preserves the refusal for the next reader" do
+        body = multipart_body("AmberBudgetBoundary", [{"a", nil, "1"}, {"_method", nil, "PUT"}])
+        request = multipart_post(body)
+        request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits_with(&.max_params = 1))
+        request.params.override_in_form_body?("_method").should be_nil
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { request.params.multipart_form_params }
+        error.status_code.should eq 400
+        error.message.should eq "Request parameters exceed the max_params limit of 1."
+      end
     end
   end
 end

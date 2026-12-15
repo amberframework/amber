@@ -443,6 +443,26 @@ end
 module Amber::Router
   describe Params do
     describe "#delete_uploaded_files" do
+      context "at the boundary: cleanup after one file" do
+        it "releases the complete file view" do
+          request = build_multipart_request
+          files = request.params.files
+          files.get_all("picture").size.should eq 1
+          request.params.delete_uploaded_files
+          files.get_all("picture").should be_empty
+        end
+      end
+
+      context "just past the boundary: cleanup has already run" do
+        it "leaves no stale file on a second call" do
+          request = build_multipart_request
+          files = request.params.files
+          request.params.delete_uploaded_files
+          request.params.delete_uploaded_files
+          expect_raises(KeyError) { files["picture"] }
+        end
+      end
+
       it "deletes the uploaded file tempfiles and the body copy" do
         request = build_multipart_request
         upload_path = request.params.files["picture"].path

@@ -85,6 +85,12 @@ module Amber::Schema::Parser
 
       budget.check_depth!(parts.size + 1)
 
+      # Use the same literal key as set_nested_value for the first upload.
+      if !is_append && parts.size == 1
+        hash[key] = JSON::Any.new(yield)
+        return true
+      end
+
       container = resolve_nested_container(hash, parts, has_brackets, budget)
       return false unless container
 
