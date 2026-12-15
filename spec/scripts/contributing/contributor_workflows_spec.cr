@@ -1,4 +1,5 @@
 require "spec"
+require "json"
 require "../../../scripts/contributing/check_recorded_results_belong_to_run"
 
 # Holds the workflows to the safety rules the contributor process states:
@@ -17,6 +18,28 @@ module ContributorWorkflowsSpec
 
   def self.read(path : String) : String
     File.read(File.join(REPOSITORY_PATH, path))
+  end
+
+  # The status writers' concurrency group, exactly as both jobs write it.
+  STATUS_GROUP = "contributor-process-statuses-${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number || format('{0}:{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) }}"
+
+  # Evaluates STATUS_GROUP for an event payload the way GitHub's expression
+  # `||` does: the first operand that is not null, false, 0 or empty.
+  def self.status_group(event_json : String) : String
+    event = JSON.parse(event_json)
+    issue_number = event.dig?("issue", "number").try(&.as_i64?).try(&.to_u32?)
+    linked_numbers = event.dig?("workflow_run", "pull_requests").try(&.as_a?) || [] of JSON::Any
+    linked_number = linked_numbers.first?.try { |linked| linked["number"]?.try(&.as_i64?).try(&.to_u32?) }
+    key = if issue_number && issue_number != 0_u32
+            issue_number.to_s
+          elsif linked_number && linked_number != 0_u32
+            linked_number.to_s
+          else
+            repository = event.dig?("workflow_run", "head_repository", "full_name").try(&.as_s?) || ""
+            branch = event.dig?("workflow_run", "head_branch").try(&.as_s?) || ""
+            "#{repository}:#{branch}"
+          end
+    "contributor-process-statuses-#{key}"
   end
 
   # Returns the text of every `run:` script in *text*: a one-line
@@ -151,21 +174,45 @@ describe "contributor-process workflows" do
                         "      (github.event.action != 'edited' || github.event.changes.body || github.event.changes.base)"
   end
 
-  it "lets a running job finish, so later events cannot keep canceling the gates" do
-    ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").should_not contain "cancel-in-progress: true"
-    ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").scan("cancel-in-progress: false").size.should eq 5
+  it "cancels only the two status writers, and lets claims and the project job run to the end" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
+    text.scan("cancel-in-progress: true").size.should eq 2
+    text.scan("cancel-in-progress: false").size.should eq 3
   end
 
-  it "queues consecutive claims and serializes both status writers together" do
+  it "queues consecutive claims in one repository-wide group" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
     ["claim-or-release", "sweep-claims"].each do |writer|
       section = text.split("\n  #{writer}:\n", 2).last.split(/\n  [a-z-]+:\n/, 2).first
       section.should contain "group: contributor-process-claims\n      queue: max\n      cancel-in-progress: false"
     end
+  end
+
+  it "gives both status writers the same group per pull request, newest run first" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
     {"check-gates", "set-statuses-from-pull-request-run"}.each do |job|
       section = text.partition("  #{job}:\n")[2].partition("    steps:")[0]
-      section.should contain "group: contributor-process-statuses\n      queue: max\n      cancel-in-progress: false"
+      section.should contain "group: #{ContributorWorkflowsSpec::STATUS_GROUP}\n      cancel-in-progress: true"
       section.should contain "statuses: write"
+    end
+  end
+
+  describe "the status group key" do
+    comment_on_2080 = %({"issue": {"number": 2080, "pull_request": {}}})
+    run_linked_to_2080 = %({"workflow_run": {"pull_requests": [{"number": 2080}], "head_repository": {"full_name": "amberframework/amber"}, "head_branch": "fix/2036"}})
+
+    it "is the same for a comment on a pull request and a workflow_run linked to it" do
+      ContributorWorkflowsSpec.status_group(comment_on_2080).should eq "contributor-process-statuses-2080"
+      ContributorWorkflowsSpec.status_group(run_linked_to_2080).should eq "contributor-process-statuses-2080"
+    end
+
+    it "differs between two pull requests, so they run at the same time" do
+      ContributorWorkflowsSpec.status_group(%({"issue": {"number": 2081, "pull_request": {}}})).should_not eq ContributorWorkflowsSpec.status_group(comment_on_2080)
+    end
+
+    it "falls back to the head repository and branch for a fork's workflow_run, which GitHub links to no pull request" do
+      fork_run = %({"workflow_run": {"pull_requests": [], "head_repository": {"full_name": "someone/amber"}, "head_branch": "fix/2036"}})
+      ContributorWorkflowsSpec.status_group(fork_run).should eq "contributor-process-statuses-someone/amber:fix/2036"
     end
   end
 
