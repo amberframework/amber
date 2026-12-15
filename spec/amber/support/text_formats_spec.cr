@@ -169,5 +169,34 @@ describe Amber::Support::TextFormats do
         text_formats.iso8601_datetime?("2026-01-15T10:30:00+99:99").should be_false
       end
     end
+
+    context "at the boundary: RFC 3339 section 5.6 clock and offset fields at their edges" do
+      it "accepts hour, minute and second 00 and 23:59:59, and offsets through 23:59 in both forms" do
+        {
+          "2026-01-15T00:00:00Z", "2026-01-15T23:59:59Z",
+          "2026-01-15T23:59:59+00:00", "2026-01-15T23:59:59-00:00",
+          "2026-01-15T23:59:59+23:59", "2026-01-15T23:59:59-23:59",
+          "2026-01-15T23:59:59+2359", "2026-01-15T23:59:59-2359",
+        }.each do |text|
+          text_formats.iso8601_datetime?(text).should be_true
+        end
+        text_formats.iso8601_datetime?("2026-01-15 23:59:59-23:59", allow_space_separator: true).should be_true
+      end
+    end
+
+    context "just past the boundary: one step past each RFC 3339 clock and offset field, or missing text" do
+      it "refuses minute or second 60, offset hour 24 or offset minute 60, and empty or truncated text" do
+        {
+          "", "2026-01-15T", "2026-01-15T23:59:Z", "2026-01-15T23:59:59+", "2026-01-15T23:59:59+23:5",
+          "2026-01-15T23:60:00Z", "2026-01-15T23:59:60Z",
+          "2026-01-15T23:59:59-24:00", "2026-01-15T23:59:59+23:60", "2026-01-15T23:59:59-23:60",
+          "2026-01-15T23:59:59+2400", "2026-01-15T23:59:59-2400",
+          "2026-01-15T23:59:59+2360", "2026-01-15T23:59:59-2360",
+        }.each do |text|
+          text_formats.iso8601_datetime?(text, allow_space_separator: true).should be_false
+        end
+        text_formats.iso8601_datetime?("2026-01-15 24:00:00Z", allow_space_separator: true).should be_false
+      end
+    end
   end
 end
