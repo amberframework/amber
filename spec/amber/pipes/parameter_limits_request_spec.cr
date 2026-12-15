@@ -378,6 +378,7 @@ describe "request parameter limits on the request path" do
 
   describe "WebSocket upgrades through the pipeline" do
     upgrade_headers = HTTP::Headers{
+      "Host"                  => "localhost",
       "Upgrade"               => "WebSocket",
       "Connection"            => "keep-alive, Upgrade",
       "Sec-WebSocket-Version" => HTTP::WebSocket::Protocol::VERSION,
