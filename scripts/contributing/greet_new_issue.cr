@@ -1,3 +1,4 @@
+require "./repository_policy"
 require "./claim_rules"
 require "./github_connection"
 
@@ -9,7 +10,7 @@ module Contributing
   class GreetNewIssue
     MARKER = "<!-- amber-contributor-process:issue-greeting -->"
 
-    def initialize(@issue_number : Int32, @repository : String, @connection : GithubConnection, @output : IO)
+    def initialize(@issue_number : UInt32, @repository : String, @connection : GithubConnection, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
     end
 
     def perform : Nil
@@ -27,14 +28,22 @@ module Contributing
     end
 
     private def greeting : String
-      blob = "https://github.com/#{@repository}/blob/v2-dev"
+      unless @repository == "amberframework/amber"
+        return <<-MARKDOWN
+        #{MARKER}
+        Read this issue, its comments and linked pull requests. An assignee or the `#{@policy.claim_label}` label means someone holds it. To take an available issue, comment `/claim` on its own line. Open a draft against `#{@policy.branch}` with `Closes ##{@issue_number}` under `## Issue`. Comment `/release` to give the issue back.
+
+        #{ClaimRules.lapse_rule}
+        MARKDOWN
+      end
+      blob = "https://github.com/#{@repository}/blob/#{@policy.branch}"
       <<-MARKDOWN
       #{MARKER}
       **How work on this issue starts** (the full guide: [CONTRIBUTING](#{blob}/.github/CONTRIBUTING.md#claiming-and-releasing-work)).
 
-      1. Read this issue, every comment, and every pull request linked to it. If it has an assignee or the `claimed` label, someone holds it: pick another issue, or ask them here whether they want help.
-      2. To take it, comment `/claim` on a line of its own. A workflow assigns you, adds the `claimed` label, and replies with what the claim means. `/release` gives it back. No reply after a few minutes? Comment again.
-      3. Open a draft pull request against `v2-dev` with `Closes ##{@issue_number}` at your first commit.
+      1. Read this issue, every comment, and every pull request linked to it. If it has an assignee or the `#{@policy.claim_label}` label, someone holds it: pick another issue, or ask them here whether they want help.
+      2. To take it, comment `/claim` on a line of its own. A workflow assigns you, adds the `#{@policy.claim_label}` label, and replies with what the claim means. `/release` gives it back. No reply after a few minutes? Comment again.
+      3. Open a draft pull request against `#{@policy.branch}` with `Closes ##{@issue_number}` at your first commit.
 
       #{ClaimRules.lapse_rule}
 

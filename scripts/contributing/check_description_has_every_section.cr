@@ -10,7 +10,7 @@ module Contributing
     CONTEXT               = "contributor-process/description"
     RULES_VERSION_SECTION = "Rules version applied"
 
-    def initialize(@description : PullRequestDescription, @template : PullRequestDescription, @rules_version : Int32)
+    def initialize(@description : PullRequestDescription, @template : PullRequestDescription, @rules_version : UInt32)
     end
 
     def perform : GateResult
