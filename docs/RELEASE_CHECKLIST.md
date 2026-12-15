@@ -12,11 +12,12 @@ CLI that pins it passes the vision gate.
 
    ```bash
    gh workflow run ci.yml -R amberframework/amber --ref <release branch>
-   gh run list -R amberframework/amber -w ci.yml -b <release branch> -L 5 \
-     --json headSha,event,conclusion
+   gh run list -R amberframework/amber --workflow ci.yml -e workflow_dispatch \
+     -c <full sha of the commit to tag> --json headSha,event,conclusion
    ```
 
-   The run whose `headSha` is the commit to tag must show `conclusion` =
+   For a run started by the `release/**` push instead, use `-e push` in the
+   same command. The run on the commit to tag must show `conclusion` =
    `success`, with `Crystal 1.22.1 on macos-15`, the macOS linkage job and the
    `macOS` check green. Tag only that commit (step 2); if the branch gains a
    commit, run macOS again on the new one.
