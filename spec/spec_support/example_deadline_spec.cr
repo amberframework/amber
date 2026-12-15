@@ -41,8 +41,9 @@ private def run_example_deadline_fixture(limit : String, is_hanging : Bool, allo
     "EXAMPLE_DEADLINE_FIXTURE"            => is_hanging ? "hang" : "return",
     "EXAMPLE_DEADLINE_FIXTURE_ALLOW"      => allowed_seconds,
   }
+  fixture = example_deadline_fixture # built before the clock starts
   started_at = Time.instant
-  process = Process.new(example_deadline_fixture, ["--no-color"], env: environment, output: output, error: error)
+  process = Process.new(fixture, ["--no-color"], env: environment, output: output, error: error)
   exited = Channel(Process::Status).new(1)
   spawn { exited.send(process.wait) }
   select
@@ -57,7 +58,7 @@ end
 
 # The line the guard prints for the fixture's hanging example under a
 # *seconds* limit.
-private def timed_out_line(seconds : Int32) : String
+private def timed_out_line(seconds : UInt32) : String
   source = File.expand_path(EXAMPLE_DEADLINE_FIXTURE)
   line = File.read_lines(source).index!(&.includes?(%(it "waits on a channel nobody sends to"))) + 1
   "Example timed out after #{seconds} s (per-example deadline): waits on a channel nobody sends to (#{source}:#{line})"
@@ -73,7 +74,7 @@ describe ExampleDeadline do
       run = run_example_deadline_fixture("2", is_hanging: true)
 
       run.exit_code.should eq 1
-      run.error.lines.should contain timed_out_line(2)
+      run.error.lines.should contain timed_out_line(2_u32)
       run.output.should_not contain "the second example ran"
       run.elapsed.should be >= 2.seconds
     end
@@ -82,7 +83,7 @@ describe ExampleDeadline do
       run = run_example_deadline_fixture("1", is_hanging: true, allowed_seconds: "3")
 
       run.exit_code.should eq 1
-      run.error.lines.should contain timed_out_line(3)
+      run.error.lines.should contain timed_out_line(3_u32)
       run.elapsed.should be >= 3.seconds
     end
 
@@ -91,7 +92,7 @@ describe ExampleDeadline do
         run = run_example_deadline_fixture("1", is_hanging: true)
 
         run.exit_code.should eq 1
-        run.error.lines.should contain timed_out_line(1)
+        run.error.lines.should contain timed_out_line(1_u32)
         run.elapsed.should be >= 1.second
       end
 
@@ -139,18 +140,26 @@ describe ExampleDeadline do
   end
 
   describe ".allow" do
-    it "gives the calling file its own limit, and leaves every other file the run's" do
-      ExampleDeadline.allow(120.seconds, "spec/allowed_for_this_example_spec.cr")
+    it "raises the calling file's limit above the run's, and leaves every other file the run's" do
+      run_limit = ExampleDeadline.limit_for("spec/no_such_file_spec.cr")
+      ExampleDeadline.allow(run_limit + 120.seconds, "spec/allowed_for_this_example_spec.cr")
 
-      ExampleDeadline.limit_for("spec/allowed_for_this_example_spec.cr").should eq 120.seconds
-      ExampleDeadline.limit_for("spec/no_such_file_spec.cr").should eq ExampleDeadline.limit_for(__FILE__)
+      ExampleDeadline.limit_for("spec/allowed_for_this_example_spec.cr").should eq run_limit + 120.seconds
+      ExampleDeadline.limit_for("spec/no_such_file_spec.cr").should eq run_limit
+    end
+
+    it "keeps the run's limit for a file that allows less than the run's" do
+      run_limit = ExampleDeadline.limit_for("spec/no_such_file_spec.cr")
+      ExampleDeadline.allow(run_limit - 1.second, "spec/allowed_less_spec.cr")
+
+      ExampleDeadline.limit_for("spec/allowed_less_spec.cr").should eq run_limit
     end
 
     context "at the boundary: one nanosecond, the smallest positive span" do
-      it "accepts it" do
+      it "accepts it, and the file keeps the run's larger limit" do
         ExampleDeadline.allow(1.nanosecond, "spec/allowed_one_nanosecond_spec.cr")
 
-        ExampleDeadline.limit_for("spec/allowed_one_nanosecond_spec.cr").should eq 1.nanosecond
+        ExampleDeadline.limit_for("spec/allowed_one_nanosecond_spec.cr").should eq ExampleDeadline.limit_for("spec/no_such_file_spec.cr")
       end
     end
 

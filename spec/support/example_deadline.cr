@@ -9,7 +9,8 @@ require "spec"
 # (300 s, well above the slowest example on a loaded CI runner);
 # `AMBER_SPEC_EXAMPLE_DEADLINE_SECONDS` sets it for one run, and a spec file
 # whose examples legitimately take longer raises it for that file alone with
-# `ExampleDeadline.allow(<span>, __FILE__)` below its requires.
+# `ExampleDeadline.allow(<span>, __FILE__)` below its requires. A file's
+# examples run under the larger of the two.
 #
 # The watch runs on a thread of its own where execution contexts exist
 # (Crystal 1.22 on), so an example that never yields its thread is caught
@@ -47,8 +48,9 @@ module ExampleDeadline
     exit 1
   end
 
-  # Gives the examples of the spec file that calls it *limit* instead of the
-  # run's limit, for a file whose examples legitimately run longer. A
+  # Raises the limit of the spec file that calls it to *limit*, for a file
+  # whose examples legitimately run longer; a run limit set higher still
+  # wins (`limit_for`). A
   # `__FILE__` default is the calling file. Raises `ArgumentError` unless
   # *limit* is positive.
   def self.allow(limit : Time::Span, file : String = __FILE__) : Nil
@@ -56,10 +58,13 @@ module ExampleDeadline
     @@lock.synchronize { @@limit_for_file[file] = limit }
   end
 
-  # The limit the examples of *file* run under: its own from `allow`, or
-  # the run's.
+  # The limit the examples of *file* run under: the larger of its own from
+  # `allow` and the run's.
   def self.limit_for(file : String) : Time::Span
-    @@lock.synchronize { @@limit_for_file.fetch(file, @@limit) }
+    @@lock.synchronize do
+      allowed = @@limit_for_file[file]?
+      allowed && allowed > @@limit ? allowed : @@limit
+    end
   end
 
   # Runs *example* under its file's deadline.
