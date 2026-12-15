@@ -89,6 +89,7 @@ require "../../spec_helper"
                 {"GZIP, Chunked", false},
                 {"chunked;x=\"\"", false},
                 {"chunked;x=\"a\"", false},
+                {"chunked ;x=1", false},
                 {"chunked ; x = 1", false},
               }.each do |coding, with_length|
                 it "chunks a #{body} body with one last chunk for #{coding.inspect}#{with_length ? " and a length" : ""}, and reuses the connection" do
@@ -118,7 +119,7 @@ require "../../spec_helper"
             end
 
             context "just past the boundary: chunked before another coding, or no coding, with a #{body} body" do
-              {"chunked, gzip", "Chunked,gzip", "chunked, chunked", "gzip, chunked, chunked", ",", " ", "gzip, ;x=1",
+              {"chunked, gzip", "Chunked,gzip", "chunked, chunked", "gzip, chunked, chunked", "", ",", " ", "gzip, ;x=1",
                "chunked;x=\"a,b\", gzip"}.each do |coding|
                 it "refuses #{coding.inspect} with a #{body} body before any handler byte and closes" do
                   wire, calls = serve_with_coding(coding, body, slots: slots, deadlines: deadlines)
