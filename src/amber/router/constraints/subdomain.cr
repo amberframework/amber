@@ -17,9 +17,10 @@ module Amber::Router::Constraints
     end
 
     # Reads `Amber::HTTPAuthority.comparable_registered_name`, the host
-    # `Constraints::Host` compares with IP literals left out, so a padded or
-    # ported field is judged as `Constraints::Host` judges it and `[v1.api]`
-    # is never the subdomain `v1`.
+    # `Constraints::Host` compares with IP literals and IPv4 addresses left
+    # out, so a padded or ported field is judged as `Constraints::Host`
+    # judges it, `[v1.api]` is never the subdomain `v1` and `127.0.0.1` is
+    # never the subdomain `127`.
     def matches?(request : HTTP::Request) : Bool
       hostname = Amber::HTTPAuthority.comparable_registered_name(request)
       return false unless hostname

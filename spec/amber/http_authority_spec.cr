@@ -179,7 +179,8 @@ describe Amber::HTTPAuthority do
 
     context "at the boundary: a registered name in any ASCII case" do
       { {"a", "a"}, {"Z.example.com:0", "z.example.com"}, {"~.example.com:65535", "~.example.com"},
-       {"256.0.0.1", "256.0.0.1"}, {"127.0.0.1.example", "127.0.0.1.example"} }.each do |field, name|
+       {"256.0.0.1", "256.0.0.1"}, {"127.0.0.1.example", "127.0.0.1.example"},
+       {"0.0.0", "0.0.0"}, {"01.2.3.4", "01.2.3.4"} }.each do |field, name|
         it "gives #{name.inspect} for #{field.inspect}" do
           request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
           Amber::HTTPAuthority.comparable_registered_name(request).should eq name
@@ -188,7 +189,7 @@ describe Amber::HTTPAuthority do
     end
 
     context "just past the boundary: an IP literal, an IPv4 address or an invalid field" do
-      {"[::1]", "[FE80::1]:443", "[v1.api]", "[V1.api]:443", "127.0.0.1", "127.0.0.1:80", "255.255.255.255",
+      {"[::1]", "[FE80::1]:443", "[v1.api]", "[V1.api]:443", "127.0.0.1", "127.0.0.1:80", "0.0.0.0", "255.255.255.255",
        "example.com:65536", ""}.each do |field|
         it "gives nil for #{field.inspect}" do
           request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
