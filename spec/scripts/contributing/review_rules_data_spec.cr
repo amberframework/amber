@@ -74,8 +74,15 @@ private def list_of_rule_data_problems(rule_data : String, catalog : String) : A
         list_of_problems << "#{id}: the pattern matches #{good_matches} line(s) of its good example" if good_matches > 0
       end
     end
-    if kind == "ci" && rule["check"]["command"]?.nil?
-      list_of_problems << "#{id}: a ci rule needs check.command"
+    if kind == "ci"
+      # pre-review step 3 runs check.command when the rule's CI job is
+      # missing; for program fail_on_parent it runs prepare-pull-request step 6.
+      program = rule["check"]["program"]?.try(&.as_s?)
+      if program.nil?
+        list_of_problems << "#{id}: a ci rule needs check.program"
+      elsif program != "fail_on_parent" && rule["check"]["command"]?.nil?
+        list_of_problems << "#{id}: a ci rule needs check.command"
+      end
     end
     source = rule["source"]?.try(&.as_s?) || ""
     if link_start = source.index(CATALOG_LINK)
@@ -163,6 +170,16 @@ describe "docs/contributing/review_rules.yml" do
     it "names an enforced rule that still has becomes_enforced_when" do
       text = rule_text(extra: "    becomes_enforced_when: \"later\"\n")
       list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: enforced but still has becomes_enforced_when"]
+    end
+
+    it "names a ci rule with a program but no command" do
+      text = rule_text.sub("kind: line_regex\n      pattern: '\\bnot_nil!'", "kind: ci\n      program: check_example")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: a ci rule needs check.command"]
+    end
+
+    it "accepts a fail_on_parent ci rule with no command, which pre-review runs as prepare-pull-request step 6" do
+      text = rule_text.sub("kind: line_regex\n      pattern: '\\bnot_nil!'", "kind: ci\n      program: fail_on_parent")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should be_empty
     end
 
     it "names an unknown check kind" do
