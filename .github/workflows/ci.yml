@@ -35,7 +35,8 @@ jobs:
     container:
       image: ruby:3.3.10-bookworm@sha256:04f934033c01409e100cbb35ec701990d589b98a4f6dfefbf6e5f4c59af22842
     outputs:
-      # Publish one skip list only after validating every field (decision 0014).
+      # Publish one skip list only after validating every field
+      # (docs/decisions/0014-select-ci-checks-from-both-diffs.md).
       skip: >-
         ${{ steps.select.outputs.complete == 'true' &&
             (steps.select.outputs.spec == 'true' || steps.select.outputs.spec == 'false') &&
@@ -191,7 +192,9 @@ jobs:
         run: crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2
 
   # macOS jobs run for platform-specific changes, release branches, tags and
-  # dispatches only (decision 0015); the macos job below reports for them.
+  # dispatches only
+  # (docs/decisions/0027-macos-runs-for-platform-changes-and-releases.md);
+  # the macos job below reports for them.
   test-macos:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|') && !contains(needs.changes.outputs.skip, '|macos|')) }}

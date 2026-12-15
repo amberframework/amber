@@ -90,7 +90,9 @@ module Amber::Mailer
     # An ASCII value is written as it is and folded at spaces so that lines
     # stay within 78 characters where the words allow it. A value outside
     # ASCII, or one holding a word too long for a line of 998 characters, is
-    # written as RFC 2047 encoded words.
+    # written as RFC 2047 encoded words, folded so that every line holding
+    # one stays within 76 characters, the field name, the colon and the
+    # folding space included (RFC 2047, section 2).
     def self.text_line(name : String, value : String, described_as : String) : String
       require_single_line(value, described_as)
       value.each_char do |char|

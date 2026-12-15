@@ -1,6 +1,8 @@
-# 0015. Route comparisons keep reserved escapes distinct
+# 0025. Route comparisons keep reserved escapes distinct
 
 Date: 2026-12-13. Issue: #1862.
+
+Numbered 0015 until it was renumbered for #2020, since other records shared that number. Its old file name was `0015-route-escape-comparison.md`.
 
 ## What was chosen
 Compare unreserved characters in decoded form. Keep reserved escapes and escaped percent signs encoded in captures, with uppercase hexadecimal digits. A malformed percent escape matches no route. Direct route-set lookups remove dot segments. HTTP requests still pass through the rejection rule in [decision 0012](0012-paths-with-empty-or-dot-segments-match-no-route.md).

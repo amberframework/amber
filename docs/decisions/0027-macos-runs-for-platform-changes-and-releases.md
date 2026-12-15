@@ -1,6 +1,8 @@
-# 0015. macOS jobs run for platform-specific changes and at release time
+# 0027. macOS jobs run for platform-specific changes and at release time
 
 Date: 2026-12-14. Pull request: #1970. Issue: #1969.
+
+Numbered 0015 until it was renumbered for #2020, since other records shared that number. Its old file name was `0015-macos-runs-for-platform-changes-and-releases.md`.
 
 ## What was chosen
 

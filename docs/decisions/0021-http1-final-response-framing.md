@@ -1,6 +1,8 @@
-# 0014. Decide HTTP/1 connection reuse when the response headers are written
+# 0021. Decide HTTP/1 connection reuse when the response headers are written
 
 Date: 2026-12-12. Pull request: #1883. Issue: #1696.
+
+Numbered 0014 until it was renumbered for #2020, since other records shared that number. Its old file name was `0014-http1-final-response-framing.md`.
 
 ## What was chosen
 SlotOutput checks framing and shutdown immediately before Crystal writes the response headers. SlotResponse remembers a final response independently of the mutable headers. An HTTP/1.0 body without a length needs EOF, so Amber sends `close`. When Amber forces closure, it removes the `keep-alive` option and its `Keep-Alive` fields while preserving the other field names the handler listed in `Connection` ([RFC 9110 §7.6.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-7.6.1)).

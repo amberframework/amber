@@ -1,6 +1,8 @@
-# 0005. The OPTIONS route a verb line draws answers 204 with Allow from the route table and runs no action
+# 0019. The OPTIONS route a verb line draws answers 204 with Allow from the route table and runs no action
 
 Date: 2026-12-10. Pull request: #1852. Issue: none (found in an internal review of the router).
+
+Numbered 0005 until it was renumbered for #2020, since other records shared that number. Its old file name was `0005-options-companion-answers-from-the-route-table.md`.
 
 ## What was chosen
 The `OPTIONS` route that a `get`, `post`, `put`, `patch` or `delete` line draws beside its own (in `Amber::DSL::Router` and `Amber::DSL::SchemaRouter`) is handled by `Amber::Router::AnswerOptionsFromRoutes`: status `204 No Content`, an `Allow` header from `Amber::Router::Router#allowed_methods_at` (the methods drawn for the path whose routes would take this request, so a method drawn only in a `constraint` block that rejects the request is left out), an empty body, and no controller, filter or action. The route still sits in the table, so the request still runs the valve's pipeline (a CORS pipe adds its headers or answers a preflight). A route drawn with `options` runs its own action, as before; drawn after a verb line on the same path it stays unreachable, as `RouteAudit` already reports.

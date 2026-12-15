@@ -1,6 +1,8 @@
-# 0014. Share the contributor program and keep policy in the calling repository
+# 0022. Share the contributor program and keep policy in the calling repository
 
 Date: 2026-12-12. Pull request: #1888. Issue: #1885.
+
+Numbered 0014 until it was renumbered for #2020, since other records shared that number. Its old file name was `0014-share-the-contributor-process.md`.
 
 ## What was chosen
 
@@ -8,7 +10,7 @@ Each caller pins both workflows to the same Amber commit. The workflows build th
 
 ## Why
 
-A fix to claim handling should reach each project with a pin update. A repository with its own maintainers needs to decide who may approve work there. Amber keeps its existing review policy and the two steps in [decision 0005](0005-contributor-process-runs-in-two-steps.md).
+A fix to claim handling should reach each project with a pin update. A repository with its own maintainers needs to decide who may approve work there. Amber keeps its existing review policy and the two steps in [decision 0020](0020-contributor-process-runs-in-two-steps.md).
 
 ## Evidence
 

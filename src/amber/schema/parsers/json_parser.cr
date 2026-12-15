@@ -68,8 +68,11 @@ module Amber::Schema::Parser
 
     # Parses a raw multipart `HTTP::Request` body directly through
     # `MultipartParser.parse_multipart_request`, returning nested schema fields
-    # coerced via `QueryParser.parse_value` and file metadata including
-    # `content` and `headers`.
+    # and file metadata including `content` and `headers`. Each text field is
+    # read by `QueryParser.parse_value`: `true` and `false` become booleans,
+    # text that starts with `{` or `[` and parses as JSON becomes that value,
+    # and any other text, numbers included, stays a string until the schema
+    # converts it by the field's declared type.
     #
     # Call this on an unread request; routes that already parsed the request
     # body through routing or CSRF should use `ParserRegistry.parse_request`

@@ -1,6 +1,8 @@
-# 0015. Normalize request fields before Crystal evaluates them
+# 0026. Normalize request fields before Crystal evaluates them
 
 Date: 2026-12-14. Pull request: #1904. Issue: #1731.
+
+Numbered 0015 until it was renumbered for #2020, since other records shared that number. Its old file name was `0015-normalize-field-values-before-evaluation.md`.
 
 ## What was chosen
 
