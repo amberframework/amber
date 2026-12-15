@@ -151,8 +151,11 @@ module Amber::Router::Session
     end
 
     # Regenerates the session ID to prevent session fixation attacks.
-    # Copies all existing session data to a new session, destroys the old
-    # session, and updates the cookie with the new session ID.
+    # Copies the existing session data to a new session, apart from the
+    # CSRF token (`Amber::Pipe::CSRF::CSRF_KEY`), destroys the old session,
+    # and updates the cookie with the new session ID. The next request that
+    # asks for a CSRF token gets a fresh one, so a token handed out before
+    # sign-in is refused after it.
     #
     # This should be called after successful authentication or any privilege
     # escalation to ensure the user gets a fresh session ID.
@@ -162,6 +165,7 @@ module Amber::Router::Session
       end_websocket_connections
       old_session_id = @session_id
       old_data = adapter.to_hash(old_session_id)
+      old_data.delete(Amber::Pipe::CSRF::CSRF_KEY)
 
       move_to_new_session_id
 

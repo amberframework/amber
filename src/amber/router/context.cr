@@ -56,13 +56,20 @@ class HTTP::Server::Context
 
   # Regenerates the session ID to prevent session fixation attacks.
   # This should be called after successful authentication or privilege escalation.
-  # The session keeps its data under the new id. A WebSocket connection
-  # opened under the old id is closed with code 1008 and can no longer be
-  # recovered.
-  def regenerate_session!
+  # The session keeps its data under the new id, apart from the CSRF token
+  # (`Amber::Pipe::CSRF::CSRF_KEY`): it is dropped, so the next request that
+  # asks for a token gets a fresh one and a token handed out before sign-in
+  # is refused. A WebSocket connection opened under the old id is closed with
+  # code 1008 and can no longer be recovered. Returns the new session id.
+  def regenerate_session! : String
     # Reads the session, so a sign-in action that calls this before it has
     # touched the session still gets a new id.
-    session.regenerate_id
+    store = session
+    new_id = store.regenerate_id
+    # The built-in stores drop the token in `regenerate_id`; this covers a
+    # store defined outside Amber that keeps it.
+    store.delete(Amber::Pipe::CSRF::CSRF_KEY)
+    new_id
   end
 
   def flash
