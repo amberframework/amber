@@ -42,10 +42,10 @@ module Amber
       # Returns *value* with every control character written as a visible
       # escape, so a request value cannot start a new log line or send a
       # terminal escape sequence to whoever reads the log: CR, LF, TAB and
-      # ESC as `\\r`, `\\n`, `\\t` and `\\e`, every other C0 control
+      # ESC as `\r`, `\n`, `\t` and `\e`, every other C0 control
       # (U+0000 to U+001F), DEL (U+007F) and every C1 control (U+0080 to
-      # U+009F) as `\\u` and four hex digits, and each byte that is not
-      # valid UTF-8 as `\\x` and two hex digits. Everything else, backslash
+      # U+009F) as `\u` and four hex digits, and each byte that is not
+      # valid UTF-8 as `\x` and two hex digits. Everything else, backslash
       # included, is kept as it is, and a value with nothing to escape is
       # returned unchanged.
       #
@@ -183,15 +183,15 @@ module Amber
         if @filter.includes? key.to_s
           log.debug { "#{Logger.escape_control_characters(key.to_s)}: #{paint("FILTERED", :white).mode(:underline)}" }
         else
-          log.debug { "#{Logger.escape_control_characters(key.to_s)}: #{paint_request_text(value, color)}" }
+          log.debug { "#{Logger.escape_control_characters(key.to_s)}: #{paint_request_text(value.to_s, color)}" }
         end
       end
 
-      # Paints text that came from the request (or that the app derived from
-      # it) after `Logger.escape_control_characters` has made its controls
-      # visible.
-      private def paint_request_text(value, color)
-        paint(Logger.escape_control_characters(value.to_s), color)
+      # Paints *text* that came from the request (or that the app derived
+      # from it) after `Logger.escape_control_characters` has made its
+      # controls visible.
+      private def paint_request_text(text : String, color : Symbol) : Colorize::Object(String)
+        paint(Logger.escape_control_characters(text), color)
       end
 
       private def http_status(status)
