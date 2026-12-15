@@ -1,6 +1,6 @@
 # 0041. An HTTP/1 response body short of its Content-Length closes the connection
 
-Date: 2026-12-15. Pull request: #2086. Issue: #2084.
+Date: 2026-12-15. Pull request: #2086. Issue: #2084. The logging paragraph is revised by decision 0049.
 
 ## What was chosen
 Once an HTTP/1.1 or HTTP/1.0 response commits `Content-Length: n`, a body that ends with fewer than n bytes is the last response on its connection. `Amber::Server::SlotOutput#close` sends every byte the handler wrote, marks the response to close the connection after it, and raises `Amber::Server::ResponseLengthShort`, the `IO::Error` from decision 0035, with `missing` (`UInt64`) and the message "Response body ended N byte(s) short of its declared Content-Length; the connection closes after this response". The HTTP/2 message is unchanged: `ResponseLengthShort.new` takes `resets_stream:`, as `ResponseLengthExceeded` does. At exactly n bytes the connection stays open as before. A response to HEAD, a 1xx, 204 or 304, and a chunked or close-delimited body have no length limit, so none of them is ever short.

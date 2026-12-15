@@ -226,7 +226,7 @@ module Amber
         # server knows before the head is written whether the body matches
         # the `Content-Length` the handler declared. A body short of it or
         # past it makes this the last response on the connection, and the
-        # head says so with `Connection: close` (decision 0049). A head that
+        # head says so with `Connection: close`. A head that
         # a flush already sent is final: `#refuse_short_body` and
         # `#write_within_declared_length` still close the connection after
         # it. A HEAD response, a 1xx, 204 or 304, and a body framed by a
