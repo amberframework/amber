@@ -1,11 +1,14 @@
 require "../../spec_helper"
 require "../../support/http2_test_client"
+require "log/spec"
 
 # What an HTTP/2 response sends as DATA: nothing for HEAD (RFC 9110 section
 # 9.3.2, #2003), at most the committed `content-length` (RFC 9113 section
 # 8.1.1, #2004; decision 0034), a reset in place of END_STREAM for a body
 # short of it (#2036), and nothing for a 204 or 304 (RFC 9110 sections
-# 15.3.5 and 15.4.5, #2037; decision 0035).
+# 15.3.5 and 15.4.5, #2037; decision 0035). A `content-length` that is not
+# 1*DIGIT within `UInt64` is never sent (RFC 9110 section 8.6, #2038;
+# decision 0036).
 
 # The handlers of this file, by path. Each refusal a handler rescues goes to
 # `#list_of_refusals`, so a spec waits on it instead of on timing.
@@ -20,6 +23,10 @@ private class BodyLimitsHandler
   getter list_of_close_results = Channel(Exception?).new(8)
   # A file /grown_file reads, which grows between its stat and its copy.
   property grown_file_path = ""
+  # The `Content-Length` field /declared_length and /declared_length_at_close
+  # write themselves, and the body they print.
+  property declared_length_field = ""
+  property declared_length_body = ""
 
   def call(context : HTTP::Server::Context) : Nil
     response = context.response
@@ -103,6 +110,15 @@ private class BodyLimitsHandler
     when "/huge_body"
       response.status_code = context.request.query_params.fetch("status", "200").to_i
       closing(response) { response.write(Bytes.new(70_000, 'x'.ord.to_u8)) }
+    when "/declared_length"
+      # ?status= sets the status before the field is committed.
+      response.status_code = context.request.query_params.fetch("status", "200").to_i
+      response.headers["Content-Length"] = declared_length_field
+      refusing { response.print declared_length_body; response.flush }
+    when "/declared_length_at_close"
+      # The server's own close commits the headers.
+      response.headers["Content-Length"] = declared_length_field
+      response.print declared_length_body
     when "/grown_file"
       # What HTTP::StaticFileHandler does: the length from the stat, then
       # a copy of the file, which grew in between.
@@ -118,6 +134,10 @@ private class BodyLimitsHandler
   private def refusing(&) : Nil
     yield
   rescue error : Amber::Server::ResponseLengthExceeded
+    list_of_refusals.send(error)
+  rescue error : ArgumentError
+    # `Amber::Server::InvalidContentLength`, matched by its parent so this
+    # file still compiles against a parent commit without it.
     list_of_refusals.send(error)
   end
 
@@ -158,7 +178,7 @@ private def next_refusal(handler : BodyLimitsHandler) : Exception
   when error = handler.list_of_refusals.receive
     error
   when timeout(10.seconds)
-    fail "the handler saw no refusal (ResponseLengthExceeded or IO::Error) within 10 seconds"
+    fail "the handler saw no refusal (ResponseLengthExceeded, InvalidContentLength or IO::Error) within 10 seconds"
   end
 end
 
@@ -202,6 +222,43 @@ private def expect_short(error : Exception?, missing : UInt64) : Nil
 end
 
 private INTERNAL_ERROR_CODE = Mica::HTTP2::ErrorCode::InternalError.value
+
+# The message of the `Amber::Server::InvalidContentLength` raised for *value*.
+private def invalid_length_message(value : String) : String
+  "Response Content-Length #{value.inspect} is not 1*DIGIT within UInt64 " \
+  "(RFC 9110 section 8.6); the response was not sent"
+end
+
+# Fails unless the handler's refusal channel is empty.
+private def expect_no_refusal(handler : BodyLimitsHandler) : Nil
+  select
+  when error = handler.list_of_refusals.receive
+    fail "the handler saw #{error.class}: #{error.message}"
+  else
+  end
+end
+
+# Asserts that a GET whose handler writes `Content-Length: value`, prints
+# ten bytes and flushes gets no HEADERS and no DATA, only RST_STREAM
+# INTERNAL_ERROR; that the flush raised `InvalidContentLength` with its
+# message; and that the connection still answers the next stream. The class
+# is matched by name, so this file compiles against a parent without it.
+private def expect_refused_content_length(value : String) : Nil
+  handler = BodyLimitsHandler.new
+  handler.declared_length_field = value
+  handler.declared_length_body = BodyLimitsHandler::TEN_BYTES
+  with_h2c_client(handler) do |client|
+    result = client.response(client.send_request("GET", "/declared_length"))
+    error = next_refusal(handler)
+    error.class.name.should eq "Amber::Server::InvalidContentLength"
+    error.message.should eq invalid_length_message(value)
+    result.list_of_headers.should be_empty
+    result.count_of_data_frames.should eq 0_u32
+    result.body.size.should eq 0
+    result.reset_code.should eq INTERNAL_ERROR_CODE
+    client.response(client.send_request("GET", "/ten")).body_text.should eq BodyLimitsHandler::TEN_BYTES
+  end
+end
 
 describe "HTTP/2 response body limits" do
   describe "a response to HEAD (RFC 9110 section 9.3.2, #2003)" do
@@ -637,6 +694,176 @@ describe "HTTP/2 response body limits" do
           result.body.size.should eq 0
           result.ended_by_headers?.should be_true
           result.reset_code.should be_nil
+        end
+      end
+    end
+  end
+
+  describe "a content-length that is not 1*DIGIT within UInt64 (RFC 9110 section 8.6, #2038)" do
+    context "at the boundary: the smallest, largest and zero-padded values are sent as written" do
+      it "sends \"0\" and ends the stream" do
+        handler = BodyLimitsHandler.new
+        handler.declared_length_field = "0"
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/declared_length"))
+          result.status.should eq 200
+          result.header("content-length").should eq "0"
+          result.body.size.should eq 0
+          result.has_ended?.should be_true
+          result.reset_code.should be_nil
+          expect_no_refusal(handler)
+        end
+      end
+
+      it "sends \"18446744073709551615\" in the HEADERS of a HEAD" do
+        handler = BodyLimitsHandler.new
+        handler.declared_length_field = "18446744073709551615"
+        handler.declared_length_body = "abc"
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("HEAD", "/declared_length"))
+          result.status.should eq 200
+          result.header("content-length").should eq "18446744073709551615"
+          result.count_of_data_frames.should eq 0_u32
+          result.ended_by_headers?.should be_true
+          result.reset_code.should be_nil
+          expect_no_refusal(handler)
+        end
+      end
+
+      it "sends \"007\" (1*DIGIT allows leading zeros) with its 7 bytes" do
+        handler = BodyLimitsHandler.new
+        handler.declared_length_field = "007"
+        handler.declared_length_body = "0123456"
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/declared_length"))
+          result.header("content-length").should eq "007"
+          result.body_text.should eq "0123456"
+          result.has_ended?.should be_true
+          result.reset_code.should be_nil
+          expect_no_refusal(handler)
+        end
+      end
+
+      it "limits a body declared \"007\" to 7 bytes" do
+        handler = BodyLimitsHandler.new
+        handler.declared_length_field = "007"
+        handler.declared_length_body = "01234567"
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/declared_length"))
+          expect_refusal(next_refusal(handler), 1_u32)
+          result.header("content-length").should eq "007"
+          result.body_text.should eq "0123456"
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+        end
+      end
+    end
+
+    context "golden: content_length = 5" do
+      it "sends \"5\" and the five bytes, as before" do
+        with_h2c_client(BodyLimitsHandler.new) do |client|
+          result = client.response(client.send_request("GET", "/length_5_body_5"))
+          result.status.should eq 200
+          result.header("content-length").should eq "5"
+          result.body_text.should eq "01234"
+          result.has_ended?.should be_true
+          result.reset_code.should be_nil
+        end
+      end
+    end
+
+    context "just past the boundary: not digits" do
+      it "refuses \"5x\" at the handler's flush with the exact message, and sends only RST_STREAM" do
+        handler = BodyLimitsHandler.new
+        handler.declared_length_field = "5x"
+        handler.declared_length_body = BodyLimitsHandler::TEN_BYTES
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/declared_length"))
+          error = next_refusal(handler)
+          error.class.name.should eq "Amber::Server::InvalidContentLength"
+          error.should be_a ArgumentError
+          error.message.should eq "Response Content-Length \"5x\" is not 1*DIGIT within UInt64 " \
+                                  "(RFC 9110 section 8.6); the response was not sent"
+          result.list_of_headers.should be_empty
+          result.count_of_data_frames.should eq 0_u32
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+        end
+      end
+
+      it "refuses \" 5\" (a leading space)" do
+        expect_refused_content_length(" 5")
+      end
+
+      it "refuses \"+5\" (a sign, which String#to_u64? would accept)" do
+        expect_refused_content_length("+5")
+      end
+
+      it "refuses \"0x5\" (a prefix)" do
+        expect_refused_content_length("0x5")
+      end
+
+      it "refuses \"5_0\" (an underscore)" do
+        expect_refused_content_length("5_0")
+      end
+
+      it "refuses \"-1\" (a negative value)" do
+        expect_refused_content_length("-1")
+      end
+
+      it "refuses \"\" (no digits)" do
+        expect_refused_content_length("")
+      end
+    end
+
+    context "just past the boundary: one past UInt64::MAX" do
+      it "refuses \"18446744073709551616\"" do
+        expect_refused_content_length("18446744073709551616")
+      end
+    end
+
+    context "just past the boundary: two values in one field" do
+      it "refuses \"5, 5\"" do
+        expect_refused_content_length("5, 5")
+      end
+    end
+
+    context "a 204, whose content-length is removed before the check (#2037)" do
+      it "sends a 204 whose handler set \"5x\" without the field, and refuses nothing" do
+        handler = BodyLimitsHandler.new
+        handler.declared_length_field = "5x"
+        handler.declared_length_body = "x"
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/declared_length?status=204"))
+          result.status.should eq 204
+          result.header("content-length").should be_nil
+          result.count_of_data_frames.should eq 0_u32
+          result.ended_by_headers?.should be_true
+          result.reset_code.should be_nil
+          expect_no_refusal(handler)
+        end
+      end
+    end
+
+    context "just past the boundary: committed by the server's own close" do
+      it "resets the stream with INTERNAL_ERROR and sends no HEADERS when the handler left \"5x\" and a short body buffered" do
+        handler = BodyLimitsHandler.new
+        handler.declared_length_field = "5x"
+        handler.declared_length_body = "01234"
+        ::Log.capture("*", :error) do |logs|
+          with_h2c_client(handler) do |client|
+            result = client.response(client.send_request("GET", "/declared_length_at_close"))
+            result.list_of_headers.should be_empty
+            result.count_of_data_frames.should eq 0_u32
+            result.reset_code.should eq INTERNAL_ERROR_CODE
+            expect_no_refusal(handler)
+            logs.check("the server's close raised InvalidContentLength for \"5x\"") do |entry|
+              error = entry.exception
+              entry.message.ends_with?(": the response could not end") && !error.nil? &&
+                error.class.name == "Amber::Server::InvalidContentLength" &&
+                error.message == invalid_length_message("5x")
+            end
+            # The connection carries on: the next stream is answered.
+            client.response(client.send_request("GET", "/ten")).body_text.should eq BodyLimitsHandler::TEN_BYTES
+          end
         end
       end
     end

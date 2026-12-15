@@ -1,10 +1,6 @@
 require "../../spec_helper"
 require "../../support/http2_test_client"
 
-# The race examples hold writes and wait on handlers; an example that a
-# lost wakeup leaves waiting ends the run at the deadline, which names it.
-ExampleDeadline.cover_this_file
-
 # A lone stream's response leaves by the direct send
 # (`ServeConnection#send_response`): its HEADERS frame and the DATA frame's
 # header in one socket write, then the payload straight from the

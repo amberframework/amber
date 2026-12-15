@@ -5,6 +5,7 @@ require "./request_slot_counted_output"
 require "./output_call_lock"
 require "./response_length_exceeded"
 require "./response_length_short"
+require "./invalid_content_length"
 
 module Amber
   class Server
@@ -258,14 +259,14 @@ module Amber
 
         # The committed `Content-Length` when it frames the body on the wire,
         # else `nil`: a chunked or close-delimited body, a response to HEAD,
-        # a 1xx, 204 or 304, and a value that is not a plain decimal
-        # `UInt64` set no limit.
-        # collar: none, private, called only by #ensure_headers_written; response_content_length_spec.cr drives 0, 3, 10 and 18446744073709551615, HEAD, 304 and chunked
+        # a 1xx, 204 or 304 sets no limit. `SlotResponse#write_headers` has
+        # already refused a field that is not 1*DIGIT within `UInt64`, and
+        # this reads it by the same rule (`InvalidContentLength.declared_length`);
+        # `18446744073709551615` is a length like any other.
+        # collar: none, private, called only by #ensure_headers_written after the headers commit; response_content_length_spec.cr drives 0, 3, 007, 10 and 18446744073709551615, HEAD, 304 and chunked, and the n + 1 cases the limit
         private def declared_body_length(owner : SlotResponse) : UInt64?
           return nil if @chunked || owner.discards_its_body? || owner.commits_only_headers?
-          value = owner.headers["Content-Length"]?
-          return nil unless value
-          value.to_u64?(whitespace: false, underscore: false, prefix: false)
+          InvalidContentLength.declared_length(owner.headers)
         end
 
         # Ends both ordinary and upgrade writes at the last accepted byte.

@@ -350,6 +350,22 @@ module Amber
           released_cleanly
         end
 
+        # :nodoc:
+        #
+        # Writes the status line and headers as Crystal does, after checking
+        # that a `Content-Length` field is 1*DIGIT within `UInt64` (RFC 9110
+        # section 8.6). Every HTTP/1.1 head commits here: the output's first
+        # write, flush or close, and `#upgrade`. A field that is not raises
+        # `InvalidContentLength` before any byte is written, so no malformed
+        # head reaches the connection (decision 0036). Public, unlike the
+        # method it overrides, because Crystal's output calls it from outside
+        # this class's namespace.
+        # collar: none, :nodoc: called by Crystal's output and #upgrade; the "just past the boundary" cases of response_content_length_spec.cr assert the error and an empty wire at the handler's flush and at the loop's own close
+        def write_headers : Bool
+          InvalidContentLength.declared_length(@headers)
+          super
+        end
+
         # Crystal checks this before changing the status, reason or version.
         # Its own written flag is set only after the final header byte.
         private def check_headers : Nil

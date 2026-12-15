@@ -142,6 +142,27 @@ module Amber::Support
       index == last && bytes[last] == DOUBLE_QUOTE
     end
 
+    # The text the quoted string *quoted* carries: the bytes between its
+    # quotes, each quoted pair read as the byte after its backslash
+    # (RFC 9110 §5.6.4). *quoted* must be one complete quoted string
+    # (see `quoted_string?`).
+    # collar: none, module function; field_list_spec.cr ".quoted_string_text" and the Forwarded rows of client_address_spec.cr drive it
+    def self.quoted_string_text(quoted : Bytes) : String
+      inner = quoted[1, quoted.size - 2]
+      return String.new(inner) unless inner.includes?(BACKSLASH)
+      String.build(inner.size) do |text|
+        is_escaped = false
+        inner.each do |byte|
+          if !is_escaped && byte == BACKSLASH
+            is_escaped = true
+          else
+            text.write_byte(byte)
+            is_escaped = false
+          end
+        end
+      end
+    end
+
     # One `name=value` parameter, already trimmed and nonempty.
     # collar: none, private; reached through valid_parameters? (field_list_spec.cr ".valid_parameters?")
     private def self.valid_parameter?(parameter : Bytes, grammar : ParameterGrammar) : Bool

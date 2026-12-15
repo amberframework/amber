@@ -1,9 +1,6 @@
 require "../../spec_helper"
 require "log/spec"
 
-# A server that starts by mistake listens until the deadline ends the run.
-ExampleDeadline.cover_this_file
-
 private MISSING_SECRET_MESSAGE = "server.secret_key_base is not set. Amber signs login cookies with it, " \
                                  "so the server does not start in production without one. " \
                                  "Run `openssl rand -hex 32` once and set the result as AMBER_SERVER_SECRET_KEY_BASE, " \
