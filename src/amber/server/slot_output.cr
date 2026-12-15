@@ -1,4 +1,5 @@
 require "http/server"
+require "./http1_shutdown"
 require "./request_slot_pool"
 require "./request_slot_counted_output"
 require "./output_call_lock"
@@ -19,8 +20,16 @@ module Amber
       # `OutputCallLock`).
       getter call_lock = OutputCallLock.new
 
-      def initialize(@pool : RequestSlotPool?, buffer_bytesize : Int32)
+      # Sets up one connection's buffer source and its optional HTTP/1 shutdown signal.
+      def initialize(@pool : RequestSlotPool?, buffer_bytesize : Int32, *, @http1_shutdown : HTTP1Shutdown? = nil)
         @buffer_bytesize = (pool = @pool) ? pool.buffer_bytesize : buffer_bytesize
+      end
+
+      # Checks the HTTP/1 processor at header commitment. HTTP/2 also uses
+      # this buffer source and manages its own shutdown through GOAWAY.
+      def http1_closing? : Bool
+        shutdown = @http1_shutdown
+        shutdown ? shutdown.requested? : false
       end
 
       # Binds a lease for *owner*, which is counted on it as its first
@@ -97,6 +106,89 @@ module Amber
           installed_lease.free_the_buffer_unless_bound
         end
 
+        # RFC 9112 §6.3. The status can change while the handler buffers data.
+        # Commit the headers before dropping a body, ahead of chunk framing.
+        private def unbuffered_write(slice : Bytes) : Nil
+          return if slice.empty?
+          # Crystal selects chunks before asking for the headers.
+          response = slot_response
+          response.headers.delete("Transfer-Encoding") if response.version == "HTTP/1.0"
+          if response.commits_only_headers?
+            ensure_headers_written
+            return
+          end
+          # Crystal checks the current header collection on every write.
+          # A late field cannot change a length already sent on the wire.
+          if response.headers_written? && !@chunked
+            @io.write(slice)
+            return
+          end
+          super
+        rescue error : IO::Error
+          fail_header_write(error)
+        rescue error : HTTP::Server::ClientError
+          retire_failed_output
+          raise error
+        end
+
+        private def unbuffered_flush : Nil
+          super
+        rescue error : HTTP::Server::ClientError
+          retire_failed_output
+          raise error
+        end
+
+        # The final chunk and its flush go directly to the transport.
+        def close : Nil
+          return if closed?
+          if slot_response.version == "HTTP/1.0"
+            # Let Crystal compute the buffered length under the same lock
+            # that protects the final write, before it commits the headers.
+            synchronize_calls do
+              unless closed?
+                slot_response.headers.delete("Transfer-Encoding")
+                super
+              end
+            end
+          else
+            super
+          end
+        rescue error : IO::Error
+          fail_header_write(error)
+        end
+
+        # Output#close has supplied the length by this point. A flush
+        # reaches here before close, while the length can still be absent.
+        private def ensure_headers_written : Nil
+          owner = slot_response
+          return if owner.headers_written?
+          owner.prepare_connection_header
+          # RFC 9112 §7.1. With an empty body Crystal skips unbuffered_write,
+          # so select the final chunk here while the headers are still current.
+          unless owner.commits_only_headers? || owner.discards_its_body?
+            if coding = owner.headers["Transfer-Encoding"]?
+              @chunked = true if coding.compare("chunked", case_insensitive: true) == 0
+            end
+          end
+          super
+        rescue error : IO::Error
+          fail_header_write(error)
+        end
+
+        # Ends both ordinary and upgrade writes at the last accepted byte.
+        def fail_header_write(error : IO::Error) : NoReturn
+          retire_failed_output
+          raise HTTP::Server::ClientError.new("Error while writing data to the client", error)
+        end
+
+        # The counted call releases its quarantined lease on the way out.
+        private def retire_failed_output : Nil
+          owner = slot_response
+          return if owner.retired?
+          owner.cancel_handoff_and_close
+          owner.retire
+        end
+
         private def bind_lease : {RequestSlotLease, UInt64}
           slot_response.source.bind(self)
         end
@@ -120,7 +212,7 @@ module Amber
         private def check_stdlib_internals : Nil
           \{% begin %}
             \{% list_of_ivars = @type.instance_vars %}
-            \{% for expected in [{"out_buffer", "Pointer(UInt8)"}, {"buffer_size", "Int32"}, {"out_count", "Int32"}, {"io", "IO"}, {"closed", "Bool"}] %}
+            \{% for expected in [{"out_buffer", "Pointer(UInt8)"}, {"buffer_size", "Int32"}, {"out_count", "Int32"}, {"io", "IO"}, {"closed", "Bool"}, {"chunked", "Bool"}] %}
               \{% ivar = list_of_ivars.find { |var| var.name.stringify == expected[0] } %}
               \{% unless ivar && ivar.type.stringify == expected[1] %}
                 \{% raise "Amber::Server::SlotOutput needs @#{expected[0].id} : #{expected[1].id} from IO::Buffered / HTTP::Server::Response::Output, which Crystal #{Crystal::VERSION} changed; request slots cannot be built on it" %}

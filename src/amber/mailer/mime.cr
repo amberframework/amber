@@ -92,7 +92,7 @@ module Amber::Mailer
     def self.check_headers(email : Email) : Nil
       write_headers(IO::Memory.new, email)
       email.attachments.each do |attachment|
-        HeaderField.require_media_type(attachment.mime_type)
+        attachment_content_type(attachment)
         HeaderField.file_name_parameter("filename", attachment.filename)
       end
     end
@@ -196,11 +196,21 @@ module Amber::Mailer
       io << CRLF
     end
 
+    # Preflight and serialization use the same escaped name and media type.
+    # RFC 5322 section 2.1.1 counts the entire field up to the CRLF.
+    private def self.attachment_content_type(attachment : Attachment) : String
+      media_type = HeaderField.require_media_type(attachment.mime_type)
+      parameter = HeaderField.file_name_parameter("name", attachment.filename)
+      if media_type.bytesize > HeaderField::LINE_MAX_LENGTH - "Content-Type: ; ".bytesize - parameter.bytesize
+        raise InvalidEmailError.new("Attachment media type and name exceed the 998-character Content-Type line limit")
+      end
+      "Content-Type: #{media_type}; #{parameter}"
+    end
+
     # Writes a base64-encoded attachment MIME part within a multipart boundary.
     private def self.write_attachment_part(io : IO, boundary : String, attachment : Attachment) : Nil
       io << "--" << boundary << CRLF
-      io << "Content-Type: " << HeaderField.require_media_type(attachment.mime_type) << "; "
-      io << HeaderField.file_name_parameter("name", attachment.filename) << CRLF
+      io << attachment_content_type(attachment) << CRLF
       io << "Content-Transfer-Encoding: base64" << CRLF
       io << "Content-Disposition: attachment; "
       io << HeaderField.file_name_parameter("filename", attachment.filename) << CRLF

@@ -190,7 +190,7 @@ module Amber
           end
         end
 
-        it "accepts the text flush and returns normally after Ping and Close both fail" do
+        it "returns normally after the control-only Ping and Close both fail" do
           interval = Amber.settings.websockets.heartbeat_interval_seconds
           Amber.settings.websockets.heartbeat_interval_seconds = 1
           wire = FailedPingWire.new
@@ -205,7 +205,7 @@ module Amber
               sleep 10_u8.milliseconds
             end
             job.dead?.should be_true
-            wire.list_of_headers.should eq [0x81_u8, 0x89_u8, 0x88_u8]
+            wire.list_of_headers.should eq [0x89_u8, 0x88_u8]
             socket.list_of_events.should eq ["heartbeat", "disconnected", "heartbeat_returned"]
             wire.closed?.should be_true
             socket.socket.closed?.should be_true

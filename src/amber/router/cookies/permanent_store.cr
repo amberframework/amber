@@ -12,8 +12,8 @@ module Amber::Router::Cookies
             secure : Bool = false, http_only : Bool = false,
             extension : String? = nil,
             samesite : HTTP::Cookie::SameSite? = nil)
-      cookie = HTTP::Cookie.new(name, value, path, 20.years.from_now, domain, secure, http_only, extension)
-      cookie.samesite = samesite
+      cookie = HTTP::Cookie.new(name, value, path, Time.utc + 400.days, domain, secure, http_only,
+        samesite: samesite, extension: extension)
       @store[name] = cookie
     end
   end

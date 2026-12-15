@@ -56,6 +56,29 @@ end
 
 describe Amber::Mailer::Mailbox do
   describe ".parse" do
+    context "at the boundary: RFC 5321 sections 4.1.2 and 4.5.3.1 mailbox octets" do
+      it "preserves special atoms and a 64-byte local part in a 254-byte mailbox" do
+        label = "x" * 63
+        longest = "#{"a" * 64}@#{label}.#{label}.#{"b" * 61}"
+        longest.bytesize.should eq(254)
+        {"a@b", "!@example.com", "~@example.com", "a.b@example.com", longest}.each do |address|
+          Amber::Mailer::Mailbox.parse(address, "To").address.should eq(address)
+        end
+      end
+    end
+
+    context "just past the boundary: address syntax, local part, label and total size" do
+      it "refuses each invalid component independently" do
+        label = "x" * 63
+        too_long = "#{"a" * 64}@#{label}.#{label}.#{"b" * 62}"
+        too_long.bytesize.should eq(255)
+        {"@b", "a@", "\"@example.com", "a\u007f@b", "#{"a" * 65}@b", "a@#{label}x.b", too_long}.each do |address|
+          error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::Mailbox.parse(address, "To") }
+          error.message.should eq("To is not one address of the form name@domain")
+        end
+      end
+    end
+
     it "reads an address alone" do
       mailbox = Amber::Mailer::Mailbox.parse("alice@example.com", "An address")
 

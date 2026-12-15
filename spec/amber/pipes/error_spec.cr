@@ -1,9 +1,119 @@
 require "../../spec_helper"
 require "log/spec"
 
+private def validate_code(query : String, accept : String) : HTTP::Client::Response
+  pipe = Amber::Pipe::Error.new
+  pipe.next = ->(context : HTTP::Server::Context) do
+    params = Amber::Validators::Params.new(context.params)
+    params.add_rule Amber::Validators::RequiredRule.new("code", "Invalid code", false) { |code| code == "A" }
+    params.validate!
+    context.response.print "Accepted"
+  end
+  request = HTTP::Request.new("GET", "/validate-code#{query}", HTTP::Headers{"Accept" => accept})
+  create_request_and_return_io(pipe, request)
+end
+
 module Amber
   module Pipe
     describe Error do
+      describe "#call" do
+        before_all do
+          Amber::Server.router.draw :web do
+            get "/validate-code", HelloController, :index
+          end
+        end
+
+        it "traces the public response across a failed rule and bounds its allocation independently of the input" do
+          list_of_responses = [] of String
+          list_of_responses << validate_code("?code=A", "application/json").body
+          list_of_responses << validate_code("?code=AB", "application/json").body
+          list_of_responses << validate_code("?code=A", "application/json").body
+          list_of_responses.should eq ["Accepted", %({"error":"Validation failed. code: Invalid code"}), "Accepted"]
+
+          errors = [Amber::Validators::Error.new("code", "x" * 65_536_u32, "Invalid code")]
+          failure = Amber::Exceptions::Validator::ValidationFailed.new(errors)
+          failure.status_code.should eq 400
+          failure.message.should eq "Validation failed. code: Invalid code"
+          expect_allocation_under(4_096_u64, "build one validation error with a 64 KiB submitted value") do
+            Amber::Exceptions::Validator::ValidationFailed.new(errors)
+          end
+        end
+
+        it "reports a failed field rule without exposing the submitted value" do
+          response = validate_code("?code=private", "application/json")
+          response.body.should eq %({"error":"Validation failed. code: Invalid code"})
+          response.status_code.should eq 400
+        end
+
+        context "at the boundary: the required code matches" do
+          it "allows the handler to finish" do
+            response = validate_code("?code=A", "application/json")
+            response.status_code.should eq 200
+            response.body.should eq "Accepted"
+          end
+        end
+
+        context "just past the boundary: validation fails (RFC 9110 section 15.5.1)" do
+          it "raises a 400 with the same public message and keeps the original failure for handlers" do
+            request = HTTP::Request.new("GET", "/validate-code?code=AB")
+            params = Amber::Validators::Params.new(request.params)
+            params.add_rule Amber::Validators::RequiredRule.new("code", "Invalid code", false) { |code| code == "A" }
+            failure = expect_raises(Amber::Exceptions::Validator::ValidationFailed, "Validation failed. code: Invalid code") do
+              params.validate!
+            end
+            failure.message.should eq "Validation failed. code: Invalid code"
+            failure.status_code.should eq 400
+            failure.errors.first.value.should eq "AB"
+          end
+
+          it "retains both rule failures and reports them in declaration order" do
+            request = HTTP::Request.new("GET", "/validate-code?zone=west&area=north")
+            params = Amber::Validators::Params.new(request.params)
+            params.add_rule Amber::Validators::RequiredRule.new("zone", "Unknown zone", false) { |zone| zone == "east" }
+            params.add_rule Amber::Validators::RequiredRule.new("area", "Unknown area", false) { |area| area == "south" }
+
+            failure = expect_raises(Amber::Exceptions::Validator::ValidationFailed) { params.validate! }
+            failure.status_code.should eq 400
+            failure.message.should eq "Validation failed. zone: Unknown zone, area: Unknown area"
+            failure.errors.size.should eq 2
+            failure.errors.first.value.should eq "west"
+            failure.errors.last.value.should eq "north"
+          end
+
+          it "raises the same validation error for absent and empty required fields" do
+            ["", "?code="].each do |query|
+              request = HTTP::Request.new("GET", "/validate-code#{query}")
+              params = Amber::Validators::Params.new(request.params)
+              params.add_rule Amber::Validators::RequiredRule.new("code", "Invalid code", false) { |code| code == "A" }
+              failure = expect_raises(Amber::Exceptions::Validator::ValidationFailed) { params.validate! }
+              failure.status_code.should eq 400
+              failure.message.should eq "Validation failed. code: Invalid code"
+            end
+          end
+
+          it "returns the rule message as JSON without the submitted value" do
+            response = validate_code("?code=AB", "application/json; charset=utf-8")
+            response.status_code.should eq 400
+            response.headers["Content-Type"].should eq "application/json"
+            response.body.should eq %({"error":"Validation failed. code: Invalid code"})
+          end
+
+          it "returns a default HTML 400 page for a missing field" do
+            response = validate_code("", "text/html")
+            response.status_code.should eq 400
+            response.headers["Content-Type"].should eq "text/html"
+            response.body.should eq "<html><body><pre>Validation failed. code: Invalid code</pre></body></html>"
+          end
+
+          it "returns a plain text 400 for an empty required value" do
+            response = validate_code("?code=", "*/*")
+            response.status_code.should eq 400
+            response.headers["Content-Type"].should eq "text/plain"
+            response.body.should eq "Validation failed. code: Invalid code"
+          end
+        end
+      end
+
       it "returns status code 404 when route not found" do
         router = Error.new
         request = HTTP::Request.new("GET", "/")
@@ -42,6 +152,91 @@ module Amber
           end
           logs.empty
         end
+      end
+    end
+  end
+end
+
+describe Amber::Exceptions::Validator::ValidationFailed do
+  describe ".new" do
+    it "retains the rule while omitting its submitted value from the message" do
+      list_of_errors = [Amber::Validators::Error.new("code", "AB", "Invalid code")]
+      failure = Amber::Exceptions::Validator::ValidationFailed.new(list_of_errors)
+      failure.message.should eq "Validation failed. code: Invalid code"
+      failure.status_code.should eq 400
+      failure.errors.should be list_of_errors
+    end
+
+    context "at the boundary: an empty collection of rule failures" do
+      it "retains the original empty collection and reports a complete HTTP 400 message" do
+        list_of_errors = [] of Amber::Validators::Error
+        failure = Amber::Exceptions::Validator::ValidationFailed.new(list_of_errors)
+        failure.status_code.should eq 400
+        failure.message.should eq "Validation failed."
+        failure.errors.should be list_of_errors
+        failure.errors.should be_empty
+      end
+    end
+
+    context "just past the boundary: the first rule rejects the field" do
+      it "raises the validation exception through the public validator" do
+        request = HTTP::Request.new("GET", "/validate-code?code=AB")
+        params = Amber::Validators::Params.new(request.params)
+        params.add_rule Amber::Validators::RequiredRule.new("code", "Invalid code", false) { |code| code == "A" }
+        failure = expect_raises(Amber::Exceptions::Validator::ValidationFailed) { params.validate! }
+        failure.status_code.should eq 400
+        failure.message.should eq "Validation failed. code: Invalid code"
+        failure.errors.size.should eq 1
+      end
+    end
+  end
+end
+
+private def location_rules(query : String) : Amber::Validators::Params
+  request = HTTP::Request.new("GET", "/validate-code?#{query}")
+  params = Amber::Validators::Params.new(request.params)
+  params.add_rule Amber::Validators::RequiredRule.new("zone", "Unknown zone", false) { |zone| zone == "east" }
+  params.add_rule Amber::Validators::RequiredRule.new("area", "Unknown area", false) { |area| area == "south" }
+  params
+end
+
+describe Amber::Validators::Params do
+  describe "#validate! with independent location rules" do
+    it "accepts a corrected pair after an earlier request failed" do
+      rejected = location_rules("zone=west&area=south")
+      failure = expect_raises(Amber::Exceptions::Validator::ValidationFailed) { rejected.validate! }
+      failure.status_code.should eq 400
+      failure.message.should eq "Validation failed. zone: Unknown zone"
+
+      corrected = location_rules("zone=east&area=south")
+      corrected.validate!.should eq({"zone" => "east", "area" => "south"})
+      corrected.errors.should be_empty
+      failure.errors.should eq [Amber::Validators::Error.new("zone", "west", "Unknown zone")]
+    end
+
+    context "at the boundary: both fields accepted" do
+      it "returns both values with an empty error list" do
+        params = location_rules("zone=east&area=south")
+        params.validate!.should eq({"zone" => "east", "area" => "south"})
+        params.errors.should be_empty
+      end
+    end
+
+    context "just past the boundary: one field fails" do
+      it "retains only the invalid zone when the area is valid" do
+        params = location_rules("zone=west&area=south")
+        failure = expect_raises(Amber::Exceptions::Validator::ValidationFailed) { params.validate! }
+        failure.status_code.should eq 400
+        failure.message.should eq "Validation failed. zone: Unknown zone"
+        failure.errors.should eq [Amber::Validators::Error.new("zone", "west", "Unknown zone")]
+      end
+
+      it "retains only the invalid area when the zone is valid" do
+        params = location_rules("zone=east&area=north")
+        failure = expect_raises(Amber::Exceptions::Validator::ValidationFailed) { params.validate! }
+        failure.status_code.should eq 400
+        failure.message.should eq "Validation failed. area: Unknown area"
+        failure.errors.should eq [Amber::Validators::Error.new("area", "north", "Unknown area")]
       end
     end
   end

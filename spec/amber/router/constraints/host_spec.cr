@@ -15,6 +15,48 @@ module Amber::Router::Constraints
         constraint.matches?(request).should be_true
       end
 
+      context "at the boundary: an IPv6 address with an omitted port, zero or the maximum" do
+        {"[::1]", "[::1]:0", "[::1]:65535"}.each do |field|
+          it "matches the complete IPv6 hostname in #{field}" do
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
+            Host.new("::1").matches?(request).should be_true
+            Host.new("::2").matches?(request).should be_false
+            Host.new("[").matches?(request).should be_false
+          end
+        end
+      end
+
+      # RFC 9110 §7.2 includes the URI port grammar, which allows zero digits.
+      {"example.test", "[::1]"}.each do |wire_host|
+        {"", ":", ":0", ":65535"}.each do |suffix|
+          it "matches a direct request for #{wire_host}#{suffix} without changing its fields" do
+            field = "#{wire_host}#{suffix}"
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
+            hostname = wire_host == "[::1]" ? "::1" : wire_host
+            Host.new(hostname).matches?(request).should be_true
+            Host.new("elsewhere.test").matches?(request).should be_false
+            request.headers["Host"].should eq field
+          end
+        end
+
+        {"::", ":80:", ":65536", ":-1", ":nondecimal"}.each do |suffix|
+          it "refuses invalid direct authority #{wire_host}#{suffix}" do
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "#{wire_host}#{suffix}"})
+            hostname = wire_host == "[::1]" ? "::1" : wire_host
+            Host.new(hostname).matches?(request).should be_false
+          end
+        end
+      end
+
+      context "just past the boundary: a second Host line" do
+        it "refuses repeated Host fields even when the first matches" do
+          headers = HTTP::Headers{"Host" => "example.test:"}
+          headers.add("Host", "example.test:")
+          request = HTTP::Request.new("GET", "/", headers)
+          Host.new("example.test").matches?(request).should be_false
+        end
+      end
+
       it "does not match when host differs" do
         constraint = Host.new("example.com")
         request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "other.com"})
@@ -25,6 +67,31 @@ module Amber::Router::Constraints
         constraint = Host.new("example.com")
         request = HTTP::Request.new("GET", "/")
         constraint.matches?(request).should be_false
+      end
+
+      # RFC 9112 §5.1. Direct constraints see the original field, before request-loop trimming.
+      context "at the boundary: optional whitespace around a direct Host field" do
+        { {" \texample.test:443\t ", "example.test"}, {"\t [::1]:65535 \t", "::1"} }.each do |field, hostname|
+          it "matches the padded authority for #{hostname} and preserves its field" do
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
+            request.headers["Host"].should eq field
+            Host.new(hostname).matches?(request).should be_true
+            Host.new("elsewhere.test").matches?(request).should be_false
+            request.headers["Host"].should eq field
+          end
+        end
+      end
+
+      context "just past the boundary: whitespace within or instead of an authority" do
+        it "refuses a whitespace-only field even for an empty hostname" do
+          request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => " \t "})
+          Host.new("").matches?(request).should be_false
+        end
+
+        it "refuses internal whitespace before the port" do
+          request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "example.test\t:443"})
+          Host.new("example.test").matches?(request).should be_false
+        end
       end
     end
   end

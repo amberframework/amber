@@ -233,20 +233,13 @@ module Amber::Schema::Parser
       {parts, has_brackets}
     end
 
-    # Try to parse value as JSON, number, or boolean
+    # Preserves numeric text until the field type is known. Converting
+    # here loses leading zeroes, trailing decimal places and precision.
+    # Boolean literals and embedded containers keep their existing behavior.
     def self.parse_value(value : String) : JSON::Any
       # Try boolean
       return JSON::Any.new(true) if value == "true"
       return JSON::Any.new(false) if value == "false"
-
-      # Try number
-      if int_value = value.to_i64?
-        return JSON::Any.new(int_value)
-      end
-
-      if float_value = value.to_f64?
-        return JSON::Any.new(float_value)
-      end
 
       # Try JSON
       if value.starts_with?("{") || value.starts_with?("[")
