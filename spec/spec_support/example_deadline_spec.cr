@@ -137,4 +137,32 @@ describe ExampleDeadline do
       end
     end
   end
+
+  describe ".allow" do
+    it "gives the calling file its own limit, and leaves every other file the run's" do
+      ExampleDeadline.allow(120.seconds, "spec/allowed_for_this_example_spec.cr")
+
+      ExampleDeadline.limit_for("spec/allowed_for_this_example_spec.cr").should eq 120.seconds
+      ExampleDeadline.limit_for("spec/no_such_file_spec.cr").should eq ExampleDeadline.limit_for(__FILE__)
+    end
+
+    context "at the boundary: one nanosecond, the smallest positive span" do
+      it "accepts it" do
+        ExampleDeadline.allow(1.nanosecond, "spec/allowed_one_nanosecond_spec.cr")
+
+        ExampleDeadline.limit_for("spec/allowed_one_nanosecond_spec.cr").should eq 1.nanosecond
+      end
+    end
+
+    context "just past the boundary: zero and negative spans" do
+      it "refuses each, naming the span" do
+        [Time::Span.zero, -1.second].each do |limit|
+          expect_raises(ArgumentError, "ExampleDeadline.allow needs a positive span, got #{limit}") do
+            ExampleDeadline.allow(limit, "spec/refused_limit_spec.cr")
+          end
+          ExampleDeadline.limit_for("spec/refused_limit_spec.cr").should eq ExampleDeadline.limit_for(__FILE__)
+        end
+      end
+    end
+  end
 end

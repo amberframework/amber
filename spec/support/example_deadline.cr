@@ -48,16 +48,25 @@ module ExampleDeadline
   end
 
   # Gives the examples of the spec file that calls it *limit* instead of the
-  # run's limit, for a file whose examples legitimately run longer.
+  # run's limit, for a file whose examples legitimately run longer. A
+  # `__FILE__` default is the calling file. Raises `ArgumentError` unless
+  # *limit* is positive.
   def self.allow(limit : Time::Span, file : String = __FILE__) : Nil
+    raise ArgumentError.new("ExampleDeadline.allow needs a positive span, got #{limit}") unless limit.positive?
     @@lock.synchronize { @@limit_for_file[file] = limit }
+  end
+
+  # The limit the examples of *file* run under: its own from `allow`, or
+  # the run's.
+  def self.limit_for(file : String) : Time::Span
+    @@lock.synchronize { @@limit_for_file.fetch(file, @@limit) }
   end
 
   # Runs *example* under its file's deadline.
   def self.run(example : Spec::Example::Procsy) : Nil
     running_example = example.example
+    limit = limit_for(running_example.file)
     @@lock.synchronize do
-      limit = @@limit_for_file.fetch(running_example.file, @@limit)
       @@current = {running_example, limit, Time.instant}
       start_watching unless @@is_watching
       @@is_watching = true
