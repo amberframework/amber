@@ -394,6 +394,136 @@ private def release_stall_socket : Nil
   end
 end
 
+# Records the actual fiber at each server write. A direct sender may share
+# the socket with the queued writer only in the accepting execution context.
+# Retain counters and one fiber reference, independent of the payload size.
+private class H2WSWriteLog
+  @lock = Mutex.new
+  @owner = Fiber.current
+  @last_writer : Fiber? = nil
+  @wrong_owner = false
+  @overlap = false
+  @writing = false
+
+  # Completed socket bytes span 0 through UInt64::MAX. A seed lets the
+  # boundary example reach the final byte without a large allocation.
+  def initialize(@written : UInt64 = 0_u64)
+  end
+
+  # Counts the slice only after the write completes. A second writer
+  # must leave the in-progress marker for the original writer to clear.
+  def record(slice : Bytes, &) : Nil
+    writer = Fiber.current
+    @lock.synchronize do
+      if @writing
+        @overlap = true
+        raise IO::Error.new("overlapping HTTP/2 server writes")
+      end
+      @writing = true
+      @last_writer = writer
+      # Crystal 1.22 also enables contexts by default. A fiber may move
+      # between workers of the same context while the socket stays there.
+      {% if Fiber.has_method?(:execution_context) %}
+        @wrong_owner = true unless writer.execution_context.same?(@owner.execution_context)
+      {% else %}
+        @wrong_owner = true unless Thread.current.same?(@owning_thread)
+      {% end %}
+    end
+    begin
+      yield
+      @lock.synchronize { @written += slice.size.to_u64 }
+    ensure
+      @lock.synchronize { @writing = false }
+    end
+  end
+
+  {% unless Fiber.has_method?(:execution_context) %}
+    @owning_thread = Thread.current
+  {% end %}
+
+  # A peer can read a write before the server records its bytes. Take
+  # both observations under the same lock, leaving it free between polls.
+  def checked_bytes(minimum : UInt64 = 0_u64, timeout : Time::Span = 2.seconds) : UInt64
+    started = Time.instant
+    loop do
+      @lock.synchronize do
+        @last_writer.should_not be_nil
+        @wrong_owner.should be_false
+        @overlap.should be_false
+        return @written if !@writing && @written >= minimum
+      end
+      raise IO::Error.new("HTTP/2 server writes did not settle") if Time.instant - started >= timeout
+      sleep 1.millisecond
+    end
+  end
+end
+
+private class H2WSWriterTrace < IO
+  @writes = H2WSWriteLog.new
+
+  def initialize(@socket : TCPSocket)
+  end
+
+  def read(slice : Bytes) : Int32
+    @socket.read(slice)
+  end
+
+  def write(slice : Bytes) : Nil
+    @writes.record(slice) { @socket.write(slice) }
+  end
+
+  def checked_bytes(minimum : UInt64 = 0_u64) : UInt64
+    @writes.checked_bytes(minimum)
+  end
+
+  def flush : Nil
+    @socket.flush
+  end
+
+  def close_write : Nil
+    @socket.close_write
+  end
+
+  def close : Nil
+    @socket.close
+  end
+
+  def closed? : Bool
+    @socket.closed?
+  end
+end
+
+private def tracing_h2ws_writes(&) : Nil
+  listener = TCPServer.new("127.0.0.1", 0)
+  handler = h2ws_pipeline
+  policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
+  trace = Channel(H2WSWriterTrace).new(1)
+  spawn(name: "traced h2ws listener") do
+    if socket = listener.accept?
+      listener.close
+      socket.tcp_nodelay = true
+      observed = H2WSWriterTrace.new(socket)
+      trace.send(observed)
+      Amber::HTTP2::ServeConnection.new(observed, handler, policy).perform
+    end
+  end
+  client = h2c_websocket_client(listener.local_address.port)
+  begin
+    forget_close_events
+    session = client.open_websocket("/h2ws/echo")
+    observed = select
+    when accepted = trace.receive
+      accepted
+    when timeout(5.seconds)
+      fail "missing the server writer for the WebSocket"
+    end
+    yield client, session, observed
+  ensure
+    client.close
+    listener.close unless listener.closed?
+  end
+end
+
 # A server's (unmasked) close frame whose payload is *code* followed by
 # *reason_bytesize* bytes of reason.
 private def server_close_frame(code : Int32, reason_bytesize : Int32 = 0) : Bytes
@@ -691,6 +821,145 @@ private def open_lone_echo_websocket(client : HTTP2TestClient) : Int32
   eventually { client.received_data_bytesize.get >= 12 }.should be_true
   sleep 50.milliseconds
   stream_id
+end
+
+describe H2WSWriteLog do
+  it "refuses an active writer even when the completed byte threshold is met" do
+    trace = H2WSWriteLog.new
+    trace.@writing.should be_false
+    trace.@written.should eq 0_u64
+    trace.record(Bytes[1]) do
+      trace.@writing.should be_true
+      started = Time.instant
+      error = expect_raises(IO::Error) { trace.checked_bytes(0_u64, 10.milliseconds) }
+      error.message.should eq "HTTP/2 server writes did not settle"
+      (Time.instant - started).should be >= 10.milliseconds
+      trace.@writing.should be_true
+      trace.@written.should eq 0_u64
+    end
+    trace.@writing.should be_false
+    trace.checked_bytes(1_u64).should eq 1_u64
+  end
+
+  it "waits for the missing byte even when the writer is idle" do
+    trace = H2WSWriteLog.new
+    trace.record(Bytes[1]) { nil }
+    trace.checked_bytes(1_u64).should eq 1_u64
+    started = Time.instant
+    error = expect_raises(IO::Error) { trace.checked_bytes(2_u64, 10.milliseconds) }
+    error.message.should eq "HTTP/2 server writes did not settle"
+    (Time.instant - started).should be >= 10.milliseconds
+    trace.@writing.should be_false
+    trace.checked_bytes(1_u64).should eq 1_u64
+    trace.record(Bytes[2]) do
+      trace.@writing.should be_true
+      trace.@written.should eq 1_u64
+    end
+    trace.@writing.should be_false
+    trace.checked_bytes(2_u64).should eq 2_u64
+  end
+
+  context "at the boundary: the last completed byte" do
+    it "keeps the maximum total and releases the writer on overflow" do
+      trace = H2WSWriteLog.new(UInt64::MAX - 1_u64)
+      trace.@writing.should be_false
+      trace.record(Bytes[1]) do
+        trace.@writing.should be_true
+        trace.@written.should eq UInt64::MAX - 1_u64
+      end
+      trace.@writing.should be_false
+      trace.checked_bytes.should eq UInt64::MAX
+      error = expect_raises(OverflowError) do
+        trace.record(Bytes[2]) do
+          trace.@writing.should be_true
+          trace.@written.should eq UInt64::MAX
+        end
+      end
+      error.message.should eq "Arithmetic overflow"
+      trace.@writing.should be_false
+      trace.checked_bytes.should eq UInt64::MAX
+      trace.record(Bytes.empty) { trace.@writing.should be_true }
+      trace.checked_bytes.should eq UInt64::MAX
+    end
+  end
+
+  it "clears an interrupted write and counts only the next completed slice" do
+    trace = H2WSWriteLog.new
+    trace.@writing.should be_false
+    trace.@written.should eq 0_u64
+    error = expect_raises(IO::Error) do
+      trace.record(Bytes[1, 2]) do
+        trace.@writing.should be_true
+        trace.@written.should eq 0_u64
+        raise IO::Error.new("write failed")
+      end
+    end
+    error.message.should eq "write failed"
+    trace.@writing.should be_false
+    trace.@written.should eq 0_u64
+    trace.record(Bytes[3]) { trace.@writing.should be_true }
+    trace.checked_bytes.should eq 1_u64
+  end
+
+  it "records the competing writer while the first write is held" do
+    trace = H2WSWriteLog.new
+    outcome = Channel(String).new(1)
+    trace.@overlap.should be_false
+    trace.record(Bytes[1]) do
+      trace.@writing.should be_true
+      spawn(name: "h2ws competing writer") do
+        begin
+          trace.record(Bytes[2, 3]) { nil }
+          outcome.send("second write entered")
+        rescue error : IO::Error
+          outcome.send(error.message || "missing write error")
+        end
+      end
+      select
+      when result = outcome.receive
+        result.should eq "overlapping HTTP/2 server writes"
+      when timeout(5.seconds)
+        fail "the competing writer did not report its result"
+      end
+      trace.@overlap.should be_true
+      trace.@writing.should be_true
+      trace.@written.should eq 0_u64
+    end
+    trace.@writing.should be_false
+    trace.@overlap.should be_true
+    trace.@written.should eq 1_u64
+    trace.record(Bytes[4]) { nil }
+    trace.@overlap.should be_true
+    trace.@written.should eq 2_u64
+  end
+
+  {% if Fiber.has_method?(:execution_context) %}
+    it "retains a wrong-context violation after the owner writes again" do
+      trace = H2WSWriteLog.new
+      trace.record(Bytes[1]) { nil }
+      trace.checked_bytes.should eq 1_u64
+      observed = Channel(Bool).new(1)
+      other = Fiber::ExecutionContext::Isolated.new("HTTP/2 trace control") do
+        trace.record(Bytes[2, 3]) do
+          observed.send(trace.@writing && trace.@wrong_owner && trace.@written == 1_u64)
+        end
+      end
+      select
+      when detected = observed.receive
+        detected.should be_true
+      when timeout(5.seconds)
+        fail "the isolated writer did not report its state"
+      end
+      other.wait
+      trace.@writing.should be_false
+      trace.@wrong_owner.should be_true
+      trace.@overlap.should be_false
+      trace.@written.should eq 3_u64
+      trace.record(Bytes[4]) { nil }
+      trace.@wrong_owner.should be_true
+      trace.@written.should eq 4_u64
+    end
+  {% end %}
 end
 
 describe "WebSockets over HTTP/2 (RFC 8441)" do
@@ -1115,6 +1384,29 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         session.receive?.should be_nil
         next_close_event.should eq "NormalClosure"
         client.close
+      end
+    end
+
+    it "traces completed server writes when it carries a 1 MiB message each way under flow control (64 KiB stream windows)" do
+      tracing_h2ws_writes do |client, session, trace|
+        original = client.spec_websocket_connection || fail "missing the original WebSocket connection"
+        before = trace.checked_bytes
+        message = Bytes.new(1_048_576) { |index| (index % 251).to_u8 }
+        session.closed?.should be_false
+        session.send(message)
+        session.closed?.should be_false
+        session.receive.should eq message
+        session.closed?.should be_false
+        session.close
+        session.receive?.should be_nil
+        next_close_event.should eq "NormalClosure"
+        session.closed?.should be_true
+        settled_stream_count(client).should eq 0
+        before_get = trace.checked_bytes(before + 1_048_576_u64 + 1_u64)
+        before_get.should be > before + 1_048_576_u64
+        client.get("/h2ws/hello/3").body.should eq "hello 3"
+        original.same?(client.spec_websocket_connection).should be_true
+        trace.checked_bytes(before_get + 1_u64).should be > before_get
       end
     end
 
@@ -1592,6 +1884,39 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         next_close_event.should eq "ProtocolError"
         settled_stream_count(client).should eq 0
         client.close
+      end
+    end
+
+    it "traces completed server writes when it raises WebSocketProtocolError and closes with 1002 when the server sends a 1 MB close" do
+      tracing_h2ws_writes do |client, session, trace|
+        original = client.spec_websocket_connection || fail "missing the original WebSocket connection"
+        before = trace.checked_bytes
+        stream_id = session.stream_id
+        stream = original.@lock.synchronize { original.@core.@streams[stream_id] }
+        original.@lock.synchronize { stream.received_content_bytes }.should eq 0_u64
+        session.closed?.should be_false
+        session.send("big-close")
+        message = "The server broke the WebSocket protocol on stream #{session.stream_id}: WebSocket control frames must be final and at most 125 bytes"
+        error = expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+        error.message.should eq message
+        session.closed?.should be_true
+        session.receive?.should be_nil
+        next_close_event.should eq "ProtocolError"
+        settled_stream_count(client).should eq 0
+        before_get = trace.checked_bytes(before + 10_u64 + 2_u64 + 1_000_000_u64)
+        before_get.should be >= before + 1_000_012_u64
+        # Mica counts DATA payload only. Read the closed stream before
+        # another GET can reuse it. The unmasked Close consists of a
+        # ten-byte extended header, two status bytes and the reason. The
+        # server then answers the client's 1002 with an empty two-byte
+        # Close before it ends the stream.
+        original.@lock.synchronize do
+          stream.id.should eq stream_id
+          stream.received_content_bytes.to_u64.should eq 10_u64 + 2_u64 + 1_000_000_u64 + 2_u64
+        end
+        client.get("/h2ws/hello/3").body.should eq "hello 3"
+        original.same?(client.spec_websocket_connection).should be_true
+        trace.checked_bytes(before_get + 1_u64).should be > before_get
       end
     end
 

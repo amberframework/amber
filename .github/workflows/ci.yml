@@ -146,6 +146,15 @@ jobs:
       - name: Check formatting
         run: crystal tool format --check
 
+      - name: Exercise HTTP/2 on four workers with execution contexts
+        # The HTTP/2 suite uses Parallel and Isolated execution contexts.
+        # Every job that shares these test steps runs this step.
+        timeout-minutes: 14
+        env:
+          CRYSTAL: crystal
+          CRYSTAL_WORKERS: "4"
+        run: crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2
+
   # macOS jobs run for platform-specific changes, release branches, tags and
   # dispatches only (decision 0015); the macos job below reports for them.
   test-macos:
