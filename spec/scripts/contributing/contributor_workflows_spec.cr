@@ -196,7 +196,7 @@ describe "contributor-process workflows" do
     end
   end
 
-  it "gives both status writers the same group per pull request, newest run first" do
+  it "gives both status writers the same group per pull request, where a newer run cancels the older" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
     {"check-gates", "set-statuses-from-pull-request-run"}.each do |job|
       section = text.partition("  #{job}:\n")[2].partition("    steps:")[0]

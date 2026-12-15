@@ -1,4 +1,4 @@
-# 0043. Contributor-process status runs queue per pull request, and the newest run for a pull request replaces the older one
+# 0043. Contributor-process status runs queue per pull request, and a newer run for a pull request cancels the older one
 
 Date: 2026-12-15. Pull request: the one that closes #2094. Issue: #2094.
 
@@ -12,12 +12,12 @@ with `cancel-in-progress: true`. A comment on pull request 2080 and a run GitHub
 ## Why
 - Before, both status jobs shared one repository-wide group with `queue: max` and `cancel-in-progress: false`. On 2026-12-15 at 21:45Z, 45 runs were pending, and a `/recheck` took 20 to 42 minutes to reach the author-gate status.
 - Pull requests do not share statuses, so two pull requests have nothing to serialize.
-- Within one pull request, every run reads the live head, description and comments and sets all five statuses. The newest run's answer is the one wanted, so an older run (pending or running) is canceled instead of finished. A comment burst (a pre-review result, then `/recheck`, then `Approved:`) now costs one finished run, not three.
+- Within one pull request, every run reads the live head, description and comments and sets all five statuses. The newest run's answer is the one wanted, so an older run (pending or running) is canceled instead of finished. A run canceled partway can leave some statuses from its own reading; the run that canceled it sets all five again when it finishes. A comment burst (a pre-review result, then `/recheck`, then `Approved:`) now costs one finished run, not three.
 - The claims queue stays repository-wide. The daily `sweep-claims` writes to every claimed issue, so it must not run beside a `/claim` or `/release` on one of them; and every claim comment needs its reply, so none is canceled. Claims come a few a day, so the queue stays short.
 
 ## Evidence
 - The pending count and the latencies: `gh run list --workflow contributor-process.yml` and the author-gate status times after each `/recheck` on #2025, #2030, #2080 and #2081 (the pull request for #2094 quotes them, with the times after this change).
-- `spec/scripts/contributing/contributor_workflows_spec.cr`, "the status group key": a comment and a linked run share a group, two pull requests get two, a fork's run falls back to repository and branch.
+- `spec/scripts/contributing/contributor_workflows_spec.cr`, "the status group key": a comment and a linked run share a group, two pull requests get two, a fork's run falls back to repository and branch. The spec evaluates its own copy of the expression, tied to the workflow text by an exact string match; GitHub's own evaluation shows in the group names of the runs after the merge (the Actions run page names the group a job waited on).
 
 ## Rejected
 - Keeping `cancel-in-progress: false` with per-pull-request groups: an older run would still finish and could write after a newer one started, and a burst still costs one run per comment.
