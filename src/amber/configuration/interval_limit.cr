@@ -7,7 +7,8 @@ module Amber::Configuration
   # Every such setting ends up added to `Time.instant` or handed to `sleep`,
   # and a span near 2**63 seconds overflows that arithmetic with
   # `OverflowError`, far from where the setting was read. A day is far below
-  # the overflow and longer than any interval or timeout a server needs.
+  # the overflow and longer than any interval or timeout a server needs
+  # (docs/decisions/0048-intervals-and-timeouts-in-seconds-stop-at-one-day.md).
   MAX_INTERVAL_SECONDS = 86_400.0
 
   # Checks a setting in seconds against `MAX_INTERVAL_SECONDS`.
