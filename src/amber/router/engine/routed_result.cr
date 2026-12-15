@@ -1,4 +1,4 @@
-require "uri"
+require "./route_path"
 
 module Amber::Router
   class RoutedResult(T)
@@ -153,7 +153,7 @@ module Amber::Router
 
     private def decode_span(source : String, byte_offset : Int32, bytesize : Int32, collapse_slashes = false) : String
       value = collapse_slashes ? collapsed_span(source, byte_offset, bytesize) : source.byte_slice(byte_offset, bytesize)
-      value.includes?('%') ? URI.decode(value) : value
+      RoutePath.for_capture(value)
     end
 
     private def collapsed_span(source : String, byte_offset : Int32, bytesize : Int32) : String

@@ -71,6 +71,29 @@ module Amber::Adapters
       end
     end
 
+    # Rolls back just this callback if a subclass fails after subscribing.
+    # The binding lock still excludes another installer for the same path.
+    # :nodoc:
+    # collar: none, Channel#adapter installs through this callback (reliability_spec.cr, partial install and retry)
+    def install_channel_listener(path : String, registration : Amber::WebSockets::ChannelBindings::Registration, &listener : String, JSON::Any -> Nil) : Nil
+      # A publisher can take a snapshot while a custom subscribe is still
+      # running. Its copy must stay inert if installation eventually fails.
+      candidate = Proc(String, JSON::Any, Nil).new do |sender_id, message|
+        listener.call(sender_id, message) if registration.active?
+        nil
+      end
+      registration.on_rollback do
+        @mutex.synchronize do
+          if entries = @subscriptions[path]?
+            entries.reject! { |entry| entry.listener == candidate }
+            @subscriptions.delete(path) if entries.empty?
+          end
+        end
+        nil
+      end
+      subscribe(path, &candidate)
+    end
+
     # Unsubscribes from a topic.
     #
     # This removes all listeners for the specified topic. If you need to remove
@@ -117,16 +140,18 @@ module Amber::Adapters
       end
     end
 
-    # Closes the adapter and cleans up any resources.
+    # Closes the adapter, removing every listener and retiring Amber's
+    # channel registrations.
     def close : Nil
-      unsubscribe_all
+      remove_all_channel_listeners
     end
 
     # Clears all subscriptions.
     #
     # This is mainly useful for testing or when shutting down the adapter.
+    # Amber's channel registrations are retired with the listeners.
     def clear_all_subscriptions : Nil
-      unsubscribe_all
+      remove_all_channel_listeners
     end
 
     # Returns statistics about the current state of the adapter.

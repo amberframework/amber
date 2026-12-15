@@ -1,4 +1,5 @@
 require "colorize"
+require "../validators/error"
 
 module Amber
   module Exceptions
@@ -121,11 +122,22 @@ module Amber
     end
 
     module Validator
-      class ValidationFailed < Base
-        getter errors
+      # Reports a failed parameter rule as a client error (RFC 9110 section
+      # 15.5.1). The message includes field names and rule messages verbatim.
+      # It omits the value field. Development pages can show request parameters
+      # independently of the exception message.
+      class ValidationFailed < BadRequest
+        # Returns the original validation errors for application handlers.
+        getter errors : Array(Amber::Validators::Error)
 
+        # Builds the public message from the failed rules in declaration order.
         def initialize(@errors : Array(Amber::Validators::Error))
-          super("Validation failed. #{@errors}")
+          if @errors.empty?
+            super("Validation failed.")
+          else
+            details = @errors.join(", ") { |error| "#{error.param}: #{error.message}" }
+            super("Validation failed. #{details}")
+          end
         end
       end
 

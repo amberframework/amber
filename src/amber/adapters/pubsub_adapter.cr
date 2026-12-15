@@ -43,10 +43,16 @@ module Amber::Adapters
     # After calling this, the subscriber should no longer receive messages for this topic.
     #
     # - `topic`: The topic/channel to unsubscribe from
+    #
+    # This removes backend listeners only. To remove a WebSocket channel's
+    # listeners so its next join installs a fresh one, call
+    # `#remove_channel_listeners`, which calls this method.
     abstract def unsubscribe(topic : String) : Nil
 
     # Unsubscribes from all topics and cleans up any resources.
     # This should be called when shutting down the adapter.
+    # `#remove_all_channel_listeners` calls this and also retires every
+    # WebSocket channel registration.
     abstract def unsubscribe_all : Nil
 
     # Lifecycle and health operations

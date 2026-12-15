@@ -2065,11 +2065,12 @@ describe Amber::HTTP2::Client do
       it "refuses before dialing and permits the same client to retry" do
         handler = H2WSRawFramesHandler.new([Bytes[0x81, 1, 97]], ends_after_frames: true)
         serving_h2ws(handler: handler) do |_server, port|
-          client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, max_response_body_bytesize: -1_i64)
+          client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true)
           begin
             client.protocol.should be_nil
-            failure = expect_raises(ArgumentError) { client.open_websocket("/h2ws/raw") }
-            failure.message.should eq "WebSocket message limit must be nonnegative, got -1"
+            failure = expect_raises(ArgumentError) { client.max_response_body_bytesize = -1_i64 }
+            failure.message.should eq "max_response_body_bytesize must be nonnegative"
+            client.max_response_body_bytesize.should eq Amber::HTTP2::Client::DEFAULT_MAX_RESPONSE_BODY_BYTESIZE.to_u64
             client.protocol.should be_nil
             client.spec_websocket_connection.should be_nil
             client.max_response_body_bytesize = 1_i64
@@ -2541,6 +2542,66 @@ describe Amber::HTTP2::Client::WebSocketSession do
       it "ends invalid text and close reasons with 1007" do
         close_code_after_protocol_error([Bytes[0x81, 1, 255]], failure: :text).should eq 1007
         close_code_after_protocol_error([Bytes[0x88, 3, 3, 232, 255]], failure: :reason).should eq 1007
+      end
+    end
+  end
+end
+
+describe Amber::HTTP2::Client do
+  describe "#open_websocket" do
+    it "passes the configured response budget to an RFC 8441 session" do
+      handler = H2WSRawFramesHandler.new([Bytes[0x81, 0x00]], ends_after_frames: true)
+      serving_h2ws(handler: handler) do |_server, port|
+        client = h2c_websocket_client(port)
+        begin
+          client.max_response_body_bytesize = 0_i64
+          session = client.open_websocket("/h2ws/raw")
+          session.receive.should eq ""
+          session.receive?.should be_nil
+        ensure
+          client.close
+        end
+      end
+    end
+
+    context "at the boundary: one byte in a one-byte message budget" do
+      it "delivers the complete text" do
+        handler = H2WSRawFramesHandler.new([Bytes[0x81, 0x01, 0x61]], ends_after_frames: true)
+        serving_h2ws(handler: handler) do |_server, port|
+          client = h2c_websocket_client(port)
+          begin
+            client.max_response_body_bytesize = 1_i64
+            session = client.open_websocket("/h2ws/raw")
+            session.receive.should eq "a"
+            session.receive?.should be_nil
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: two bytes in a one-byte message budget" do
+      it "reports the exact limit and closes the stream with 1009" do
+        handler = H2WSRawFramesHandler.new([Bytes[0x81, 0x02, 0x61, 0x62]])
+        serving_h2ws(handler: handler) do |_server, port|
+          client = h2c_websocket_client(port)
+          begin
+            client.max_response_body_bytesize = 1_i64
+            session = client.open_websocket("/h2ws/raw")
+            error = expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+            error.message.should eq "The server sent a message over max_message_bytesize (1 bytes) on stream #{session.stream_id}"
+            select
+            when code = handler.echoed_close_codes.receive
+              code.should eq 1009
+            when timeout(5.seconds)
+              fail "missing the 1009 close for a two-byte message"
+            end
+            settled_stream_count(client).should eq 0
+          ensure
+            client.close
+          end
+        end
       end
     end
   end

@@ -1,3 +1,5 @@
+require "./multipart/part"
+
 module Amber::Router::Parsers
   module Multipart
     # Parses a multipart body, charging *budget* (the request's own budget by
@@ -156,7 +158,7 @@ module Amber::Router::Parsers
     # and headers are capped at `max_part_header_bytes`, and any epilogue
     # after the closing boundary is drained within the body cap. The block
     # must consume each part's body.
-    def self.each_part(request : HTTP::Request, limits : Amber::Configuration::ParamsConfig, & : HTTP::FormData::Part ->) : Nil
+    def self.each_part(request : HTTP::Request, limits : Amber::Configuration::ParamsConfig, & : Part ->) : Nil
       body = request.body
       raise Amber::Exceptions::BadRequest.new("The multipart request has no body.") unless body
 
@@ -172,7 +174,8 @@ module Amber::Router::Parsers
       bounded_body = BoundedIO.new(body, limits.max_multipart_body_bytes, "max_multipart_body_bytes")
       bounded_body.begin_segment(limits.max_part_header_bytes, "max_part_header_bytes")
       begin
-        HTTP::FormData.parse(bounded_body, boundary) do |upload|
+        MIME::Multipart.parse(bounded_body, boundary) do |headers, io|
+          upload = Part.new(headers, io)
           bounded_body.end_segment
           yield upload
           bounded_body.begin_segment(limits.max_part_header_bytes, "max_part_header_bytes")

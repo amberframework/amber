@@ -1,4 +1,4 @@
-require "uri"
+require "./route_path"
 require "./segment_view"
 
 module Amber::Router
@@ -161,18 +161,18 @@ module Amber::Router
 
           matched_routes = segment.route_set.select_routes(path, path_offset + 1)
           matched_routes.each do |matched_route|
-            matched_route[segment.parameter] = URI.decode current_segment
+            matched_route[segment.parameter] = RoutePath.for_capture(current_segment)
             matches << matched_route
           end
         end
 
         # Check glob segment
         if glob = @glob_segment
-          glob_matches = glob.route_set.reverse_select_routes(path)
+          glob_matches = reverse_select_routes(glob.route_set, path, path_offset.to_u32)
 
           glob_matches.each do |glob_match|
             if glob.parametric?
-              glob_match.routed_result[glob.parameter] = URI.decode path[path_offset..glob_match.match_position].join('/')
+              glob_match.routed_result[glob.parameter] = decode_joined_path(path, path_offset, glob_match.match_position)
             end
 
             matches << glob_match.routed_result
@@ -185,18 +185,20 @@ module Amber::Router
 
     # Recursively matches the right hand side of a glob segment.
     # Allows for routes like `/a/b/*/d/e` and `/a/b/*/f/g` to coexist.
-    protected def reverse_select_routes(path : Array(String)) : Array(GlobMatch(T))
+    private def reverse_select_routes(tail : RouteSet(T), path : Array(String), minimum : UInt32) : Array(GlobMatch(T))
+      # Reserve at least one component for the glob before considering a tail.
+      return [] of GlobMatch(T) if minimum >= path.size
       matches = [] of GlobMatch(T)
 
       # Check terminal segments
-      @terminal_segments.each do |terminal|
+      tail.@terminal_segments.each do |terminal|
         match = GlobMatch(T).new terminal, path
         matches << match
       end
 
       # Check fixed segments
-      @fixed_segments.each_value do |segment|
-        glob_matches = segment.route_set.reverse_select_routes path
+      tail.@fixed_segments.each_value do |segment|
+        glob_matches = reverse_select_routes(segment.route_set, path, minimum + 1)
 
         glob_matches.each do |glob_match|
           if segment.match? glob_match.current_segment
@@ -207,14 +209,13 @@ module Amber::Router
       end
 
       # Check variable segments
-      @variable_segments.each do |segment|
-        glob_matches = segment.route_set.reverse_select_routes path
+      tail.@variable_segments.each do |segment|
+        glob_matches = reverse_select_routes(segment.route_set, path, minimum + 1)
 
         glob_matches.each do |glob_match|
           if segment.match? glob_match.current_segment
             if segment.parametric?
-              # Defer decoding path paramter to `#select_routes` to avoid double decoding.
-              glob_match.routed_result[segment.parameter] = glob_match.current_segment
+              glob_match.routed_result[segment.parameter] = RoutePath.for_capture(glob_match.current_segment)
             end
 
             glob_match.match_position -= 1
@@ -228,6 +229,7 @@ module Amber::Router
 
     # Find a route which is compatible with a path.
     def find(path : String) : RoutedResult(T)
+      path = RoutePath.for_match(path) || return RoutedResult(T).new(nil)
       segments = split_path path
       matches = select_routes(segments)
 
@@ -244,12 +246,14 @@ module Amber::Router
     # Finds only the insertion-order winner and prunes subtrees that cannot
     # improve it. Kept separate from #find while the strategy is benchmarked.
     def find_best(path : String) : RoutedResult(T)
+      path = RoutePath.for_match(path) || return RoutedResult(T).new(nil)
       select_best_route(split_path(path)) || RoutedResult(T).new(nil)
     end
 
     # Selects a fixed root branch without concatenating it onto the request
     # path. HTTP routers use this to avoid constructing "get/path" per request.
     def find_best(root_segment : String, path : String) : RoutedResult(T)
+      path = RoutePath.for_match(path) || return RoutedResult(T).new(nil)
       if fixed = @fixed_segments[root_segment]?
         fixed.route_set.select_best_route(split_path(path)) || RoutedResult(T).new(nil)
       else
@@ -260,11 +264,13 @@ module Amber::Router
     # Matches directly against byte spans in the source path. This avoids the
     # Array(String) and substring allocations made by #split_path.
     def find_span(path : String) : RoutedResult(T)
+      path = RoutePath.for_match(path) || return RoutedResult(T).new(nil)
       select_best_span(path) || RoutedResult(T).new(nil)
     end
 
     # Selects an already-normalized fixed root before scanning the path.
     def find_span(root_segment : String, path : String) : RoutedResult(T)
+      path = RoutePath.for_match(path) || return RoutedResult(T).new(nil)
       if fixed = @fixed_segments[root_segment]?
         fixed.route_set.select_best_span(path) || RoutedResult(T).new(nil)
       else
@@ -274,6 +280,7 @@ module Amber::Router
 
     # Returns the routes which are compatible with the provided *path*.
     def find_routes(path : String) : Array(RoutedResult(T))
+      path = RoutePath.for_match(path) || return [] of RoutedResult(T)
       select_routes split_path path
     end
 
@@ -309,7 +316,7 @@ module Amber::Router
 
         if glob = @glob_segment
           if branch_can_beat?(best, glob.route_set.min_priority)
-            if glob_match = glob.route_set.reverse_select_best_route(path)
+            if glob_match = reverse_select_best_route(glob.route_set, path, path_offset.to_u32)
               if glob.parametric?
                 glob_match.routed_result[glob.parameter] = decode_joined_path(path, path_offset, glob_match.match_position)
               end
@@ -322,38 +329,13 @@ module Amber::Router
       best
     end
 
-    protected def reverse_select_best_route(path : Array(String)) : GlobMatch(T)?
+    private def reverse_select_best_route(tail : RouteSet(T), path : Array(String), minimum : UInt32) : GlobMatch(T)?
+      # Only compare priorities after the whole tail fits. A terminal
+      # can share a normalized prefix with a longer matching route.
       best : GlobMatch(T)? = nil
-
-      @terminal_segments.each do |terminal|
-        best = pick_better_glob_match(best, GlobMatch(T).new(terminal, path))
+      reverse_select_routes(tail, path, minimum).each do |candidate|
+        best = pick_better_glob_match(best, candidate)
       end
-
-      @fixed_segments.each_value do |segment|
-        next unless branch_can_beat_glob?(best, segment.route_set.min_priority)
-
-        if glob_match = segment.route_set.reverse_select_best_route(path)
-          if segment.match?(glob_match.current_segment)
-            glob_match.match_position -= 1
-            best = pick_better_glob_match(best, glob_match)
-          end
-        end
-      end
-
-      @variable_segments.each do |segment|
-        next unless branch_can_beat_glob?(best, segment.route_set.min_priority)
-
-        if glob_match = segment.route_set.reverse_select_best_route(path)
-          if segment.match?(glob_match.current_segment)
-            if segment.parametric?
-              glob_match.routed_result[segment.parameter] = glob_match.current_segment
-            end
-            glob_match.match_position -= 1
-            best = pick_better_glob_match(best, glob_match)
-          end
-        end
-      end
-
       best
     end
 
@@ -655,19 +637,29 @@ module Amber::Router
       offset
     end
 
-    private def add_route(path, payload : T, constraints : Hash(String, ParamConstraint)) : Nil
-      if path.includes?('(') || path.includes?(')')
-        paths = parse_subpaths path
-      else
-        paths = [path]
+    private def add_route(path : String, payload : T, constraints : Hash(String, ParamConstraint), root : String = "") : Nil
+      paths = (path.includes?('(') || path.includes?(')')) ? parse_subpaths(path) : [path]
+      list_of_paths = paths.map do |expanded_path|
+        normalized = RoutePath.for_match(expanded_path) || raise ArgumentError.new("Invalid percent escape in route path")
+        if root.empty?
+          {expanded_path, normalized}
+        else
+          full_path = normalized.starts_with?('/') ? root + normalized : "#{root}/#{normalized}"
+          {full_path, full_path}
+        end
       end
-
-      paths.each do |p|
-        segments = split_path p
-        list_of_terminals_at_node = add(segments, payload, p, constraints, @insert_count)
+      list_of_paths.each do |expanded_path, normalized|
+        segments = split_path(normalized)
+        list_of_terminals_at_node = add(segments, payload, expanded_path, constraints, @insert_count)
         remember_shared_terminals(list_of_terminals_at_node) if list_of_terminals_at_node.size > 1
         @insert_count += 1
       end
+    end
+
+    # :nodoc:
+    # Adds an HTTP route with a fixed verb outside the normalized resource.
+    def add_under_verb(verb : String, resource : String, payload : T, constraints : Hash(String, ParamConstraint)) : Nil
+      add_route(resource, payload, constraints, verb)
     end
 
     # Add a route to the tree. *constraints* maps a parameter name (String or
@@ -678,7 +670,7 @@ module Amber::Router
     end
 
     private def decode_if_escaped(value : String) : String
-      value.includes?('%') ? URI.decode(value) : value
+      RoutePath.for_capture(value)
     end
 
     private def decode_joined_path(path : Array(String), start_index : Int32, end_index : Int32) : String
