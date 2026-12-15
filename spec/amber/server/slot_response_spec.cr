@@ -7,15 +7,17 @@ require "../../spec_helper"
     Amber::Server::SlotResponse.new(connection, Amber::Server::RequestSlotSource.new(Amber::Server::RequestSlotPool.new(1, 4096), 4096))
   end
 
-  # The response buffer size the framing examples below use.
+  # The response buffer size the framing examples below ask for. A request
+  # slot pool rounds it up to whole pages (`RequestSlotPool.round_to_pages`),
+  # so each example reads the size the loop really buffers.
   private FRAMING_BUFFER_BYTESIZE = 4096
 
   # Serves *first* (a keep-alive request) and then a second request on one
-  # connection, with response buffers of FRAMING_BUFFER_BYTESIZE bytes from a
-  # request slot pool (*slots*) or from the connection's own heap lease. The
-  # first request's handler prints `x` bytes, one print for each size in
-  # *list_of_write_sizes*, in order. Returns the wire bytes and how many
-  # requests the loop dispatched: 2 means the connection was reused.
+  # connection, with response buffers from a request slot pool (*slots*) or
+  # from the connection's own heap lease. The first request's handler prints
+  # `x` bytes, one print for each size in *list_of_write_sizes*, in order.
+  # Returns the wire bytes and how many requests the loop dispatched: 2
+  # means the connection was reused.
   private def serve_body_of(first : String, list_of_write_sizes : Array(Int32), *, slots : Bool) : {String, UInt8}
     output = IO::Memory.new
     calls = 0_u8
@@ -26,14 +28,30 @@ require "../../spec_helper"
         list_of_write_sizes.each { |size| context.response.print("x" * size) }
       end
     end
+    processor.buffer_bytesize.should eq framing_edge(slots)
     processor.process(IO::Memory.new(first + "GET /next HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"), output)
     {output.to_s, calls}
+  end
+
+  # The buffer size a loop built by `serve_body_of` buffers responses in.
+  private def framing_edge(slots : Bool) : Int32
+    slots ? Amber::Server::RequestSlotPool.round_to_pages(FRAMING_BUFFER_BYTESIZE) : FRAMING_BUFFER_BYTESIZE
   end
 
   # The first response's head (up to and including its blank line) and the rest of the wire.
   private def split_first_head(wire : String) : {String, String}
     head_end = wire.index("\r\n\r\n") || fail "no response head in #{wire.inspect}"
     {wire[0, head_end + 4], wire[(head_end + 4)..]}
+  end
+
+  # The write sizes for *edge* and a pair of offsets: `[d, 0]` is one write of
+  # `edge + d` bytes; `[d, n]` with n > 0 is `edge + d`, then `n`; `[n, d]`
+  # with d < 0 is `n`, then `edge + d`.
+  private def write_sizes(edge : Int32, list_of_offsets : Array(Int32)) : Array(Int32)
+    first, second = list_of_offsets
+    return [edge + first] if second == 0
+    return [edge + first, second] if second > 0
+    [first, edge + second]
   end
 
   describe Amber::Server::SlotResponse do
@@ -271,46 +289,51 @@ require "../../spec_helper"
   # A buffered HTTP/1 response gets `Content-Length` while its body fits the
   # response buffer, and is framed by chunks (HTTP/1.1) or by the connection
   # closing (HTTP/1.0) once it outgrows it (RFC 9112 §§6.1 and 6.3). The edge
-  # is the buffer's size, however the handler splits its writes.
+  # is the buffer's size (`buffer_bytesize`), however the handler splits its
+  # writes.
   describe "body framing at the response buffer size (#1978)" do
     {true, false}.each do |slots|
       context "with request slots #{slots ? "on" : "off"}" do
         context "at the boundary: exactly buffer_bytesize bytes" do
-          {[4096], [4095, 1], [1, 4095]}.each do |list_of_write_sizes|
-            it "sends Content-Length: 4096 and no Transfer-Encoding on HTTP/1.1 when written as #{list_of_write_sizes.join(" + ")}, and keeps the connection" do
-              wire, calls = serve_body_of("GET / HTTP/1.1\r\nHost: x\r\n\r\n", list_of_write_sizes, slots: slots)
+          {"one write" => [0, 0], "buffer_bytesize - 1, then 1" => [-1, 1], "1, then buffer_bytesize - 1" => [1, -1]}.each do |split, list_of_offsets|
+            it "sends Content-Length: buffer_bytesize and no Transfer-Encoding on HTTP/1.1, written as #{split}, and keeps the connection" do
+              edge = framing_edge(slots)
+              wire, calls = serve_body_of("GET / HTTP/1.1\r\nHost: x\r\n\r\n", write_sizes(edge, list_of_offsets), slots: slots)
               head, rest = split_first_head(wire)
-              head.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: #{FRAMING_BUFFER_BYTESIZE}\r\n\r\n"
-              rest.should start_with("x" * FRAMING_BUFFER_BYTESIZE + "HTTP/1.1 200 OK\r\n")
+              head.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: #{edge}\r\n\r\n"
+              rest.should start_with("x" * edge + "HTTP/1.1 200 OK\r\n")
               calls.should eq 2_u8
             end
 
-            it "sends Content-Length: 4096 on HTTP/1.0 keep-alive when written as #{list_of_write_sizes.join(" + ")}, and keeps the connection" do
-              wire, calls = serve_body_of("GET / HTTP/1.0\r\nHost: x\r\nConnection: keep-alive\r\n\r\n", list_of_write_sizes, slots: slots)
+            it "sends Content-Length: buffer_bytesize on HTTP/1.0 keep-alive, written as #{split}, and keeps the connection" do
+              edge = framing_edge(slots)
+              wire, calls = serve_body_of("GET / HTTP/1.0\r\nHost: x\r\nConnection: keep-alive\r\n\r\n", write_sizes(edge, list_of_offsets), slots: slots)
               head, rest = split_first_head(wire)
-              head.should eq "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nContent-Length: #{FRAMING_BUFFER_BYTESIZE}\r\n\r\n"
-              rest.should start_with("x" * FRAMING_BUFFER_BYTESIZE + "HTTP/1.1 200 OK\r\n")
+              head.should eq "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nContent-Length: #{edge}\r\n\r\n"
+              rest.should start_with("x" * edge + "HTTP/1.1 200 OK\r\n")
               calls.should eq 2_u8
             end
           end
         end
 
         context "just past the boundary: buffer_bytesize + 1 bytes" do
-          {[4097], [4096, 1], [4095, 2]}.each do |list_of_write_sizes|
-            it "sends Transfer-Encoding: chunked, every byte and the last chunk on HTTP/1.1 when written as #{list_of_write_sizes.join(" + ")}, and keeps the connection" do
-              wire, calls = serve_body_of("GET / HTTP/1.1\r\nHost: x\r\n\r\n", list_of_write_sizes, slots: slots)
+          {"one write" => [1, 0], "buffer_bytesize, then 1" => [0, 1], "buffer_bytesize - 1, then 2" => [-1, 2]}.each do |split, list_of_offsets|
+            it "sends Transfer-Encoding: chunked, every byte and the last chunk on HTTP/1.1, written as #{split}, and keeps the connection" do
+              edge = framing_edge(slots)
+              wire, calls = serve_body_of("GET / HTTP/1.1\r\nHost: x\r\n\r\n", write_sizes(edge, list_of_offsets), slots: slots)
               head, rest = split_first_head(wire)
               head.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n"
-              HTTP::ChunkedContent.new(IO::Memory.new(rest)).gets_to_end.should eq "x" * (FRAMING_BUFFER_BYTESIZE + 1)
+              HTTP::ChunkedContent.new(IO::Memory.new(rest)).gets_to_end.should eq "x" * (edge + 1)
               rest.should contain("\r\n0\r\n\r\nHTTP/1.1 200 OK\r\n")
               calls.should eq 2_u8
             end
 
-            it "sends no length and Connection: close on HTTP/1.0 keep-alive when written as #{list_of_write_sizes.join(" + ")}, and ends the connection after the body" do
-              wire, calls = serve_body_of("GET / HTTP/1.0\r\nHost: x\r\nConnection: keep-alive\r\n\r\n", list_of_write_sizes, slots: slots)
+            it "sends no length and Connection: close on HTTP/1.0 keep-alive, written as #{split}, and ends the connection after the body" do
+              edge = framing_edge(slots)
+              wire, calls = serve_body_of("GET / HTTP/1.0\r\nHost: x\r\nConnection: keep-alive\r\n\r\n", write_sizes(edge, list_of_offsets), slots: slots)
               head, rest = split_first_head(wire)
               head.should eq "HTTP/1.0 200 OK\r\nConnection: close\r\n\r\n"
-              rest.should eq "x" * (FRAMING_BUFFER_BYTESIZE + 1)
+              rest.should eq "x" * (edge + 1)
               calls.should eq 1_u8
             end
           end
