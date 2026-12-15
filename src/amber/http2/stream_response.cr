@@ -388,7 +388,7 @@ module Amber::HTTP2
       private def unbuffered_write(slice : Bytes) : Nil
         return if slice.empty?
         ensure_headers_written
-        return if response.discards_its_body?
+        return if answers_head?
         left = @body_bytes_left
         size = slice.size.to_u64
         if size <= left
@@ -435,11 +435,24 @@ module Amber::HTTP2
         @body_bytes_left = declared_body_length(owner)
       end
 
+      # Whether this output's stream answers HEAD, so the body is dropped.
+      # It reads the `Stream` this output is bound to rather than the
+      # response, so `amber/http2` needs no `HTTP::Server::Response`
+      # extension to compile.
+      # collar: none, private, called by #unbuffered_write and #declared_body_length; the HEAD cases of response_body_limits_spec.cr drive it, with a GET of the same route as the golden case
+      private def answers_head? : Bool
+        if request_stream = @stream
+          request_stream.answers_head?
+        else
+          false
+        end
+      end
+
       # The committed `content-length` when it frames the body, else
       # `UInt64::MAX` (no limit).
       # collar: none, private, called only by #ensure_headers_written; response_body_limits_spec.cr drives a length of 0, 5 and a HEAD's dropped length
       private def declared_body_length(owner : ::HTTP::Server::Response) : UInt64
-        return UInt64::MAX if owner.discards_its_body?
+        return UInt64::MAX if answers_head?
         value = owner.headers["Content-Length"]?
         return UInt64::MAX unless value
         value.to_u64?(whitespace: false, underscore: false, prefix: false) || UInt64::MAX

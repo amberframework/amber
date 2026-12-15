@@ -115,7 +115,7 @@ private def next_refusal(handler : BodyLimitsHandler) : Exception
   when error = handler.list_of_refusals.receive
     error
   when timeout(10.seconds)
-    fail "the handler saw no ResponseLengthExceeded within 10 seconds"
+    fail "the handler saw no refusal (ResponseLengthExceeded or IO::Error) within 10 seconds"
   end
 end
 
