@@ -1628,9 +1628,10 @@ describe Amber::Server::ConnectionLimit do
       end
     end
 
-    context "just past the boundary: a take_slot refused once the limit is stopped" do
+    context "just past the boundary: a take_slot refused because every slot is taken and the limit is stopped" do
       it "gives nothing back, so the count stays 0" do
         limit = Amber::Server::ConnectionLimit.new(1)
+        limit.take_slot
         limit.stop
         limit.take_slot.should be_false
         limit.given_back_slot_count.should eq 0_u64
@@ -1661,9 +1662,10 @@ describe Amber::Server::ConnectionLimit do
       end
     end
 
-    context "just past the boundary: a take_slot refused once the limit is stopped" do
+    context "just past the boundary: a take_slot refused because every slot is taken and the limit is stopped" do
       it "reads 0 once it returns false" do
         limit = Amber::Server::ConnectionLimit.new(1)
+        limit.take_slot
         limit.stop
         limit.take_slot.should be_false
         limit.waiting_take_slot_count.should eq 0_u32
