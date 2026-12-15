@@ -155,6 +155,11 @@ module Amber::Mailer
 
     # Builds an `Email` struct from the current mailer state.
     #
+    # The email gets its own copies of the recipient lists, headers and
+    # attachments, so calling `header`, `attach` or the other setters on this
+    # mailer afterwards does not change an email already built, delivered or
+    # recorded by `MemoryAdapter`.
+    #
     # Populates the sender from the configuration default if not explicitly set.
     # This method is called automatically by `deliver` but can be used directly
     # to inspect the email before sending.
@@ -162,16 +167,16 @@ module Amber::Mailer
       effective_from = @sender.empty? ? Configuration.instance.default_from : @sender
 
       Email.new(
-        to: @list_of_recipients,
+        to: @list_of_recipients.dup,
         from: effective_from,
         subject: @email_subject,
-        cc: @list_of_cc_recipients,
-        bcc: @list_of_bcc_recipients,
+        cc: @list_of_cc_recipients.dup,
+        bcc: @list_of_bcc_recipients.dup,
         reply_to: @reply_to_address,
         html_body: html_body,
         text_body: text_body,
-        headers: @custom_headers,
-        attachments: @list_of_attachments,
+        headers: @custom_headers.dup,
+        attachments: @list_of_attachments.dup,
       )
     end
 
