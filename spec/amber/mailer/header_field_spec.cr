@@ -101,8 +101,9 @@ describe "Amber::Mailer message headers" do
 
     mime = email_with(subject: subject).to_mime
 
-    subject_lines = header_block(mime).split("\r\n").skip_while { |line| !line.starts_with?("Subject: ") }.take_while { |line| line.starts_with?("Subject: ") || line.starts_with?(' ') }
-    list_of_words = subject_lines.map { |line| line.lchop("Subject: ").strip }
+    subject_lines = header_block(mime).split("\r\n").skip_while { |line| !line.starts_with?("Subject:") }.take_while { |line| line.starts_with?("Subject:") || line.starts_with?(' ') }
+    subject_lines.each { |line| line.bytesize.should be <= 76 }
+    list_of_words = subject_lines.map { |line| line.lchop("Subject:").strip }.reject(&.empty?)
     list_of_words.each do |word|
       word.size.should be <= 75
       word.should start_with("=?UTF-8?B?")
@@ -209,5 +210,92 @@ describe "Amber::Mailer header lines" do
   it "gives every mailer error one base class" do
     Amber::Mailer::InvalidEmailError.new("x").should be_a(Amber::Mailer::Error)
     Amber::Mailer::SMTPError.new("x").should be_a(Amber::Mailer::Error)
+  end
+end
+
+describe Amber::Mailer::HeaderField do
+  describe ".text_line" do
+    it "writes an RFC 2047 section 2 encoded word" do
+      Amber::Mailer::HeaderField.text_line("Subject", "é", "The subject").should eq("Subject: =?UTF-8?B?w6k=?=\r\n")
+    end
+
+    context "at the boundary: the first encoded word and the 76th column" do
+      it "leaves empty text empty, writes ASCII directly and encodes one character" do
+        header_block(email_with(subject: "").to_mime).should contain("Subject: \r\n")
+        header_block(email_with(subject: "x").to_mime).should contain("Subject: x\r\n")
+        header_block(email_with(subject: "é").to_mime).should contain("Subject: =?UTF-8?B?w6k=?=\r\n")
+      end
+
+      it "uses the last column before folding a one-character longer field name" do
+        text = "é" + "a" * 43
+        word = "=?UTF-8?B?#{Base64.strict_encode(text)}?="
+        word.bytesize.should eq(72)
+        mime = email_with(headers: {"XX" => text, "XXX" => text}).to_mime
+        header_block(mime).should contain("XX: #{word}\r\n")
+        header_block(mime).should contain("XXX:\r\n #{word}\r\n")
+      end
+
+      it "fits 45 bytes in one word with an 85-byte Subject field budget" do
+        text = "é" + "a" * 43
+        field = Amber::Mailer::HeaderField.text_line("Subject", text, "The subject")
+        field.bytesize.should eq(85)
+        field.should eq("Subject:\r\n =?UTF-8?B?#{Base64.strict_encode(text)}?=\r\n")
+        email_with(subject: text).to_mime.should contain(field)
+      end
+    end
+
+    context "just past the boundary: byte 46" do
+      it "starts a new word before the triggering character and preserves both chunks" do
+        {"é" + "a" * 43 => "b", "a" * 44 => "é"}.each do |first, last|
+          text = first + last
+          text.bytesize.should eq(46)
+          field = Amber::Mailer::HeaderField.text_line("Subject", text, "The subject")
+          field.should eq("Subject:\r\n =?UTF-8?B?#{Base64.strict_encode(first)}?=\r\n =?UTF-8?B?#{Base64.strict_encode(last)}?=\r\n")
+          field.bytesize.should eq(104)
+          field.split("\r\n").each { |line| line.bytesize.should be <= 76 }
+        end
+      end
+
+      it "rejects a malformed subject before folding and leaves the next message intact" do
+        error = expect_raises(Amber::Mailer::InvalidEmailError) do
+          email_with(subject: "é" * 23 + "\r").to_mime
+        end
+        error.message.should eq("The subject holds a line break or a NUL character")
+        header_block(email_with(subject: "é").to_mime).should contain("Subject: =?UTF-8?B?w6k=?=\r\n")
+      end
+    end
+  end
+
+  describe ".address_line" do
+    it "preserves quoted spaces and commas between mailboxes" do
+      quoted = Amber::Mailer::Mailbox.parse(%("A, B" <a@b>), "To")
+      other = Amber::Mailer::Mailbox.parse("c@d", "To")
+      field = Amber::Mailer::HeaderField.address_line("To", [quoted, other])
+      field.should eq(%(To: "A, B" <a@b>, c@d\r\n))
+    end
+
+    context "at the boundary: the first display word fills column 76" do
+      it "moves the address to the next physical line" do
+        text = "é" + "a" * 43
+        mailbox = Amber::Mailer::Mailbox.parse("#{text} <a@b>", "To")
+        field = Amber::Mailer::HeaderField.address_line("To", [mailbox])
+        field.should eq("To: =?UTF-8?B?#{Base64.strict_encode(text)}?=\r\n <a@b>\r\n")
+      end
+    end
+
+    context "just past the boundary: one more display byte" do
+      it "keeps both display words, the address and the next mailbox in order" do
+        first = "é" + "a" * 43
+        mime = email_with(to: ["#{first}b <a@b>", "c@d"]).to_mime
+        header_block(mime).should contain("To: =?UTF-8?B?#{Base64.strict_encode(first)}?=\r\n =?UTF-8?B?Yg==?= <a@b>, c@d\r\n")
+      end
+
+      it "refuses a line break before writing the display name" do
+        error = expect_raises(Amber::Mailer::InvalidEmailError) do
+          email_with(to: ["#{"é" * 23}\n <a@b>"]).to_mime
+        end
+        error.message.should eq("A To address holds a line break or a NUL character")
+      end
+    end
   end
 end
