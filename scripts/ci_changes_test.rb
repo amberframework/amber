@@ -19,6 +19,9 @@ class CiChangesTest < Minitest::Test
   }.freeze
   # What a pull request or a non-release push can select (decision 0015).
   WITHOUT_MACOS = (GROUPS.keys - %w[macos]).freeze
+  # The macOS jobs' own event condition, so a failed selection cannot run them.
+  RELEASE_EVENT = "(github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || " \
+                  "startsWith(github.ref, 'refs/heads/release/'))"
   # Each compute job, in workflow order, and every group it needs.
   JOB_GROUPS = {
     "test" => %w[spec], "test-macos" => %w[spec macos], "test-floor" => %w[spec],
@@ -319,7 +322,7 @@ class CiChangesTest < Minitest::Test
 
   # Check the complete expression, including operators and grouping, before
   # using the same truth table for a missing, malformed or failed selection.
-  def scheduled(outputs, result: "success", canceled: false, event: "push")
+  def scheduled(outputs, result: "success", canceled: false, event: "push", ref: "refs/tags/v2.0.0")
     groups = GROUPS.keys
     checks = groups.map do |group|
       "(steps.select.outputs.#{group} == 'true' || steps.select.outputs.#{group} == 'false')"
@@ -338,9 +341,10 @@ class CiChangesTest < Minitest::Test
       assert_equal "changes", job["needs"]
       selected = needed.map { |group| "!contains(needs.changes.outputs.skip, '|#{group}|')" }.join(" && ")
       macos = needed.include?("macos")
-      guard = macos ? "github.event_name != 'pull_request' && " : ""
+      guard = macos ? "#{RELEASE_EVENT} && " : ""
       assert_equal "${{ !cancelled() && #{guard}(needs.changes.result != 'success' || #{selected}) }}", job["if"]
-      !canceled && !(macos && event == "pull_request") &&
+      release = event == "workflow_dispatch" || ref.start_with?("refs/tags/", "refs/heads/release/")
+      !canceled && (release || !macos) &&
         (result != "success" || needed.none? { |group| skip.include?(group) })
     end.keys
   end
@@ -366,11 +370,16 @@ class CiChangesTest < Minitest::Test
       ["", "invalid", "0"].each { |bad| assert_equal all, scheduled(docs.merge(key => bad)) }
     end
     assert_equal all, scheduled(docs.merge("complete" => "false"))
-    # A pull request never schedules a macOS job, even when the selection fails.
+    # Outside a release event no macOS job is scheduled, even when the selection fails.
     linux = all - %w[test-macos linkage-macos]
-    assert_equal linux, scheduled({}, result: "failure", event: "pull_request")
-    assert_equal linux, scheduled(docs.transform_values { "true" }, event: "pull_request")
-    assert_equal all, scheduled(docs.transform_values { "true" }, event: "workflow_dispatch")
+    everything = docs.transform_values { "true" }
+    assert_equal linux, scheduled({}, result: "failure", event: "pull_request", ref: "refs/pull/1/merge")
+    assert_equal linux, scheduled(everything, event: "pull_request", ref: "refs/pull/1/merge")
+    assert_equal linux, scheduled({}, result: "failure", ref: "refs/heads/v2-dev")
+    assert_equal linux, scheduled(everything, ref: "refs/heads/releases/v2")
+    assert_equal all, scheduled(everything, event: "workflow_dispatch")
+    assert_equal all, scheduled({}, result: "failure", ref: "refs/tags/v2.0.0")
+    assert_equal all, scheduled(everything, ref: "refs/heads/release/v2")
   end
 
   def test_every_compute_check_keeps_its_name_and_selector_inputs

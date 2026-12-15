@@ -197,11 +197,11 @@ jobs:
         run: crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2
 
   # macOS jobs run at release time only: tags, release/** branches and manual
-  # runs (decision 0015). Pull requests never run them, even when the selector
+  # runs (decision 0015). Every other event skips them, even when the selector
   # fails; the macos job below reports for them.
   test-macos:
     needs: changes
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|') && !contains(needs.changes.outputs.skip, '|macos|')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')) && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|') && !contains(needs.changes.outputs.skip, '|macos|')) }}
     name: Crystal 1.22.1 on macos-15
     runs-on: macos-15
     env:
@@ -269,7 +269,7 @@ jobs:
 
   linkage-macos:
     needs: changes
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|linkage|') && !contains(needs.changes.outputs.skip, '|macos|')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')) && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|linkage|') && !contains(needs.changes.outputs.skip, '|macos|')) }}
     name: No PCRE2, no OpenSSL with -Dwithout_openssl, no libz with -Dwithout_zlib, on Crystal 1.22.2 on macos-15
     runs-on: macos-15
     env:

@@ -11,8 +11,9 @@ request, from this repository or a fork, and every push to `v2-dev` skips
 them, whatever the change holds, platform code included. The selector
 (`scripts/ci_changes.rb`) decides `macos` from the event alone; changed paths
 still choose the spec, linkage, regex and lock groups as before (decision
-0014). Each macOS job also carries `github.event_name != 'pull_request'`, so a
-failed selection on a pull request runs every Linux job and no macOS job. One
+0014). Each macOS job also carries the same three-event condition, so a failed
+selection on a pull request or a `v2-dev` push runs every Linux job and no
+macOS job. One
 `macOS` check passes when each macOS job passed or was skipped.
 
 The release checklist (`docs/RELEASE_CHECKLIST.md`) starts with a macOS run
