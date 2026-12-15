@@ -39,7 +39,11 @@ module Amber::Configuration
 
     # Value of `X-Frame-Options`, for browsers that predate CSP
     # `frame-ancestors`.
+    # Accepts DENY and SAMEORIGIN, case-insensitively (RFC 7034 section 2.1).
+    # Use the content security policy to specify permitted origins.
     getter frame_options : String = "DENY"
+
+    private FRAME_OPTIONS_ERROR = "security_headers.frame_options must be DENY, SAMEORIGIN or empty"
 
     # Value of `Content-Security-Policy`. The default carries only
     # `frame-ancestors`, the modern form of `X-Frame-Options`, so it changes
@@ -73,9 +77,14 @@ module Amber::Configuration
     {% for key in %w(content_type_options frame_options content_security_policy referrer_policy permissions_policy cross_origin_opener_policy strict_transport_security) %}
       # Sets the `{{key.id}}` value. Raises
       # `Amber::Exceptions::ConfigurationError` when it contains a character
-      # HTTP headers do not allow.
+      # HTTP headers do not allow or an unsupported framing policy.
       def {{key.id}}=(value : String) : String
         self.class.check_header_value!({{key}}, value)
+        {% if key == "frame_options" %}
+          unless valid_frame_options?(value)
+            raise Amber::Exceptions::ConfigurationError.new(FRAME_OPTIONS_ERROR)
+          end
+        {% end %}
         @{{key.id}} = value
       end
     {% end %}
@@ -84,7 +93,7 @@ module Amber::Configuration
     end
 
     # Rejects a bad value read from YAML while the settings load.
-    def after_initialize
+    def after_initialize : Nil
       validate!
     end
 
@@ -135,9 +144,19 @@ module Amber::Configuration
         list_of_errors << self.class.invalid_value_message(key) unless self.class.valid_header_value?(value)
       end
 
+      if self.class.valid_header_value?(frame_options) && !valid_frame_options?(frame_options)
+        list_of_errors << FRAME_OPTIONS_ERROR
+      end
+
       unless list_of_errors.empty?
         raise Amber::Exceptions::ConfigurationError.new(list_of_errors)
       end
+    end
+
+    private def valid_frame_options?(value : String) : Bool
+      return true if value.empty?
+      return false unless value.ascii_only?
+      value.compare("DENY", case_insensitive: true) == 0 || value.compare("SAMEORIGIN", case_insensitive: true) == 0
     end
 
     # :nodoc:
