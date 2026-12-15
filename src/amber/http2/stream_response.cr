@@ -2,6 +2,7 @@ require "../server/request_slot_counted_output"
 require "../server/output_call_lock"
 require "../server/slot_output"
 require "../server/response_length_exceeded"
+require "../server/response_length_short"
 
 module Amber::HTTP2
   # The `HTTP::Server::Response` of one HTTP/2 request. Handlers use it as
@@ -236,7 +237,8 @@ module Amber::HTTP2
     # HTTP/1.1 loop does (decision 0007). The output still counts the body,
     # so a HEAD reports the `content-length` a GET would.
     # `Amber::Router::Context` reads it to print a HEAD's content; the
-    # output itself asks its `Stream` (`StreamOutput#answers_head?`).
+    # output itself asks its `Stream`, and drops the body of a 204 or 304
+    # as well (`StreamOutput#drops_its_body?`).
     # collar: none, read by Router::Context#finalize_response! for a HEAD; the HEAD cases of response_body_limits_spec.cr drive it end to end, with a GET of the same route as the golden case
     def discards_its_body? : Bool
       if request_stream = @stream
@@ -255,10 +257,15 @@ module Amber::HTTP2
     # :nodoc:
     #
     # Public, unlike the method it overrides, because stdlib's output calls
-    # it from outside this class's namespace.
-    # collar: none, :nodoc: called by stdlib's output inside a counted call; the header-field cases of spare_output_safety_spec.cr drive it
+    # it from outside this class's namespace. A 204 sends no
+    # `content-length` (RFC 9110 section 8.6), so a field the handler set
+    # is removed before the headers are staged, as HTTP/1.1's
+    # `SlotResponse#remove_prohibited_framing` does; a 304 keeps its field
+    # (section 15.4.5).
+    # collar: none, :nodoc: called by stdlib's output inside a counted call; the header-field cases of spare_output_safety_spec.cr drive it, and the 204 and 304 cases of response_body_limits_spec.cr its content-length removal
     def write_headers : Bool
       request_stream = stream
+      headers.delete("Content-Length") if status.no_content?
       output = @original_output
       if output.is_a?(StreamOutput)
         output.stage_headers(request_stream, status, headers)
@@ -368,34 +375,47 @@ module Amber::HTTP2
 
       # Ends the stream: what is buffered goes out as the last DATA frame,
       # with END_STREAM. Raises `Amber::Server::ResponseLengthExceeded`
-      # when what is buffered passes the committed `content-length`.
-      # collar: none, reached through StreamResponse#close and Stream#finish_response; the exact-n and grown-file cases of response_body_limits_spec.cr drive both edges
+      # when what is buffered passes the committed `content-length`. A body
+      # that ends short of that length gets no END_STREAM: the stream is
+      # reset with INTERNAL_ERROR and this raises
+      # `Amber::Server::ResponseLengthShort` (decision 0035).
+      # collar: none, reached through StreamResponse#close and Stream#finish_response; response_body_limits_spec.cr drives exactly n, n - 1, n - 5 and 0 of n, with the handler's own close and the server's
       def close : Nil
         return if closed?
         @is_closing = true
         super
+        left = @body_bytes_left
+        refuse_short_body(left) unless left == 0_u64 || left == UInt64::MAX
         stream.end_response
-      rescue error : Amber::Server::ResponseLengthExceeded
+      rescue error : Amber::Server::ResponseLengthExceeded | Amber::Server::ResponseLengthShort
         raise error # re-raised as is: the IO::Error clause below would turn it into a ClientError
       rescue error : IO::Error
         raise ::HTTP::Server::ClientError.new("Error while writing data to the client", error)
       end
 
-      # RFC 9110 section 9.3.2: a response to HEAD sends no content, so its
-      # body is dropped here, after the headers are staged; they leave with
-      # END_STREAM at `close`. RFC 9113 section 8.1.1: DATA past the
-      # committed `content-length` would make the response malformed, so
-      # only the bytes up to it are sent (decision 0034).
-      # collar: none, private, reached through every write and flush; response_body_limits_spec.cr drives n, n + 1, 0 + 1 and one write past the buffer
+      # RFC 9110 sections 9.3.2, 15.3.5 and 15.4.5: a response to HEAD, and
+      # a 204 or 304, sends no content, so its body is dropped here, after
+      # the headers are staged; they leave with END_STREAM at `close`. RFC
+      # 9113 section 8.1.1: DATA that does not add up to the committed
+      # `content-length` would make the response malformed, so only the
+      # bytes up to it are sent (decision 0034), and the last write of a
+      # body that ends short of it carries no END_STREAM (decision 0035).
+      # collar: none, private, reached through every write and flush; response_body_limits_spec.cr drives n, n + 1, 0 + 1, one write past the buffer, a closing write 1 and 5 bytes short, and the 204 and 304 drops
       private def unbuffered_write(slice : Bytes) : Nil
         return if slice.empty?
         ensure_headers_written
-        return if answers_head?
+        return if drops_its_body?
         left = @body_bytes_left
         size = slice.size.to_u64
         if size <= left
-          stream.send_response_body(slice, @is_closing)
-          @body_bytes_left = left - size unless left == UInt64::MAX
+          if left == UInt64::MAX
+            stream.send_response_body(slice, @is_closing)
+            return
+          end
+          @body_bytes_left = left - size
+          # A closing write that leaves bytes owed must not end the stream:
+          # `#close` resets it instead.
+          stream.send_response_body(slice, @is_closing && size == left)
           return
         end
         send_up_to_declared_length(slice, left)
@@ -437,24 +457,45 @@ module Amber::HTTP2
         @body_bytes_left = declared_body_length(owner)
       end
 
-      # Whether this output's stream answers HEAD, so the body is dropped.
-      # It reads the `Stream` this output is bound to rather than the
+      # Resets the stream with INTERNAL_ERROR in place of the END_STREAM a
+      # body that ended *missing* bytes short of its committed
+      # `content-length` would get, and raises
+      # `Amber::Server::ResponseLengthShort`. The HEADERS go first when no
+      # body byte sent them, so the client sees the status it was told.
+      # collar: none, private, called only by #close; the "just past the boundary" short-body cases of response_body_limits_spec.cr assert its bytes, reset and error at 1, 5 and 10 bytes short
+      private def refuse_short_body(missing : UInt64) : NoReturn
+        request_stream = stream
+        request_stream.send_response_body(Bytes.empty, false) unless request_stream.has_sent_headers?
+        @body_bytes_left = 0_u64
+        request_stream.reset_with_internal_error
+        raise Amber::Server::ResponseLengthShort.new(missing)
+      end
+
+      # Whether this response sends no body, so what is written to it is
+      # dropped: a response to HEAD (RFC 9110 section 9.3.2), a 204 No
+      # Content (section 15.3.5) or a 304 Not Modified (section 15.4.5), as
+      # HTTP/1.1's `SlotResponse#commits_only_headers?` decides. It reads
+      # the `Stream` this output is bound to and the status of its
       # response, so `amber/http2` needs no `HTTP::Server::Response`
       # extension to compile.
-      # collar: none, private, called by #unbuffered_write and #declared_body_length; the HEAD cases of response_body_limits_spec.cr drive it, with a GET of the same route as the golden case
-      private def answers_head? : Bool
+      # collar: none, private, called by #unbuffered_write and #declared_body_length; the HEAD, 204 and 304 cases of response_body_limits_spec.cr drive it, with a 200 and a 205 of the same route as the golden cases
+      private def drops_its_body? : Bool
         if request_stream = @stream
-          request_stream.answers_head?
-        else
-          false
+          return true if request_stream.answers_head?
         end
+        if owner = @response
+          status = owner.status
+          return status.no_content? || status.not_modified?
+        end
+        false
       end
 
       # The committed `content-length` when it frames the body, else
-      # `UInt64::MAX` (no limit).
-      # collar: none, private, called only by #ensure_headers_written; response_body_limits_spec.cr drives a length of 0, 5 and a HEAD's dropped length
+      # `UInt64::MAX` (no limit): a response that drops its body has none,
+      # so it is never short.
+      # collar: none, private, called only by #ensure_headers_written; response_body_limits_spec.cr drives a length of 0, 5, 10 and the dropped length of a HEAD and a 304
       private def declared_body_length(owner : ::HTTP::Server::Response) : UInt64
-        return UInt64::MAX if answers_head?
+        return UInt64::MAX if drops_its_body?
         value = owner.headers["Content-Length"]?
         return UInt64::MAX unless value
         value.to_u64?(whitespace: false, underscore: false, prefix: false) || UInt64::MAX
