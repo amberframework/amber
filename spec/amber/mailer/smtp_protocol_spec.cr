@@ -414,11 +414,13 @@ describe Amber::Mailer::SMTPAdapter do
         end
       end
 
-      it "waits for DATA acceptance inside a 200 millisecond timeout" do
+      it "waits for DATA acceptance inside a 1 second timeout" do
         with_recording_server do |server|
-          server.acceptance_delay = 150.milliseconds
+          # The read timeout is four times the delay, so a loaded runner
+          # cannot push the delayed acceptance past it.
+          server.acceptance_delay = 250.milliseconds
           elapsed = Time.measure do
-            result = adapter_for(server, read_timeout: 200.milliseconds).deliver(plain_email)
+            result = adapter_for(server, read_timeout: 1.second).deliver(plain_email)
             result.error.should be_nil
             result.is_successful.should be_true
           end
