@@ -283,9 +283,11 @@ module Amber::HTTP2
       include Amber::Server::RequestSlotOwner
 
       @is_closing = false
-      # The body bytes the committed `content-length` still allows;
-      # `UInt64::MAX` when no length frames the body (none was committed, it
-      # is not a decimal, or the response drops its body).
+      # Whether the committed `content-length` frames the body. Kept apart
+      # from `@body_bytes_left`, since `UInt64::MAX` is also a legal length.
+      @has_declared_length = false
+      # The body bytes the committed `content-length` still allows; read
+      # only while `@has_declared_length`.
       @body_bytes_left = UInt64::MAX
       # This output's own call lock (see `Amber::Server::OutputCallLock`).
       @call_lock = Amber::Server::OutputCallLock.new
@@ -370,6 +372,7 @@ module Amber::HTTP2
       def reset : Nil
         super
         @is_closing = false
+        @has_declared_length = false
         @body_bytes_left = UInt64::MAX
       end
 
@@ -379,13 +382,13 @@ module Amber::HTTP2
       # that ends short of that length gets no END_STREAM: the stream is
       # reset with INTERNAL_ERROR and this raises
       # `Amber::Server::ResponseLengthShort` (decision 0035).
-      # collar: none, reached through StreamResponse#close and Stream#finish_response; response_body_limits_spec.cr drives exactly n, n - 1, n - 5 and 0 of n, with the handler's own close and the server's
+      # collar: none, reached through StreamResponse#close and Stream#finish_response; response_body_limits_spec.cr drives exactly n, n - 1, n - 5 and 0 of n, 5 of 18446744073709551615, and a close after the handler's own reset, with the handler's own close and the server's
       def close : Nil
         return if closed?
         @is_closing = true
         super
         left = @body_bytes_left
-        refuse_short_body(left) unless left == 0_u64 || left == UInt64::MAX
+        refuse_short_body(left) if @has_declared_length && left > 0_u64 && !stream.was_reset?
         stream.end_response
       rescue error : Amber::Server::ResponseLengthExceeded | Amber::Server::ResponseLengthShort
         raise error # re-raised as is: the IO::Error clause below would turn it into a ClientError
@@ -407,11 +410,11 @@ module Amber::HTTP2
         return if drops_its_body?
         left = @body_bytes_left
         size = slice.size.to_u64
+        unless @has_declared_length
+          stream.send_response_body(slice, @is_closing)
+          return
+        end
         if size <= left
-          if left == UInt64::MAX
-            stream.send_response_body(slice, @is_closing)
-            return
-          end
           @body_bytes_left = left - size
           # A closing write that leaves bytes owed must not end the stream:
           # `#close` resets it instead.
@@ -454,7 +457,9 @@ module Amber::HTTP2
         owner = response
         return if owner.wrote_headers?
         super
-        @body_bytes_left = declared_body_length(owner)
+        declared = declared_body_length(owner)
+        @has_declared_length = !declared.nil?
+        @body_bytes_left = declared || UInt64::MAX
       end
 
       # Resets the stream with INTERNAL_ERROR in place of the END_STREAM a
@@ -490,15 +495,14 @@ module Amber::HTTP2
         false
       end
 
-      # The committed `content-length` when it frames the body, else
-      # `UInt64::MAX` (no limit): a response that drops its body has none,
-      # so it is never short.
+      # The committed `content-length` when it frames the body, else nil (no
+      # limit): a response that drops its body has none, so it is never
+      # short. `18446744073709551615` is a length like any other.
       # collar: none, private, called only by #ensure_headers_written; response_body_limits_spec.cr drives a length of 0, 5, 10 and the dropped length of a HEAD and a 304
-      private def declared_body_length(owner : ::HTTP::Server::Response) : UInt64
-        return UInt64::MAX if drops_its_body?
-        value = owner.headers["Content-Length"]?
-        return UInt64::MAX unless value
-        value.to_u64?(whitespace: false, underscore: false, prefix: false) || UInt64::MAX
+      private def declared_body_length(owner : ::HTTP::Server::Response) : UInt64?
+        return if drops_its_body?
+        value = owner.headers["Content-Length"]? || return
+        value.to_u64?(whitespace: false, underscore: false, prefix: false)
       end
 
       # The connection's writer fiber sends what the stream queued as soon
