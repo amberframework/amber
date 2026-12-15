@@ -27,13 +27,14 @@ private def http2_settings : Amber::Configuration::HTTP2Config
   Amber::Configuration::HTTP2Config.new
 end
 
-# Waits up to two seconds for *limit* to hold *count* connections.
-private def wait_for_open_connections(limit : Amber::Server::ConnectionLimit, count : Int32) : Nil
-  200.times do
-    return if limit.open_connection_count == count
+# Waits until the block returns true, looking every 10 ms, and fails with
+# *failure_message* when it is still false after *deadline*.
+private def wait_until(failure_message : String, deadline : Time::Span = 10.seconds, &) : Nil
+  give_up_at = Time.instant + deadline
+  until yield
+    fail failure_message if Time.instant > give_up_at
     sleep 10.milliseconds
   end
-  limit.open_connection_count.should eq count
 end
 
 # Sends one keep-alive request on *socket* and returns the response.
@@ -189,15 +190,6 @@ ensure
   socket.try &.close
 end
 
-# Waits up to two seconds for the block to hold, yielding to other fibers.
-private def wait_until(&) : Bool
-  200.times do
-    return true if yield
-    sleep 10.milliseconds
-  end
-  yield
-end
-
 # Answers every request with 4 KiB, less than a socket's write buffer.
 private class AnsweringFourKib
   include HTTP::Handler
@@ -288,9 +280,23 @@ describe Amber::Server::ConnectionLimit do
   it "returns false from a waiting take_slot once stopped" do
     limit = Amber::Server::ConnectionLimit.new(1)
     limit.take_slot
+    started = Channel(Nil).new(1)
     taken = Channel(Bool).new(1)
-    spawn { taken.send(limit.take_slot) }
-    sleep 20.milliseconds
+    spawn do
+      started.send(nil)
+      taken.send(limit.take_slot)
+    end
+    select
+    when started.receive
+    when timeout(2.seconds)
+      fail "the fiber calling take_slot never started"
+    end
+    # Still waiting: the only slot is taken, so take_slot does not return.
+    select
+    when taken.receive
+      fail "take_slot returned while the only slot was taken"
+    when timeout(100.milliseconds)
+    end
     limit.stop
 
     select
@@ -318,7 +324,7 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
         list_of_sockets << socket
         keep_alive_request(socket).body.should eq "ok"
       end
-      wait_for_open_connections(limit, 2)
+      wait_until("the two answered keep-alive connections did not both hold a slot within 10 s") { limit.open_connection_count == 2 }
 
       waiting_socket = TCPSocket.new("127.0.0.1", port)
       list_of_sockets << waiting_socket
@@ -397,7 +403,9 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     new_socket = nil
     begin
       keep_alive_request(idle_socket).body.should eq "ok"
-      wait_for_open_connections(limit, 2)
+      # Both took a slot. The count of slots open now lasts only until the
+      # 300 ms timeouts close them, so wait on the count of accepts instead.
+      wait_until("the silent and the idle connection were not both accepted within 10 s") { limit.accepted_connection_count >= 2 }
 
       new_socket = TCPSocket.new("127.0.0.1", port)
       new_socket.read_timeout = 5.seconds
@@ -418,7 +426,10 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
   # Design EDGE1 gap G8, spec shortens_idle_keep_alive_under_pressure.
   it "shortens idle keep-alive under pressure, so a new client is served while idle clients hold every slot" do
     limit = Amber::Server::ConnectionLimit.new(10)
-    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour, keep_alive_under_pressure: 300.milliseconds)
+    # Two seconds before an idle connection is shed under pressure: long
+    # enough that all 10 hold their slots together for the wait below.
+    shortened_keep_alive = 2.seconds
+    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour, keep_alive_under_pressure: shortened_keep_alive)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, limit, timeouts, reaper_interval: 50.milliseconds)
     port = listen_on_loopback(server)
     list_of_idle_sockets = [] of TCPSocket
@@ -428,7 +439,9 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
         list_of_idle_sockets << socket
         keep_alive_request(socket).body.should eq "ok"
       end
-      wait_for_open_connections(limit, 10)
+      # All 10 hold a slot at once; that lasts until the first is shed,
+      # about the shortened keep-alive after the first went idle.
+      wait_until("the 10 idle connections did not hold every slot at once within 10 s") { limit.open_connection_count == 10 }
 
       # Every slot is held by an idle keep-alive connection, so the new
       # client waits in the backlog until the reaper sheds idle ones: each
@@ -439,12 +452,13 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
       started_at = Time.instant
       new_socket = TCPSocket.new("127.0.0.1", port)
       begin
-        new_socket.read_timeout = 5.seconds
+        new_socket.read_timeout = 10.seconds
         keep_alive_request(new_socket).body.should eq "ok"
       ensure
         new_socket.close
       end
-      (Time.instant - started_at).should be < 3.seconds
+      # keep_alive_under_pressure (2 s) is the time waited; 5 s is 2.5x.
+      (Time.instant - started_at).should be < shortened_keep_alive * 2.5
 
       closed_count = list_of_idle_sockets.count do |socket|
         socket.read_timeout = 100.milliseconds
@@ -509,9 +523,8 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     slow_socket = TCPSocket.new("127.0.0.1", port)
     begin
       # Each byte comes well within the deadline; the head as a whole does not.
-      closed_after = trickle_until_closed(slow_socket, SLOW_REQUEST_HEAD, 50.milliseconds)
-      closed_after.should_not be_nil
-      closed_after.not_nil!.should be < 1500.milliseconds
+      closed_after = trickle_until_closed(slow_socket, SLOW_REQUEST_HEAD, 50.milliseconds) || fail "the server never closed the trickled head"
+      closed_after.should be < 1500.milliseconds
 
       next_socket = TCPSocket.new("127.0.0.1", port)
       next_socket.read_timeout = 5.seconds
@@ -524,18 +537,36 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
   end
 
   it "gives a later request on a keep-alive connection the same head deadline, from its first byte" do
-    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 3.seconds, request_head: 500.milliseconds)
+    head_deadline = 500.milliseconds
+    trickle_interval = 50.milliseconds
+    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 10.seconds, request_head: head_deadline)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, Amber::Server::ConnectionLimit.new(2), timeouts)
     port = listen_on_loopback(server)
     socket = TCPSocket.new("127.0.0.1", port)
     begin
       socket.read_timeout = 5.seconds
       keep_alive_request(socket).body.should eq "ok"
-      sleep 1.second # longer than the head deadline, within the keep-alive wait
+      sleep 1.second # longer than the head deadline, a tenth of the keep-alive wait
 
-      closed_after = trickle_until_closed(socket, SLOW_REQUEST_HEAD, 50.milliseconds)
-      closed_after.should_not be_nil
-      closed_after.not_nil!.should be < 1500.milliseconds
+      # Still open: a head deadline started before the first byte would
+      # have closed it during the pause, and the trickle below would see
+      # that close at once.
+      socket.read_timeout = 50.milliseconds
+      is_open = begin
+        socket.read_byte
+        false
+      rescue IO::TimeoutError
+        true
+      rescue IO::Error
+        false # reset by the server
+      end
+      is_open || fail "the keep-alive connection was not open and quiet after the 1 s pause (the server closed it, reset it or sent a byte) before the next request's first byte"
+
+      closed_after = trickle_until_closed(socket, SLOW_REQUEST_HEAD, trickle_interval) || fail "the server never closed the trickled head"
+      # The deadline runs from the first byte: no sooner than the deadline
+      # less one interval, and well before the 4 s the whole head would take.
+      closed_after.should be >= head_deadline - trickle_interval
+      closed_after.should be < head_deadline * 3 # request_head (500 ms) is the time waited
     ensure
       socket.close
       server.close
@@ -630,8 +661,13 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
       rescue IO::Error
       end
       # Past the write deadline of the responses it stopped reading: the
-      # reaper has shut that connection down while its fiber waits to flush.
-      sleep 4.seconds
+      # reaper shuts that connection down while its fiber waits to flush,
+      # and its slot comes back. Wait for that, not for a fixed time: first
+      # the slot taken (the count of accepts, which stays once reached),
+      # then given back, both on one 10 s clock.
+      give_up_at = Time.instant + 10.seconds
+      wait_until("the pipelining connection never took a slot within 10 s", give_up_at - Time.instant) { limit.accepted_connection_count >= 1 }
+      wait_until("the pipelining connection still held its slot 10 s after it started, past its 1 s write deadline", give_up_at - Time.instant) { limit.open_connection_count == 0 }
 
       idle_socket = TCPSocket.new("127.0.0.1", port)
       idle = idle_socket
@@ -819,7 +855,7 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
         end
         outcome.should eq "raised HTTP::Server::ClientError"
         # The connection ends, and its slot comes back, before the logs are read.
-        wait_until { limit.open_connection_count == 0 }.should be_true
+        wait_until("the connection did not give its slot back within 10 s of the body error") { limit.open_connection_count == 0 }
         logs.empty
       end
     ensure
@@ -877,7 +913,7 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     waiting_socket = TCPSocket.new("127.0.0.1", address.port)
     begin
       keep_alive_request(held_socket).body.should eq "ok"
-      wait_for_open_connections(limit, 1)
+      wait_until("the held connection did not hold the only slot within 10 s") { limit.open_connection_count == 1 }
       sleep 50.milliseconds
 
       server.close
@@ -906,7 +942,7 @@ describe Amber::Server::ConnectionReaper do
     reading_head.closed?.should be_false
 
     reaper.close_connections_past_deadline(Time.instant + 300.milliseconds)
-    wait_until { reading_head.closed? }.should be_true
+    wait_until("the reaper did not close the connection past its head deadline within 10 s") { reading_head.closed? }
     reading_head_deadline.expired?.should be_true
     handling_request.closed?.should be_false
 
@@ -934,7 +970,7 @@ describe Amber::Server::ConnectionReaper do
     reaper.close_connections_past_deadline(Time.instant + 100.milliseconds)
     idle.closed?.should be_false
     reaper.close_connections_past_deadline(Time.instant + 300.milliseconds)
-    wait_until { idle.closed? }.should be_true
+    wait_until("the reaper under pressure did not close the idle connection within 10 s") { idle.closed? }
     reading_head.closed?.should be_false
   end
 
@@ -1236,7 +1272,8 @@ describe Amber::Server do
       server_settings.request_body_timeout_seconds = 30
       server_settings.write_timeout_seconds = 30
       server = Amber::Server.instance.build_http_server(server_settings)
-      server.connection_limit.not_nil!.max_connections.should eq 3_000
+      connection_limit = server.connection_limit || fail "build_http_server left the server without a connection limit"
+      connection_limit.max_connections.should eq 3_000
       server.timeouts.keep_alive.should eq 60.seconds
       server.timeouts.request_head.should eq 10.seconds
       server.timeouts.request_body.should eq 30.seconds
@@ -1348,8 +1385,8 @@ describe Amber::Server do
         end
         select
         when error = outcome.receive
-          error.should be_a Amber::Exceptions::ConfigurationError
-          error.not_nil!.message.to_s.should contain "max_connections"
+          configuration_error = error.should be_a Amber::Exceptions::ConfigurationError
+          configuration_error.message.to_s.should contain "max_connections"
         when timeout(5.seconds)
           fail "start did not check server.max_connections"
         end
@@ -1559,5 +1596,79 @@ describe Amber::Server::ConnectionLimit do
       end
     end
     reaper.under_pressure?.should be_true
+  end
+end
+
+describe Amber::Server::ListenerWithConnectionLimit do
+  describe "#accept?" do
+    it "counts an accepted connection once its slot stops counting as a waiting listener's, and keeps the count after the slot is given back" do
+      limit = Amber::Server::ConnectionLimit.new(2)
+      tcp_server = TCPServer.new("127.0.0.1", 0)
+      listener = Amber::Server::ListenerWithConnectionLimit.new(tcp_server, limit)
+      accepted = Channel(IO?).new(1)
+      client = nil
+      begin
+        limit.accepted_connection_count.should eq 0_u64
+        spawn { accepted.send(listener.accept?) }
+        # Waiting to accept: the slot is the listener's, no connection yet.
+        wait_until("the listener did not start waiting to accept within 10 s") { limit.waiting_listener_count == 1 }
+        limit.accepted_connection_count.should eq 0_u64
+        limit.open_connection_count.should eq 0
+
+        client = TCPSocket.new("127.0.0.1", tcp_server.local_address.port)
+        connection = select
+        when io = accepted.receive
+          io || fail "the listener returned no connection"
+        when timeout(10.seconds)
+          fail "the listener did not accept the client within 10 s"
+        end
+        limit.accepted_connection_count.should eq 1_u64
+        limit.open_connection_count.should eq 1
+        limit.waiting_listener_count.should eq 0
+
+        connection.close
+        limit.give_back_slot
+        limit.accepted_connection_count.should eq 1_u64
+        limit.open_connection_count.should eq 0
+      ensure
+        client.try &.close
+        tcp_server.close
+      end
+    end
+
+    context "at the boundary: a listener waiting to accept, closed before any client" do
+      it "counts nothing while it waits, and gives its slot back when it returns nil" do
+        limit = Amber::Server::ConnectionLimit.new(1)
+        listener = Amber::Server::ListenerWithConnectionLimit.new(TCPServer.new("127.0.0.1", 0), limit)
+        accepted = Channel(IO?).new(1)
+        spawn { accepted.send(listener.accept?) }
+        wait_until("the listener did not start waiting to accept within 10 s") { limit.waiting_listener_count == 1 }
+        limit.accepted_connection_count.should eq 0_u64
+        limit.open_connection_count.should eq 0
+
+        listener.close
+        select
+        when io = accepted.receive
+          io.should be_nil
+        when timeout(10.seconds)
+          fail "accept? did not return within 10 s of the listener closing"
+        end
+        limit.accepted_connection_count.should eq 0_u64
+        limit.waiting_listener_count.should eq 0
+        limit.open_connection_count.should eq 0 # the slot came back
+      end
+    end
+
+    context "just past the boundary: the listener is closed" do
+      it "counts nothing and holds no slot when the listener is closed" do
+        limit = Amber::Server::ConnectionLimit.new(1)
+        listener = Amber::Server::ListenerWithConnectionLimit.new(TCPServer.new("127.0.0.1", 0), limit)
+        listener.close
+        listener.accept?.should be_nil
+        limit.accepted_connection_count.should eq 0_u64
+        limit.open_connection_count.should eq 0
+        limit.waiting_listener_count.should eq 0
+      end
+    end
   end
 end

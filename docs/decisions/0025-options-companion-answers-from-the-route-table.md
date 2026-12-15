@@ -1,4 +1,4 @@
-# 0019. The OPTIONS route a verb line draws answers 204 with Allow from the route table and runs no action
+# 0025. The OPTIONS route a verb line draws answers 204 with Allow from the route table and runs no action
 
 Date: 2026-12-10. Pull request: #1852. Issue: none (found in an internal review of the router).
 

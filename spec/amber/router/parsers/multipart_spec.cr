@@ -268,6 +268,23 @@ module Amber::Router::Parsers
         end
       end
 
+      context "just past the boundary: a stray character between date and time" do
+        it "drops only that date and keeps the other times and the upload bytes" do
+          value = %q(form-data; name=doc; filename=x; creation-date="Sun, 06 Nov 1994X08:49:37 GMT"; modification-date="Sun, 06 Nov 1994 08:49:38 +0000"; read-date="Sun, 06 Nov 1994 08:49:39 +0000")
+          request = disposition_request(value)
+          begin
+            request.params.multipart_form_params.should be_empty
+            upload = request.params.files["doc"]
+            upload.creation_time.should be_nil
+            upload.modification_time.should eq Time.utc(1994, 11, 6, 8, 49, 38)
+            upload.read_time.should eq Time.utc(1994, 11, 6, 8, 49, 39)
+            ::File.read(upload.path).should eq "payload"
+          ensure
+            request.params.delete_uploaded_files
+          end
+        end
+      end
+
       context "just past the boundary: one malformed and one missing date" do
         it "drops only the bad date and keeps the other time and the upload bytes" do
           value = %q(form-data; name=doc; filename=x; creation-date="Sun, 06 Nov 1994 25:15:37 +0530"; read-date="Sun, 06 Nov 1994 08:49:39 +0000")

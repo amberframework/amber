@@ -4,6 +4,9 @@ require "../../spec_helper"
 # list frames an HTTP/1.1 response (#1963). A final `chunked` coding is
 # chunked with one last chunk, any other final coding is ended by closing
 # the connection, and `chunked` before another coding is refused with a 500.
+# The list is read by `Amber::Support::FieldList` (RFC 9110 §5.6): a quoted
+# comma does not split a coding (#1992), and an element that is not a
+# transfer coding, such as `gzip chunked`, is refused with the same 500 (#1993).
 {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
   # Runs a handler proc as an `HTTP::Handler`, for the deadline processor.
   private class TransferCodingSpecHandler
@@ -80,6 +83,13 @@ require "../../spec_helper"
                 {"gzip, , chunked", false},
                 {"gzip, chunked;x=1", false},
                 {"gzip, chunked", true},
+                {"chunked;x=\"a,b\"", false},
+                {"gzip;q=\"1,2\", chunked", false},
+                {"chunked;x=\"a\\\",b\"", false},
+                {"GZIP, Chunked", false},
+                {"chunked;x=\"\"", false},
+                {"chunked;x=\"a\"", false},
+                {"chunked ; x = 1", false},
               }.each do |coding, with_length|
                 it "chunks a #{body} body with one last chunk for #{coding.inspect}#{with_length ? " and a length" : ""}, and reuses the connection" do
                   wire, calls = serve_with_coding(coding, body, with_length: with_length, slots: slots, deadlines: deadlines)
@@ -96,6 +106,7 @@ require "../../spec_helper"
                 {"GZIP", false},
                 {"gzip, chunkedx", false},
                 {"gzip", true},
+                {"x-gzip_1.0~", false},
               }.each do |coding, with_length|
                 it "ends a #{body} body by closing for #{coding.inspect}#{with_length ? " and a length" : ""}" do
                   wire, calls = serve_with_coding(coding, body, with_length: with_length, slots: slots, deadlines: deadlines)
@@ -107,7 +118,19 @@ require "../../spec_helper"
             end
 
             context "just past the boundary: chunked before another coding, or no coding, with a #{body} body" do
-              {"chunked, gzip", "Chunked,gzip", "chunked, chunked", "gzip, chunked, chunked", ",", " ", "gzip, ;x=1"}.each do |coding|
+              {"chunked, gzip", "Chunked,gzip", "chunked, chunked", "gzip, chunked, chunked", ",", " ", "gzip, ;x=1",
+               "chunked;x=\"a,b\", gzip"}.each do |coding|
+                it "refuses #{coding.inspect} with a #{body} body before any handler byte and closes" do
+                  wire, calls = serve_with_coding(coding, body, slots: slots, deadlines: deadlines)
+                  wire.should eq TRANSFER_CODING_REFUSAL
+                  calls.should eq 1_u8
+                end
+              end
+            end
+
+            context "just past the boundary: an element that is not a transfer coding, with a #{body} body" do
+              {"chunked;x=\"a", "chunked;x=\"a\\\"", "gzip chunked", "gzip@", "gz\"ip", "gz\"ip\"", "gz\u00EDp", "chunked;x=",
+               "chunked;x=a b", "chunked;=1", "chunked;x", "chunked;", "chunked;;x=1"}.each do |coding|
                 it "refuses #{coding.inspect} with a #{body} body before any handler byte and closes" do
                   wire, calls = serve_with_coding(coding, body, slots: slots, deadlines: deadlines)
                   wire.should eq TRANSFER_CODING_REFUSAL

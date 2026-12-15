@@ -1,7 +1,7 @@
 require "../../../spec_helper"
 
 # A GET route drawn outside the DSL, named "R<index>" for the report.
-private def normalized_audit_route(index : Int32, path : String) : Amber::Route
+private def normalized_audit_route(index : UInt8, path : String) : Amber::Route
   Amber::Route.new("GET", path, ->(context : HTTP::Server::Context) { }, :show, :web, Amber::Router::Scope.new, "R#{index}")
 end
 

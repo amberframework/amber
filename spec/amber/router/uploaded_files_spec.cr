@@ -98,49 +98,49 @@ describe Amber::Router::UploadedFiles do
       end
     end
   end
-end
 
-describe Amber::Router::UploadedFiles do
-  it "synchronizes assignment, append, replacement and deletion in both views" do
-    with_uploads do |received|
-      parts = received.get_all("doc")
-      files = Amber::Router::UploadedFiles.new
-      files["doc"] = parts.first
-      files["doc"].should eq parts.first
-      files.get_all("doc").should eq [parts.first]
-      files.add_part("doc", parts[1])
-      files["doc"].should eq parts[1]
-      files.get_all("doc").should eq [parts.first, parts[1]]
-      files["other"] = parts.last
-      files.get_all("other").should eq [parts.last]
-      files["doc"] = parts.last
-      files["doc"].should eq parts.last
-      files.get_all("doc").should eq [parts.last]
-      files.delete("doc").should eq parts.last
-      files["doc"]?.should be_nil
-      files.get_all("doc").should be_empty
-      files.delete("doc").should be_nil
-      names = [] of String
-      files.each_part { |field, part| names << "#{field}=#{part.filename}" }
-      names.should eq ["other=c"]
+  describe "#[]=" do
+    it "synchronizes assignment, append, replacement and deletion in both views" do
+      with_uploads do |received|
+        parts = received.get_all("doc")
+        files = Amber::Router::UploadedFiles.new
+        files["doc"] = parts.first
+        files["doc"].should eq parts.first
+        files.get_all("doc").should eq [parts.first]
+        files.add_part("doc", parts[1])
+        files["doc"].should eq parts[1]
+        files.get_all("doc").should eq [parts.first, parts[1]]
+        files["other"] = parts.last
+        files.get_all("other").should eq [parts.last]
+        files["doc"] = parts.last
+        files["doc"].should eq parts.last
+        files.get_all("doc").should eq [parts.last]
+        files.delete("doc").should eq parts.last
+        files["doc"]?.should be_nil
+        files.get_all("doc").should be_empty
+        files.delete("doc").should be_nil
+        names = [] of String
+        files.each_part { |field, part| names << "#{field}=#{part.filename}" }
+        names.should eq ["other=c"]
+      end
     end
   end
 
-  it "retains request cleanup ownership after replacement, deletion and clear" do
-    paths = [] of String
-    with_uploads do |files|
-      paths = files.get_all("doc").map(&.path)
-      files["doc"] = files["doc"]
-      files.delete("doc")
-      files.clear
-      paths.each { |path| ::File.exists?(path).should be_true }
+  describe "#clear" do
+    it "retains request cleanup ownership after replacement, deletion and clear" do
+      paths = [] of String
+      with_uploads do |files|
+        paths = files.get_all("doc").map(&.path)
+        files["doc"] = files["doc"]
+        files.delete("doc")
+        files.clear
+        paths.each { |path| ::File.exists?(path).should be_true }
+      end
+      paths.size.should eq 3
+      paths.each { |path| ::File.exists?(path).should be_false }
     end
-    paths.size.should eq 3
-    paths.each { |path| ::File.exists?(path).should be_false }
   end
-end
 
-describe Amber::Router::UploadedFiles do
   describe "#delete" do
     it "returns the last part and removes the complete visible field" do
       with_uploads do |files|

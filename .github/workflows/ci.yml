@@ -68,6 +68,13 @@ jobs:
         run: ruby scripts/ci_concurrency_test.rb
       - name: Test path selection
         run: ruby scripts/ci_changes_test.rb
+      # pull_request.base.sha keeps the base of the last push on a reopen or a
+      # rerun, so the selector diffs from the base branch's current tip.
+      - name: Fetch the current base branch tip
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: git fetch --no-tags --filter=blob:none origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
       - name: Select checks
         id: select
         env:
@@ -77,7 +84,6 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           BASE_REF: ${{ github.base_ref }}
           HEAD_REF: ${{ github.head_ref }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           MERGE_SHA: ${{ github.sha }}
         run: ruby scripts/ci_changes.rb github-output >> "$GITHUB_OUTPUT"
@@ -165,7 +171,8 @@ jobs:
             fi
           }
           run_control original
-          run_control resume-after-eof 'beside_tunnel_eventually(beside_tunnel_time_left(deadline)) { reader_fiber.dead? && socket.closed? }.should be_true'
+          run_control resume-after-eof 'fail "timed out waiting for #{what}"'
+          grep -F "timed out waiting for the socket to close" "$work/resume-after-eof"
           run_control no-resume 'connection.@lock.synchronize { connection.@reader_generation.to_u32 }.should eq orphan_generation + 1_u32' 'fail "the GET after orphaned DATA timed out"'
           run_control restored
 
@@ -191,13 +198,12 @@ jobs:
           CRYSTAL_WORKERS: "4"
         run: crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2
 
-  # macOS jobs run for platform-specific changes, release branches, tags and
-  # dispatches only
-  # (docs/decisions/0027-macos-runs-for-platform-changes-and-releases.md);
-  # the macos job below reports for them.
+  # macOS jobs run at release time only: tags, release/** branches and manual
+  # runs (decision 0040). Every other event skips them, even when the selector
+  # fails; the macos job below reports for them.
   test-macos:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|') && !contains(needs.changes.outputs.skip, '|macos|')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')) && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|') && !contains(needs.changes.outputs.skip, '|macos|')) }}
     name: Crystal 1.22.1 on macos-15
     runs-on: macos-15
     env:
@@ -265,7 +271,7 @@ jobs:
 
   linkage-macos:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|linkage|') && !contains(needs.changes.outputs.skip, '|macos|')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')) && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|linkage|') && !contains(needs.changes.outputs.skip, '|macos|')) }}
     name: No PCRE2, no OpenSSL with -Dwithout_openssl, no libz with -Dwithout_zlib, on Crystal 1.22.2 on macos-15
     runs-on: macos-15
     env:
