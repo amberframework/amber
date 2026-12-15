@@ -1,8 +1,6 @@
 require "wait_group"
 require "../../spec_helper"
 
-ExampleDeadline.cover_this_file
-
 describe Amber::HTTP2::BufferPool do
   it "hands out a small buffer for up to SMALL_BYTESIZE bytes and a large one above it" do
     pool = Amber::HTTP2::BufferPool.new

@@ -245,6 +245,35 @@ describe Amber::Support::FieldList do
     end
   end
 
+  describe ".quoted_string_text" do
+    it "reads \"abc\" as abc" do
+      Amber::Support::FieldList.quoted_string_text(%("abc").to_slice).should eq "abc"
+    end
+
+    context "at the boundary: empty, escaped and separator-holding quoted strings" do
+      {
+        {"\"\"", ""},
+        {"\"a\\\"b\"", "a\"b"},
+        {"\"\\\\\"", "\\"},
+        {"\"\\1\\9\\2\"", "192"},
+        {"\"a,b;c\"", "a,b;c"},
+      }.each do |quoted, text|
+        it "reads #{quoted.inspect} as #{text.inspect}" do
+          Amber::Support::FieldList.quoted_string?(quoted.to_slice).should be_true
+          Amber::Support::FieldList.quoted_string_text(quoted.to_slice).should eq text
+        end
+      end
+    end
+
+    context "just past the boundary: text that is not one quoted string" do
+      {"\"a", "a\"", "\"a\\\"", "\"a\"\"b\""}.each do |text|
+        it "is refused by quoted_string? before it can be read: #{text.inspect}" do
+          Amber::Support::FieldList.quoted_string?(text.to_slice).should be_false
+        end
+      end
+    end
+  end
+
   describe ".quoted_string?" do
     it "accepts a quoted word" do
       Amber::Support::FieldList.quoted_string?(%("a").to_slice).should be_true

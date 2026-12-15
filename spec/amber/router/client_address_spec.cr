@@ -129,6 +129,42 @@ module Amber::Router
         end
       end
 
+      # RFC 7239 §4 values are RFC 9110 tokens or quoted strings, and a
+      # quoted string is read once, each quoted pair as its second byte
+      # (RFC 9110 §5.6.4).
+      context "at the boundary: quoted pairs in a Forwarded for= value" do
+        {
+          {"for=\"\\192.0.2.7\"", "192.0.2.7"},
+          {"for=\"1\\9\\2.0.2.7\"", "192.0.2.7"},
+          {"for=\"\\[2001:db8::7\\]:4711\"", "2001:db8::7"},
+          {"for=\"[2001:db8::7]:4711\"", "2001:db8::7"},
+          {"for=\"192.0.2.7\"", "192.0.2.7"},
+        }.each do |field, expected|
+          it "reads #{field.inspect} as #{expected}" do
+            request = request_from(ip("127.0.0.1"), HTTP::Headers{"Forwarded" => field})
+            client_address_of(request, loopback_writing_forwarded).should eq expected
+          end
+        end
+      end
+
+      context "just past the boundary: a quoted string read twice, or never closed" do
+        {
+          %(for="\\"192.0.2.7\\""),
+          %(for="192.0.2.7\\"),
+          %(for="192.0.2.7\\\\"),
+        }.each do |field|
+          it "treats #{field.inspect} as an unknown hop and keeps the proxy's address" do
+            request = request_from(ip("127.0.0.1"), HTTP::Headers{"Forwarded" => field})
+            client_address_of(request, loopback_writing_forwarded).should eq "127.0.0.1"
+          end
+        end
+
+        it "does not unquote X-Forwarded-For, which has no quoted strings" do
+          request = request_from(ip("127.0.0.1"), HTTP::Headers{"X-Forwarded-For" => %("192.0.2.7")})
+          client_address_of(request).should eq "127.0.0.1"
+        end
+      end
+
       context "with an untrusted peer" do
         it "returns the peer and ignores X-Forwarded-For" do
           request = request_from(ip("203.0.113.9"), HTTP::Headers{"X-Forwarded-For" => "198.51.100.1"})

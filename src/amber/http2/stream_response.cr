@@ -3,6 +3,7 @@ require "../server/output_call_lock"
 require "../server/slot_output"
 require "../server/response_length_exceeded"
 require "../server/response_length_short"
+require "../server/invalid_content_length"
 
 module Amber::HTTP2
   # The `HTTP::Server::Response` of one HTTP/2 request. Handlers use it as
@@ -261,11 +262,15 @@ module Amber::HTTP2
     # `content-length` (RFC 9110 section 8.6), so a field the handler set
     # is removed before the headers are staged, as HTTP/1.1's
     # `SlotResponse#remove_prohibited_framing` does; a 304 keeps its field
-    # (section 15.4.5).
-    # collar: none, :nodoc: called by stdlib's output inside a counted call; the header-field cases of spare_output_safety_spec.cr drive it, and the 204 and 304 cases of response_body_limits_spec.cr its content-length removal
+    # (section 15.4.5). Then, for the field that would be sent, stages
+    # nothing and raises `Amber::Server::InvalidContentLength` when it is
+    # not 1*DIGIT within `UInt64`, so no HEADERS frame can carry it
+    # (decision 0036).
+    # collar: none, :nodoc: called by stdlib's output inside a counted call; the header-field cases of spare_output_safety_spec.cr drive it, the 204 and 304 cases of response_body_limits_spec.cr its content-length removal, and its refused content-length cases its refusal
     def write_headers : Bool
-      request_stream = stream
       headers.delete("Content-Length") if status.no_content?
+      Amber::Server::InvalidContentLength.declared_length(headers)
+      request_stream = stream
       output = @original_output
       if output.is_a?(StreamOutput)
         output.stage_headers(request_stream, status, headers)
@@ -285,6 +290,8 @@ module Amber::HTTP2
       @is_closing = false
       # Whether the committed `content-length` frames the body. Kept apart
       # from `@body_bytes_left`, since `UInt64::MAX` is also a legal length.
+      # A field that is not 1*DIGIT within `UInt64` is never committed
+      # (`StreamResponse#write_headers`).
       @has_declared_length = false
       # The body bytes the committed `content-length` still allows; read
       # only while `@has_declared_length`.
@@ -498,11 +505,13 @@ module Amber::HTTP2
       # The committed `content-length` when it frames the body, else nil (no
       # limit): a response that drops its body has none, so it is never
       # short. `18446744073709551615` is a length like any other.
-      # collar: none, private, called only by #ensure_headers_written; response_body_limits_spec.cr drives a length of 0, 5, 10 and the dropped length of a HEAD and a 304
+      # `StreamResponse#write_headers` has already refused a field that is
+      # not 1*DIGIT within `UInt64`, and this reads it by the same rule
+      # (`Amber::Server::InvalidContentLength.declared_length`).
+      # collar: none, private, called only by #ensure_headers_written; response_body_limits_spec.cr drives a length of 0, 007, 5, 10 and 18446744073709551615 and the dropped length of a HEAD and a 304; invalid_content_length_spec.cr drives the shared rule at 18446744073709551615 and one past it
       private def declared_body_length(owner : ::HTTP::Server::Response) : UInt64?
         return if drops_its_body?
-        value = owner.headers["Content-Length"]? || return
-        value.to_u64?(whitespace: false, underscore: false, prefix: false)
+        Amber::Server::InvalidContentLength.declared_length(owner.headers)
       end
 
       # The connection's writer fiber sends what the stream queued as soon

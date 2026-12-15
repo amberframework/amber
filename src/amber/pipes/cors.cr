@@ -1,4 +1,5 @@
 require "./base"
+require "../support/field_list"
 
 module Amber
   module Pipe
@@ -291,23 +292,27 @@ module Amber
         methods.includes?(requested_method) || CORS::LIST_OF_SAFELISTED_METHODS.includes?(requested_method)
       end
 
-      # Whether every header the preflight names is one of *headers*. Names
-      # compare without regard to case, and the optional whitespace around
-      # each name in the list (RFC 9110, section 5.6.1) is not part of it. A
-      # browser leaves `Access-Control-Request-Headers` out when the request
-      # has no header to ask about, so its absence is valid; a header that is
-      # present and names nothing is malformed.
-      def valid_headers?(request, headers)
+      # Whether every header the preflight names is one of *headers*. The
+      # field is a list (`1#field-name`), read by `Amber::Support::FieldList`
+      # (RFC 9110, section 5.6.1): the optional whitespace around each name
+      # is not part of it, empty list elements are skipped, and names compare
+      # without regard to case. A browser leaves
+      # `Access-Control-Request-Headers` out when the request has no header
+      # to ask about, so its absence is valid; a header that is present and
+      # names nothing, or names something that is not a field name (a
+      # token), is malformed.
+      # collar: none, called by CORS#call for each preflight; cors_fetch_protocol_spec.cr drives it through the pipe (the empty-element and non-token boundary contexts)
+      def valid_headers?(request : HTTP::Request, headers : Array(String)) : Bool
         request_headers = request.headers[Headers::REQUEST_HEADERS]?
         return true if request_headers.nil?
-        return false if request_headers.empty?
 
-        list_of_requested = request_headers.split(',').map(&.strip)
-        return false if list_of_requested.any?(&.empty?)
-
-        list_of_requested.all? do |requested|
-          headers.any? { |allowed| allowed.compare(requested, case_insensitive: true) == 0 }
+        names_a_header = false
+        is_well_formed = Amber::Support::FieldList.each_element(request_headers) do |requested|
+          return false unless Amber::Support::FieldList.token?(requested)
+          return false unless headers.any? { |allowed| Amber::Support::FieldList.same_token?(requested, allowed) }
+          names_a_header = true
         end
+        is_well_formed && names_a_header
       end
     end
 

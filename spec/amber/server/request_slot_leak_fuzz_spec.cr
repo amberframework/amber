@@ -8,6 +8,11 @@
 require "../../spec_helper"
 require "../../support/slot_fuzz_records"
 
+# Each example runs thousands of request pairs: on the Crystal 1.22.1 CI
+# runner this file took 8 min 43 s (one example passed 90 s), so its
+# examples get 900 s instead of the suite's default.
+ExampleDeadline.allow(900.seconds, __FILE__)
+
 {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
   private module SlotFuzz
     SECRET_ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"

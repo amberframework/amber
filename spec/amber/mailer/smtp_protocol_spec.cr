@@ -32,6 +32,15 @@ private class RecordingSMTPServer
   # One value per ended conversation; no example holds this many.
   @conversation_ended = Channel(Nil).new(64)
   @active_client : TCPSocket? = nil
+  # Orders a stop against the serving fiber's registration of a new client,
+  # so a client accepted on one thread as the server stops on another is
+  # closed by one side or the other.
+  @lock = Mutex.new
+  @is_stopping = false
+
+  # Runs in the serving fiber between accepting a client and registering it,
+  # so a spec can land a stop exactly there.
+  property before_registering_client : Proc(Nil)? = nil
 
   def initialize
     @server = TCPServer.new("127.0.0.1", 0)
@@ -84,9 +93,19 @@ private class RecordingSMTPServer
   # serving fiber ends now instead of running on into the next example;
   # waits up to `CLOSE_WAIT` for it. Returns whether it finished.
   def stop_serving : Bool
-    @server.close
-    @active_client.try &.close
+    close_listener_and_client
     wait_for_serving_to_end
+  end
+
+  # Closes the listening socket and the connection being served, without
+  # waiting. A client accepted but not yet registered is closed by the
+  # serving fiber instead, before any greeting.
+  def close_listener_and_client : Nil
+    @server.close
+    @lock.synchronize do
+      @is_stopping = true
+      @active_client.try &.close
+    end
   end
 
   private def wait_for_serving_to_end : Bool
@@ -101,12 +120,16 @@ private class RecordingSMTPServer
   private def serve : Nil
     while client = @server.accept?
       @connection_count += 1
-      @active_client = client
+      before_registering_client.try &.call
+      is_stopping = @lock.synchronize do
+        @active_client = client unless @is_stopping
+        @is_stopping
+      end
       begin
-        converse(client)
+        converse(client) unless is_stopping
       rescue IO::Error
       ensure
-        @active_client = nil
+        @lock.synchronize { @active_client = nil }
         client.close
         @conversation_ended.send(nil)
       end
@@ -617,5 +640,18 @@ describe "RecordingSMTPServer, the fake server these specs use" do
     end
     server = captured || fail "the block never ran"
     server.has_stopped_serving?.should be_true
+  end
+
+  it "closes a client accepted just as the server stops, before greeting it, so its serving fiber ends" do
+    server = RecordingSMTPServer.new
+    server.before_registering_client = -> { server.close_listener_and_client }
+    client = TCPSocket.new("127.0.0.1", server.port.to_i32)
+    begin
+      client.read_timeout = 5.seconds
+      client.gets.should be_nil # end-of-stream: the greeting never came
+      server.close_and_wait_for_serving_to_end.should be_true
+    ensure
+      client.close
+    end
   end
 end

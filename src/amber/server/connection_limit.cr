@@ -34,6 +34,8 @@ module Amber
       @taken_slot_count = Atomic(Int32).new(0)
       @waiting_listener_count = Atomic(Int32).new(0)
       @accepted_connection_count = Atomic(UInt64).new(0_u64)
+      @given_back_slot_count = Atomic(UInt64).new(0_u64)
+      @waiting_take_slot_count = Atomic(UInt32).new(0_u32)
 
       def initialize(@max_connections : Int32)
         raise ArgumentError.new("max_connections must be at least 1, got #{@max_connections}") unless @max_connections >= 1
@@ -43,12 +45,17 @@ module Amber
       # Takes a slot for a new connection, waiting while every slot is taken.
       # Returns `false`, without a slot, once `stop` has been called.
       def take_slot : Bool
-        select
-        when @list_of_slots.send(nil)
-          @taken_slot_count.add(1)
-          true
-        when @stopped.receive?
-          false
+        @waiting_take_slot_count.add(1_u32)
+        begin
+          select
+          when @list_of_slots.send(nil)
+            @taken_slot_count.add(1)
+            true
+          when @stopped.receive?
+            false
+          end
+        ensure
+          @waiting_take_slot_count.sub(1_u32)
         end
       end
 
@@ -56,6 +63,7 @@ module Amber
       def give_back_slot : Nil
         @list_of_slots.receive
         @taken_slot_count.sub(1)
+        @given_back_slot_count.add(1_u64)
         nil
       end
 
@@ -108,6 +116,26 @@ module Amber
       # too, until its slot is given back.
       def accepted_connection_count : UInt64
         @accepted_connection_count.get
+      end
+
+      # :nodoc:
+      #
+      # Internal, for Amber's own specs; not for applications. How many
+      # slots `give_back_slot` has returned since this limit was made. It
+      # only grows. Read after `accepted_connection_count`, the difference
+      # between the two never exceeds the number of connections that held a
+      # slot at the moment of the first read.
+      def given_back_slot_count : UInt64
+        @given_back_slot_count.get
+      end
+
+      # :nodoc:
+      #
+      # Internal, for Amber's own specs; not for applications. How many
+      # callers are inside `take_slot` now, waiting for a slot or about to
+      # get one.
+      def waiting_take_slot_count : UInt32
+        @waiting_take_slot_count.get
       end
     end
 
