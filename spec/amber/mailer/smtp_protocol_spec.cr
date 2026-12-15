@@ -25,6 +25,7 @@ private class RecordingSMTPServer
 
   @server : TCPServer
   @finished = Channel(Nil).new(1)
+  @conversation_ended = Channel(Nil).new(1)
 
   def initialize
     @server = TCPServer.new("127.0.0.1", 0)
@@ -40,6 +41,18 @@ private class RecordingSMTPServer
 
   def message : String
     received.to_s.split("DATA\r\n", 2).last.split("\r\n.\r\n", 2).first
+  end
+
+  # Waits until the conversation ends (the client hung up, or the
+  # server's own 2 s read timeout ended it), so `received` holds every byte
+  # the client sent, a command written just before a hang-up included;
+  # fails after 5 s.
+  def wait_for_conversation_to_end : Nil
+    select
+    when @conversation_ended.receive
+    when timeout(5.seconds)
+      fail "the SMTP conversation did not end within 5 s"
+    end
   end
 
   def close : Nil
@@ -58,6 +71,10 @@ private class RecordingSMTPServer
       rescue IO::Error
       ensure
         client.close
+        select
+        when @conversation_ended.send(nil)
+        else
+        end
       end
     end
   rescue IO::Error
@@ -301,6 +318,7 @@ describe "Amber::Mailer::SMTPAdapter and server replies" do
 
         result.is_successful.should be_false
         result.error.should eq("Expected SMTP response 250, got: #{refusal.strip}")
+        server.wait_for_conversation_to_end
         server.received.to_s.should end_with("\r\n.\r\n")
       end
     end
@@ -503,6 +521,7 @@ describe Amber::Mailer::SMTPAdapter do
           result = adapter_for(server, read_timeout: 200.milliseconds).deliver(plain_email)
           result.is_successful.should be_false
           result.error.should eq("SMTP connection error: Read timed out")
+          server.wait_for_conversation_to_end
           server.received.to_s.should end_with("\r\n.\r\n")
         end
       end
