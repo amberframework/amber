@@ -1,4 +1,4 @@
-# 0017. Frame an HTTP/1.1 response by the final coding of its Transfer-Encoding list
+# 0018. Frame an HTTP/1.1 response by the final coding of its Transfer-Encoding list
 
 Date: 2026-12-15. Pull request: #1974. Issue: #1963.
 
