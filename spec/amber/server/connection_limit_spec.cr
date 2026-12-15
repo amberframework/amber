@@ -280,9 +280,23 @@ describe Amber::Server::ConnectionLimit do
   it "returns false from a waiting take_slot once stopped" do
     limit = Amber::Server::ConnectionLimit.new(1)
     limit.take_slot
+    started = Channel(Nil).new(1)
     taken = Channel(Bool).new(1)
-    spawn { taken.send(limit.take_slot) }
-    sleep 20.milliseconds
+    spawn do
+      started.send(nil)
+      taken.send(limit.take_slot)
+    end
+    select
+    when started.receive
+    when timeout(2.seconds)
+      fail "the fiber calling take_slot never started"
+    end
+    # Still waiting: the only slot is taken, so take_slot does not return.
+    select
+    when taken.receive
+      fail "take_slot returned while the only slot was taken"
+    when timeout(100.milliseconds)
+    end
     limit.stop
 
     select
@@ -412,7 +426,10 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
   # Design EDGE1 gap G8, spec shortens_idle_keep_alive_under_pressure.
   it "shortens idle keep-alive under pressure, so a new client is served while idle clients hold every slot" do
     limit = Amber::Server::ConnectionLimit.new(10)
-    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour, keep_alive_under_pressure: 300.milliseconds)
+    # Two seconds before an idle connection is shed under pressure: long
+    # enough that all 10 hold their slots together for the wait below.
+    shortened_keep_alive = 2.seconds
+    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour, keep_alive_under_pressure: shortened_keep_alive)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, limit, timeouts, reaper_interval: 50.milliseconds)
     port = listen_on_loopback(server)
     list_of_idle_sockets = [] of TCPSocket
@@ -422,9 +439,9 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
         list_of_idle_sockets << socket
         keep_alive_request(socket).body.should eq "ok"
       end
-      # Every idle connection took a slot; the shortened keep-alive may close
-      # the first ones before the last is answered, so count accepts.
-      wait_until("the 10 idle connections were not all accepted within 10 s") { limit.accepted_connection_count >= 10 }
+      # All 10 hold a slot at once; that lasts until the first is shed,
+      # about the shortened keep-alive after the first went idle.
+      wait_until("the 10 idle connections did not hold every slot at once within 10 s") { limit.open_connection_count == 10 }
 
       # Every slot is held by an idle keep-alive connection, so the new
       # client waits in the backlog until the reaper sheds idle ones: each
@@ -435,12 +452,13 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
       started_at = Time.instant
       new_socket = TCPSocket.new("127.0.0.1", port)
       begin
-        new_socket.read_timeout = 5.seconds
+        new_socket.read_timeout = 10.seconds
         keep_alive_request(new_socket).body.should eq "ok"
       ensure
         new_socket.close
       end
-      (Time.instant - started_at).should be < 3.seconds
+      # keep_alive_under_pressure (2 s) is the time waited; 5 s is 2.5x.
+      (Time.instant - started_at).should be < shortened_keep_alive * 2.5
 
       closed_count = list_of_idle_sockets.count do |socket|
         socket.read_timeout = 100.milliseconds
@@ -540,15 +558,16 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
         false
       rescue IO::TimeoutError
         true
+      rescue IO::Error
+        false # reset by the server
       end
-      is_open || fail "the keep-alive connection was not open and quiet after the 1 s pause (the server closed it or sent a byte) before the next request's first byte"
+      is_open || fail "the keep-alive connection was not open and quiet after the 1 s pause (the server closed it, reset it or sent a byte) before the next request's first byte"
 
-      closed_after = trickle_until_closed(socket, SLOW_REQUEST_HEAD, trickle_interval)
-      closed_after.should_not be_nil
+      closed_after = trickle_until_closed(socket, SLOW_REQUEST_HEAD, trickle_interval) || fail "the server never closed the trickled head"
       # The deadline runs from the first byte: no sooner than the deadline
       # less one interval, and well before the 4 s the whole head would take.
-      closed_after.not_nil!.should be >= head_deadline - trickle_interval
-      closed_after.not_nil!.should be < 1500.milliseconds
+      closed_after.should be >= head_deadline - trickle_interval
+      closed_after.should be < head_deadline * 3 # request_head (500 ms) is the time waited
     ensure
       socket.close
       server.close
