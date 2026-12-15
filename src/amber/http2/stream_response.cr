@@ -409,8 +409,11 @@ module Amber::HTTP2
       private def send_up_to_declared_length(slice : Bytes, left : UInt64) : NoReturn
         request_stream = stream
         # *left* is under *slice*'s size here, so it fits an `Int32`. With
-        # nothing left this still sends the HEADERS, if they have not gone.
-        request_stream.send_response_body(slice[0, left.to_i32], false)
+        # nothing left this still sends the HEADERS when they have not gone;
+        # once they have (a later refused call), the stream may be reset.
+        unless left == 0_u64 && request_stream.has_sent_headers?
+          request_stream.send_response_body(slice[0, left.to_i32], false)
+        end
         @body_bytes_left = 0_u64
         @out_count = 0
         request_stream.reset_with_internal_error
