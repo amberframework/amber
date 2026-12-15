@@ -125,6 +125,65 @@ module Amber::Pipe
           requested_url_line(Logger.new(colorize: true)).should eq "Requested Url: \e[35m/logger_spec\e[39m"
         end
       end
+
+      context "at the boundary: control characters in the request values it logs" do
+        it "escapes a param value that would forge a log line" do
+          lines = logged_lines(HTTP::Request.new("GET", "/logger_spec?q=%0d%0aStatus:%20200%20Method:%20GET"))
+
+          lines.should contain "q: \\r\\nStatus: 200 Method: GET"
+          lines.each { |line| line.should_not match /[\r\n\e]/ }
+        end
+
+        it "escapes a terminal escape sequence in a param value" do
+          lines = logged_lines(HTTP::Request.new("GET", "/logger_spec?q=%1b%5b2J"))
+
+          lines.should contain "q: \\e[2J"
+        end
+
+        it "escapes each control character at the start and at the end of a param value and a param name" do
+          CONTROL_CHARACTERS.each do |char|
+            encoded = URI.encode_www_form(char.to_s)
+            escaped = visible_escape(char)
+            lines = logged_lines(HTTP::Request.new("GET", "/logger_spec?#{encoded}k=#{encoded}v&k#{encoded}=v#{encoded}"))
+
+            lines.should contain "#{escaped}k: #{escaped}v"
+            lines.should contain "k#{escaped}: v#{escaped}"
+          end
+        end
+
+        it "escapes control characters in the requested URL and the method" do
+          lines = logged_lines(HTTP::Request.new("G\eET", "/logger_spec\r\nStatus: 200"))
+
+          lines.should contain "Requested Url: /logger_spec\\r\\nStatus: 200"
+          lines.any?(&.includes?(" Method: G\\eET ")).should be_true
+          lines.each { |line| line.should_not match /[\r\n\e]/ }
+        end
+
+        it "escapes control characters in a cookie value" do
+          lines = logged_lines(HTTP::Request.new("GET", "/logger_spec", HTTP::Headers{"Cookie" => "flavor=oat\eend"}))
+
+          lines.any? { |line| line.starts_with?("flavor: ") && line.includes?("oat\\eend") }.should be_true
+          lines.each { |line| line.should_not match /\e/ }
+        end
+
+        it "escapes control characters in a session value the app stored" do
+          lines = logged_lines(HTTP::Request.new("GET", "/logger_spec")) do |context|
+            context.session["note"] = "first\r\nsecond\u0085"
+          end
+
+          lines.should contain "note: first\\r\\nsecond\\u0085"
+        end
+      end
+
+      context "just past the boundary: printable request values" do
+        it "logs printable request values unchanged" do
+          lines = logged_lines(HTTP::Request.new("GET", "/logger_spec?q=caf%C3%A9%20%7E"))
+
+          lines.should contain "q: caf\u00E9 ~"
+          lines.should_not contain "q: caf\\u00E9 \\u007E"
+          lines.should contain "Requested Url: /logger_spec?q=caf%C3%A9%20%7E"
+        end
+      end
     end
 
     describe ".escape_control_characters" do
@@ -146,12 +205,22 @@ module Amber::Pipe
         Logger.escape_control_characters("\u0085").should eq "\\u0085"
       end
 
-      it "keeps the characters one step outside each control range" do
-        # U+001F and U+0020, U+007E and U+007F, U+009F and U+00A0.
-        Logger.escape_control_characters("\u001F \u007E\u007F\u009F\u00A0").should eq "\\u001F ~\\u007F\\u009F\u00A0"
-        Logger.escape_control_characters(" ").should eq " "
-        Logger.escape_control_characters("~").should eq "~"
-        Logger.escape_control_characters("\u00A0").should eq "\u00A0"
+      context "at the boundary: the first and last character of each control range" do
+        it "escapes U+0000, U+001F, U+007F, U+0080 and U+009F" do
+          Logger.escape_control_characters("\u0000\u001F\u007F\u0080\u009F").should eq "\\u0000\\u001F\\u007F\\u0080\\u009F"
+        end
+      end
+
+      context "just past the boundary: one character outside each control range" do
+        it "keeps U+0020, U+007E and U+00A0 next to the escaped edges" do
+          # U+001F and U+0020, U+007E and U+007F, U+009F and U+00A0.
+          Logger.escape_control_characters("\u001F \u007E\u007F\u009F\u00A0").should eq "\\u001F ~\\u007F\\u009F\u00A0"
+          Logger.escape_control_characters(" ").should eq " "
+          Logger.escape_control_characters(" ").should_not eq "\\u0020"
+          Logger.escape_control_characters("~").should eq "~"
+          Logger.escape_control_characters("~").should_not eq "\\u007E"
+          Logger.escape_control_characters("\u00A0").should eq "\u00A0"
+        end
       end
 
       it "writes each byte that is not valid UTF-8 as two hex digits" do
@@ -164,62 +233,6 @@ module Amber::Pipe
         ["", "page=2 & more", "caf\u00E9 \u{1F600}", "C:\\path\\n"].each do |printable|
           Logger.escape_control_characters(printable).should be(printable)
         end
-      end
-    end
-
-    describe "request values in log lines" do
-      it "escapes a param value that would forge a log line" do
-        lines = logged_lines(HTTP::Request.new("GET", "/logger_spec?q=%0d%0aStatus:%20200%20Method:%20GET"))
-
-        lines.should contain "q: \\r\\nStatus: 200 Method: GET"
-        lines.each { |line| line.should_not match /[\r\n\e]/ }
-      end
-
-      it "escapes a terminal escape sequence in a param value" do
-        lines = logged_lines(HTTP::Request.new("GET", "/logger_spec?q=%1b%5b2J"))
-
-        lines.should contain "q: \\e[2J"
-      end
-
-      it "escapes each control character at the start and at the end of a param value and a param name" do
-        CONTROL_CHARACTERS.each do |char|
-          encoded = URI.encode_www_form(char.to_s)
-          escaped = visible_escape(char)
-          lines = logged_lines(HTTP::Request.new("GET", "/logger_spec?#{encoded}k=#{encoded}v&k#{encoded}=v#{encoded}"))
-
-          lines.should contain "#{escaped}k: #{escaped}v"
-          lines.should contain "k#{escaped}: v#{escaped}"
-        end
-      end
-
-      it "escapes control characters in the requested URL and the method" do
-        lines = logged_lines(HTTP::Request.new("G\eET", "/logger_spec\r\nStatus: 200"))
-
-        lines.should contain "Requested Url: /logger_spec\\r\\nStatus: 200"
-        lines.any?(&.includes?(" Method: G\\eET ")).should be_true
-        lines.each { |line| line.should_not match /[\r\n\e]/ }
-      end
-
-      it "escapes control characters in a cookie value" do
-        lines = logged_lines(HTTP::Request.new("GET", "/logger_spec", HTTP::Headers{"Cookie" => "flavor=oat\eend"}))
-
-        lines.any? { |line| line.starts_with?("flavor: ") && line.includes?("oat\\eend") }.should be_true
-        lines.each { |line| line.should_not match /\e/ }
-      end
-
-      it "escapes control characters in a session value the app stored" do
-        lines = logged_lines(HTTP::Request.new("GET", "/logger_spec")) do |context|
-          context.session["note"] = "first\r\nsecond\u0085"
-        end
-
-        lines.should contain "note: first\\r\\nsecond\\u0085"
-      end
-
-      it "logs printable request values unchanged" do
-        lines = logged_lines(HTTP::Request.new("GET", "/logger_spec?q=caf%C3%A9%20%7E"))
-
-        lines.should contain "q: caf\u00E9 ~"
-        lines.should contain "Requested Url: /logger_spec?q=caf%C3%A9%20%7E"
       end
     end
   end
