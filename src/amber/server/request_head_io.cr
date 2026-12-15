@@ -13,6 +13,7 @@ module Amber
         @reading_head = false
         @request_line_pending = false
         @invalid_whitespace = false
+        @read_failure : ArgumentError? = nil
 
         # Shares the transport's buffers and addresses. The read side can
         # be a raw socket beneath TLS, replay or a deadline wrapper.
@@ -62,16 +63,37 @@ module Amber
           request = yield
           return HTTP::Status::BAD_REQUEST if @invalid_whitespace && request.is_a?(HTTP::Request)
           request
+        rescue error : ArgumentError
+          # Crystal raises ArgumentError when it converts a head it has read:
+          # the method token, the target, the version and Content-Length.
+          # The same error from a read is a server fault, not the client's.
+          raise error if error.same?(@read_failure)
+          HTTP::Status::BAD_REQUEST
         ensure
           @reading_head = false
           @request_line_pending = false
           @invalid_whitespace = false
+          @read_failure = nil
         end
 
         # Checks a complete line without consuming it. Crystal falls back
         # to gets when the line spans more than one transport buffer.
         def peek : Bytes?
-          bytes = super
+          head_read { checked_peek(super) }
+        end
+
+        # Crystal's head parser reads through peek, skip and gets only.
+        def skip(bytes_count : Int) : Nil
+          head_read { super }
+        end
+
+        # Matches the signed limit that HTTP::Request passes to IO#gets.
+        # With chomp enabled the line separator has already been removed.
+        def gets(limit : Int32, chomp : Bool = false) : String?
+          head_read { checked_gets(super, chomp) }
+        end
+
+        private def checked_peek(bytes : Bytes?) : Bytes?
           if @reading_head && bytes && (lf = bytes.index('\n'.ord.to_u8))
             length = lf.to_u32
             length -= 1_u32 if length > 0 && bytes[length - 1_u32] == '\r'.ord
@@ -84,10 +106,7 @@ module Amber
           bytes
         end
 
-        # Matches the signed limit that HTTP::Request passes to IO#gets.
-        # With chomp enabled the line separator has already been removed.
-        def gets(limit : Int32, chomp : Bool = false) : String?
-          line = super
+        private def checked_gets(line : String?, chomp : Bool) : String?
           if @reading_head && chomp && line
             refused = refused_line(line.to_slice, line.bytesize.to_u32)
             if adjusted = normalized_line(refused || line.to_slice, line.bytesize.to_u32)
@@ -138,6 +157,15 @@ module Amber
           adjusted[start, padding].fill(' '.ord.to_u8)
           adjusted[start + padding, stop - start].copy_from(bytes[start, stop - start])
           adjusted
+        end
+
+        # Marks an ArgumentError raised while reading the head, so parse
+        # can tell a read failure from Crystal's conversion of the head.
+        private def head_read(& : -> T) : T forall T
+          yield
+        rescue error : ArgumentError
+          @read_failure = error if @reading_head
+          raise error
         end
 
         private def padding?(byte : UInt8) : Bool
