@@ -104,8 +104,8 @@ def test_spec_paths_that_reach_the_shell_are_plain_words
     CiSpecParts::TOOLCHAINS.each do |toolchain, config|
       steps = config.fetch("steps")
       parts = CiSpecParts.matrix(toolchain, "pull_request", ROOT)
-      assert_equal 3, parts.size
-      assert_equal [", part 1 of 3", ", part 2 of 3", ", part 3 of 3"], parts.map { |part| part["label"] }
+      count = config.fetch("parts")
+      assert_equal (1..count).map { |index| ", part #{index} of #{count}" }, parts.map { |part| part["label"] }
       assert_equal files, parts.flat_map { |part| part["files"].split }.sort
       assert_equal steps.sort, parts.flat_map { |part| part["steps"].split("|").reject(&:empty?) }.sort
       %w[push workflow_dispatch schedule].push(nil).each do |event|
@@ -143,7 +143,7 @@ def test_spec_paths_that_reach_the_shell_are_plain_words
     lines = CiSpecParts.github_output("pull_request", ROOT).lines(chomp: true)
     assert_equal %w[test_parts alpha_parts parts_complete], lines.map { |line| line.split("=", 2).first }
     assert_equal "parts_complete=true", lines.last
-    lines[0..1].each { |line| assert_equal 3, JSON.parse(line.split("=", 2).last).size }
+    assert_equal [3, 2], lines[0..1].map { |line| JSON.parse(line.split("=", 2).last).size }
   end
 
   # The workflow side: each split job reads its planner output, falls back to

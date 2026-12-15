@@ -440,14 +440,16 @@ jobs:
     # commit (git verifies every object against that SHA, and the tree hash is
     # checked too) inside the official Crystal 1.22.1 build image, pinned by
     # digest, which supplies the bootstrap compiler, shards and LLVM. A pull
-    # request runs the suite in parts like the 1.22.1 job (decision 0042).
+    # request runs the suite in two parts, split like the 1.22.1 job's
+    # (decision 0042).
     strategy:
       matrix:
         part: ${{ fromJSON(needs.changes.outputs.alpha_parts || '[{"label":"","files":"","steps":"|contract|h2spec|format|"}]') }}
     name: crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04${{ matrix.part.label }}
     runs-on: ubuntu-24.04
     # About twice the measured time (decision 0042): the whole job took 31
-    # minutes with the compiler build; a part, with a build on a cache miss, 22.
+    # minutes with the compiler build; a part about 12, or 24 when a cache
+    # miss makes it build the compiler.
     timeout-minutes: ${{ matrix.part.label == '' && 60 || 45 }}
     container:
       image: crystallang/crystal:1.22.1-build@sha256:037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2

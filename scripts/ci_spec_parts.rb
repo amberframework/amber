@@ -15,7 +15,7 @@ class CiSpecParts
   TOOLCHAINS = {
     "crystal-1.22.1" => {"output" => "test_parts", "parts" => 3,
                          "steps" => %w[contract orphaned-reads format]},
-    "crystal-alpha" => {"output" => "alpha_parts", "parts" => 3,
+    "crystal-alpha" => {"output" => "alpha_parts", "parts" => 2,
                         "steps" => %w[contract h2spec format]}
   }.freeze
   # Spec paths reach a shell word list, so only these characters may appear.
