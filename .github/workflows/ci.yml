@@ -198,7 +198,7 @@ jobs:
         run: crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2
 
   # macOS jobs run at release time only: tags, release/** branches and manual
-  # runs (decision 0015). Every other event skips them, even when the selector
+  # runs (decision 0040). Every other event skips them, even when the selector
   # fails; the macos job below reports for them.
   test-macos:
     needs: changes
