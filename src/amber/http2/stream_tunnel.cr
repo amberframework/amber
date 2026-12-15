@@ -33,6 +33,14 @@ module Amber::HTTP2
     # `flush`: one DATA frame at the default SETTINGS_MAX_FRAME_SIZE.
     WRITE_BUFFER_BYTESIZE = 16_384
 
+    # The longest message head sent straight to the socket: a WebSocket frame
+    # header with a 64-bit length and a masking key.
+    MOST_MESSAGE_HEAD_BYTESIZE = 14
+
+    # The most bytes a message sent on credit writes before its payload: the
+    # DATA frame's header (9) and the message's head.
+    private MOST_FRAME_HEAD_BYTESIZE = 23
+
     # The borrowed buffer and how many of its bytes wait for `flush`;
     # empty between messages.
     @write_buffer = Bytes.empty
@@ -50,7 +58,12 @@ module Amber::HTTP2
     @has_drain_started = false
     @drain_handler : Proc(Nil)? = nil
 
-    def initialize(@stream : Stream, @request_body : RequestBody, @write_timeout : Time::Span)
+    # The stream's id, kept here so a message sent on credit leaves the
+    # stream's object alone.
+    @stream_id : Int32
+
+    def initialize(@stream : Stream, @request_body : RequestBody, @write_right : SocketWriteRight, @write_timeout : Time::Span)
+      @stream_id = @stream.id
     end
 
     # Sets the block that runs, in its own fiber, once the server starts
@@ -102,7 +115,9 @@ module Amber::HTTP2
     # header and payload), and flushes it, as `write(head)`,
     # `write(payload)` and `flush` would.
     #
-    # With nothing buffered, the connection writes the message to the
+    # With nothing buffered, a message that fits the send credit the last
+    # direct send left is written without the connection's lock
+    # (`#send_on_credit`). Otherwise the connection writes the message to the
     # socket as one DATA frame straight from *head* and *payload* when
     # flow control, the outbound queue and the right to write allow (see
     # `ServeConnection#send_frame_directly`); the payload is not copied
@@ -117,13 +132,48 @@ module Amber::HTTP2
     # one take of the write lock, waiting for flow control, so the bytes of
     # the stream keep their order.
     def write_message(head : Bytes, payload : Bytes) : Nil
-      return if @buffered_bytesize == 0 && !@is_closed && @stream.send_frame_directly(head, payload)
+      if @buffered_bytesize == 0 && !@is_closed
+        return if send_on_credit(head, payload) || @stream.send_frame_directly(head, payload)
+      end
       @write_lock.synchronize do
         raise IO::Error.new("Closed stream") if @is_closed
         hold(head)
         hold(payload)
         send_buffered(ends_stream: false)
       end
+    end
+
+    # Writes *head* and *payload* to the socket as one DATA frame on the send
+    # credit lent to this stream, touching only this tunnel, the right to
+    # write and the socket. Returns `false`, having sent nothing, when the
+    # credit does not cover them or the right is not free: the caller then
+    # goes through the connection, and never waits here for another fiber's
+    # write.
+    #
+    # A buffered send takes the credit back as it reaches the connection,
+    # and none is lent until it is done, so no message lands inside it. A
+    # write that fails closes the connection and raises, as every direct
+    # send does (`ServeConnection#send_frame_directly`).
+    private def send_on_credit(head : Bytes, payload : Bytes) : Bool
+      return false if head.size > MOST_MESSAGE_HEAD_BYTESIZE
+      data_bytesize = head.size.to_i64 + payload.size
+      return false unless @write_right.take_on_credit(@stream_id, data_bytesize)
+      # This fiber holds the right: nothing may raise before the write.
+      frame_head = uninitialized UInt8[MOST_FRAME_HEAD_BYTESIZE]
+      frame_head_bytes = frame_head.to_slice
+      # The length (24 bits) and the type (0 for DATA), no flags, the stream.
+      IO::ByteFormat::BigEndian.encode(data_bytesize.to_u32 << 8, frame_head_bytes[0, 4])
+      frame_head_bytes[4] = 0_u8
+      IO::ByteFormat::BigEndian.encode(@stream_id, frame_head_bytes[5, 4])
+      (frame_head_bytes + ::Mica::HTTP2::FRAME_HEADER_SIZE).copy_from(head)
+      begin
+        @write_right.write(frame_head_bytes[0, ::Mica::HTTP2::FRAME_HEADER_SIZE + head.size], payload)
+      rescue error
+        @stream.close_connection_after_failed_write(error)
+        raise error
+      end
+      @stream.write_queued_frames if @write_right.give_up
+      true
     end
 
     def flush : Nil

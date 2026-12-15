@@ -150,7 +150,7 @@ end
 private def tunnel_direct_send_is_open?(stream : Amber::HTTP2::Stream) : Bool
   connection = stream.@connection
   connection.@lock.synchronize do
-    stream.has_sent_headers? && !connection.@is_writing.get && connection.@core.outbound_bytes == 0
+    stream.has_sent_headers? && !connection.@write_right.held? && connection.@core.outbound_bytes == 0
   end
 end
 
