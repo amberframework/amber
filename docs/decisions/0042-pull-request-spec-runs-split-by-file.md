@@ -34,6 +34,10 @@ To keep a pull request within the org's shared runners:
   fork's commit, tree, build image digest and make flags. A cache hit skips
   the 12-minute build; the version check after it still runs.
 
+A failing part does not cancel its sibling parts (`fail-fast: false`): a run
+shows every failing file at once, at the cost of the remaining parts' minutes
+when a part fails early.
+
 Every spec job has a `timeout-minutes` of about twice its measured time:
 Crystal 1.22.1 whole 60 and a part 25, crystal-alpha whole 60 and a part 45
 (a part rebuilds the compiler on a cache miss), Crystal 1.20.0 30, macOS 45.
@@ -90,7 +94,7 @@ warm (saved by the run before it).
 | Job-minutes, sum of job run times | 77.7 | 53.0 |
 | Billed minutes (each job rounded up) | 81 | 57 |
 | Wall time, run created to last job done | 42.4 min | 19.5 min (12.4 of it the longest part; jobs waited 3 to 8 minutes for a runner) |
-| Longest job | crystal-alpha 32.9 min (11.9 building the compiler) | crystal-alpha part 2 of 2, 12.4 min; 1.22.1 part 1 (the fuzz file) 10.2 min |
+| Longest job | crystal-alpha 32.9 min (12.2 building the compiler) | crystal-alpha part 2 of 2, 12.4 min; 1.22.1 part 1 (the fuzz file) 10.2 min |
 
 Per-file times (`scripts/ci_spec_times.json`), from the same run: Crystal
 1.22.1 401 files, 1,094 s of examples, the fuzz file 541 s; crystal-alpha 401

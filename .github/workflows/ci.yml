@@ -113,6 +113,9 @@ jobs:
     # by scripts/ci_spec_times.json; every other event runs it whole, as one
     # part with no file list (decision 0042). A failed planner means one part.
     strategy:
+      # Every part runs to the end, so one run shows every failing file
+      # (decision 0042).
+      fail-fast: false
       matrix:
         part: ${{ fromJSON(needs.changes.outputs.test_parts || '[{"label":"","files":"","steps":"|contract|orphaned-reads|format|"}]') }}
     name: Crystal 1.22.1 on ubuntu-24.04${{ matrix.part.label }}
@@ -443,6 +446,9 @@ jobs:
     # request runs the suite in two parts, split like the 1.22.1 job's
     # (decision 0042).
     strategy:
+      # Every part runs to the end, so one run shows every failing file
+      # (decision 0042).
+      fail-fast: false
       matrix:
         part: ${{ fromJSON(needs.changes.outputs.alpha_parts || '[{"label":"","files":"","steps":"|contract|h2spec|format|"}]') }}
     name: crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04${{ matrix.part.label }}

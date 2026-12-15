@@ -77,15 +77,15 @@ class CiSpecPartsTest < Minitest::Test
     assert_equal "steps in more than one part: format", error.message
   end
 
-# A part with no file would run `crystal spec` with no arguments: the whole suite.
-def test_a_part_with_no_spec_file_is_refused
-  loads = plan({}, parts: 5)
-  assert_equal ", part 5 of 5", CiSpecParts.matrix_entries(loads).last["label"]
-  error = assert_raises(CiSpecParts::PlanError) { CiSpecParts.matrix_entries(plan({}, parts: 6)) }
-  assert_equal "part 6 of 6 has no spec file", error.message
-end
+  # A part with no file would run `crystal spec` with no arguments: the whole suite.
+  def test_a_part_with_no_spec_file_is_refused
+    loads = plan({}, parts: 5)
+    assert_equal ", part 5 of 5", CiSpecParts.matrix_entries(loads).last["label"]
+    error = assert_raises(CiSpecParts::PlanError) { CiSpecParts.matrix_entries(plan({}, parts: 6)) }
+    assert_equal "part 6 of 6 has no spec file", error.message
+  end
 
-def test_spec_paths_that_reach_the_shell_are_plain_words
+  def test_spec_paths_that_reach_the_shell_are_plain_words
     %w[spec/amber/a_spec.cr spec/scripts/contributing/x-y_spec.cr spec/a.b_spec.cr].each do |path|
       assert_match CiSpecParts::SAFE_PATH, path
     end
@@ -159,7 +159,8 @@ def test_spec_paths_that_reach_the_shell_are_plain_words
       fallback = JSON.generate(CiSpecParts.matrix(toolchain, "push", ROOT))
       assert_equal "${{ fromJSON(needs.changes.outputs.#{output} || '#{fallback}') }}",
                    job.dig("strategy", "matrix", "part")
-      assert_nil job.dig("strategy", "fail-fast")
+      # One failing part does not cancel the others, so a run shows every failure.
+      assert_equal false, job.dig("strategy", "fail-fast")
       assert_equal "${{ matrix.part.files }}", job.dig("env", "SPEC_FILES")
       assert_equal "${{ matrix.part.steps }}", job.dig("env", "SPEC_STEPS")
       guarded = job.fetch("steps").filter_map { |step| step["if"].to_s[/contains\(env\.SPEC_STEPS, '\|([a-z0-9-]+)\|'\)/, 1] }
