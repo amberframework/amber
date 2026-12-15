@@ -36,29 +36,33 @@ end
 describe "Request field value whitespace on Crystal #{Crystal::VERSION}" do
   {false, true}.each do |deadlines|
     context "with connection deadlines #{deadlines ? "on" : "off"}" do
-      { {"Host:\tx", "x"}, {"Host: x", "x"}, {"Host: \t x", "x"} }.each do |field, host|
-        it "accepts #{field.inspect}: only SP and HTAB come before the value" do
-          bytes, list_of_hosts = serve_through_server("GET / HTTP/1.1\r\n#{field}\r\n\r\n", deadlines)
-          list_of_hosts.should eq [host, "next"]
-          status_lines(bytes).should eq ["HTTP/1.1 200 OK", "HTTP/1.1 200 OK"]
+      context "at the boundary: only SP and HTAB before the value" do
+        { {"Host:\tx", "x"}, {"Host: x", "x"}, {"Host: \t x", "x"} }.each do |field, host|
+          it "accepts #{field.inspect}: only SP and HTAB come before the value" do
+            bytes, list_of_hosts = serve_through_server("GET / HTTP/1.1\r\n#{field}\r\n\r\n", deadlines)
+            list_of_hosts.should eq [host, "next"]
+            status_lines(bytes).should eq ["HTTP/1.1 200 OK", "HTTP/1.1 200 OK"]
+          end
         end
       end
 
-      {"Host:\vx", "Host:\fx", "Host:\rx", "Host: \t\vx", "Host:\t\fx", "X-Note: a\vb"}.each do |field|
-        it "refuses #{field.inspect} with 400 and serves nothing after it" do
-          bytes, list_of_hosts = serve_through_server("GET / HTTP/1.1\r\n#{field}\r\n\r\n", deadlines)
+      context "just past the boundary: VT, FF or CR before or inside the value" do
+        {"Host:\vx", "Host:\fx", "Host:\rx", "Host: \t\vx", "Host:\t\fx", "X-Note: a\vb"}.each do |field|
+          it "refuses #{field.inspect} with 400 and serves nothing after it" do
+            bytes, list_of_hosts = serve_through_server("GET / HTTP/1.1\r\n#{field}\r\n\r\n", deadlines)
+            list_of_hosts.should be_empty
+            status_lines(bytes).should eq ["HTTP/1.1 400 Bad Request"]
+            bytes.should end_with "\r\n\r\n400 Bad Request\n"
+          end
+        end
+
+        it "refuses \"Content-Length: \\r1\" with 400 before its body is read as a request" do
+          raw = "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: \r1\r\n\r\nG"
+          bytes, list_of_hosts = serve_through_server(raw, deadlines)
           list_of_hosts.should be_empty
           status_lines(bytes).should eq ["HTTP/1.1 400 Bad Request"]
           bytes.should end_with "\r\n\r\n400 Bad Request\n"
         end
-      end
-
-      it "refuses \"Content-Length: \\r1\" with 400 before its body is read as a request" do
-        raw = "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: \r1\r\n\r\nG"
-        bytes, list_of_hosts = serve_through_server(raw, deadlines)
-        list_of_hosts.should be_empty
-        status_lines(bytes).should eq ["HTTP/1.1 400 Bad Request"]
-        bytes.should end_with "\r\n\r\n400 Bad Request\n"
       end
     end
   end
