@@ -1027,7 +1027,9 @@ module Amber::HTTP2
       list_of_headers.each do |name, values|
         field_name = name.downcase
         next if LIST_OF_DROPPED_FIELD_NAMES.includes?(field_name)
-        next if connection && Amber::Support::FieldList.lists?(connection, field_name)
+        # `te` is the one field RFC 9110 §10.1.4 asks a sender to name in
+        # `Connection`; RFC 9113 §8.2.2 lets it through as `trailers`.
+        next if connection && field_name != "te" && Amber::Support::FieldList.lists?(connection, field_name)
         add_request_field(list_of_fields, field_name, values)
       end
       unless headers.has_key?("Content-Length")
@@ -1077,7 +1079,9 @@ module Amber::HTTP2
       headers.try &.each do |name, values|
         field_name = name.downcase
         next if LIST_OF_DROPPED_FIELD_NAMES.includes?(field_name) || field_name == "sec-websocket-key"
-        next if connection && Amber::Support::FieldList.lists?(connection, field_name)
+        # `te` is the one field RFC 9110 §10.1.4 asks a sender to name in
+        # `Connection`; RFC 9113 §8.2.2 lets it through as `trailers`.
+        next if connection && field_name != "te" && Amber::Support::FieldList.lists?(connection, field_name)
         has_version = true if field_name == "sec-websocket-version"
         add_request_field(list_of_fields, field_name, values)
       end

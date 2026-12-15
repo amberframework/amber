@@ -385,8 +385,12 @@ describe "HTTP/2 client field limits" do
   # RFC 9113 §8.2.2: `te` carries only `trailers`; RFC 9110 §5.6.1 makes it
   # a list compared by coding name in any case.
   context "at the boundary: a TE list that names trailers" do
-    {"trailers", "Trailers", "TRAILERS", "trailers, deflate", "deflate;q=0.5, trailers", " , trailers ,"}.each do |value|
-      it "sends te: trailers once for #{value.inspect}" do
+    {
+      HTTP::Headers{"TE" => "trailers"}, HTTP::Headers{"TE" => "Trailers"}, HTTP::Headers{"TE" => "TRAILERS"},
+      HTTP::Headers{"TE" => "trailers, deflate"}, HTTP::Headers{"TE" => "deflate;q=0.5, trailers"}, HTTP::Headers{"TE" => " , trailers ,"},
+      HTTP::Headers{"TE" => "trailers", "Connection" => "TE"}, HTTP::Headers{"TE" => "Trailers, deflate", "Connection" => "close, te"},
+    }.each do |request_headers|
+      it "sends te: trailers once for #{request_headers.to_a.inspect}" do
         observed = Channel(Array(HPACK::Header)).new(1)
         server = HTTP2HostileServer.new do |peer, _index|
           peer.send_settings
@@ -397,7 +401,7 @@ describe "HTTP/2 client field limits" do
         end
         client = h2c_client(server.port)
         begin
-          client.get("/te", HTTP::Headers{"TE" => value}).status_code.should eq 200
+          client.get("/te", request_headers).status_code.should eq 200
           observed.receive.select { |field| field.name == "te" }.map(&.value).should eq ["trailers"]
         ensure
           client.close
@@ -699,9 +703,12 @@ describe "RFC 8441 section 3, SETTINGS_ENABLE_CONNECT_PROTOCOL" do
   end
 
   context "at the boundary: the TE of an extended CONNECT names trailers (RFC 9113 §8.2.2)" do
-    {"trailers", "Trailers, deflate", "deflate;q=0.5, TRAILERS"}.each do |te|
-      it "sends one te: trailers for TE #{te.inspect}" do
-        sent = extended_connect_fields(HTTP::Headers{"TE" => te})
+    {
+      HTTP::Headers{"TE" => "trailers"}, HTTP::Headers{"TE" => "Trailers, deflate"}, HTTP::Headers{"TE" => "deflate;q=0.5, TRAILERS"},
+      HTTP::Headers{"TE" => "trailers", "Connection" => "TE"},
+    }.each do |request_headers|
+      it "sends one te: trailers for #{request_headers.to_a.inspect}" do
+        sent = extended_connect_fields(request_headers)
         sent.select { |field| field.name == "te" }.map(&.value).should eq ["trailers"]
       end
     end
