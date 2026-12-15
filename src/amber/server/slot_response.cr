@@ -32,15 +32,33 @@ module Amber
         getter? closes_connection = false
 
         @requires_final_status = false
-        @interim_refused = false
+        @handler_response_refused = false
+        @chunks_its_body = false
         @answers_connect = false
         @handoff_started = false
         @headers_started = false
         @handoff_canceled = false
 
+        # How a handler's `Transfer-Encoding` list frames the body.
+        # :nodoc:
+        enum TransferCodingFraming : UInt8
+          # No `Transfer-Encoding` field.
+          None
+          # `chunked` is the final coding and appears once.
+          Chunked
+          # The final coding is not `chunked`; closing the connection ends the body.
+          CloseDelimited
+          # `chunked` is not last or appears twice, or the list names no coding.
+          Refused
+        end
+
+        # Whether the committed headers' final transfer coding is `chunked`
+        # (RFC 9112 §7), so the output frames the body in chunks.
+        getter? chunks_its_body : Bool
+
         # Returns whether writing a content byte should commit headers only.
         def commits_only_headers? : Bool
-          @interim_refused || @status.informational? || @status.no_content? || @status.not_modified? ||
+          @handler_response_refused || @status.informational? || @status.no_content? || @status.not_modified? ||
             @handoff_started || (@answers_connect && @status.success?)
         end
 
@@ -85,7 +103,7 @@ module Amber
           # Only a protocol switch with an owner can end HTTP with 1xx.
           if @requires_final_status && @status.informational?
             unless @status.switching_protocols? && @upgrade_handler && !@answers_connect
-              @interim_refused = true
+              @handler_response_refused = true
               refuse_final_status(HTTP::Status::INTERNAL_SERVER_ERROR)
               return
             end
@@ -98,11 +116,18 @@ module Amber
             @upgrade_handler = nil
           end
           remove_prohibited_framing
+          framing = transfer_coding_framing
+          if framing.refused?
+            @handler_response_refused = true
+            refuse_final_status(HTTP::Status::INTERNAL_SERVER_ERROR)
+            return
+          end
+          @chunks_its_body = framing.chunked?
           if @status.switching_protocols?
             @handoff_started = true
             return
           end
-          forced = closes_connection? || @source.http1_closing? || close_delimited?
+          forced = closes_connection? || @source.http1_closing? || close_delimited?(framing)
           return if !forced && keeps_alive?(@version, @headers)
 
           # A reset can remove the HTTP/1.0 keep-alive option. Decide
@@ -228,10 +253,43 @@ module Amber
           true
         end
 
-        private def close_delimited? : Bool
-          return false unless @version == "HTTP/1.0"
+        # Whether only closing the connection can end this body: an HTTP/1.0
+        # body without a length, or a final coding other than `chunked`
+        # (RFC 9112 §6.1, §6.3 item 7).
+        private def close_delimited?(framing : TransferCodingFraming) : Bool
           return false if discards_its_body? || @status.informational? || @status.no_content? || @status.not_modified?
+          return framing.close_delimited? unless @version == "HTTP/1.0"
           !@headers.has_key?("Content-Length")
+        end
+
+        # Reads the handler's `Transfer-Encoding` list (RFC 9112 §§6.1, 7).
+        # Each coding is compared by its name, before any `;` parameter,
+        # without SP or HTAB and in any letter case; empty list elements
+        # are skipped (RFC 9110 §5.6.1). A coding after `chunked` (which
+        # covers `chunked` twice), an empty name or an empty list is refused.
+        private def transfer_coding_framing : TransferCodingFraming
+          value = @headers["Transfer-Encoding"]? || return TransferCodingFraming::None
+          names_a_coding = false
+          last_is_chunked = false
+          each_connection_option(value) do |coding|
+            return TransferCodingFraming::Refused if last_is_chunked
+            name = coding_name(coding)
+            return TransferCodingFraming::Refused if name.empty?
+            names_a_coding = true
+            last_is_chunked = token_is?(name, "chunked")
+          end
+          return TransferCodingFraming::Refused unless names_a_coding
+          last_is_chunked ? TransferCodingFraming::Chunked : TransferCodingFraming::CloseDelimited
+        end
+
+        # The coding name of one list element: the bytes before any `;`,
+        # without trailing SP or HTAB.
+        private def coding_name(coding : Bytes) : Bytes
+          stop = (coding.index(';'.ord.to_u8) || coding.size).to_u32
+          while stop > 0_u32 && (coding[stop - 1_u32] == ' '.ord || coding[stop - 1_u32] == '\t'.ord)
+            stop -= 1_u32
+          end
+          coding[0, stop]
         end
 
         def initialize(io : IO, @source : RequestSlotSource, version : String = "HTTP/1.1", *, @discards_its_body : Bool = false)
@@ -286,7 +344,7 @@ module Amber
         private def check_mutable_owner : Nil
           raise IO::Error.new("Closed stream: this response's request has finished") if retired?
           raise IO::Error.new("CONNECT headers already sent") if @answers_connect && (@handoff_started || headers_written?)
-          raise IO::Error.new("Headers already sent") if @interim_refused || @handoff_started
+          raise IO::Error.new("Headers already sent") if @handler_response_refused || @handoff_started
         end
 
         # Resets a pending response before its headers go on the wire.
