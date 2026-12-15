@@ -274,6 +274,28 @@ describe Amber::Support::FieldList do
     end
   end
 
+  describe ".lists?" do
+    it "finds close in keep-alive, close" do
+      Amber::Support::FieldList.lists?("keep-alive, close", "close").should be_true
+    end
+
+    context "at the boundary: an element that is the word" do
+      {"x-hop", "X-Hop", "close, x-HOP", "\tx-hop ,", "a, , x-hop", "a;b=\"c,d\", x-hop"}.each do |value|
+        it "finds x-hop in #{value.inspect}" do
+          Amber::Support::FieldList.lists?(value, "x-hop").should be_true
+        end
+      end
+    end
+
+    context "just past the boundary: no element is the word" do
+      {"", ",", "x-hop-not", "x-ho", "x-hop;x=1", "\"x-hop\"", "a;b=\"x-hop\"", "a;b=\", x-hop", "x-hop, a;b=\"c"}.each do |value|
+        it "does not find x-hop in #{value.inspect}" do
+          Amber::Support::FieldList.lists?(value, "x-hop").should be_false
+        end
+      end
+    end
+  end
+
   describe ".quoted_string?" do
     it "accepts a quoted word" do
       Amber::Support::FieldList.quoted_string?(%("a").to_slice).should be_true
