@@ -1,3 +1,5 @@
+require "mica/encoding"
+
 module Amber::Router::Parsers
   # Splits a URL-encoded stream into decoded key and value pairs the way
   # the WHATWG URL Standard's `application/x-www-form-urlencoded` parser
@@ -62,13 +64,22 @@ module Amber::Router::Parsers
     # (`a=1&&b=2`) is skipped, as the WHATWG parser skips an empty sequence.
     private def finish_pair(& : String, String ->) : Nil
       if @in_value || @raw_key.size > 0
-        key = URI.decode_www_form(@raw_key.to_s)
-        value = URI.decode_www_form(@raw_value.to_s)
+        key = decode_field(@raw_key.to_s)
+        value = decode_field(@raw_value.to_s)
         yield key, value
       end
       @raw_key.clear
       @raw_value.clear
       @in_value = false
+    end
+
+    # WHATWG URL §5.1 decodes UTF-8 after percent decoding and keeps
+    # the BOM. A truncated sequence consumes one replacement character.
+    private def decode_field(raw : String) : String
+      decoded = URI.decode_www_form(raw)
+      return decoded if decoded.valid_encoding?
+
+      Mica::Encoding.decode(decoded.to_slice, Mica::Encoding::Codec::UTF8)
     end
 
     private def exceed!(limit_name : String, limit_value : Int) : NoReturn

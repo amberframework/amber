@@ -396,6 +396,86 @@ module Amber::Router::Parsers::FormData
 end
 
 describe "request parameter limits, at the limit and one unit past it" do
+  # WHATWG URL §5.1. The raw guard runs before percent decoding.
+  context "at the boundary: URL-encoded key and value bytes" do
+    it "admits empty keys and values and exactly 48 encoded bytes on both sides" do
+      config = limits_with do |limits|
+        limits.max_key_bytes = 16
+        limits.max_value_bytes = 16
+      end
+      field = "%41" * 16
+      body = "=x&empty=&#{field}=#{field}"
+      request = form_request(body, config)
+      request.form_params[""]?.should eq "x"
+      request.form_params["empty"]?.should eq ""
+      request.form_params["A" * 16]?.should eq "A" * 16
+      request.param_budget.param_count.should eq 3
+      query_request(body, config, false).query_params["A" * 16]?.should eq "A" * 16
+    end
+  end
+
+  context "just past the boundary: URL-encoded key and value bytes" do
+    it "stops before yielding a 49-byte field and names the exact limit" do
+      config = limits_with do |limits|
+        limits.max_key_bytes = 16
+        limits.max_value_bytes = 16
+      end
+      field = "#{"%41" * 16}A"
+      {"#{field}=x" => "max_key_bytes", "x=#{field}" => "max_value_bytes"}.each do |pair, limit|
+        body = "a=1&#{pair}&b=2"
+        trace = [] of Tuple(String, String)
+        scanner = Amber::Router::Parsers::FormScanner.new(IO::Memory.new(body), config)
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          scanner.each_pair { |key, value| trace << {key, value} }
+        end
+        trace.should eq [{"a", "1"}]
+        error.status_code.should eq 400
+        error.limit_name.should eq limit
+        error.message.should eq "Request parameters exceed the #{limit} limit of 16."
+        expect_limit(limit) { form_request(body, config).form_params }
+        expect_limit(limit) { query_request(body, config, false).query_params }
+      end
+    end
+  end
+
+  context "WHATWG URL §5.1 UTF-8 decoding without BOM removal" do
+    it "repairs keys and values after percent decoding and preserves following fields" do
+      body = "%FF=%E2%82&title=caf%C3%A9+%2B&bom=%EF%BB%BFok&bad=%C3%28&tail=ok"
+      config = Amber::Configuration::ParamsConfig.new
+      [form_request(body, config).form_params, query_request(body, config, false).query_params].each do |params|
+        params["�"]?.should eq "�"
+        params["title"]?.should eq "café +"
+        params["bom"]?.should eq "\uFEFFok"
+        params["bad"]?.should eq "�("
+        params["tail"]?.should eq "ok"
+      end
+    end
+
+    it "charges all three UTF-8 bytes of a replacement character" do
+      edge = limits_with(&.max_value_bytes = 3)
+      form_request("a=%FF", edge).form_params["a"]?.should eq "�"
+      value_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+        form_request("a=%FFx", edge).form_params
+      end
+      value_error.status_code.should eq 400
+      value_error.limit_name.should eq "max_value_bytes"
+      value_error.message.should eq "Request parameters exceed the max_value_bytes limit of 3."
+
+      key_edge = limits_with(&.max_key_bytes = 3)
+      form_request("%FF=a", key_edge).form_params["�"]?.should eq "a"
+      key_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+        form_request("%FFx=a", key_edge).form_params
+      end
+      key_error.status_code.should eq 400
+      key_error.limit_name.should eq "max_key_bytes"
+      key_error.message.should eq "Request parameters exceed the max_key_bytes limit of 3."
+
+      expect_allocation_under(4_096_u64, "form replacement decoding") do
+        budget_for(edge).parse_form(IO::Memory.new("a=%FF"))
+      end
+    end
+  end
+
   describe "max_params" do
     config = limits_with(&.max_params = 3)
     at_limit = "a=1&b=2&c=3"
