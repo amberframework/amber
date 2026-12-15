@@ -40,19 +40,28 @@
 # each edge. Decision record:
 # docs/decisions/0003-boundary-rules-block-a-merge.md.
 #
+# Rules version 9 (2026-12-15): nineteen defect patterns from the RFC
+# conformance push become rules, one per pattern, each with its evidence and
+# check on docs/contributing/defect-patterns.md. They are `enforced` and judged
+# on the lines a pull request adds or changes. spec/scripts/contributing/
+# review_rules_data_spec.cr checks every rule's shape, every `line_regex`
+# pattern against its own examples, and that the page and this file name the
+# same patterns. Decision record:
+# docs/decisions/0029-defect-patterns-are-review-rules.md.
+#
 # A change to any rule bumps rules_version here and on that rule. Every review,
 # grade and lint result records the rules_version it applied.
 
 pack: amber/review
 library: amber
 version: 1.0.0
-rules_version: 8
+rules_version: 9
 untouched_code_severity: MINOR # a match on a line the change did not add or modify
 
 modes:
   contributor:
     context: |
-      Review rules for changes to the Amber repository (rules version 8).
+      Review rules for changes to the Amber repository (rules version 9).
       Index: docs/decisions/README.md and .github/CONTRIBUTING.md.
 
 fixtures:
@@ -838,3 +847,654 @@ rules:
         session:
           store: redis
     autofix_hint: "Put the setting in the typed configuration (`config/environments/<env>.yml` read by `Amber::Configuration`), or in the tool's own config file."
+
+  # ------------------------------------------- defect patterns (rules version 9)
+  #
+  # Each rule below is one named pattern from docs/contributing/defect-patterns.md:
+  # a kind of defect the RFC conformance push (December 2026) found more than once,
+  # written as the behavior that is correct. The page holds the evidence (two real
+  # cases each) and the check; these entries are what pre-review and code-review apply.
+
+  - id: amber-review/stdlib-parser-version-drift
+    title: Behavior that rests on a Crystal stdlib parser is proven on every supported compiler
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Name a spec for each side of this version branch, in a file the CI compiler jobs on that side run; each CI compiler job compiles the side its Crystal version falls on (Crystal 1.20.0, Crystal 1.22.1, crystal-alpha 1.22.3)."
+    check:
+      kind: line_regex
+      pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?compare_versions\(\s*Crystal::VERSION'
+    why: >-
+      Crystal's stdlib parsers change between releases: Crystal 1.22.1's
+      HTTP.parse_header skips leading VT, FF and CR in a field value, while 1.22.3
+      refuses them, so `Content-Length: \v1` was 1 on one compiler and a 400 on the
+      other. A spec that runs on the newest compiler alone passes on a change that
+      leaves older installations behind.
+    source: "docs/contributing/defect-patterns.md#stdlib-parser-version-drift; amber #1883 and #1887; CI jobs `Crystal 1.20.0 on ubuntu-24.04` (the floor in shard.yml), `Crystal 1.22.1 on ubuntu-24.04` and `crystal-alpha` in .github/workflows/ci.yml"
+    exceptions:
+      - "A version branch whose two sides are each exercised by a spec named in the pull request's Testing section, in a file the CI compiler jobs on that side run (each CI compiler job compiles the side its Crystal version falls on (Crystal 1.20.0, Crystal 1.22.1, crystal-alpha 1.22.3): a split at 1.22.0 puts 1.20.0 alone on the older side, a split at 1.22.3 puts crystal-alpha alone on the newer side)."
+    examples:
+      good: |
+        # Crystal before 1.22.3 strips leading VT, FF and CR from a field value,
+        # so Amber refuses that line itself. Specs: rfc_9112_spec.cr, run by the
+        # Crystal 1.20.0, Crystal 1.22.1 and crystal-alpha CI jobs.
+        private def refused_line(bytes : Bytes) : Bytes?
+          return nil unless OLD_FIELD_PARSER
+          bytes.any? { |byte| byte == 0x0b_u8 || byte == 0x0c_u8 || byte == 0x0d_u8 } ? bytes : nil
+        end
+      bad: |
+        {% if compare_versions(Crystal::VERSION, "1.22.3") < 0 %}
+          # untested: the jobs on this side (Crystal 1.20.0, 1.22.1) run no spec of it
+          def field_value(raw : String) : String
+            raw.lstrip
+          end
+        {% end %}
+    autofix_hint: "Find which CI compiler jobs fall on each side of the split (each CI compiler job compiles the side its Crystal version falls on (Crystal 1.20.0, Crystal 1.22.1, crystal-alpha 1.22.3)), put a spec for each side in a file those jobs run, and name it under Testing."
+
+  - id: amber-review/narrow-rescue-for-client-errors
+    title: Only the conversion of client input is rescued into a client error
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/amber/server/**", "src/amber/http2/**", "src/amber/router/**", "src/amber/pipes/**", "src/amber/schema/**", "src/amber/websockets/**", "src/amber/controller/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Rescue the conversion's own error class around the conversion call only, or use the `?` form (`to_u32?`); let other failures propagate as server errors."
+    check:
+      kind: judgment
+      # A line pattern cannot tell this defect from a correct cleanup-then-re-raise
+      # (73 of 82 such rescues in these folders on 2026-12-15 were correct), so the
+      # reviewer judges each added rescue; docs/contributing/defect-patterns.md gives
+      # the grep that lists them.
+    why: >-
+      A bare `rescue`, `rescue Exception` or `rescue ArgumentError` around a block
+      that reads, converts and dispatches turns an I/O failure or a programming
+      error into a 400 the client is blamed for, and hides it from the logs. The
+      reverse also happens: a client's bad value raised as a plain Exception fails
+      the whole request with a 500.
+    source: "docs/contributing/defect-patterns.md#narrow-rescue-for-client-errors; amber #1957 (fixed by #1991), #1905; RFC 9110 section 15.5 (4xx means the client erred) and 15.6 (5xx means the server did)"
+    exceptions:
+      - "A rescue that re-raises, or reports the failure as a server error, with a comment on the same line or the line after saying so (`rescue ex # closes the socket, then re-raises`)."
+    examples:
+      good: |
+        # Returns the declared body length, or nil when the client sent an invalid one.
+        def declared_length(field : String) : UInt32?
+          field.to_u32?
+        end
+      bad: |
+        def read_head(io : IO) : HTTP::Request | HTTP::Status
+          HTTP::Request.from_io(io) || HTTP::Status::BAD_REQUEST
+        rescue ArgumentError
+          HTTP::Status::BAD_REQUEST
+        end
+    autofix_hint: "Use the `?` conversion (`to_u32?`, `Time.parse?`-style helpers) or rescue the conversion's class around that call alone; mark a read failure so it re-raises."
+
+  - id: amber-review/committed-response-is-final
+    title: A committed response keeps its status, framing and owner, and stops at its declared length
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Refuse a change to status, framing fields or owner after the head is written, and refuse bytes past a committed Content-Length."
+    check:
+      kind: judgment
+    why: >-
+      Once the head is on the wire the client frames the message by it. A header
+      change, a reset or a second owner after that point, or a body byte past the
+      committed Content-Length, is read by the client as the start of the next
+      response on a kept-alive connection.
+    source: "docs/contributing/defect-patterns.md#committed-response-is-final; RFC 9112 sections 6.3 and 9.3; RFC 9110 section 8.6; amber #1962 (fixed by #1973, decision 0017) and #1883"
+    exceptions:
+      - "A response that has not written its head yet (it is still buffered) may change anything."
+    examples:
+      good: |
+        it "refuses the byte past a committed Content-Length and closes after the response" do
+          wire = exchange("GET / HTTP/1.1\r\nHost: a\r\n\r\n") do |response|
+            response.content_length = 2
+            response.print "ok"
+            expect_raises(Amber::Server::ResponseLengthExceeded, "1 byte past Content-Length 2") { response.print "!" }
+          end
+          wire.should eq "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+        end
+      bad: |
+        def unbuffered_write(slice : Bytes) : Nil
+          @socket.write(slice) # writes whatever the handler sends, past the declared length too
+        end
+    autofix_hint: "Record the committed length and owner at commit time, check each write against it, and raise a named IO::Error for the excess."
+
+  - id: amber-review/close-when-framing-fails
+    title: A connection whose framing failed or whose body was left unread is closed, never reused
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Mark the connection to close (and send `Connection: close` when the head is not yet written) whenever a write fails part way, a body is left unread, or the length cannot be known."
+    check:
+      kind: judgment
+    why: >-
+      After a partial write or an unread body, the next bytes on the connection
+      are not the start of a message. Reusing it lets a request smuggle in behind
+      another or hands the client half a response as the next one.
+    source: "docs/contributing/defect-patterns.md#close-when-framing-fails; RFC 9112 sections 6.3 and 9.3; amber #1635 (decision 0005-a-failed-body-stays-failed) and #1883"
+    exceptions:
+      - "A body the server drains completely within its configured limit before the next request."
+    examples:
+      good: |
+        it "closes the connection after a handler leaves the request body unread" do
+          socket = open_connection
+          socket << "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello"
+          read_response(socket).headers["Connection"].should eq "close"
+          socket.gets.should be_nil
+        end
+      bad: |
+        def keep_alive?(request : HTTP::Request) : Bool
+          request.keep_alive? # ignores the body the handler never read
+        end
+    autofix_hint: "Fold body state (unread, failed, unknown length) into the keep-alive decision and assert EOF on the same socket in the spec."
+
+  - id: amber-review/list-fields-use-the-list-grammar
+    title: A header that carries a list is parsed with the RFC 9110 list grammar, not split by hand
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Parse this field with the list grammar: split on commas outside quoted strings, trim optional whitespace, check each element is a token."
+    check:
+      kind: line_regex
+      pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?\.split\(\s*(?:'',''|",")\s*\)'
+    why: >-
+      A list element may hold a quoted string with a comma in it, elements are
+      separated by a comma with optional whitespace, and each name is a token that
+      cannot hold a space. A plain `split(',')` turns `chunked;x="a,b"` into two
+      codings and takes `gzip chunked` as one.
+    source: "docs/contributing/defect-patterns.md#list-fields-use-the-list-grammar; RFC 9110 sections 5.6.1, 5.6.2 and 5.6.4; RFC 9112 section 6.1; amber #1963 (fixed by #1974), #1992, #1993"
+    exceptions:
+      - "A value that is not an HTTP field and whose own grammar has no quoting (a configured list of names), with a comment on the line naming that grammar."
+      - "A field whose grammar is `#token` (no quoted strings, RFC 9110 section 5.6.1), such as Access-Control-Request-Headers or Connection, split on commas, trimmed of optional whitespace, with empty elements dropped and each element checked as a token, with a comment on the line or the line before naming the field's grammar."
+    examples:
+      good: |
+        # RFC 9110 section 5.6.1: commas inside a quoted string do not separate elements.
+        list_of_codings = Amber::Http::FieldList.parse(field_value)
+      bad: |
+        list_of_codings = field_value.split(",").map(&.strip)
+    autofix_hint: "Use the shared list parser; it splits outside quoted strings, trims OWS and refuses a non-token name."
+
+  - id: amber-review/bad-part-stays-local
+    title: A malformed optional part fails alone; the rest of the request survives
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Turn a malformed optional value into nil (or a per-field error) at its own parse, so the request and its other parts go on."
+    check:
+      kind: judgment
+    why: >-
+      A date parameter in a Content-Disposition, an unknown cookie attribute or
+      one bad part header is informational. When its parse raises, the whole
+      upload or request fails, and the client loses data the server could have
+      kept; the standards say to ignore what cannot be parsed in such places.
+    source: "docs/contributing/defect-patterns.md#bad-part-stays-local; RFC 6266 section 4.3 and RFC 7578 section 4.2 (unrecognized disposition parameters are ignored); RFC 6265 section 5.2 (unrecognized cookie attributes are ignored); amber #1905"
+    exceptions:
+      - "A part the standard makes required (a multipart boundary, a field name), whose absence makes the message unreadable."
+    examples:
+      good: |
+        # A malformed modification-date leaves the upload intact with no date.
+        def modification_date(raw : String) : Time?
+          Time::Format::RFC_2822.parse(raw)
+        rescue Time::Format::Error
+          nil
+        end
+      bad: |
+        def modification_date(raw : String) : Time?
+          Time.parse_rfc2822(raw) # a bad offset raises and fails the whole upload
+        end
+    autofix_hint: "Parse the optional value with its own rescue of the parser's error class (or a `?` parser) and return nil; add a spec that sends a bad value and asserts the other parts arrive."
+
+  - id: amber-review/store-a-copy-of-mutable-input
+    title: State validated from a caller's mutable object is kept as a copy
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Store a copy (`dup`) of this caller-supplied object after validating it, or validate again where it is used."
+    check:
+      kind: judgment
+    why: >-
+      HTTP::Cookie, HTTP::Headers, Array, Hash and Bytes are references. When a
+      store validates the caller's object and keeps the same reference, a later
+      change through the caller's variable skips every check and changes what is
+      sent. Two views kept of the same data (a Hash and an ordered list) drift
+      apart the same way.
+    source: "docs/contributing/defect-patterns.md#store-a-copy-of-mutable-input; Crystal reference, classes are passed by reference (https://crystal-lang.org/reference/latest/syntax_and_semantics/classes_and_methods.html); amber #1895 and #1901"
+    exceptions:
+      - "A struct or an immutable value (String, Int, Time), which is copied on assignment."
+      - "An object the method creates itself and never hands out."
+    examples:
+      good: |
+        def []=(name : String, cookie : HTTP::Cookie) : Nil
+          checked_cookie = cookie.dup
+          validate_response_cookie(checked_cookie)
+          queue_cookie(name, checked_cookie)
+        end
+      bad: |
+        def []=(name : String, cookie : HTTP::Cookie) : Nil
+          validate_response_cookie(cookie)
+          queue_cookie(name, cookie) # the caller can still change cookie.value
+        end
+    autofix_hint: "Copy with `dup` before validating, keep only the copy, and add a spec that changes the caller's object afterward and asserts the written output is unchanged."
+
+  - id: amber-review/peer-input-has-an-allocation-ceiling
+    title: Every reader of peer-controlled bytes has a limit and a measured allocation ceiling
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**", "spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Give this reader a byte limit and an `expect_allocation_under` spec at the limit and one past it, for every reader variant."
+    check:
+      kind: judgment
+      assisted_by: [amber-review/unbounded-collection]
+    why: >-
+      A peer decides how many bytes arrive. A reader without a limit, or with a
+      limit that holds on one code path and not on its fallback, lets one request
+      grow the heap until the process is killed. Only a measured ceiling shows the
+      limit holds where the bytes are buffered.
+    source: "docs/contributing/defect-patterns.md#peer-input-has-an-allocation-ceiling; docs/decisions/0004-allocation-ceilings-are-measured-plus-a-quarter.md; spec/support/helpers/allocation_helper.cr; amber #1964 and #1952"
+    exceptions:
+      - "A reader whose total is bounded by an enclosing reader that already has a measured ceiling, named in a comment."
+    examples:
+      good: |
+        it "holds a chunked body at the trailer limit under its ceiling" do
+          expect_allocation_under(CHUNKED_TRAILER_CEILING, "chunked trailer at limit") do
+            read_chunked(body_with_trailer(MAX_TRAILER_BYTES))
+          end
+        end
+      bad: |
+        def read_line(io : IO) : String
+          io.gets(chomp: false) || "" # no limit: the peer decides how long a line is
+        end
+    autofix_hint: "Pass the configured limit to the read (`gets(limit)`, a bounded IO), and add a ceiling spec for each reader variant (backported, fallback, split input)."
+
+  - id: amber-review/spec-waits-on-events
+    title: A spec waits on the event it checks, with a bounded timeout, not on a tight wall-clock margin
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Wait on a channel or signal with `select ... when timeout(...)` and assert order or state; keep any wall-clock bound at least twice the time the spec waits."
+    check:
+      kind: line_regex
+      pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?\.should\s+be\s*<=?\s*[\d_.]+\.(?:milliseconds|seconds)\b'
+    why: >-
+      A loaded CI runner can delay a fiber by more than a few milliseconds, so a
+      spec that sleeps 450 ms and then requires the result within 500 ms fails on
+      an unrelated pull request. A wait with no timeout hangs the whole suite when
+      the behavior regresses, instead of failing one example.
+    source: "docs/contributing/defect-patterns.md#spec-waits-on-events; spec/support/example_deadline.cr; amber #1968, #1972, #1937, #1939"
+    exceptions:
+      - "A bound that is the behavior under test (a timeout setting), with at least twice the configured time as slack and a comment on the line naming the setting."
+    examples:
+      good: |
+        select
+        when resumed = resumed_channel.receive
+          resumed.should be_true
+        when timeout(5.seconds)
+          fail "the blocked send never resumed after credit arrived"
+        end
+      bad: |
+        sleep 450.milliseconds
+        send_credit
+        elapsed.should be < 500.milliseconds
+    autofix_hint: "Replace the elapsed check with a channel the code under test signals, and a `select` timeout that fails with a message."
+
+  - id: amber-review/review-stays-in-scope
+    title: A review grades the claim definition and the Scope rows; anything else becomes a follow-up issue
+    rules_version: 9
+    enforced_from: enforced
+    modes: [contributor]
+    applies_to: ["**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Move this request out of the findings: file it as a follow-up issue (Why, Known, Decide first, Done looks like) and link it from the pull request."
+    check:
+      kind: judgment
+    why: >-
+      When each review round adds requests outside the change's stated target,
+      the pull request never converges: #1883 ran 30 review rounds and #1888 32,
+      each with new MAJORs the claim never asked for. A finding outside the Scope
+      rows is real work, and it belongs in its own issue with its own definition.
+    source: "docs/contributing/defect-patterns.md#review-stays-in-scope; .github/pull_request_template.md (Scope section); amber #1883 and #1888"
+    exceptions:
+      - "A defect the change itself introduces (a regression on a line it touched) is in scope whatever the Scope rows say."
+    examples:
+      good: |
+        ## Follow-ups (outside Scope)
+        - HTTP/1.0 Expect handling: filed as #1661 with Why, Known, Decide first and Done looks like.
+      bad: |
+        ### MAJOR 3: Out of scope: move to a follow-up issue
+        (counted as MAJOR, so the pull request cannot merge until unrelated work lands in it)
+    autofix_hint: "List the request under Follow-ups, file the issue, and keep the verdict to the Scope rows and regressions."
+
+  - id: amber-review/unsigned-smallest-width
+    title: A count, size, length or index is unsigned and as narrow as its bound allows
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**", "spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Use the smallest unsigned type that holds this value's bound (UInt8, UInt16, UInt32, UInt64), with specs at the largest value and one past it."
+    check:
+      kind: line_regex
+      pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?\b\w*(?:count|size|length|index|offset|bytes|total|depth|capacity)\w*\s*:\s*Int(?:8|16|32|64|128)\b'
+    why: >-
+      A signed type lets a never-negative value go negative without a word, and a
+      wider type than the bound needs widens every caller. The smallest unsigned
+      type states the bound in the signature and makes the compiler refuse the
+      negative case; fewer distinct types also cost the compiler less.
+    source: "docs/contributing/defect-patterns.md#unsigned-smallest-width; the project lead's ruling, 2026-12-12 (crystal-conventions rubric item 14a); amber #1883, #1899, #1919, #1938, #1952"
+    exceptions:
+      - "A signature Crystal's stdlib fixes (an `IO#read` override returns Int32), with a comment on the line naming it."
+      - "A value that can be negative (a relative offset), with a comment on the line saying so."
+    examples:
+      good: |
+        getter completed_write_count : UInt32 = 0_u32
+      bad: |
+        getter completed_write_count : Int32 = 0
+    autofix_hint: "Pick the unsigned width from the bound (a byte is UInt8, a frame size UInt32), convert at the stdlib edge with `to_u32`, and test the largest value and one past it."
+
+  - id: amber-review/exact-error-message-asserted
+    title: A refusal spec asserts the error message as well as the class
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Pass the exact message as the second argument: `expect_raises(TheError, \"the message\")`."
+    check:
+      kind: line_regex
+      pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?\bexpect_raises\(\s*(?!Exception\s*\))[A-Z][\w:]*\s*\)'
+    why: >-
+      One error class covers many refusals: a frame-size error and a stream-count
+      error are both protocol errors. Without the message, a spec meant for one
+      limit passes when a different limit refused the input, so the boundary it
+      names is not proven.
+    source: "docs/contributing/defect-patterns.md#exact-error-message-asserted; Crystal Spec API, Spec::Expectations#expect_raises (the message argument); amber #1937, #1939, #1895, #1899, #1903"
+    exceptions:
+      - "The returned error's message is checked on the next line (`error = expect_raises(TheError) { ... }` followed by `error.message.should eq ...`)."
+    examples:
+      fixture: page_size
+      good: |
+        expect_raises(PageSize::OutOfRange, "page size must be between 1 and 100, got 101") do
+          PageSize.new(101)
+        end
+      bad: |
+        expect_raises(PageSize::OutOfRange) do
+          PageSize.new(101)
+        end
+    autofix_hint: "Copy the message the code raises into the second argument; a Regex is acceptable only for a part that varies (an address, a time)."
+
+  - id: amber-review/citations-match-head
+    title: Every path:line the description and docs cite exists at the head
+    rules_version: 9
+    enforced_from: advisory
+    becomes_enforced_when: "A CI job that runs the v2-dev copy of check_cited_lines on the pull request description and its changed docs, with no token beyond read access, runs on every pull request to v2-dev and is green on v2-dev."
+    modes: [contributor]
+    applies_to: ["**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Update the cited line numbers to the head commit; a citation past the end of its file, or to a file that is gone, sends the reviewer to the wrong code."
+    check:
+      kind: ci
+      program: check_cited_lines
+      # The author runs this on their own pull request (pre-review step 3). A
+      # reviewer does not: it compiles the pull request's copy of the checker.
+      command: "gh pr view <N> --json body --jq .body > \"${TMPDIR:-/tmp}/body.md\" && crystal run scripts/contributing/bin/check_cited_lines.cr -- \"${TMPDIR:-/tmp}/body.md\" $(git diff --name-only \"$BASE\" HEAD -- 'docs/*.md' 'docs/**/*.md')"
+    why: >-
+      A merge from v2-dev shifts lines, and a boundary table whose spec:line
+      references point at other examples proves nothing; reviewers counted this
+      as a MAJOR on many pull requests in the RFC push.
+    source: "docs/contributing/defect-patterns.md#citations-match-head; amber #1894, #1897, #1928, #1933, and docs/rfc-map.md"
+    exceptions:
+      - "A citation of a line in another repository or another commit, written with its full URL."
+    examples:
+      good: |
+        | Content-Length | 0 | 4294967295 | spec/amber/server/rfc_9112_spec.cr:286 |
+      bad: |
+        | Content-Length | 0 | 4294967295 | spec/amber/server/rfc_9112_spec.cr:99999 |
+    autofix_hint: "After every merge from v2-dev, run `gh pr view <N> --json body --jq .body > \"${TMPDIR:-/tmp}/body.md\" && crystal run scripts/contributing/bin/check_cited_lines.cr -- \"${TMPDIR:-/tmp}/body.md\"` from the repository root and fix each line it names."
+
+  - id: amber-review/spec-can-fail
+    title: Each assertion can fail when the behavior it names breaks
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Make the spec reach the changed path and observe its outcome: the same connection, the real server path, the exact byte count."
+    check:
+      kind: judgment
+      assisted_by: [amber-review/new-tests-fail-on-parent]
+    why: >-
+      A spec that passes when its behavior is removed hides the regression it was
+      written for. The RFC push found specs whose follow-up request could succeed
+      on a new connection, whose "zero-byte" case sent one byte, whose "nothing
+      written" check could not fail, and whose example bypassed the server path.
+    source: "docs/contributing/defect-patterns.md#spec-can-fail; amber #1907, #1933, #1934, #1939, #1991"
+    exceptions:
+      - "A golden test of an unchanged path kept as a regression guard, named as such."
+    examples:
+      good: |
+        it "serves the next request on the same connection" do
+          socket = open_connection
+          2.times { socket << "GET / HTTP/1.1\r\nHost: a\r\n\r\n" }
+          read_response(socket).status_code.should eq 200
+          read_response(socket).status_code.should eq 200
+          accepted_connection_count.should eq 1
+        end
+      bad: |
+        it "recovers after a refused header" do
+          client.get("/").status_code.should eq 200 # the client opens a new connection when the old one closed
+        end
+    autofix_hint: "Count connections or assert EOF, drive the real server path, and run the spec once with the fix removed to see it fail."
+
+  - id: amber-review/normalize-once-before-decisions
+    title: An input is normalized once, before any decision reads it, and every reader agrees
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Normalize this value where it enters, store the normalized form, and make every reader use it."
+    check:
+      kind: judgment
+    why: >-
+      When one reader trims or decodes a value in a local copy and another reads
+      the raw value, or a limit is checked before trimming and the value used after,
+      the same request gets two answers. That gap is where routing, framing and
+      access checks disagree.
+    source: "docs/contributing/defect-patterns.md#normalize-once-before-decisions; docs/decisions/0039-normalize-field-values-before-evaluation.md; RFC 9110 section 5.5 (field values exclude leading and trailing whitespace); amber #1904, #1883, #1897, #1899"
+    exceptions:
+      - "A reader that needs the raw bytes (a signature check), with a comment naming why."
+    examples:
+      good: |
+        host = request.headers["Host"].strip(" \t")
+        request.headers["Host"] = host
+        route_for(host)
+      bad: |
+        if valid_host?(request.headers["Host"].strip)
+          route_for(request.headers["Host"]) # still padded
+        end
+    autofix_hint: "Normalize at the entry point and write the result back, then add a spec that sends the padded or encoded form through every reader."
+
+  - id: amber-review/state-transition-specs
+    title: A method that changes state in steps has specs before, at and after each transition
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**", "spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Add specs that check the state before the transition, on the exact input that triggers it, and after it, including what is held across it."
+    check:
+      kind: judgment
+    why: >-
+      Refills, resets, retries, replacements and recovery after a refused input
+      change several fields at once. Specs that look only at the final result miss
+      a stale index, a pending field that was never replaced, or a credit that was
+      never returned.
+    source: "docs/contributing/defect-patterns.md#state-transition-specs; the project lead's ruling, 2026-12-12 (crystal-conventions rubric item 14b); amber #1895, #1899, #1919, #1934"
+    exceptions:
+      - "A method that sets one field once (a plain setter)."
+    examples:
+      good: |
+        it "replaces a pending cookie whose attributes change with the same value" do
+          store.set("a", "one", path: "/")
+          store.set("a", "one", path: "/account")
+          written_set_cookie(store).should eq ["a=one; path=/account"]
+          written_set_cookie(store).should be_empty
+        end
+      bad: |
+        it "sets a cookie" do
+          store.set("a", "one", path: "/account")
+          written_set_cookie(store).size.should eq 1
+        end
+    autofix_hint: "List the transitions the method makes and write one example per transition: state before, trigger, state after."
+
+  - id: amber-review/json-stays-at-the-perimeter
+    title: JSON is parsed into Serializable types at the edge; JSON::Any does not cross into the framework
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    exclude_from: ["src/amber/schema/**", "src/amber/adapters/**", "src/amber/websockets/adapters/**", "src/amber/websockets/decoders/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Parse into a `JSON::Serializable` type with the fields you need, and pass that type inward."
+    check:
+      kind: line_regex
+      pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?(?:\bJSON::Any\b|\bJSON\.parse\b)'
+    why: >-
+      `JSON::Any` defers every type check to the line that reads it, so a wrong
+      shape becomes a crash deep inside instead of a refusal at the edge, and its
+      untyped reads let raw client data reach places that assume it was checked.
+    source: "docs/contributing/defect-patterns.md#json-stays-at-the-perimeter; the project lead's house rule (crystal-conventions rule 4); amber #1900 and #1908"
+    exceptions:
+      - "`Amber::Schema`, the pub/sub adapters and the WebSocket decoders, whose documented contracts are `JSON::Any` today (`exclude_from`); #2023 decides which of them change."
+      - "A line elsewhere that carries one of those contracts (Schema's validated data `Hash(String, JSON::Any)`, the pub/sub message `Proc(String, JSON::Any, Nil)`), with a comment on the line naming the contract."
+      - "A public API whose documented contract is arbitrary JSON (a pass-through of a user's document), with a comment on the line saying so."
+    examples:
+      good: |
+        struct JoinMessage
+          include JSON::Serializable
+          getter topic : String
+        end
+
+        topic = JoinMessage.from_json(payload).topic
+      bad: |
+        topic = JSON.parse(payload).as_h["topic"].as_s
+    autofix_hint: "Define a Serializable struct for the payload, parse once with `from_json`, and refuse the request on `JSON::SerializableError`."
+
+  - id: amber-review/character-class-edges
+    title: A text input's boundary rows cover the byte classes its grammar excludes
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**", "spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Add boundary specs for the excluded classes: C0 controls and DEL, C1 controls, obs-text bytes, invalid UTF-8 and NUL, each with its exact result."
+    check:
+      kind: judgment
+      assisted_by: [amber-review/boundary-above-largest, amber-review/boundary-below-smallest]
+    why: >-
+      Field and token grammars are defined by byte class, and the edges are at the
+      class borders (0x1F and 0x20, 0x7E and 0x7F, 0x7F and 0x80). A value checked
+      only for length passes a CR into a header, a C1 control into a mail field, or
+      invalid UTF-8 into a log line.
+    source: "docs/contributing/defect-patterns.md#character-class-edges; RFC 9110 section 5.5 (field-vchar, obs-text); RFC 5322 section 2.2; amber #1883, #1891, #1894, #1926"
+    exceptions:
+      - "An input stored and returned as opaque bytes, never written into a header, a log or a path."
+    examples:
+      good: |
+        it "refuses a header value holding 0x7F" do
+          expect_raises(Amber::Exceptions::InvalidHeaderValue, "header value holds DEL (0x7F) at byte 3") do
+            validate_header_value("abc\u{7f}")
+          end
+        end
+        it "accepts a header value holding 0x7E" do
+          validate_header_value("abc~").should eq "abc~"
+        end
+      bad: |
+        it "refuses a long header value" do
+          expect_raises(Amber::Exceptions::InvalidHeaderValue) { validate_header_value("a" * 9000) }
+        end
+    autofix_hint: "Take the byte classes from the grammar the input follows and write one accepted and one refused example at each class border."
+
+  - id: amber-review/largest-value-through-arithmetic
+    title: The largest accepted value goes through the arithmetic that uses it
+    rules_version: 9
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**", "spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Exercise the largest accepted value through the code that adds, multiplies or converts it, and bound the setting where that arithmetic would overflow or round."
+    check:
+      kind: judgment
+      assisted_by: [amber-review/boundary-largest-valid]
+    why: >-
+      Validation that accepts a value does not prove the value works: a read
+      timeout accepted at its maximum overflowed when added to the current time,
+      and a year at the accepted edge normalized to the year before it. The edge
+      has to run through the code path that uses it.
+    source: "docs/contributing/defect-patterns.md#largest-value-through-arithmetic; amber #1939, #1923, #1889, #1898"
+    exceptions:
+      - "A value used only for comparison, never in arithmetic or a conversion."
+    examples:
+      good: |
+        it "starts a request with the largest read timeout" do
+          settings = ServerSettings.new(read_timeout: ServerSettings::MAX_READ_TIMEOUT)
+          serve_one_request(settings).status_code.should eq 200
+        end
+      bad: |
+        it "accepts the largest read timeout" do
+          ServerSettings.new(read_timeout: ServerSettings::MAX_READ_TIMEOUT).read_timeout.should eq ServerSettings::MAX_READ_TIMEOUT
+        end
+    autofix_hint: "Find where the value is added or converted, test the maximum there, and lower the maximum (or saturate) when it overflows."
