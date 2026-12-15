@@ -8,6 +8,31 @@ require "log/spec"
   private NEXT_RESPONSE  = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
   private OVERRUN_BY_ONE = "Response body passed its declared Content-Length by 1 byte; " \
                            "the excess was not sent and the connection closes after this response"
+  private HEAD_OF_TEN = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 10\r\n\r\n"
+
+  # Closes *response* as a handler would and returns what the close raised.
+  private def close_and_capture(response : HTTP::Server::Response) : Exception?
+    response.close
+    nil
+  rescue error : IO::Error
+    error
+  end
+
+  # Names the class by its name and reads `missing` through `responds_to?`,
+  # so this file also compiles against a `src/` without
+  # `Amber::Server::ResponseLengthShort`, where these assertions fail.
+  private def expect_short(error : Exception?, missing : UInt64) : Nil
+    error.class.name.should eq "Amber::Server::ResponseLengthShort"
+    error.should be_a IO::Error
+    unit = missing == 1_u64 ? "byte" : "bytes"
+    error.try(&.message).should eq "Response body ended #{missing} #{unit} short of its declared Content-Length; " \
+                                   "the connection closes after this response"
+    if error.responds_to?(:missing)
+      error.missing.should eq missing
+    else
+      fail "#{error.class.name} has no missing byte count"
+    end
+  end
 
   # Serves FIRST_REQUEST (or *first*) followed by NEXT_REQUEST, running
   # *handler* for the first one only. Returns the wire bytes and how many
@@ -105,6 +130,169 @@ require "log/spec"
         end
         calls.should eq 2_u8
         bytes.should eq HEAD_OF_THREE + NEXT_RESPONSE
+      end
+    end
+
+    context "at the boundary: a body that reaches its committed Content-Length is never short (RFC 9112 §§6.3 and 9.3)" do
+      it "keeps the connection after the handler closes exactly 10 of 10 bytes" do
+        error : Exception? = nil
+        bytes, calls = serve_with_next do |context|
+          context.response.content_length = 10_u8
+          context.response.print "0123456789"
+          error = close_and_capture(context.response)
+        end
+        error.should be_nil
+        calls.should eq 2_u8
+        bytes.should eq HEAD_OF_TEN + "0123456789" + NEXT_RESPONSE
+      end
+
+      it "keeps the connection after the handler closes 0 of 0 bytes" do
+        error : Exception? = nil
+        bytes, calls = serve_with_next do |context|
+          context.response.content_length = 0_u8
+          error = close_and_capture(context.response)
+        end
+        error.should be_nil
+        calls.should eq 2_u8
+        bytes.should eq NEXT_RESPONSE + NEXT_RESPONSE
+      end
+
+      it "never counts a HEAD with Content-Length: 10 and no body as short" do
+        error : Exception? = nil
+        bytes, calls = serve_with_next("HEAD / HTTP/1.1\r\nHost: x\r\n\r\n") do |context|
+          context.response.content_length = 10_u8
+          error = close_and_capture(context.response)
+        end
+        error.should be_nil
+        calls.should eq 2_u8
+        bytes.should eq HEAD_OF_TEN + NEXT_RESPONSE
+      end
+
+      it "never counts a 304 with Content-Length: 10 and no body as short" do
+        error : Exception? = nil
+        bytes, calls = serve_with_next do |context|
+          context.response.status = HTTP::Status::NOT_MODIFIED
+          context.response.content_length = 10_u8
+          error = close_and_capture(context.response)
+        end
+        error.should be_nil
+        calls.should eq 2_u8
+        bytes.should eq "HTTP/1.1 304 Not Modified\r\nConnection: keep-alive\r\nContent-Length: 10\r\n\r\n" + NEXT_RESPONSE
+      end
+
+      it "never counts a chunked body as short" do
+        error : Exception? = nil
+        bytes, calls = serve_with_next do |context|
+          context.response.headers["Transfer-Encoding"] = "chunked"
+          context.response.print "01234"
+          error = close_and_capture(context.response)
+        end
+        error.should be_nil
+        calls.should eq 2_u8
+        bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n" \
+                        "5\r\n01234\r\n0\r\n\r\n" + NEXT_RESPONSE
+      end
+    end
+
+    context "at the boundary: the per-request allocation keeps whether a length was committed (decision 0041)" do
+      it "keeps SlotOutput at 160 bytes, ten 16-byte granules of the collector's heap" do
+        instance_sizeof(Amber::Server::SlotOutput).should eq 160
+      end
+
+      it "keeps SlotResponse at 168 bytes, with the flag in its padding" do
+        instance_sizeof(Amber::Server::SlotResponse).should eq 168
+      end
+    end
+
+    context "just past the boundary: a body that ends short of its committed Content-Length (RFC 9112 §§6.3 and 9.6)" do
+      it "sends 5 of 10 bytes, closes the connection and raises from close with 5 missing" do
+        error : Exception? = nil
+        bytes, calls = serve_with_next do |context|
+          context.response.content_length = 10_u8
+          context.response.print "01234"
+          error = close_and_capture(context.response)
+        end
+        expect_short(error, 5_u64)
+        calls.should eq 1_u8
+        bytes.should eq HEAD_OF_TEN + "01234"
+      end
+
+      it "sends 5 of 10 bytes when a flush already sent the head, closes the connection and raises with 5 missing" do
+        error : Exception? = nil
+        bytes, calls = serve_with_next do |context|
+          response = context.response
+          response.content_length = 10_u8
+          response.print "012"
+          response.flush
+          response.print "34"
+          error = close_and_capture(response)
+        end
+        expect_short(error, 5_u64)
+        calls.should eq 1_u8
+        bytes.should eq HEAD_OF_TEN + "01234"
+      end
+
+      it "sends 9 of 10 bytes, closes the connection and raises from close with 1 missing" do
+        error : Exception? = nil
+        bytes, calls = serve_with_next do |context|
+          context.response.content_length = 10_u8
+          context.response.print "012345678"
+          error = close_and_capture(context.response)
+        end
+        expect_short(error, 1_u64)
+        calls.should eq 1_u8
+        bytes.should eq HEAD_OF_TEN + "012345678"
+      end
+
+      it "sends only the head for 0 of 10 bytes, closes the connection and raises with 10 missing" do
+        error : Exception? = nil
+        bytes, calls = serve_with_next do |context|
+          context.response.content_length = 10_u8
+          error = close_and_capture(context.response)
+        end
+        expect_short(error, 10_u64)
+        calls.should eq 1_u8
+        bytes.should eq HEAD_OF_TEN
+      end
+
+      it "counts 5 of 18446744073709551615 bytes as short by 18446744073709551610" do
+        error : Exception? = nil
+        bytes, calls = serve_with_next do |context|
+          context.response.headers["Content-Length"] = "18446744073709551615"
+          context.response.print "01234"
+          error = close_and_capture(context.response)
+        end
+        expect_short(error, 18446744073709551610_u64)
+        calls.should eq 1_u8
+        bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 18446744073709551615\r\n\r\n01234"
+      end
+
+      it "closes an HTTP/1.0 keep-alive connection after 5 of 10 bytes" do
+        error : Exception? = nil
+        request = "GET / HTTP/1.0\r\nHost: x\r\nConnection: keep-alive\r\n\r\n"
+        bytes, calls = serve_with_next(request) do |context|
+          context.response.content_length = 10_u8
+          context.response.print "01234"
+          error = close_and_capture(context.response)
+        end
+        expect_short(error, 5_u64)
+        calls.should eq 1_u8
+        bytes.should eq "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nContent-Length: 10\r\n\r\n01234"
+      end
+
+      it "closes the connection after 5 of 10 buffered bytes when the server's own close commits them, and logs the error" do
+        bytes = ""
+        calls = 0_u8
+        ::Log.capture("http.server", :debug) do |logs|
+          bytes, calls = serve_with_next do |context|
+            context.response.content_length = 10_u8
+            context.response.print "01234"
+          end
+          logs.check(:debug, "Response output did not close cleanly")
+          expect_short(logs.entry.exception, 5_u64)
+        end
+        calls.should eq 1_u8
+        bytes.should eq HEAD_OF_TEN + "01234"
       end
     end
 
@@ -301,13 +489,17 @@ require "log/spec"
         bytes.should eq head_with_length("0") + NEXT_RESPONSE
       end
 
-      it "sends \"18446744073709551615\" with the body the handler wrote" do
+      it "sends \"18446744073709551615\" with the body the handler wrote, then closes the short body (#2084)" do
+        error : Exception? = nil
         bytes, calls = serve_with_next do |context|
           context.response.headers["Content-Length"] = "18446744073709551615"
           context.response.print "abc"
+          error = close_and_capture(context.response)
         end
-        calls.should eq 2_u8
-        bytes.should eq head_with_length("18446744073709551615") + "abc" + NEXT_RESPONSE
+        # The field is accepted as written; 3 bytes of it leave the body short.
+        expect_short(error, 18446744073709551612_u64)
+        calls.should eq 1_u8
+        bytes.should eq head_with_length("18446744073709551615") + "abc"
       end
 
       it "sends \"007\" (1*DIGIT allows leading zeros) with its 7 bytes" do

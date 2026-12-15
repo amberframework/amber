@@ -108,6 +108,10 @@ jobs:
       (contains(github.event.comment.body, '/claim') || contains(github.event.comment.body, '/release'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # One repository-wide queue, never canceled: every /claim and /release
+    # gets its answer, and the daily sweep, which writes to every claimed
+    # issue, never runs beside a claim. Claims are a few a day, so the queue
+    # stays short (decision 0043).
     concurrency:
       group: contributor-process-claims
       queue: max
@@ -129,8 +133,11 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" respond-to-comment'
 
-  # A comment and a recorded run can both write to the
-  # same head. Serialize the live reads and writes in one repository queue.
+  # A comment and a recorded run can both write to the same head, so they
+  # run one at a time per pull request, in order, and none is canceled (only
+  # the run recorded for `opened` greets a first-time contributor). Each pull
+  # request has its own group, so pull requests do not wait on each other.
+  # Why: docs/decisions/0043-contributor-process-statuses-run-per-pull-request.md.
   check-gates:
     outputs:
       statuses_checked: ${{ steps.judge.outputs.statuses_checked }}
@@ -149,7 +156,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: contributor-process-statuses
+      group: contributor-process-statuses-${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number || format('{0}:{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) }}
       queue: max
       cancel-in-progress: false
     permissions:
@@ -184,7 +191,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: contributor-process-statuses
+      group: contributor-process-statuses-${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number || format('{0}:{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) }}
       queue: max
       cancel-in-progress: false
     permissions:
