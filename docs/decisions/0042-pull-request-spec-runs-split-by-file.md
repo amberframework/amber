@@ -81,15 +81,16 @@ request adds a `compare_versions(Crystal::VERSION` branch or touches
 ## Evidence
 
 Before: this pull request's first push (head 67575a1c, the parent's jobs plus
-JUnit output), CI run 49650888111. After: AFTER_RUN.
+JUnit output), CI run 49650888111. After: the rebased head 5cc7e5bd, CI run 49662308003, with the crystal-alpha build cache
+warm (saved by the run before it).
 
 | | Before | After |
 |---|---|---|
-| Jobs that ran | 8 (1 of them, the Minecart lock check, only because `ci.yml` changed) | AFTER_JOBS |
-| Job-minutes, sum of job run times | 77.7 | AFTER_MIN |
-| Billed minutes (each job rounded up) | 81 | AFTER_BILLED |
-| Wall time, run created to last job done | 42.4 min | AFTER_WALL |
-| Longest job | crystal-alpha 32.9 min (11.9 building the compiler) | AFTER_LONGEST |
+| Jobs that ran | 8 (1 of them, the Minecart lock check, only because `ci.yml` changed) | 8 (the same lock check; 6 spec parts) |
+| Job-minutes, sum of job run times | 77.7 | 53.0 |
+| Billed minutes (each job rounded up) | 81 | 57 |
+| Wall time, run created to last job done | 42.4 min | 19.5 min (12.4 of it the longest part; jobs waited 3 to 8 minutes for a runner) |
+| Longest job | crystal-alpha 32.9 min (11.9 building the compiler) | crystal-alpha part 2 of 2, 12.4 min; 1.22.1 part 1 (the fuzz file) 10.2 min |
 
 Per-file times (`scripts/ci_spec_times.json`), from the same run: Crystal
 1.22.1 401 files, 1,094 s of examples, the fuzz file 541 s; crystal-alpha 401
@@ -97,6 +98,13 @@ files, 1,071 s, the fuzz file 539 s. The plan (`ruby scripts/ci_spec_parts.rb
 show`): 1.22.1 parts of 541, 427 and 427 recorded seconds (the fuzz file alone;
 the orphaned-read step, 273 s, in part 2); crystal-alpha parts of 551 and 551.
 Each part adds about 1.5 minutes of compile and about 1 minute of setup.
+
+A pull request that leaves the lock check out now runs 7 Linux jobs (the
+selector, the regex check and five spec parts) where it ran 7 before (with
+1.20.0, linkage and the `macOS` summary), and about 52 job-minutes where it
+ran about 77. With no queue its wall time is the selector plus the longest
+part, about 13 minutes; each runner wait the org's 20-job limit adds comes on
+top, once, since the parts start side by side.
 
 Refresh the times from a run's `spec-timings-*` artifacts:
 `ruby scripts/ci_spec_parts.rb refresh crystal-1.22.1 junit.xml` (and
