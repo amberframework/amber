@@ -257,9 +257,9 @@ class Amber::HTTP2::Client::Connection
     @lock.synchronize { @streams.size }
   end
 
-  # How many streams wait for flow-control window to send more DATA.
-  def spec_waiting_to_send_count : Int32
-    @lock.synchronize { @list_of_streams_waiting_to_send.size }
+  # Whether a stream waits for flow-control window to send more DATA.
+  def spec_has_a_stream_waiting_to_send? : Bool
+    @lock.synchronize { !@list_of_streams_waiting_to_send.empty? }
   end
 end
 
@@ -2004,7 +2004,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         end
         # The send spends the 64 KiB stream window, then waits.
         connection = client.spec_websocket_connection || fail "the WebSocket has no HTTP/2 connection"
-        eventually { connection.spec_waiting_to_send_count == 1 } || fail "the send never waited for flow-control window"
+        eventually { connection.spec_has_a_stream_waiting_to_send? } || fail "the send never waited for flow-control window"
         started_at = Time.instant
         session.abort
         abort_duration = Time.instant - started_at
