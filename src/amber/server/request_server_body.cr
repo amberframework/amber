@@ -5,6 +5,7 @@
 {% end %}
 require "http/request"
 require "./chunked_content_trailer"
+require "./field_value_leading_whitespace"
 require "./chunked_content_keeps_read_failure"
 
 # Reopens `HTTP::Request` with the body the HTTP server built for a request,
