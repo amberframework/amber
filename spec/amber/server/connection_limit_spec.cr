@@ -1600,6 +1600,17 @@ describe Amber::Server::ConnectionLimit do
       end
     end
 
+    context "at the boundary: a slot is free just before stop" do
+      it "returns true and keeps the slot it took when stop comes right after" do
+        limit = Amber::Server::ConnectionLimit.new(2)
+        limit.take_slot.should be_true
+        limit.stop
+        limit.open_connection_count.should eq 1
+        limit.give_back_slot
+        limit.open_connection_count.should eq 0
+      end
+    end
+
     context "just past the boundary: every slot taken, then the limit stopped" do
       it "returns false without a slot" do
         limit = Amber::Server::ConnectionLimit.new(1)
@@ -1607,6 +1618,32 @@ describe Amber::Server::ConnectionLimit do
         limit.stop
         limit.take_slot.should be_false
         limit.open_connection_count.should eq 1
+      end
+    end
+
+    context "just past the boundary: the limit stopped while a slot is free" do
+      it "returns false without a slot when every slot is free" do
+        limit = Amber::Server::ConnectionLimit.new(2)
+        limit.stop
+        limit.take_slot.should be_false
+        limit.open_connection_count.should eq 0
+        limit.waiting_take_slot_count.should eq 0_u32
+      end
+
+      it "returns false without a slot when one slot of two is taken" do
+        limit = Amber::Server::ConnectionLimit.new(2)
+        limit.take_slot.should be_true
+        limit.stop
+        limit.take_slot.should be_false
+        limit.open_connection_count.should eq 1
+      end
+
+      it "keeps returning false on every later call" do
+        limit = Amber::Server::ConnectionLimit.new(3)
+        limit.stop
+        3.times { limit.take_slot.should be_false }
+        limit.open_connection_count.should eq 0
+        limit.given_back_slot_count.should eq 0_u64
       end
     end
   end

@@ -43,8 +43,12 @@ module Amber
       end
 
       # Takes a slot for a new connection, waiting while every slot is taken.
-      # Returns `false`, without a slot, once `stop` has been called.
+      # Returns `false`, without a slot, once `stop` has been called: at once
+      # when `stop` came first, even with a slot free, and as soon as `stop`
+      # is called for a call already waiting.
+      # collar: none, called by each ListenerWithConnectionLimit before it accepts; connection_limit_spec.cr "#take_slot" contexts drive it on both sides of stop, with a slot free and with every slot taken
       def take_slot : Bool
+        return false if @stopped.closed?
         @waiting_take_slot_count.add(1_u32)
         begin
           select
