@@ -1,0 +1,145 @@
+require "../../spec_helper"
+
+{% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+  private NEXT_REQUEST   = "GET /next HTTP/1.1\r\nHost: x\r\n\r\n"
+  private FIRST_REQUEST  = "GET / HTTP/1.1\r\nHost: x\r\n\r\n"
+  private HEAD_OF_THREE  = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 3\r\n\r\n"
+  private NEXT_RESPONSE  = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+  private OVERRUN_BY_ONE = "Response body passed its declared Content-Length by 1 byte; " \
+                           "the excess was not sent and the connection closes after this response"
+
+  # Serves FIRST_REQUEST (or *first*) followed by NEXT_REQUEST, running
+  # *handler* for the first one only. Returns the wire bytes and how many
+  # requests the loop dispatched: 2 means the connection was reused.
+  private def serve_with_next(first : String = FIRST_REQUEST, &handler : HTTP::Server::Context ->) : {String, UInt8}
+    output = IO::Memory.new
+    calls = 0_u8
+    processor = Amber::Server::RequestLoop.new do |context|
+      calls += 1_u8
+      handler.call(context) if calls == 1_u8
+    end
+    processor.process(IO::Memory.new(first + NEXT_REQUEST), output)
+    {output.to_s, calls}
+  end
+
+  describe Amber::Server::SlotOutput do
+    context "RFC 9112 §§6.3 and 9.3 a body past its committed Content-Length" do
+      it "keeps the connection for the next response at exactly n bytes" do
+        bytes, calls = serve_with_next do |context|
+          context.response.content_length = 3_u8
+          context.response.print "abc"
+        end
+        calls.should eq 2_u8
+        bytes.should eq HEAD_OF_THREE + "abc" + NEXT_RESPONSE
+      end
+
+      it "sends n bytes and closes when n + 1 are buffered and the loop commits them" do
+        bytes, calls = serve_with_next do |context|
+          context.response.content_length = 3_u8
+          context.response.print "abcd"
+        end
+        calls.should eq 1_u8
+        bytes.should eq HEAD_OF_THREE + "abc"
+      end
+
+      it "refuses byte n + 1 at the handler's flush with the named error" do
+        message = ""
+        closes = false
+        bytes, calls = serve_with_next do |context|
+          response = context.response
+          response.content_length = 3_u8
+          response.print "abcd"
+          begin
+            response.flush
+          rescue error : Amber::Server::ResponseLengthExceeded
+            message = error.message || ""
+            error.excess.should eq 1_u32
+          end
+          closes = response.closes_connection? if response.is_a?(Amber::Server::SlotResponse)
+        end
+        message.should eq OVERRUN_BY_ONE
+        closes.should be_true
+        calls.should eq 1_u8
+        bytes.should eq HEAD_OF_THREE + "abc"
+      end
+
+      it "keeps the connection at exactly n bytes when a flush committed the headers first" do
+        bytes, calls = serve_with_next do |context|
+          response = context.response
+          response.content_length = 3_u8
+          response.print "ab"
+          response.flush
+          response.print "c"
+        end
+        calls.should eq 2_u8
+        bytes.should eq HEAD_OF_THREE + "abc" + NEXT_RESPONSE
+      end
+
+      it "refuses byte n + 1 after a flush committed the headers, and every byte after it" do
+        list_of_messages = [] of String
+        closes = false
+        bytes, calls = serve_with_next do |context|
+          response = context.response
+          response.content_length = 3_u8
+          response.print "abc"
+          response.flush
+          {"d", "e"}.each do |extra|
+            response.print extra
+            begin
+              response.flush
+            rescue error : Amber::Server::ResponseLengthExceeded
+              list_of_messages << (error.message || "")
+            end
+          end
+          closes = response.closes_connection? if response.is_a?(Amber::Server::SlotResponse)
+        end
+        list_of_messages.should eq [OVERRUN_BY_ONE, OVERRUN_BY_ONE]
+        closes.should be_true
+        calls.should eq 1_u8
+        bytes.should eq HEAD_OF_THREE + "abc"
+      end
+
+      it "refuses the first byte of a body declared empty" do
+        excess = 0_u32
+        bytes, calls = serve_with_next do |context|
+          response = context.response
+          response.content_length = 0_u8
+          response.print "x"
+          begin
+            response.flush
+          rescue error : Amber::Server::ResponseLengthExceeded
+            excess = error.excess
+          end
+        end
+        excess.should eq 1_u32
+        calls.should eq 1_u8
+        bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+      end
+
+      it "sends only the bytes up to n from one write larger than the buffer" do
+        excess = 0_u32
+        bytes, calls = serve_with_next do |context|
+          response = context.response
+          response.content_length = 3_u8
+          begin
+            response.write(("abc" + "z" * 70_000).to_slice)
+          rescue error : Amber::Server::ResponseLengthExceeded
+            excess = error.excess
+          end
+        end
+        excess.should eq 70_000_u32
+        calls.should eq 1_u8
+        bytes.should eq HEAD_OF_THREE + "abc"
+      end
+
+      it "leaves a HEAD response alone, since none of its body reaches the wire" do
+        bytes, calls = serve_with_next("HEAD / HTTP/1.1\r\nHost: x\r\n\r\n") do |context|
+          context.response.content_length = 3_u8
+          context.response.print "abcd"
+        end
+        calls.should eq 2_u8
+        bytes.should eq HEAD_OF_THREE + NEXT_RESPONSE
+      end
+    end
+  end
+{% end %}
