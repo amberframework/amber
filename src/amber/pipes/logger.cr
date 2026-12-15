@@ -160,7 +160,7 @@ module Amber
             line << " Format: " << paint(context.format, color)
           end
         end
-        sources.request.debug { "Requested Url: #{paint_request_text(context.requested_url, color)}" }
+        sources.request.debug { "Requested Url: #{paint(context.requested_url, color)}" }
         sources.request.debug { "Time Elapsed: #{paint(elapsed_text(elapsed), color)}" }
       end
 
