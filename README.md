@@ -26,6 +26,9 @@
 ## Start
 
 ```bash
+brew tap crimson-knight/agent-crystal
+brew tap amberframework/amber_cli
+brew trust --formula crimson-knight/agent-crystal/agent-crystal amberframework/amber_cli/minecart amberframework/amber_cli/amber_cli
 brew install amberframework/amber_cli/amber_cli
 amber new pet_tracker --type web
 cd pet_tracker
@@ -33,6 +36,8 @@ amber generate scaffold Pet name:string:required species:string:required adopted
 amber database migrate
 amber watch
 ```
+
+The trust line lets Homebrew load the compiler and Minecart formulae that `amber_cli` depends on.
 
 Open <http://localhost:3000> for your first page, and `/pets` for the feature you just made.
 
