@@ -181,26 +181,56 @@ describe "sign-in rotates the CSRF token" do
     end
   end
 
-  it "drops the CSRF token through the store's own regenerate_id (signed_cookie)" do
-    with_session_store("signed_cookie") do
-      serve("GET", "/login") do |context|
-        context.session[Amber::Pipe::CSRF::CSRF_KEY] = "pre-login-token"
+  describe "#regenerate_id" do
+    it "gives the session a new id and keeps its other values, in every store" do
+      STORES.each do |store|
+        with_session_store(store) do
+          serve("GET", "/login") do |context|
+            context.session["user_name"] = "victim"
+            id_before = context.session.id
 
-        context.session.regenerate_id
+            context.session.regenerate_id
 
-        context.session[Amber::Pipe::CSRF::CSRF_KEY]?.should be_nil
+            context.session.id.should_not eq id_before
+            context.session["user_name"]?.should eq "victim"
+          end
+        end
       end
     end
-  end
 
-  it "drops the CSRF token through the store's own regenerate_id (adapter)" do
-    with_session_store("adapter") do
-      serve("GET", "/login") do |context|
-        context.session[Amber::Pipe::CSRF::CSRF_KEY] = "pre-login-token"
+    context "at the boundary: the exact CSRF token key" do
+      it "drops csrf.token through the store's own regenerate_id, in every store" do
+        STORES.each do |store|
+          with_session_store(store) do
+            serve("GET", "/login") do |context|
+              context.session[Amber::Pipe::CSRF::CSRF_KEY] = "pre-login-token"
 
-        context.session.regenerate_id
+              context.session.regenerate_id
 
-        context.session[Amber::Pipe::CSRF::CSRF_KEY]?.should be_nil
+              context.session[Amber::Pipe::CSRF::CSRF_KEY]?.should be_nil
+            end
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: keys one character away from the CSRF token key" do
+      it "keeps csrf.toke and csrf.tokens through the store's own regenerate_id, in every store" do
+        STORES.each do |store|
+          with_session_store(store) do
+            serve("GET", "/login") do |context|
+              context.session["csrf.toke"] = "kept-shorter"
+              context.session["csrf.tokens"] = "kept-longer"
+
+              context.session.regenerate_id
+
+              context.session["csrf.toke"]?.should_not be_nil
+              context.session["csrf.tokens"]?.should_not be_nil
+              context.session["csrf.toke"]?.should eq "kept-shorter"
+              context.session["csrf.tokens"]?.should eq "kept-longer"
+            end
+          end
+        end
       end
     end
   end
