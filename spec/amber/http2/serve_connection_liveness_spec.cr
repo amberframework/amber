@@ -317,10 +317,14 @@ describe Amber::HTTP2::ServeConnection do
       started_at = Time.instant
       has_ping_ack = false
       until has_ping_ack
-        socket.read_fully(header)
-        length = (header[0].to_i << 16) | (header[1].to_i << 8) | header[2].to_i
-        payload = Bytes.new(length)
-        socket.read_fully(payload)
+        begin
+          socket.read_fully(header)
+          length = (header[0].to_i << 16) | (header[1].to_i << 8) | header[2].to_i
+          payload = Bytes.new(length)
+          socket.read_fully(payload)
+        rescue IO::TimeoutError
+          fail "the server did not acknowledge the PING within 2 s"
+        end
         has_ping_ack = header[3] == 6 && header[4] & 1 == 1
       end
       (Time.instant - started_at).should be < 500.milliseconds
