@@ -4,6 +4,7 @@ require "./request_slot_pool"
 require "./request_slot_counted_output"
 require "./output_call_lock"
 require "./response_length_exceeded"
+require "./response_length_short"
 
 module Amber
   class Server
@@ -84,15 +85,18 @@ module Amber
       class SlotOutput < HTTP::Server::Response::Output
         include RequestSlotCountedOutput
 
+        # Whether a committed `Content-Length` frames the body on the wire
+        # (RFC 9112 §6.3 item 6), set when the headers commit. Kept apart
+        # from `@body_bytes_left`, since `UInt64::MAX` is also a legal
+        # length. It takes the output from 160 to 168 bytes, eleven 16-byte
+        # granules of the collector's heap (decision 0041).
+        @has_declared_length : Bool = false
         # The body bytes the committed `Content-Length` still allows on the
-        # wire (RFC 9112 §6.3 item 6), set when the headers commit.
-        # `UInt64::MAX` means no declared length limits the body (chunked,
-        # close-delimited, bodyless or HEAD); a nilable field would take the
-        # output past ten granules.
+        # wire; read only while `@has_declared_length`.
         @body_bytes_left : UInt64 = UInt64::MAX
 
         # The output takes its leases from its `SlotResponse`'s source; it
-        # keeps no reference of its own, so it stays within ten 16-byte
+        # keeps no reference of its own, so it stays within eleven 16-byte
         # granules of the collector's heap.
         def initialize(io : IO, source : RequestSlotSource)
           super(io)
@@ -156,13 +160,20 @@ module Amber
         # read as the next response, so only the bytes up to it are sent and
         # flushed; the excess is dropped (buffered bytes included, so a
         # later close does not offer it again), the connection is marked to
-        # close after this response, and the call raises.
+        # close after this response, and the call raises. Without a declared
+        # length every byte goes through; with one, each byte sent is
+        # counted, so `#close` can tell a body that ended short of it.
+        # collar: none, private, called only by #unbuffered_write; response_content_length_spec.cr drives n, n + 1, 0 + 1, one write past the buffer, and 5 of 18446744073709551615
         private def write_within_declared_length(slice : Bytes) : Nil
+          unless @has_declared_length
+            @io.write(slice)
+            return
+          end
           left = @body_bytes_left
           size = slice.size.to_u64
           if size <= left
             @io.write(slice)
-            @body_bytes_left = left - size unless left == UInt64::MAX
+            @body_bytes_left = left - size
             return
           end
           @io.write(slice[0, left.to_i32]) unless left == 0_u64
@@ -180,7 +191,14 @@ module Amber
           raise error
         end
 
-        # The final chunk and its flush go directly to the transport.
+        # Ends the response: what is buffered goes out, then the final chunk
+        # and its flush go directly to the transport. Raises
+        # `ResponseLengthExceeded` when what is buffered passes the committed
+        # `Content-Length`. A body that ended short of that length is the
+        # last response on the connection (RFC 9112 §§6.3 and 9.6): every
+        # byte written is sent, the connection closes after it, and this
+        # raises `ResponseLengthShort` (decision 0041).
+        # collar: none, reached through Response#close and RequestLoop's close_output; response_content_length_spec.cr drives exactly 10 of 10, 0 of 0, 9, 5 and 0 of 10, 5 of 18446744073709551615, HEAD, 304 and chunked bodies, and the server's own close of 5 of 10
         def close : Nil
           return if closed?
           if slot_response.version == "HTTP/1.0"
@@ -190,19 +208,38 @@ module Amber
               unless closed?
                 slot_response.headers.delete("Transfer-Encoding")
                 super
+                refuse_short_body
               end
             end
           else
             super
+            refuse_short_body
           end
-        rescue error : ResponseLengthExceeded
-          raise error
+        rescue error : ResponseLengthExceeded | ResponseLengthShort
+          raise error # re-raised as is: the IO::Error clause below would turn it into a ClientError
         rescue error : IO::Error
           fail_header_write(error)
         end
 
+        # Marks the connection to close after this response and raises
+        # `ResponseLengthShort` when the committed `Content-Length` still
+        # allows body bytes once the output has closed. The count goes to 0
+        # first, so a second close does not raise again.
+        # collar: none, private, called only by #close; the "just past the boundary" short-body cases of response_content_length_spec.cr assert its wire bytes, close and error at 1, 5, 10 and 18446744073709551610 bytes short
+        private def refuse_short_body : Nil
+          missing = @body_bytes_left
+          return unless @has_declared_length && missing > 0_u64
+          @body_bytes_left = 0_u64
+          slot_response.close_after_response
+          raise ResponseLengthShort.new(missing)
+        end
+
         # Output#close has supplied the length by this point. A flush
         # reaches here before close, while the length can still be absent.
+        # Records whether the committed `Content-Length` frames the body
+        # apart from the bytes it allows, since `UInt64::MAX` is a legal
+        # length too.
+        # collar: none, private, called by stdlib's output and #unbuffered_write; response_content_length_spec.cr drives a length committed by a flush and by close, and 18446744073709551615
         private def ensure_headers_written : Nil
           owner = slot_response
           return if owner.headers_written?
@@ -213,18 +250,23 @@ module Amber
             @chunked = true if owner.chunks_its_body?
           end
           super
-          @body_bytes_left = declared_body_length(owner)
+          declared = declared_body_length(owner)
+          @has_declared_length = !declared.nil?
+          @body_bytes_left = declared || UInt64::MAX
         rescue error : IO::Error
           fail_header_write(error)
         end
 
         # The committed `Content-Length` when it frames the body on the wire,
-        # else `UInt64::MAX` (no limit).
-        private def declared_body_length(owner : SlotResponse) : UInt64
-          return UInt64::MAX if @chunked || owner.discards_its_body? || owner.commits_only_headers?
+        # else `nil`: a chunked or close-delimited body, a response to HEAD,
+        # a 1xx, 204 or 304, and a value that is not a plain decimal
+        # `UInt64` set no limit.
+        # collar: none, private, called only by #ensure_headers_written; response_content_length_spec.cr drives 0, 3, 10 and 18446744073709551615, HEAD, 304 and chunked
+        private def declared_body_length(owner : SlotResponse) : UInt64?
+          return nil if @chunked || owner.discards_its_body? || owner.commits_only_headers?
           value = owner.headers["Content-Length"]?
-          return UInt64::MAX unless value
-          value.to_u64?(whitespace: false, underscore: false, prefix: false) || UInt64::MAX
+          return nil unless value
+          value.to_u64?(whitespace: false, underscore: false, prefix: false)
         end
 
         # Ends both ordinary and upgrade writes at the last accepted byte.

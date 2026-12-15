@@ -473,7 +473,7 @@ module Amber::HTTP2
         request_stream.send_response_body(Bytes.empty, false) unless request_stream.has_sent_headers?
         @body_bytes_left = 0_u64
         request_stream.reset_with_internal_error
-        raise Amber::Server::ResponseLengthShort.new(missing)
+        raise Amber::Server::ResponseLengthShort.new(missing, resets_stream: true)
       end
 
       # Whether this response sends no body, so what is written to it is

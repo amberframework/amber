@@ -14,7 +14,7 @@ module Amber
     # connection share their `RequestSlotSource`'s: the connection serves
     # one request at a time, and an output of a finished request fails at
     # its first counted entry, so a shared lock serializes nothing a lock of
-    # its own would not, and the output stays within ten 16-byte granules
+    # its own would not, and the output stays within eleven 16-byte granules
     # of the collector's heap.
     #
     # Unlike `Mutex`, it can be tried (`#try_synchronize`): the end of a
