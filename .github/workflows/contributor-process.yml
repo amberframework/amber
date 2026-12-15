@@ -133,11 +133,11 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" respond-to-comment'
 
-  # A comment and a recorded run can both write to the same head. Each
-  # pull request has its own group, so pull requests do not wait on each
-  # other, and a newer run for the same pull request cancels the older one:
-  # every run judges the live head again and sets all five statuses. Why:
-  # docs/decisions/0043-contributor-process-statuses-run-per-pull-request.md.
+  # A comment and a recorded run can both write to the same head, so they
+  # run one at a time per pull request, in order, and none is canceled (only
+  # the run recorded for `opened` greets a first-time contributor). Each pull
+  # request has its own group, so pull requests do not wait on each other.
+  # Why: docs/decisions/0043-contributor-process-statuses-run-per-pull-request.md.
   check-gates:
     outputs:
       statuses_checked: ${{ steps.judge.outputs.statuses_checked }}
@@ -157,7 +157,8 @@ jobs:
     timeout-minutes: 10
     concurrency:
       group: contributor-process-statuses-${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number || format('{0}:{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) }}
-      cancel-in-progress: true
+      queue: max
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: read
@@ -191,7 +192,8 @@ jobs:
     timeout-minutes: 10
     concurrency:
       group: contributor-process-statuses-${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number || format('{0}:{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) }}
-      cancel-in-progress: true
+      queue: max
+      cancel-in-progress: false
     permissions:
       actions: read
       contents: read
