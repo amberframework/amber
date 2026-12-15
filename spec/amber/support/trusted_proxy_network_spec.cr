@@ -14,6 +14,8 @@ end
 
 module Amber::Support
   describe TrustedProxyNetwork do
+    # RFC 4632 §3.1 and RFC 4291 §2.3 define the address widths.
+    # Amber applies its trust policy only when the list is installed.
     describe ".parse?" do
       # RFC 4291 §2.2 represents IPv4 as four decimal octets.
       context "at the boundary: IPv4 octets" do
@@ -76,6 +78,39 @@ module Amber::Support
         TrustedProxyNetwork.parse?("fe80::1%en0").should be_nil
         TrustedProxyNetwork.parse?("fe80::%en0/64").should be_nil
       end
+
+      context "at the boundary: prefix lengths" do
+        it "matches exactly the stated family and host at the limits" do
+          TrustedProxyNetwork.parse("10.0.0.0/0").includes?(ip("255.255.255.255")).should be_true
+          TrustedProxyNetwork.parse("::/0").includes?(ip("2001:db8::1")).should be_true
+          v4 = TrustedProxyNetwork.parse("10.0.0.1/32")
+          v4.includes?(ip("10.0.0.1")).should be_true
+          v4.includes?(ip("10.0.0.0")).should be_false
+          v6 = TrustedProxyNetwork.parse("2001:db8::1/128")
+          v6.includes?(ip("2001:db8::1")).should be_true
+          v6.includes?(ip("2001:db8::")).should be_false
+        end
+
+        it "bounds allocations at the longest prefix" do
+          expect_allocation_under(1_024_u64, "IPv6 /128 parse") do
+            TrustedProxyNetwork.parse("2001:db8::1/128")
+          end
+        end
+      end
+
+      context "just past the boundary: prefix lengths" do
+        it "rejects missing, signed, spaced, malformed and out-of-range lengths" do
+          ["10.0.0.0/", "10.0.0.0/-1", "10.0.0.0/-0", "10.0.0.0/+8",
+           "10.0.0.0/ 8", "10.0.0.0/8x", "10.0.0.0/8/1", "10.0.0.0/1_0",
+           "10.0.0.0/33", "::1/129", "::1/255", "::1/256", "::1/99999999999999999999"].each do |entry|
+            TrustedProxyNetwork.parse?(entry).should be_nil
+            error = expect_raises(Amber::Exceptions::ConfigurationError) do
+              TrustedProxyNetwork.parse(entry)
+            end
+            error.message.should eq "server.trusted_proxies entry #{entry.inspect} is not an IP address or CIDR block"
+          end
+        end
+      end
     end
 
     describe ".parse" do
@@ -87,6 +122,42 @@ module Amber::Support
     end
 
     describe "#covers_every_address?" do
+      context "at the boundary: the first distinguishing bit" do
+        it "leaves at least one IPv4 address outside each allowed block" do
+          TrustedProxyNetwork.parse("0.0.0.0/1").covers_every_address?.should be_false
+          TrustedProxyNetwork.parse("::/81").covers_every_address?.should be_false
+        end
+      end
+
+      context "just past the boundary: blocks covering all IPv4 peers" do
+        it "preserves the active network through a refused update and replaces it on success" do
+          config = Amber::Configuration::ServerConfig.new
+          config.trusted_proxies = ["0.0.0.0/1"]
+          previous = config.trusted_proxy_networks
+          previous.first.includes?(ip("127.255.255.255")).should be_true
+          previous.first.includes?(ip("128.0.0.0")).should be_false
+
+          ["0.0.0.0/0", "::/80"].each do |entry|
+            TrustedProxyNetwork.parse(entry).covers_every_address?.should be_true
+            error = expect_raises(Amber::Exceptions::ConfigurationError) do
+              config.trusted_proxies = ["192.0.2.1", entry]
+            end
+            error.message.should eq("server.trusted_proxies entry #{entry.inspect} trusts every address, so any client could " \
+                                    "choose its own scheme and address; list the proxy's own addresses or network instead")
+            config.trusted_proxies.should eq ["0.0.0.0/1"]
+            config.trusted_proxy_networks.should eq previous
+          end
+
+          config.trusted_proxies = ["::/81"]
+          config.trusted_proxies.should eq ["::/81"]
+          current = config.trusted_proxy_networks.first
+          current.includes?(ip("::1")).should be_true
+          current.includes?(ip("::ffff:0:0")).should be_false
+          current.includes?(ip("127.255.255.255")).should be_false
+          previous.first.includes?(ip("127.255.255.255")).should be_true
+        end
+      end
+
       it "is true for blocks that cover every IPv4 or every IPv6 address" do
         TrustedProxyNetwork.parse("0.0.0.0/0").covers_every_address?.should be_true
         TrustedProxyNetwork.parse("::/0").covers_every_address?.should be_true

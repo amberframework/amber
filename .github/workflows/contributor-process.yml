@@ -13,7 +13,8 @@ name: Contributor process
 # that record and sets the statuses. Why: docs/decisions/0005-contributor-process-runs-in-two-steps.md.
 #
 # Safety, because these jobs react to text from people outside the project:
-# - Every job checks out v2-dev, never a pull request's code, and runs only
+# - Jobs build Amber from v2-dev or the pinned reusable workflow commit.
+#   They run only
 #   the program built from it. workflow_run and issue_comment take this
 #   workflow file from the default branch (v2-dev), so a pull request cannot
 #   change what judges it.
@@ -32,7 +33,7 @@ name: Contributor process
 
 on:
   issues:
-    types: [opened]
+    types: [opened, reopened, closed, assigned, unassigned, labeled, unlabeled]
   issue_comment:
     types: [created, edited]
   workflow_run:
@@ -41,23 +42,55 @@ on:
   schedule:
     - cron: "17 9 * * *"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      default_branch:
+        description: Trusted branch for policy and pull requests
+        required: true
+        type: string
+      review_gates:
+        description: Comma-separated description, author-gate and approval, or all or none
+        type: string
+        default: none
+      claim_label:
+        description: Label used for active claims
+        type: string
+        default: claimed
+      project_number:
+        description: Project owned by the repository owner, or none
+        type: string
+        default: none
+    secrets:
+      project_token:
+        description: Project access for the optional board job
+        required: false
+
+# GitHub.com exposes job.workflow_sha for the reusable workflow.
+# An absent workflow identity fails checkout instead of selecting a floating ref.
+# Native events retain Amber's policy. A workflow_call gets its own defaults.
+env:
+  CONTRIBUTOR_BRANCH: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || inputs.default_branch }}
+  CONTRIBUTOR_REVIEW_GATES: ${{ github.repository == 'amberframework/amber' && 'all' || inputs.review_gates }}
+  CONTRIBUTOR_CLAIM_LABEL: ${{ github.repository == 'amberframework/amber' && 'claimed' || inputs.claim_label }}
+  CONTRIBUTOR_POLICY: ${{ github.repository == 'amberframework/amber' && '.' || '.caller-policy' }}
 
 permissions: {}
 
 jobs:
   greet-issue:
     name: Greet a new issue
-    if: github.event_name == 'issues'
+    if: github.event_name == 'issues' && github.event.action == 'opened'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
       issues: write
     steps:
-      - name: Check out v2-dev
+      - name: Check out the trusted contributor program
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: v2-dev
+          repository: amberframework/amber
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Greet
@@ -66,6 +99,8 @@ jobs:
         run: '"$RUNNER_TEMP/contributor_process" greet'
 
   claim-or-release:
+    outputs:
+      claim_changed: ${{ steps.respond.outputs.claim_changed }}
     name: Claim or release an issue
     if: >-
       github.event_name == 'issue_comment' && github.event.action == 'created' &&
@@ -74,24 +109,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: contributor-process-claim-${{ github.event.issue.number }}
+      group: contributor-process-claims
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: read
       issues: write
     steps:
-      - name: Check out v2-dev
+      - name: Check out the trusted contributor program
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: v2-dev
+          repository: amberframework/amber
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Claim or release
+        id: respond
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" respond-to-comment'
 
+  # A comment and a recorded run can both write to the
+  # same head. Serialize the live reads and writes in one repository queue.
   check-gates:
+    outputs:
+      statuses_checked: ${{ steps.judge.outputs.statuses_checked }}
     name: Set the contributor-process statuses
     # Runs on a pull request comment that holds /recheck, a pre-review result
     # or an approval, from the author, a member or a collaborator. Each run
@@ -107,9 +149,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: contributor-process-gates-${{ github.event.issue.number }}
-      # A run always finishes: canceling would let a stream of events keep an
-      # old status standing. GitHub keeps the newest waiting run.
+      group: contributor-process-statuses
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: read
@@ -117,13 +158,15 @@ jobs:
       pull-requests: read
       statuses: write
     steps:
-      - name: Check out v2-dev
+      - name: Check out the trusted contributor program
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: v2-dev
+          repository: amberframework/amber
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Set the statuses
+        id: judge
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" check-gates'
@@ -141,7 +184,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: contributor-process-run-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+      group: contributor-process-statuses
+      queue: max
       cancel-in-progress: false
     permissions:
       actions: read
@@ -150,10 +194,11 @@ jobs:
       pull-requests: read
       statuses: write
     steps:
-      - name: Check out v2-dev
+      - name: Check out the trusted contributor program
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: v2-dev
+          repository: amberframework/amber
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Download the recorded results as data
@@ -187,19 +232,51 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
-      group: contributor-process-sweep
+      group: contributor-process-claims
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: read
       issues: write
     steps:
-      - name: Check out v2-dev
+      - name: Check out the trusted contributor program
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: v2-dev
+          repository: amberframework/amber
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Sweep claims
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" sweep-claims'
+
+  sync-project:
+    name: Refresh the calling repository's issue cards
+    needs: [greet-issue, claim-or-release, check-gates, set-statuses-from-pull-request-run, sweep-claims]
+    if: >-
+      always() && !cancelled() && github.repository != 'amberframework/amber' && inputs.project_number != 'none' &&
+      (github.event_name == 'issues' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+       needs.claim-or-release.outputs.claim_changed == 'true' || needs.check-gates.outputs.statuses_checked == 'true' ||
+       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.path == '.github/workflows/contributor-process-pull-request.yml'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    concurrency:
+      group: contributor-process-project
+      cancel-in-progress: false
+    steps:
+      - name: Check out the trusted contributor program
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: amberframework/amber
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}
+          persist-credentials: false
+      - uses: ./.github/actions/build-contributor-process
+      - name: Reconcile the project with current assignments and pull requests
+        env:
+          PROJECT_NUMBER: ${{ inputs.project_number }}
+          GH_TOKEN: ${{ secrets.project_token }}
+        run: bash scripts/contributing/sync_project.sh

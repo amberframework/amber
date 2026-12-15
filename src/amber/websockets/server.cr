@@ -108,7 +108,7 @@ module Amber
         def call(context) : Nil
           request = context.request
           is_over_http2 = request.opens_websocket_over_http2?
-          return call_next(context) unless is_over_http2 || websocket_upgrade_request?(request)
+          return call_next(context) unless is_over_http2 || Amber::Support::ConnectionHeader.upgrades_to_websocket?(request.headers)
 
           response = context.response
           # Before anything is switched: a page of another site may not open
@@ -127,8 +127,8 @@ module Amber
           end
 
           key = request.headers["Sec-WebSocket-Key"]?
-          unless key || is_over_http2
-            response.respond_with_status(:bad_request)
+          unless is_over_http2 || valid_handshake_key?(key)
+            refuse_handshake(response)
             return
           end
 
@@ -144,14 +144,15 @@ module Amber
           # extended CONNECT — and the body travels in DATA frames, so no bytes
           # are left on the connection to misread; neither check applies there.)
           unless is_over_http2
-            unless request.method == "GET"
-              response.respond_with_status(:bad_request)
+            host = request.headers["Host"]?
+            if request.method != "GET" || !supports_upgrade?(request.version) || !host || host.strip.empty?
+              refuse_handshake(response)
               return
             end
 
             declared_body_length = request.content_length
             if request.headers.has_key?("Transfer-Encoding") || (declared_body_length && declared_body_length > 0)
-              response.respond_with_status(:bad_request)
+              refuse_handshake(response)
               return
             end
           end
@@ -195,13 +196,29 @@ module Amber
           end
         end
 
-        # The test `Context#websocket?` makes, in place of the one in
-        # `HTTP::WebSocketHandler`: see `Amber::Support::ConnectionHeader`.
-        private def websocket_upgrade_request?(request)
-          upgrade = request.headers["Upgrade"]?
-          return false unless upgrade && upgrade.compare("websocket", case_insensitive: true) == 0
+        # HTTP/1.x has a single minor digit. The stock parser currently
+        # supports 1.0 and 1.1. Other request sources can pass a later 1.x.
+        # HTTP/2 uses extended CONNECT instead of this Upgrade check.
+        private def supports_upgrade?(version : String) : Bool
+          version.bytesize == 8_u8 && version.starts_with?("HTTP/1.") && 49_u8 <= version.byte_at(7) <= 57_u8
+        end
 
-          Amber::Support::ConnectionHeader.lists?(request.headers, "upgrade")
+        # Preserve the headers already installed by the application pipeline.
+        private def refuse_handshake(response : HTTP::Server::Response) : Nil
+          response.status = :bad_request
+          response.content_type = "text/plain"
+          response.print "400 Bad Request\n"
+        end
+
+        # RFC 6455 section 4.2.1 requires a Base64 nonce of exactly 16
+        # bytes. Check the encoded size before allocating the decoded bytes.
+        private def valid_handshake_key?(key : String?) : Bool
+          return false unless key && key.bytesize == 24 && key.ends_with?("==")
+
+          nonce = Base64.decode(key)
+          nonce.size == 16 && Base64.strict_encode(nonce) == key
+        rescue Base64::Error
+          false
         end
       end
     end
