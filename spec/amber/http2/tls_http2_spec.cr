@@ -3,7 +3,7 @@ require "../../spec_helper"
 
 # Compiles spec/fixtures/http2/tls_http2_app.cr, which requires "amber/tls",
 # and runs it: it serves HTTP/2 and HTTP/1.1 on one TLS 1.3 listener and
-# reaches it with four ALPN offers: `h2, http/1.1`, the reversed
+# reaches it with five ALPN offers: `h2, http/1.1`, the reversed
 # `http/1.1, h2`, `h3` alone (refused with alert 120), and then, after that
 # refusal, `http/1.1` alone and no ALPN extension.
 module TLSHTTP2AppProbe
