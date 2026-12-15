@@ -193,6 +193,14 @@ def test_spec_paths_that_reach_the_shell_are_plain_words
     assert_equal orphaned["env"], http2["env"]
   end
 
+  # A hung spec holds one of the org's shared runners only until its job's
+  # timeout, about twice the measured time (decision 0042).
+  def test_every_spec_job_has_a_timeout
+    expected = {"test" => "${{ matrix.part.label == '' && 60 || 25 }}", "test-macos" => 45, "test-floor" => 30,
+                "crystal-alpha" => "${{ matrix.part.label == '' && 60 || 45 }}"}
+    assert_equal expected, expected.keys.to_h { |id| [id, JOBS.fetch(id)["timeout-minutes"]] }
+  end
+
   def test_the_crystal_alpha_build_cache_key_names_commit_tree_and_image
     job = JOBS.fetch("crystal-alpha")
     restore = job.fetch("steps").find { |step| step["id"] == "alpha-build" }

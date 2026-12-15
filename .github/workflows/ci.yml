@@ -13,8 +13,12 @@ on:
       - master
       - v2-dev
 
+# A newer pull-request head cancels the older head's run. Pushes to v2-dev
+# share one group without canceling: the running push finishes, and a newer
+# push replaces any older one still queued (decision 0042). Tags, release
+# branches and manual runs each get their own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && github.ref == 'refs/heads/v2-dev' && 'push-v2-dev' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 }}
 
 permissions:
@@ -113,6 +117,9 @@ jobs:
         part: ${{ fromJSON(needs.changes.outputs.test_parts || '[{"label":"","files":"","steps":"|contract|orphaned-reads|format|"}]') }}
     name: Crystal 1.22.1 on ubuntu-24.04${{ matrix.part.label }}
     runs-on: ubuntu-24.04
+    # About twice the measured time, so a hung spec frees its runner (decision
+    # 0042): the whole suite took 29 minutes, a part about 12.
+    timeout-minutes: ${{ matrix.part.label == '' && 60 || 25 }}
     env:
       CRYSTAL_VERSION: 1.22.1
       CRYSTAL_TARBALL: crystal-1.22.1-1-linux-x86_64-bundled.tar.gz
@@ -245,6 +252,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')) && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|') && !contains(needs.changes.outputs.skip, '|macos|')) }}
     name: Crystal 1.22.1 on macos-15
     runs-on: macos-15
+    timeout-minutes: 45 # median run 22 minutes (decision 0040)
     env:
       CRYSTAL_VERSION: 1.22.1
       CRYSTAL_TARBALL: crystal-1.22.1-1-darwin-universal.tar.gz
@@ -261,6 +269,7 @@ jobs:
     if: ${{ !cancelled() && github.event_name != 'pull_request' && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|')) }}
     name: Crystal 1.20.0 on ubuntu-24.04
     runs-on: ubuntu-24.04
+    timeout-minutes: 30 # measured 15 minutes (decision 0042)
     env:
       CRYSTAL_VERSION: 1.20.0
       CRYSTAL_TARBALL: crystal-1.20.0-1-linux-x86_64-bundled.tar.gz
@@ -437,6 +446,9 @@ jobs:
         part: ${{ fromJSON(needs.changes.outputs.alpha_parts || '[{"label":"","files":"","steps":"|contract|h2spec|format|"}]') }}
     name: crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04${{ matrix.part.label }}
     runs-on: ubuntu-24.04
+    # About twice the measured time (decision 0042): the whole job took 31
+    # minutes with the compiler build; a part, with a build on a cache miss, 22.
+    timeout-minutes: ${{ matrix.part.label == '' && 60 || 45 }}
     container:
       image: crystallang/crystal:1.22.1-build@sha256:037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2
     env:

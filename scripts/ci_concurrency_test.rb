@@ -8,17 +8,25 @@ class CiConcurrencyTest < Minitest::Test
 
   # Accept only this small expression grammar. Capture both predicates so the
   # cases exercise the workflow's actual event, numeric threshold and key.
-  GROUP = /\A\$\{\{ github\.workflow \}\}-\$\{\{ (.+) && format\('([^']+)', github\.event\.pull_request\.number\) \|\| github\.run_id \}\}\z/
+  # CI alone adds one branch push group (decision 0042): pushes to that branch
+  # share a group, so a newer push replaces a queued older one.
+  GROUP = /\A\$\{\{ github\.workflow \}\}-\$\{\{ (.+) && format\('([^']+)', github\.event\.pull_request\.number\) (?:\|\| github\.event_name == 'push' && github\.ref == '(refs\/heads\/[a-z0-9.-]+)' && '([a-z0-9-]+)' )?\|\| github\.run_id \}\}\z/
 
   PREDICATE = /\Agithub\.event_name == '([^']+)' && github\.event\.pull_request\.number > (\d+)\z/
 
-  def policy(workflow, event, number, run_id)
+  def policy(workflow, event, number, run_id, ref = nil)
     settings = workflow.fetch("concurrency", {})
     expression = settings["group"].to_s
     match = GROUP.match(expression)
     refute_nil match, expression
     cancel = settings.fetch("cancel-in-progress").delete_prefix("${{ ").delete_suffix(" }}")
-    key = matches?(match[1], event, number) ? match[2].sub("{0}", number.to_s) : run_id
+    key = if matches?(match[1], event, number)
+            match[2].sub("{0}", number.to_s)
+          elsif match[3] && event == "push" && ref == match[3]
+            match[4]
+          else
+            run_id
+          end
     ["#{workflow.fetch('name')}-#{key}", matches?(cancel, event, number)]
   end
 
@@ -52,6 +60,17 @@ class CiConcurrencyTest < Minitest::Test
         end
         ["push", "workflow_dispatch", "release", nil].each do |event|
           assert_equal ["#{name}-#{run_id}", false], policy(workflow, event, 1, run_id)
+          # Tags, release branches and other branches never share a group.
+          %w[refs/tags/v2.0.0 refs/heads/release/v2 refs/heads/v2-dev-x refs/heads/master].each do |ref|
+            assert_equal ["#{name}-#{run_id}", false], policy(workflow, event, 1, run_id, ref)
+          end
+        end
+        # Pushes to v2-dev share one CI group and are never canceled while
+        # running; GitHub keeps only the newest queued push.
+        expected = file == "ci" ? "#{name}-push-v2-dev" : "#{name}-#{run_id}"
+        assert_equal [expected, false], policy(workflow, "push", nil, run_id, "refs/heads/v2-dev")
+        %w[workflow_dispatch pull_request].each do |event|
+          refute_equal "#{name}-push-v2-dev", policy(workflow, event, nil, run_id, "refs/heads/v2-dev").first
         end
       end
       name.downcase
