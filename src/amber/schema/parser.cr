@@ -39,8 +39,8 @@ module Amber::Schema
       # answered with 400 `parameter_limit_exceeded`. A parser that raises
       # `Amber::Schema::RequestParseError` is answered with that error as
       # raised. A defect in the parser (`NilAssertionError`, `IndexError`,
-      # `KeyError`, `TypeCastError`, `ArithmeticError` such as
-      # `OverflowError`, `NotImplementedError`) and an `IO::Error` from the
+      # `KeyError`, `TypeCastError`, `OverflowError`, `DivisionByZeroError`,
+      # `NotImplementedError`) and an `IO::Error` from the
       # body other than `IO::EOFError` are raised as they are, so the server
       # answers them as its own error. Any other exception is answered with
       # 400 `invalid_request_body`, and the response includes the
@@ -231,7 +231,7 @@ module Amber::Schema
         raise ex
       rescue ex : Amber::Exceptions::BadRequest
         raise bad_request_error(ex)
-      rescue ex : NilAssertionError | IndexError | KeyError | TypeCastError | ArithmeticError | NotImplementedError
+      rescue ex : NilAssertionError | IndexError | KeyError | TypeCastError | OverflowError | DivisionByZeroError | NotImplementedError
         # A defect in the parser, not a malformed body.
         raise ex
       rescue ex : IO::Error

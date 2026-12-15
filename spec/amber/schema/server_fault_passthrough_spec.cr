@@ -19,7 +19,7 @@ private class KeyProviderWithItsServiceDown < Amber::Schema::COSE::KeyProvider
   end
 end
 
-private struct FieldsThatFailAfterDecoding
+struct ServerFaultSpecFieldsThatFailAfterDecoding
   include Amber::Schema::CBOR::Serializable
 
   getter name : String
@@ -71,7 +71,7 @@ describe "Schema body decoding and a server fault" do
     it "raises an error from the type's after_initialize as it is" do
       bytes = Amber::Schema::CBOR.encode({"name" => JSON::Any.new("Amber")})
       expect_raises(ArgumentError, "after_initialize failed") do
-        Amber::Schema::CBOR.decode_typed(FieldsThatFailAfterDecoding, IO::Memory.new(bytes))
+        Amber::Schema::CBOR.decode_typed(ServerFaultSpecFieldsThatFailAfterDecoding, IO::Memory.new(bytes))
       end
     end
 
