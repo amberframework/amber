@@ -17,12 +17,16 @@ private record Served, status : UInt16, context : HTTP::Server::Context
 
 # Sends one *method* request for *path* through the Session and CSRF pipes,
 # with *action* as the controller. *cookies* is what the browser sends and
-# *token*, when given, goes in the `X-CSRF-TOKEN` header.
+# *token*, when given, goes in the `X-CSRF-TOKEN` header. With
+# *token_keeping_store* the session is a `TokenKeepingCookieStore` read from
+# the signed cookie, as an app that brings its own store would set it.
 private def serve(method : String, path : String, cookies : HTTP::Headers = HTTP::Headers.new,
-                  token : String? = nil, &action : HTTP::Server::Context -> Nil) : Served
+                  token : String? = nil, token_keeping_store : Bool = false,
+                  &action : HTTP::Server::Context -> Nil) : Served
   headers = cookies.dup
   headers[Amber::Pipe::CSRF::HEADER_KEY] = token if token
   context = create_context(HTTP::Request.new(method, path, headers))
+  context.session = TokenKeepingCookieStore.new(context.cookies.signed, "spec.session", 1_209_600) if token_keeping_store
   session_pipe = Amber::Pipe::Session.new
   csrf_pipe = Amber::Pipe::CSRF.new
   session_pipe.next = csrf_pipe
@@ -56,7 +60,7 @@ end
 
 # A store defined outside Amber whose `regenerate_id` keeps the CSRF token,
 # as the built-in stores did before this change.
-class TokenKeepingCookieStore < Amber::Router::Session::CookieStore
+private class TokenKeepingCookieStore < Amber::Router::Session::CookieStore
   def regenerate_id : String
     kept_token = session[Amber::Pipe::CSRF::CSRF_KEY]?
     new_id = super
@@ -71,16 +75,17 @@ end
 # not check, such as an OAuth callback) and returns the forged POST, the
 # victim's own POST with a token issued after sign-in, and the CSRF token
 # the session held right after `regenerate_session!`.
-private def play_planted_cookie_sign_in(sign_in_method : String, sign_in_path : String) : {Served, Served, String?}
+private def play_planted_cookie_sign_in(sign_in_method : String, sign_in_path : String,
+                                        token_keeping_store : Bool = false) : {Served, Served, String?}
   attacker_token = ""
-  attacker = serve("GET", "/login") { |context| attacker_token = Amber::Pipe::CSRF.token(context) }
+  attacker = serve("GET", "/login", token_keeping_store: token_keeping_store) { |context| attacker_token = Amber::Pipe::CSRF.token(context) }
   attacker.status.should eq 200
   planted_cookie = cookies_after(attacker, HTTP::Headers.new)
   planted_cookie.has_key?("Cookie").should be_true
 
   sign_in_token = sign_in_method == "POST" ? attacker_token : nil
   token_after_sign_in = nil
-  signed_in = serve(sign_in_method, sign_in_path, planted_cookie, sign_in_token) do |context|
+  signed_in = serve(sign_in_method, sign_in_path, planted_cookie, sign_in_token, token_keeping_store) do |context|
     context.regenerate_session!
     token_after_sign_in = context.session[Amber::Pipe::CSRF::CSRF_KEY]?
     context.session["user_id"] = "victim-42"
@@ -89,14 +94,14 @@ private def play_planted_cookie_sign_in(sign_in_method : String, sign_in_path : 
   victim_cookie = cookies_after(signed_in, planted_cookie)
   victim_cookie.should_not eq planted_cookie
 
-  forged = serve("POST", "/transfer", victim_cookie, attacker_token) do |context|
+  forged = serve("POST", "/transfer", victim_cookie, attacker_token, token_keeping_store) do |context|
     context.response.print "transferred user=#{context.session["user_id"]?}"
   end
 
   victim_token = ""
-  form = serve("GET", "/transfer", victim_cookie) { |context| victim_token = Amber::Pipe::CSRF.token(context) }
+  form = serve("GET", "/transfer", victim_cookie, token_keeping_store: token_keeping_store) { |context| victim_token = Amber::Pipe::CSRF.token(context) }
   form.status.should eq 200
-  own = serve("POST", "/transfer", cookies_after(form, victim_cookie), victim_token) do |context|
+  own = serve("POST", "/transfer", cookies_after(form, victim_cookie), victim_token, token_keeping_store) do |context|
     context.session["user_id"]?.should eq "victim-42"
   end
 
@@ -157,6 +162,8 @@ describe "sign-in rotates the CSRF token" do
 
             new_id.should_not eq id_before
             session.id.should_not eq id_before
+            # The adapter store keys the session by the cookie name and its id.
+            new_id.should eq(store == "adapter" ? "spec.session:#{session.id}" : session.id)
             session[Amber::Pipe::CSRF::CSRF_KEY]?.should be_nil
             session["csrf.toke"]?.should eq "kept-shorter"
             session["csrf.tokens"]?.should eq "kept-longer"
@@ -244,6 +251,18 @@ describe "sign-in rotates the CSRF token" do
         context.regenerate_session!
 
         store[Amber::Pipe::CSRF::CSRF_KEY]?.should be_nil
+      end
+    end
+  end
+
+  it "refuses the pre-login token after sign-in when the session store's regenerate_id keeps it, and accepts the victim's fresh token" do
+    with_session_store("signed_cookie") do
+      with_token_strategy(Amber::Pipe::CSRF::PersistentToken) do
+        forged, own, token_after_sign_in = play_planted_cookie_sign_in("POST", "/login", token_keeping_store: true)
+
+        forged.status.should eq 403
+        own.status.should eq 200
+        token_after_sign_in.should be_nil
       end
     end
   end

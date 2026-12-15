@@ -60,7 +60,10 @@ class HTTP::Server::Context
   # (`Amber::Pipe::CSRF::CSRF_KEY`): it is dropped, so the next request that
   # asks for a token gets a fresh one and a token handed out before sign-in
   # is refused. A WebSocket connection opened under the old id is closed with
-  # code 1008 and can no longer be recovered. Returns the new session id.
+  # code 1008 and can no longer be recovered. Returns what the store's
+  # `regenerate_id` returns: the session's new id for the cookie stores, the
+  # key the session is kept under (`<cookie name>:<new id>`) for the adapter
+  # store.
   def regenerate_session! : String
     # Reads the session, so a sign-in action that calls this before it has
     # touched the session still gets a new id.
