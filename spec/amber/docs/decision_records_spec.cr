@@ -32,6 +32,13 @@ describe "docs/decisions record numbers" do
     end
   end
 
+  it "names every file in docs/decisions other than README.md as NNNN-title.md" do
+    Dir.children(DECISIONS_DIRECTORY).sort.each do |file_name|
+      next if file_name == "README.md"
+      {file_name, RECORD_FILE_NAME.matches?(file_name)}.should eq({file_name, true})
+    end
+  end
+
   it "gives every record in docs/decisions its own number" do
     shared_decision_numbers(Dir.children(DECISIONS_DIRECTORY).sort).should be_empty
   end

@@ -34,11 +34,10 @@ module Amber::Mailer
     # holds a carriage return, a line feed or a NUL character, when an
     # attachment's file name is empty, when an attachment's Content-Type or
     # Content-Disposition line, file name included, would exceed 998
-    # characters, when the
-    # subject or a custom header value holds any other control character
-    # than HTAB, when a custom header's name is not a header name an
-    # application may add, or when the email holds a second or blank
-    # Message-ID.
+    # characters, when the subject or a custom header value holds any other
+    # control character than HTAB, when a custom header's name is not a
+    # header name an application may add, or when the email holds a second
+    # or blank Message-ID.
     def self.build(email : Email) : String
       String.build do |io|
         # The Content-Type and Content-Transfer-Encoding headers the body
