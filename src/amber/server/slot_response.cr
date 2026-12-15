@@ -1,4 +1,5 @@
 require "./slot_output"
+require "../support/field_list"
 require "./discarded_response_body"
 
 module Amber
@@ -262,34 +263,28 @@ module Amber
           !@headers.has_key?("Content-Length")
         end
 
-        # Reads the handler's `Transfer-Encoding` list (RFC 9112 §§6.1, 7).
-        # Each coding is compared by its name, before any `;` parameter,
-        # without SP or HTAB and in any letter case; empty list elements
-        # are skipped (RFC 9110 §5.6.1). A coding after `chunked` (which
-        # covers `chunked` twice), an empty name or an empty list is refused.
+        # Reads the handler's `Transfer-Encoding` list (RFC 9112 §§6.1, 7)
+        # through `Amber::Support::FieldList`, so a comma inside a quoted
+        # parameter does not split a coding (RFC 9110 §§5.6.1, 5.6.4) and
+        # empty list elements are skipped. Each element must be a transfer
+        # coding: a token name, compared in any letter case, then
+        # `transfer-parameter`s. A malformed element or quoted string, a
+        # coding after `chunked` (which covers `chunked` twice) or an empty
+        # list is refused.
         private def transfer_coding_framing : TransferCodingFraming
           value = @headers["Transfer-Encoding"]? || return TransferCodingFraming::None
           names_a_coding = false
           last_is_chunked = false
-          each_connection_option(value) do |coding|
+          is_well_formed = Amber::Support::FieldList.each_element(value) do |coding|
             return TransferCodingFraming::Refused if last_is_chunked
-            name = coding_name(coding)
-            return TransferCodingFraming::Refused if name.empty?
+            name, parameters = Amber::Support::FieldList.name_and_parameters(coding)
+            return TransferCodingFraming::Refused unless Amber::Support::FieldList.token?(name)
+            return TransferCodingFraming::Refused unless Amber::Support::FieldList.valid_parameters?(parameters, :transfer_coding)
             names_a_coding = true
-            last_is_chunked = token_is?(name, "chunked")
+            last_is_chunked = Amber::Support::FieldList.same_token?(name, "chunked")
           end
-          return TransferCodingFraming::Refused unless names_a_coding
+          return TransferCodingFraming::Refused unless is_well_formed && names_a_coding
           last_is_chunked ? TransferCodingFraming::Chunked : TransferCodingFraming::CloseDelimited
-        end
-
-        # The coding name of one list element: the bytes before any `;`,
-        # without trailing SP or HTAB.
-        private def coding_name(coding : Bytes) : Bytes
-          stop = (coding.index(';'.ord.to_u8) || coding.size).to_u32
-          while stop > 0_u32 && (coding[stop - 1_u32] == ' '.ord || coding[stop - 1_u32] == '\t'.ord)
-            stop -= 1_u32
-          end
-          coding[0, stop]
         end
 
         def initialize(io : IO, @source : RequestSlotSource, version : String = "HTTP/1.1", *, @discards_its_body : Bool = false)
