@@ -11,12 +11,12 @@ How to use this page:
 - Found a new kind of defect twice? Add a section here and a rule there in one pull request.
   `spec/scripts/contributing/review_rules_data_spec.cr` fails until both name the same patterns.
 
-Line numbers in the cases below are at the head the review read, unless they say v2-dev.
+A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a commit cites the code at the head the review read, which later commits changed.
 
 | Pattern | Rule | Checked by |
 |---|---|---|
 | [Stdlib parser version drift](#stdlib-parser-version-drift) | `amber-review/stdlib-parser-version-drift` | pattern scan + both CI compiler jobs |
-| [Narrow rescue for client errors](#narrow-rescue-for-client-errors) | `amber-review/narrow-rescue-for-client-errors` | pattern scan |
+| [Narrow rescue for client errors](#narrow-rescue-for-client-errors) | `amber-review/narrow-rescue-for-client-errors` | review (a grep lists the candidates) |
 | [Committed response is final](#committed-response-is-final) | `amber-review/committed-response-is-final` | review |
 | [Close when framing fails](#close-when-framing-fails) | `amber-review/close-when-framing-fails` | review |
 | [List fields use the list grammar](#list-fields-use-the-list-grammar) | `amber-review/list-fields-use-the-list-grammar` | pattern scan |
@@ -27,7 +27,7 @@ Line numbers in the cases below are at the head the review read, unless they say
 | [Review stays in scope](#review-stays-in-scope) | `amber-review/review-stays-in-scope` | review |
 | [Unsigned smallest width](#unsigned-smallest-width) | `amber-review/unsigned-smallest-width` | pattern scan |
 | [Exact error message asserted](#exact-error-message-asserted) | `amber-review/exact-error-message-asserted` | pattern scan |
-| [Citations match head](#citations-match-head) | `amber-review/citations-match-head` | `check_cited_lines` script |
+| [Citations match head](#citations-match-head) | `amber-review/citations-match-head` | `check_cited_lines` script (advisory until its CI job exists) |
 | [Spec can fail](#spec-can-fail) | `amber-review/spec-can-fail` | review + fail on parent |
 | [Normalize once before decisions](#normalize-once-before-decisions) | `amber-review/normalize-once-before-decisions` | review |
 | [State transition specs](#state-transition-specs) | `amber-review/state-transition-specs` | review |
@@ -46,9 +46,9 @@ Line numbers in the cases below are at the head the review read, unless they say
 
 **Seen in:**
 - #1883 / #1887: `Content-Length: \v1` parsed as 1 on Crystal 1.22.1 and as a 400 on crystal-alpha. Fixed by `refused_line` in `src/amber/server/request_head_io.cr:180` (v2-dev).
-- #1964: the trailer-at-limit ceiling held on the current reader and failed on the backported one (`spec/amber/allocation_ceilings/chunked_body_allocation_spec.cr:23`).
+- #1964: the trailer-at-limit ceiling held on the current reader and failed on the backported one ([`spec/amber/allocation_ceilings/chunked_body_allocation_spec.cr:23`](https://github.com/amberframework/amber/blob/954bf7082748c77a84fccca9639421ebfda99794/spec/amber/allocation_ceilings/chunked_body_allocation_spec.cr#L23)).
 
-**How to check:** the pattern scan flags each added `compare_versions(Crystal::VERSION`. Name the spec for each side under Testing. The `Crystal 1.22.1` and `crystal-alpha` CI jobs both run the full suite.
+**How to check:** the pattern scan flags each added `compare_versions(Crystal::VERSION`. Name the spec for each side under Testing, in a file the CI job for that side runs: `Crystal 1.20.0 on ubuntu-24.04` (the floor in `shard.yml`) compiles the `< 1.22.0` side, and `Crystal 1.22.1` and `crystal-alpha` compile the newer sides.
 
 ## Narrow rescue for client errors
 
@@ -58,9 +58,9 @@ Line numbers in the cases below are at the head the review read, unless they say
 
 **Seen in:**
 - #1957, fixed by #1991: every `ArgumentError` during the head read became 400. Now `src/amber/server/request_head_io.cr:66` re-raises a read failure (v2-dev).
-- #1905: a date with an out-of-range zone offset escaped as an exception and failed the whole upload (`src/amber/router/parsers/multipart/part.cr:68`).
+- #1905: a date with an out-of-range zone offset escaped as an exception and failed the whole upload ([`src/amber/router/parsers/multipart/part.cr:68`](https://github.com/amberframework/amber/blob/61673deb28ba9a4f6673d7f0f3402f099da76900/src/amber/router/parsers/multipart/part.cr#L68)).
 
-**How to check:** the pattern scan flags an added bare `rescue`, `rescue ex`, `rescue Exception` or `rescue ArgumentError` with no comment on the line. Prefer the `?` conversions (`to_u32?`). A spec stubs a non-client failure and asserts it is not a 4xx.
+**How to check:** in the request-handling code (server, HTTP/2, router, pipes, schema, WebSockets, controllers), the reviewer reads each added broad rescue; `git diff -U0 "$BASE" HEAD | grep -nE '^\+\s*rescue( \w+)?( : (ArgumentError|Exception))?\s*$'` lists them. A rescue that cleans up and re-raises, or reports a server error, is correct. Prefer the `?` conversions (`to_u32?`). A spec stubs a non-client failure and asserts it is not a 4xx.
 
 ## Committed response is final
 
@@ -70,7 +70,7 @@ Line numbers in the cases below are at the head the review read, unless they say
 
 **Seen in:**
 - #1962, fixed by #1973: extra bytes were sent raw. Now `src/amber/server/slot_output.cr:173` raises `ResponseLengthExceeded` (v2-dev, decision 0017).
-- #1883: a header change after commit changed the framing of a fixed-length response (`src/amber/server/slot_output.cr:120`), and a reset could reopen a committed response.
+- #1883: a header change after commit changed the framing of a fixed-length response ([`src/amber/server/slot_output.cr:120`](https://github.com/amberframework/amber/blob/fe55cebdbe428351cfb6f593c71ab196c34822a1/src/amber/server/slot_output.cr#L120)), and a reset could reopen a committed response.
 
 **How to check:** a spec commits the head, then changes a header, resets, or writes one byte more, and asserts the exact wire bytes and that the connection closes.
 
@@ -82,7 +82,7 @@ Line numbers in the cases below are at the head the review read, unless they say
 
 **Seen in:**
 - #1635: a failed body read left the connection open for the next request (decision `0005-a-failed-body-stays-failed.md`).
-- #1883: a partial body write left the connection reusable (`src/amber/server/slot_response.cr:267`), and a buffered response advertised keep-alive over an unread body (`src/amber/server/request_loop.cr:149`).
+- #1883: a partial body write left the connection reusable ([`src/amber/server/slot_response.cr:267`](https://github.com/amberframework/amber/blob/ec08902cfe011521f5bc646b0c5738f2e082ec91/src/amber/server/slot_response.cr#L267)), and a buffered response advertised keep-alive over an unread body ([`src/amber/server/request_loop.cr:149`](https://github.com/amberframework/amber/blob/47585847f60286e36d7cc90aaf3f2532167bd326/src/amber/server/request_loop.cr#L149)).
 
 **How to check:** a spec on one socket: the failure, then `Connection: close` and EOF on that same socket.
 
@@ -96,7 +96,7 @@ Line numbers in the cases below are at the head the review read, unless they say
 - #1963, fixed by #1974: `Transfer-Encoding: gzip, chunked` sent no last chunk. Now `transfer_coding_framing` in `src/amber/server/slot_response.cr:270` (v2-dev) reads the final coding.
 - #1992 and #1993 (open): `chunked;x="a,b"` is split into two codings, and `gzip chunked` is taken as one coding name.
 
-**How to check:** the pattern scan flags an added `.split(",")` or `.split(',')`. Specs send a quoted comma, a space inside a name, and empty elements.
+**How to check:** the pattern scan flags an added `.split(",")` or `.split(',')`. A `#token` field (no quoted strings in its grammar) may split on commas when it trims, drops empty elements, checks each token and names its grammar in a comment. Specs send a quoted comma, a space inside a name, and empty elements.
 
 ## Bad part stays local
 
@@ -105,8 +105,8 @@ Line numbers in the cases below are at the head the review read, unless they say
 **Why:** RFC 6266 section 4.3 and RFC 7578 section 4.2 say unrecognized disposition parameters are ignored; RFC 6265 section 5.2 says the same of cookie attributes.
 
 **Seen in:**
-- #1905: a bad `modification-date` failed a whole multipart upload (`src/amber/router/parsers/multipart/part.cr:68-70`).
-- #1901: a trailing text part discarded repeated files on the direct schema path (`src/amber/schema/parsers/multipart_parser.cr:176`).
+- #1905: a bad `modification-date` failed a whole multipart upload ([`src/amber/router/parsers/multipart/part.cr:68-70`](https://github.com/amberframework/amber/blob/61673deb28ba9a4f6673d7f0f3402f099da76900/src/amber/router/parsers/multipart/part.cr#L68-L70)).
+- #1901: a trailing text part discarded repeated files on the direct schema path ([`src/amber/schema/parsers/multipart_parser.cr:176`](https://github.com/amberframework/amber/blob/9473716aeea88094fe51ef293528a14daa41cc9e/src/amber/schema/parsers/multipart_parser.cr#L176)).
 
 **How to check:** a spec sends one bad optional value among valid parts and asserts the other parts arrive unchanged.
 
@@ -118,7 +118,7 @@ Line numbers in the cases below are at the head the review read, unless they say
 
 **Seen in:**
 - #1895: `Store#[]=` now queues its own copy of the cookie (`src/amber/router/cookies/store.cr:120`, v2-dev).
-- #1901: hash mutations and the ordered upload list gave different answers (`src/amber/schema/parsers/query_parser.cr:129-132`).
+- #1901: hash mutations and the ordered upload list gave different answers ([`src/amber/schema/parsers/query_parser.cr:129-132`](https://github.com/amberframework/amber/blob/9473716aeea88094fe51ef293528a14daa41cc9e/src/amber/schema/parsers/query_parser.cr#L129-L132)).
 
 **How to check:** a spec changes the caller's object after the call and asserts the written output is unchanged.
 
@@ -129,8 +129,8 @@ Line numbers in the cases below are at the head the review read, unless they say
 **Why:** the peer decides how many bytes arrive. Only a measured ceiling shows the limit holds where the bytes are buffered (decision `0004-allocation-ceilings-are-measured-plus-a-quarter.md`).
 
 **Seen in:**
-- #1964: six chunked-body ceilings, one of which failed on the backported reader (`spec/amber/allocation_ceilings/chunked_body_allocation_spec.cr:23`).
-- #1952: the fallback request-line reader had no strict byte ceiling (`src/amber/server/request_loop.cr:302`).
+- #1964: six chunked-body ceilings, one of which failed on the backported reader ([`spec/amber/allocation_ceilings/chunked_body_allocation_spec.cr:23`](https://github.com/amberframework/amber/blob/954bf7082748c77a84fccca9639421ebfda99794/spec/amber/allocation_ceilings/chunked_body_allocation_spec.cr#L23)).
+- #1952: the fallback request-line reader had no strict byte ceiling ([`src/amber/server/request_loop.cr:302`](https://github.com/amberframework/amber/blob/4fcbf6c43b80d20dbedf65a4e318e2093d62827f/src/amber/server/request_loop.cr#L302)).
 
 **How to check:** `expect_allocation_under` from `spec/support/helpers/allocation_helper.cr`, one example per reader variant. `amber-review/unbounded-collection` covers collections that grow.
 
@@ -141,8 +141,8 @@ Line numbers in the cases below are at the head the review read, unless they say
 **Why:** a loaded CI runner delays fibers by more than a few milliseconds. A wait with no timeout hangs the suite instead of failing one example (`spec/support/example_deadline.cr` is the last guard).
 
 **Seen in:**
-- #1968: a 450 ms wait against a 500 ms bound failed on macOS (`spec/amber/http2/websocket_over_http2_spec.cr:1066`).
-- #1972: two HTTP/2 specs waited on fiber scheduling with a deadline and failed on loaded Linux runners (`spec/amber/http2/reading_beside_inline_tunnel_spec.cr:506`, `spec/amber/http2/direct_send_race_spec.cr:414`).
+- #1968: a 450 ms wait against a 500 ms bound failed on macOS (`spec/amber/http2/websocket_over_http2_spec.cr:1067`, v2-dev).
+- #1972: two HTTP/2 specs waited on fiber scheduling with a deadline and failed on loaded Linux runners (`spec/amber/http2/reading_beside_inline_tunnel_spec.cr:531`, `spec/amber/http2/direct_send_race_spec.cr:410-427`, v2-dev).
 
 **How to check:** the pattern scan flags an added `.should be < N.milliseconds` or `.seconds`. Use `select ... when timeout(...)` with `fail "..."`.
 
@@ -165,8 +165,8 @@ Line numbers in the cases below are at the head the review read, unless they say
 **Why:** the project lead's ruling of 2026-12-12 (crystal-conventions rubric item 14a). A signed type lets a never-negative value go negative without a word.
 
 **Seen in:**
-- #1952: a new fixture kept a nonnegative cursor in a signed integer (`spec/amber/server/request_loop_spec.cr:698`).
-- #1919: new byte counts kept signed types (`src/amber/router/parsers/form_data.cr:151`).
+- #1952: a new fixture kept a nonnegative cursor in a signed integer ([`spec/amber/server/request_loop_spec.cr:698`](https://github.com/amberframework/amber/blob/81aca2c600e63790efee0658e6b900d89c270b17/spec/amber/server/request_loop_spec.cr#L698)).
+- #1919: new byte counts kept signed types ([`src/amber/router/parsers/form_data.cr:151`](https://github.com/amberframework/amber/blob/3d35979771329f334558dc4311de1f69e9cc605a/src/amber/router/parsers/form_data.cr#L151)).
 
 **How to check:** the pattern scan flags an added `*count|size|length|index|offset|bytes|total|depth|capacity : IntN`. A stdlib-fixed signature (`IO#read`) says so in a comment.
 
@@ -177,8 +177,8 @@ Line numbers in the cases below are at the head the review read, unless they say
 **Why:** one error class covers many refusals. Without the message, a spec for one limit passes when another limit refused the input.
 
 **Seen in:**
-- #1939: twenty-one boundary assertions accepted partial error messages (`spec/amber/http2/dual_protocol_server_spec.cr:1326`).
-- #1895: overflow boundary specs omitted the error message (`spec/amber/router/cookies_spec.cr:237`).
+- #1939: twenty-one boundary assertions accepted partial error messages ([`spec/amber/http2/dual_protocol_server_spec.cr:1326`](https://github.com/amberframework/amber/blob/716db53a72c75172b2f470c7d7e095e48300e71c/spec/amber/http2/dual_protocol_server_spec.cr#L1326)).
+- #1895: overflow boundary specs omitted the error message ([`spec/amber/router/cookies_spec.cr:237`](https://github.com/amberframework/amber/blob/fe7b3c4adc065836ad165aebc6db4082cb6c2b1d/spec/amber/router/cookies_spec.cr#L237)).
 
 **How to check:** the pattern scan flags an added `expect_raises(SomeError)` with no message. `amber-review/specific-error-asserted` covers `expect_raises(Exception)`.
 
@@ -190,9 +190,9 @@ Line numbers in the cases below are at the head the review read, unless they say
 
 **Seen in:**
 - #1894: the Boundaries table, Testing paragraph and `docs/rfc-map.md` cited spec lines from the previous commit.
-- #1928: Scope rows, Testing and Boundaries cited spec lines that had moved (`spec/amber/mailer/smtp_adapter_spec.cr:261`). On v2-dev, `docs/rfc-map.md` cites `encoding_label.cr:24-76` for a 74-line file.
+- #1928: Scope rows, Testing and Boundaries cited spec lines that had moved ([`spec/amber/mailer/smtp_adapter_spec.cr:261`](https://github.com/amberframework/amber/blob/9e51112bcfd6e9bf28f1d38d76cc0d8c04949e0a/spec/amber/mailer/smtp_adapter_spec.cr#L261)). On v2-dev, `docs/rfc-map.md` cites `encoding_label.cr:24-76` for a 74-line file.
 
-**How to check:** `crystal run scripts/contributing/bin/check_cited_lines.cr -- body.md` names every citation past the end of its file or to a missing file.
+**How to check:** the author runs `crystal run scripts/contributing/bin/check_cited_lines.cr -- body.md` in pre-review; it names every citation past the end of its file or to a missing file. The rule is advisory until a CI job runs the v2-dev copy of the checker (a reviewer does not run a pull request's own copy).
 
 ## Spec can fail
 
@@ -201,8 +201,8 @@ Line numbers in the cases below are at the head the review read, unless they say
 **Why:** a spec that passes with the fix removed hides the regression it was written for.
 
 **Seen in:**
-- #1933: a follow-up GET could succeed on a replacement connection (`spec/amber/http2/websocket_over_http2_spec.cr:920`).
-- #1991: a "nothing written" assertion could not fail (`spec/amber/server/request_head_io_spec.cr:86-91`).
+- #1933: a follow-up GET could succeed on a replacement connection ([`spec/amber/http2/websocket_over_http2_spec.cr:920`](https://github.com/amberframework/amber/blob/0cf1a6148d079532d2b8cc0bf980c61d5e1fadc2/spec/amber/http2/websocket_over_http2_spec.cr#L920)).
+- #1991: a "nothing written" assertion could not fail ([`spec/amber/server/request_head_io_spec.cr:86-91`](https://github.com/amberframework/amber/blob/bd39a84ed8a01041b77b62d2a05c6e96170a79a4/spec/amber/server/request_head_io_spec.cr#L86-L91)).
 
 **How to check:** run the spec on the parent commit (`amber-review/new-tests-fail-on-parent`). Count connections or assert EOF.
 
@@ -213,8 +213,8 @@ Line numbers in the cases below are at the head the review read, unless they say
 **Why:** RFC 9110 section 5.5 says field values exclude leading and trailing whitespace. A limit checked before trimming, or a trim kept in a local copy, gives one request two answers.
 
 **Seen in:**
-- #1904: field whitespace was normalized after `Content-Length` was evaluated (`src/amber/server/request_loop.cr:81`; decision `0015-normalize-field-values-before-evaluation.md`).
-- #1883: Host validation dropped padding only in its local copy (`src/amber/router/constraints/host.cr:12-15`).
+- #1904: field whitespace was normalized after `Content-Length` was evaluated ([`src/amber/server/request_loop.cr:81`](https://github.com/amberframework/amber/blob/c94363707dd5591c2b2d5e3feabee6952daa2d90/src/amber/server/request_loop.cr#L81); decision `0015-normalize-field-values-before-evaluation.md`).
+- #1883: Host validation dropped padding only in its local copy ([`src/amber/router/constraints/host.cr:12-15`](https://github.com/amberframework/amber/blob/1a986d26e6d3e71a391e5f383623234605f1e720/src/amber/router/constraints/host.cr#L12-L15)).
 
 **How to check:** a spec sends the padded or encoded form and asserts the same result from every reader (router, constraints, guards).
 
@@ -225,8 +225,8 @@ Line numbers in the cases below are at the head the review read, unless they say
 **Why:** the project lead's ruling of 2026-12-12 (crystal-conventions rubric item 14b). A spec that looks only at the final result misses a stale index or a field that was never replaced.
 
 **Seen in:**
-- #1895: a same-value cookie write kept the earlier attributes (`src/amber/router/cookies/store.cr:93`).
-- #1919: the form refill loop had no spec for a read that decodes to zero bytes (`src/amber/router/parsers/form_data.cr:140-147`).
+- #1895: a same-value cookie write kept the earlier attributes ([`src/amber/router/cookies/store.cr:93`](https://github.com/amberframework/amber/blob/fe7b3c4adc065836ad165aebc6db4082cb6c2b1d/src/amber/router/cookies/store.cr#L93)).
+- #1919: the form refill loop had no spec for a read that decodes to zero bytes ([`src/amber/router/parsers/form_data.cr:140-147`](https://github.com/amberframework/amber/blob/4e13c3a3bf73383bbdb69fb0ede52ad03f91f2ac/src/amber/router/parsers/form_data.cr#L140-L147)).
 
 **How to check:** list the transitions; write one example each: state before, the trigger, state after.
 
@@ -237,10 +237,10 @@ Line numbers in the cases below are at the head the review read, unless they say
 **Why:** the house rule for Amber V2 (crystal-conventions rule 4). `JSON::Any` defers every type check to the line that reads it.
 
 **Seen in:**
-- #1900: the new request reader exposed raw JSON across its public interface (`src/amber/router/json_request_object.cr:13`).
-- #1908: new channel methods carried raw JSON through the application boundary (`src/amber/websockets/channel.cr:173`).
+- #1900: the new request reader exposed raw JSON across its public interface ([`src/amber/router/json_request_object.cr:13`](https://github.com/amberframework/amber/blob/4ba92f87099154b43f5d3061118b9119a595d656/src/amber/router/json_request_object.cr#L13)).
+- #1908: new channel methods carried raw JSON through the application boundary ([`src/amber/websockets/channel.cr:173`](https://github.com/amberframework/amber/blob/eae958b4761fcea26103fe175a626d51e43d7c34/src/amber/websockets/channel.cr#L173)).
 
-**How to check:** the pattern scan flags an added `JSON::Any` or `.as_h`, `.as_s`, `.as_a`, `.as_i`.
+**How to check:** the pattern scan flags an added `JSON::Any` or `JSON.parse` outside `Amber::Schema`, the pub/sub adapters and the WebSocket decoders, whose contracts are `JSON::Any` today (#2023 decides their future).
 
 ## Character class edges
 
@@ -250,7 +250,7 @@ Line numbers in the cases below are at the head the review read, unless they say
 
 **Seen in:**
 - #1883: VT, FF and CR before a header value (`src/amber/server/request_head_io.cr:180`, v2-dev).
-- #1926: C1 controls were refused in mail headers with no spec at that edge (`src/amber/mailer/header_field.cr:88-92`).
+- #1926: C1 controls were refused in mail headers with no spec at that edge ([`src/amber/mailer/header_field.cr:88-92`](https://github.com/amberframework/amber/blob/3474d2e58ec584f0f5875d26a6b09d9ed677d73c/src/amber/mailer/header_field.cr#L88-L92)).
 
 **How to check:** one accepted and one refused example at each class border, with the exact result.
 
@@ -261,7 +261,7 @@ Line numbers in the cases below are at the head the review read, unless they say
 **Why:** accepting a value does not prove it works. The edge has to run through the code path that uses it.
 
 **Seen in:**
-- #1939: the advertised maximum read timeout overflowed when a request started (`src/amber/http2/client.cr:156`).
-- #1923: a timestamp at the year-1000 edge normalized to a year-0999 value (`src/amber/schema/type_coercion.cr:271`).
+- #1939: the advertised maximum read timeout overflowed when a request started ([`src/amber/http2/client.cr:156`](https://github.com/amberframework/amber/blob/d2d9a6a8385dd0268eedf3ceec213c1629763898/src/amber/http2/client.cr#L156)).
+- #1923: a timestamp at the year-1000 edge normalized to a year-0999 value ([`src/amber/schema/type_coercion.cr:271`](https://github.com/amberframework/amber/blob/f9d9a9513e57998209c55554be664c66fb17aa79/src/amber/schema/type_coercion.cr#L271)).
 
 **How to check:** a spec runs the largest accepted value through the code that adds or converts it (`amber-review/boundary-largest-valid` covers the validation alone).

@@ -14,6 +14,9 @@ private CATALOG_PATH   = File.expand_path("../../../docs/contributing/defect-pat
 private CHECK_KINDS    = %w[judgment line_regex builtin ci]
 private CATALOG_LINK   = "docs/contributing/defect-patterns.md#"
 
+# A row of the page's table: `| [Name](#anchor) | `amber-review/id` | ...`.
+private CATALOG_TABLE_ROW = /\A\|\s*\[[^\]]*\]\(#([a-z0-9-]+)\)\s*\|\s*`(amber-review\/[a-z0-9-]+)`/
+
 # The number of lines of *text* that *pattern* matches, read by Perl.
 private def matching_line_count(pattern : String, text : String) : UInt32
   output = IO::Memory.new
@@ -39,7 +42,7 @@ private def list_of_rule_data_problems(rule_data : String, catalog : String) : A
   return ["rules: missing or not a list"] unless list_of_rules
   list_of_problems = [] of String
   list_of_ids = Set(String).new
-  list_of_cataloged_ids = Set(String).new
+  anchor_by_cataloged_id = {} of String => String
   anchors = list_of_catalog_anchors(catalog)
   list_of_rules.each do |rule|
     id = rule["id"]?.try(&.as_s?) || "(rule without an id)"
@@ -88,14 +91,26 @@ private def list_of_rule_data_problems(rule_data : String, catalog : String) : A
     if link_start = source.index(CATALOG_LINK)
       anchor = source[(link_start + CATALOG_LINK.size)..].split(/[^a-z0-9-]/, 2).first
       list_of_problems << "#{id}: defect-patterns.md has no section ##{anchor}" unless anchors.includes?(anchor)
-      list_of_cataloged_ids << id
+      anchor_by_cataloged_id[id] = anchor
     end
   end
   catalog.scan(/amber-review\/[a-z0-9-]+/) do |match|
     list_of_problems << "defect-patterns.md names #{match[0]}, which is not a rule" unless list_of_ids.includes?(match[0])
   end
-  list_of_cataloged_ids.each do |id|
+  anchor_by_cataloged_id.each_key do |id|
     list_of_problems << "defect-patterns.md does not name #{id}" unless catalog.includes?(id)
+  end
+  list_of_linked_anchors = anchor_by_cataloged_id.values.to_set
+  anchors.each do |anchor|
+    list_of_problems << "defect-patterns.md section ##{anchor} has no rule" unless list_of_linked_anchors.includes?(anchor)
+  end
+  catalog.each_line do |line|
+    match = CATALOG_TABLE_ROW.match(line)
+    next unless match
+    anchor = match[1]
+    id = match[2]
+    next if anchor_by_cataloged_id[id]? == anchor
+    list_of_problems << "defect-patterns.md row ##{anchor} names #{id}, whose source does not link that section"
   end
   list_of_problems
 end
@@ -148,7 +163,7 @@ describe "docs/contributing/review_rules.yml" do
     end
 
     it "runs lookahead patterns, which crystal-alpha's Regex engine refuses" do
-      list_of_rule_data_problems(rule_data(rule_text(pattern: "expect_raises\\((?!Exception)[A-Z]\\w*\\)", good: "expect_raises(Error, \"m\")", bad: "expect_raises(Error)")), CATALOG_FOR_EXAMPLES).should be_empty
+      list_of_rule_data_problems(rule_data(rule_text(pattern: "\\bread_(?!limit\\b)\\w+", good: "read_limit", bad: "read_all")), CATALOG_FOR_EXAMPLES).should be_empty
     end
   end
 
@@ -197,6 +212,19 @@ describe "docs/contributing/review_rules.yml" do
     it "names a catalog rule id that is not in the rule data" do
       catalog = CATALOG_FOR_EXAMPLES + "Also `amber-review/gone`.\n"
       list_of_rule_data_problems(rule_data(rule_text), catalog).should eq ["defect-patterns.md names amber-review/gone, which is not a rule"]
+    end
+
+    it "names a page section that no rule links" do
+      list_of_rule_data_problems(rule_data(rule_text), CATALOG_FOR_EXAMPLES + "\n## Orphan pattern\n").should eq(
+        ["defect-patterns.md section #orphan-pattern has no rule"])
+    end
+
+    it "names a table row whose rule does not link its section" do
+      text = rule_text.sub("docs/contributing/defect-patterns.md#example-pattern", "amber #2000")
+      catalog = "# Patterns\n\n| [Example pattern](#example-pattern) | `amber-review/example` |\n\n## Example pattern\n"
+      list_of_rule_data_problems(rule_data(text), catalog).should eq(
+        ["defect-patterns.md section #example-pattern has no rule",
+         "defect-patterns.md row #example-pattern names amber-review/example, whose source does not link that section"])
     end
 
     it "names a cataloged rule the page never mentions" do

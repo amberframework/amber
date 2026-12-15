@@ -864,7 +864,7 @@ rules:
     applies_to: ["src/**"]
     severity: warning
     review_severity: MAJOR
-    message: "Name the spec that exercises each side of this version branch, and make sure both CI compiler jobs run it."
+    message: "Name the spec that exercises each side of this version branch, and make sure the CI compiler job for each side runs it (Crystal 1.20.0, Crystal 1.22.1, crystal-alpha)."
     check:
       kind: line_regex
       pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?compare_versions\(\s*Crystal::VERSION'
@@ -874,21 +874,21 @@ rules:
       refuses them, so `Content-Length: \v1` was 1 on one compiler and a 400 on the
       other. A spec that runs on the newest compiler alone passes on a change that
       leaves older installations behind.
-    source: "docs/contributing/defect-patterns.md#stdlib-parser-version-drift; amber #1883 and #1887; CI jobs `Crystal 1.22.1 on ubuntu-24.04` and `crystal-alpha` in .github/workflows/ci.yml"
+    source: "docs/contributing/defect-patterns.md#stdlib-parser-version-drift; amber #1883 and #1887; CI jobs `Crystal 1.20.0 on ubuntu-24.04` (the floor in shard.yml), `Crystal 1.22.1 on ubuntu-24.04` and `crystal-alpha` in .github/workflows/ci.yml"
     exceptions:
-      - "A version branch whose two sides are each exercised by a spec named in the pull request's Testing section, in a file both CI compiler jobs run."
+      - "A version branch whose two sides are each exercised by a spec named in the pull request's Testing section, in a file the CI compiler job for that side runs (the `< 1.22.0` side runs only on `Crystal 1.20.0 on ubuntu-24.04`)."
     examples:
       good: |
         # Crystal before 1.22.3 strips leading VT, FF and CR from a field value,
         # so Amber refuses that line itself. Specs: rfc_9112_spec.cr, run by the
-        # Crystal 1.22.1 and crystal-alpha CI jobs.
+        # Crystal 1.20.0, Crystal 1.22.1 and crystal-alpha CI jobs.
         private def refused_line(bytes : Bytes) : Bytes?
           return nil unless OLD_FIELD_PARSER
           bytes.any? { |byte| byte == 0x0b_u8 || byte == 0x0c_u8 || byte == 0x0d_u8 } ? bytes : nil
         end
       bad: |
         {% if compare_versions(Crystal::VERSION, "1.22.3") < 0 %}
-          # untested: only the crystal-alpha job runs the request specs
+          # untested: no spec runs on the Crystal 1.20.0 job, the only one that compiles this side
           def field_value(raw : String) : String
             raw.lstrip
           end
@@ -901,13 +901,16 @@ rules:
     enforced_from: enforced
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
     modes: [contributor]
-    applies_to: ["src/**"]
+    applies_to: ["src/amber/server/**", "src/amber/http2/**", "src/amber/router/**", "src/amber/pipes/**", "src/amber/schema/**", "src/amber/websockets/**", "src/amber/controller/**"]
     severity: warning
     review_severity: MAJOR
     message: "Rescue the conversion's own error class around the conversion call only, or use the `?` form (`to_u32?`); let other failures propagate as server errors."
     check:
-      kind: line_regex
-      pattern: '^\s*rescue(?:\s+\w+(?:\s*:\s*(?:::)?(?:ArgumentError|Exception))?)?\s*$'
+      kind: judgment
+      # A line pattern cannot tell this defect from a correct cleanup-then-re-raise
+      # (73 of 82 such rescues in these folders on 2026-12-15 were correct), so the
+      # reviewer judges each added rescue; docs/contributing/defect-patterns.md gives
+      # the grep that lists them.
     why: >-
       A bare `rescue`, `rescue Exception` or `rescue ArgumentError` around a block
       that reads, converts and dispatches turns an I/O failure or a programming
@@ -916,7 +919,7 @@ rules:
       the whole request with a 500.
     source: "docs/contributing/defect-patterns.md#narrow-rescue-for-client-errors; amber #1957 (fixed by #1991), #1905; RFC 9110 section 15.5 (4xx means the client erred) and 15.6 (5xx means the server did)"
     exceptions:
-      - "A rescue that re-raises, or reports the failure as a server error, with a comment on the same line saying so (`rescue ex # closes the socket, then re-raises`)."
+      - "A rescue that re-raises, or reports the failure as a server error, with a comment on the same line or the line after saying so (`rescue ex # closes the socket, then re-raises`)."
     examples:
       good: |
         # Returns the declared body length, or nil when the client sent an invalid one.
@@ -1021,6 +1024,7 @@ rules:
     source: "docs/contributing/defect-patterns.md#list-fields-use-the-list-grammar; RFC 9110 sections 5.6.1, 5.6.2 and 5.6.4; RFC 9112 section 6.1; amber #1963 (fixed by #1974), #1992, #1993"
     exceptions:
       - "A value that is not an HTTP field and whose own grammar has no quoting (a configured list of names), with a comment on the line naming that grammar."
+      - "A field whose grammar is `#token` (no quoted strings, RFC 9110 section 5.6.1), such as Access-Control-Request-Headers or Connection, split on commas, trimmed of optional whitespace, with empty elements dropped and each element checked as a token, with a comment on the line or the line before naming the field's grammar."
     examples:
       good: |
         # RFC 9110 section 5.6.1: commas inside a quoted string do not separate elements.
@@ -1261,7 +1265,8 @@ rules:
   - id: amber-review/citations-match-head
     title: Every path:line the description and docs cite exists at the head
     rules_version: 9
-    enforced_from: enforced
+    enforced_from: advisory
+    becomes_enforced_when: "A CI job that runs the v2-dev copy of check_cited_lines on the pull request description and its changed docs, with no token beyond read access, runs on every pull request to v2-dev and is green on v2-dev."
     modes: [contributor]
     applies_to: ["**"]
     severity: warning
@@ -1270,7 +1275,9 @@ rules:
     check:
       kind: ci
       program: check_cited_lines
-      command: "gh pr view <N> --json body --jq .body > body.md && crystal run scripts/contributing/bin/check_cited_lines.cr -- body.md $(git diff --name-only \"$BASE\" HEAD -- 'docs/*.md' 'docs/**/*.md')"
+      # The author runs this on their own pull request (pre-review step 3). A
+      # reviewer does not: it compiles the pull request's copy of the checker.
+      command: "gh pr view <N> --json body --jq .body > \"$TMPDIR/body.md\" && crystal run scripts/contributing/bin/check_cited_lines.cr -- \"$TMPDIR/body.md\" $(git diff --name-only \"$BASE\" HEAD -- 'docs/*.md' 'docs/**/*.md')"
     why: >-
       A merge from v2-dev shifts lines, and a boundary table whose spec:line
       references point at other examples proves nothing; reviewers counted this
@@ -1394,18 +1401,20 @@ rules:
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
     modes: [contributor]
     applies_to: ["src/**"]
+    exclude_from: ["src/amber/schema/**", "src/amber/adapters/**", "src/amber/websockets/decoders/**"]
     severity: warning
     review_severity: MAJOR
     message: "Parse into a `JSON::Serializable` type with the fields you need, and pass that type inward."
     check:
       kind: line_regex
-      pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?(?:\bJSON::Any\b|\.as_(?:h|a|s|i|i64|f|f32|bool)\b)'
+      pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?(?:\bJSON::Any\b|\bJSON\.parse\b)'
     why: >-
       `JSON::Any` defers every type check to the line that reads it, so a wrong
       shape becomes a crash deep inside instead of a refusal at the edge, and its
       untyped reads let raw client data reach places that assume it was checked.
     source: "docs/contributing/defect-patterns.md#json-stays-at-the-perimeter; the project lead's house rule (crystal-conventions rule 4); amber #1900 and #1908"
     exceptions:
+      - "`Amber::Schema`, the pub/sub adapters and the WebSocket decoders, whose documented contracts are `JSON::Any` today (`exclude_from`); #2023 decides which of them change."
       - "A public API whose documented contract is arbitrary JSON (a pass-through of a user's document), with a comment on the line saying so."
     examples:
       good: |
