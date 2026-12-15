@@ -38,6 +38,20 @@ private struct SubmittedDocument
   getter example_object : NestedExample = NestedExample.new
 end
 
+# A document whose root is an array. `JSON::Serializable` reads an object
+# root, so this type reads the whole array root as raw JSON text instead.
+private struct NestedListDocument
+  include JSON::Serializable
+  getter list_text : String
+
+  def initialize(@list_text : String)
+  end
+
+  def self.new(pull : JSON::PullParser) : self
+    new(pull.read_raw)
+  end
+end
+
 private def document_request(body : String) : HTTP::Request
   HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/json"}, body)
 end
@@ -231,6 +245,39 @@ module Amber::Router
         end
       end
 
+      context "at the boundary: an array root holds 512 containers, itself counted (#1900)" do
+        it "decodes the whole array root in both read orders" do
+          [true, false].each do |fields_first|
+            nested = "[" * 512_u16 + "0" + "]" * 512_u16
+            request = document_request(nested)
+            request.params["_json"]?.should eq nested if fields_first
+            request.params.json_as(NestedListDocument).list_text.should eq nested
+            request.params["_json"]?.should eq nested
+          end
+        end
+      end
+
+      context "just past the boundary: an array root holds 513 containers (#1900)" do
+        it "refuses it with HTTP 400 and repeats the same failure in both read orders" do
+          [true, false].each do |fields_first|
+            nested = "[" * 513_u16 + "0" + "]" * 513_u16
+            request = document_request(nested)
+            failure = expect_raises(Amber::Exceptions::BadRequest) do
+              if fields_first
+                request.params["_json"]?
+              else
+                request.params.json_as(NestedListDocument)
+              end
+            end
+            failure.status_code.should eq 400
+            failure.message.should eq "Invalid JSON request document."
+            expect_raises(Amber::Exceptions::BadRequest) { request.params["_json"]? }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(NestedListDocument) }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+          end
+        end
+      end
+
       it "preserves a multibyte nested string under RFC 8259 section 8.1" do
         request = document_request(%({"example_object":{"another_object":"café"}}))
         request.params.json_as(SubmittedDocument).example_object.another_object.should eq "café"
@@ -294,7 +341,7 @@ module Amber::Router
       end
 
       context "just past the boundary: missing or malformed documents" do
-        it "refuses absent content and a missing media type with HTTP 400" do
+        it "refuses a zero-byte body and a missing media type with HTTP 400" do
           failure = expect_raises(Amber::Exceptions::BadRequest, "The JSON request body is empty.") do
             document_request("").params.json_as(SubmittedDocument)
           end
@@ -312,9 +359,8 @@ module Amber::Router
               request.params.json_as(SubmittedDocument)
             end
             failure.status_code.should eq 400
-            expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") do
-              request.read_document_body
-            end
+            expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest) { request.params["ids"]? }.should be(failure)
           end
         end
 
@@ -394,12 +440,13 @@ module Amber::Router
       end
 
       context "at the boundary: the body uses the whole document budget" do
-        it "allows exactly sixteen bytes in both readers" do
+        it "allows exactly sixteen bytes in the typed, raw and string field readers" do
           body = %({"ids":[1,2,3]} )
           body.bytesize.should eq 16
           request = limited_document_request(body)
           request.params.json_as(SubmittedDocument).ids.should eq [1_u8, 2_u8, 3_u8]
           request.read_document_body.should eq body
+          request.params["ids"]?.should eq "[1,2,3]"
         end
       end
 
