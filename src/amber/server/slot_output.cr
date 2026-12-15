@@ -121,6 +121,10 @@ module Amber
           # Crystal selects chunks before asking for the headers.
           response = slot_response
           response.headers.delete("Transfer-Encoding") if response.version == "HTTP/1.0"
+          # RFC 9112 §6.1. Crystal chunks only an exact `chunked` value and
+          # replaces any other coding with its own. Commit a handler's list
+          # first, so its final coding decides the framing.
+          ensure_headers_written if response.headers.has_key?("Transfer-Encoding")
           if response.commits_only_headers?
             ensure_headers_written
             return
@@ -206,9 +210,7 @@ module Amber
           # RFC 9112 §7.1. With an empty body Crystal skips unbuffered_write,
           # so select the final chunk here while the headers are still current.
           unless owner.commits_only_headers? || owner.discards_its_body?
-            if coding = owner.headers["Transfer-Encoding"]?
-              @chunked = true if coding.compare("chunked", case_insensitive: true) == 0
-            end
+            @chunked = true if owner.chunks_its_body?
           end
           super
           @body_bytes_left = declared_body_length(owner)

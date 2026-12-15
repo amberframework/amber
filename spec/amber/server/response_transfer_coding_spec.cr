@@ -1,0 +1,147 @@
+require "../../spec_helper"
+
+# RFC 9112 §§6.1, 6.3 item 7 and 7: how a handler's `Transfer-Encoding`
+# list frames an HTTP/1.1 response (#1963). A final `chunked` coding is
+# chunked with one last chunk, any other final coding is ended by closing
+# the connection, and `chunked` before another coding is refused with a 500.
+{% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+  # Runs a handler proc as an `HTTP::Handler`, for the deadline processor.
+  private class TransferCodingSpecHandler
+    include HTTP::Handler
+
+    def initialize(@proc : HTTP::Handler::HandlerProc)
+    end
+
+    def call(context : HTTP::Server::Context) : Nil
+      @proc.call(context)
+    end
+  end
+
+  # How the first handler call writes its body.
+  private enum TransferCodingSpecBody : UInt8
+    # No body bytes.
+    Empty
+    # `xy` left in the buffer until `close`.
+    Buffered
+    # `xy` flushed before `close`.
+    Flushed
+  end
+
+  # Serves two requests on one connection, the first with *coding* (and a
+  # `Content-Length: 2` too when *with_length*), and returns the wire bytes
+  # and the number of handler calls (2 when the connection was reused).
+  private def serve_with_coding(coding : String, body : TransferCodingSpecBody, *, method : String = "GET",
+                                with_length : Bool = false, slots : Bool, deadlines : Bool) : {String, UInt8}
+    input = IO::Memory.new("#{method} / HTTP/1.1\r\nHost: x\r\n\r\n#{method} /next HTTP/1.1\r\nHost: x\r\n\r\n")
+    output = IO::Memory.new
+    calls = 0_u8
+    proc = HTTP::Handler::HandlerProc.new do |context|
+      calls += 1_u8
+      next unless calls == 1_u8
+      response = context.response
+      response.content_length = 2_u8 if with_length
+      response.headers["Transfer-Encoding"] = coding
+      unless body.empty?
+        response.print "xy"
+        response.flush if body.flushed?
+      end
+      response.close
+    end
+    pool = slots ? Amber::Server::RequestSlotPool.new(1, 4096) : nil
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+    processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(TransferCodingSpecHandler.new(proc), reaper, pool) : Amber::Server::RequestLoop.new(proc, pool)
+    processor.process(input, output)
+    pool.all_slots_free?.should be_true if pool
+    {output.to_s, calls}
+  end
+
+  private TRANSFER_CODING_NEXT_RESPONSE = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+  private TRANSFER_CODING_REFUSAL       = "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+
+  describe "RFC 9112 §§6.1, 6.3 and 7 response Transfer-Encoding lists" do
+    {false, true}.each do |slots|
+      {false, true}.each do |deadlines|
+        context "with request slots #{slots ? "on" : "off"} and deadlines #{deadlines ? "on" : "off"}" do
+          TransferCodingSpecBody.each do |body|
+            context "at the boundary: chunked is the final coding, with a #{body} body" do
+              {
+                {"chunked", false},
+                {"gzip, chunked", false},
+                {"gzip ,\tCHUNKED", false},
+                {"gzip,chunked", false},
+                {"gzip, , chunked", false},
+                {"gzip, chunked;x=1", false},
+                {"gzip, chunked", true},
+              }.each do |coding, with_length|
+                it "chunks a #{body} body with one last chunk for #{coding.inspect}#{with_length ? " and a length" : ""}, and reuses the connection" do
+                  wire, calls = serve_with_coding(coding, body, with_length: with_length, slots: slots, deadlines: deadlines)
+                  chunks = body.empty? ? "" : "2\r\nxy\r\n"
+                  wire.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: #{coding}\r\n\r\n#{chunks}0\r\n\r\n" + TRANSFER_CODING_NEXT_RESPONSE
+                  calls.should eq 2_u8
+                end
+              end
+            end
+
+            context "at the boundary: the final coding is not chunked, with a #{body} body" do
+              {
+                {"gzip", false},
+                {"GZIP", false},
+                {"gzip, chunkedx", false},
+                {"gzip", true},
+              }.each do |coding, with_length|
+                it "ends a #{body} body by closing for #{coding.inspect}#{with_length ? " and a length" : ""}" do
+                  wire, calls = serve_with_coding(coding, body, with_length: with_length, slots: slots, deadlines: deadlines)
+                  content = body.empty? ? "" : "xy"
+                  wire.should eq "HTTP/1.1 200 OK\r\nConnection: close\r\nTransfer-Encoding: #{coding}\r\n\r\n#{content}"
+                  calls.should eq 1_u8
+                end
+              end
+            end
+
+            context "just past the boundary: chunked before another coding, or no coding, with a #{body} body" do
+              {"chunked, gzip", "Chunked,gzip", "chunked, chunked", "gzip, chunked, chunked", ",", " ", "gzip, ;x=1"}.each do |coding|
+                it "refuses #{coding.inspect} with a #{body} body before any handler byte and closes" do
+                  wire, calls = serve_with_coding(coding, body, slots: slots, deadlines: deadlines)
+                  wire.should eq TRANSFER_CODING_REFUSAL
+                  calls.should eq 1_u8
+                end
+              end
+            end
+
+            it "sends HEAD headers for gzip with a #{body} body and reuses the connection" do
+              wire, calls = serve_with_coding("gzip", body, method: "HEAD", slots: slots, deadlines: deadlines)
+              head = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: gzip\r\n\r\n"
+              wire.should start_with head
+              wire.should eq head + TRANSFER_CODING_NEXT_RESPONSE
+              calls.should eq 2_u8
+            end
+          end
+
+          it "keeps the chunk framing decided at commit when the handler changes the coding afterward" do
+            input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /next HTTP/1.1\r\nHost: x\r\n\r\n")
+            output = IO::Memory.new
+            calls = 0_u8
+            proc = HTTP::Handler::HandlerProc.new do |context|
+              calls += 1_u8
+              next unless calls == 1_u8
+              response = context.response
+              response.headers["Transfer-Encoding"] = "gzip, chunked"
+              response.print "xy"
+              response.flush
+              response.headers["Transfer-Encoding"] = "gzip"
+              response.print "z"
+              response.close
+            end
+            pool = slots ? Amber::Server::RequestSlotPool.new(1, 4096) : nil
+            reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+            processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(TransferCodingSpecHandler.new(proc), reaper, pool) : Amber::Server::RequestLoop.new(proc, pool)
+            processor.process(input, output)
+            pool.all_slots_free?.should be_true if pool
+            output.to_s.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: gzip, chunked\r\n\r\n2\r\nxy\r\n1\r\nz\r\n0\r\n\r\n" + TRANSFER_CODING_NEXT_RESPONSE
+            calls.should eq 2_u8
+          end
+        end
+      end
+    end
+  end
+{% end %}
