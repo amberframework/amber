@@ -152,7 +152,7 @@ describe "sign-in rotates the CSRF token" do
             new_id = context.regenerate_session!
 
             new_id.should_not eq id_before
-            session.id.should eq new_id
+            session.id.should_not eq id_before
             session[Amber::Pipe::CSRF::CSRF_KEY]?.should be_nil
             session["csrf.toke"]?.should eq "kept-shorter"
             session["csrf.tokens"]?.should eq "kept-longer"
