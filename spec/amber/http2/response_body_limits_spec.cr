@@ -3,8 +3,10 @@ require "../../support/http2_test_client"
 require "log/spec"
 
 # What an HTTP/2 response sends as DATA: nothing for HEAD (RFC 9110 section
-# 9.3.2, #2003), and at most the committed `content-length` (RFC 9113
-# section 8.1.1, #2004; decision 0034). A `content-length` that is not
+# 9.3.2, #2003), at most the committed `content-length` (RFC 9113 section
+# 8.1.1, #2004; decision 0034), a reset in place of END_STREAM for a body
+# short of it (#2036), and nothing for a 204 or 304 (RFC 9110 sections
+# 15.3.5 and 15.4.5, #2037; decision 0035). A `content-length` that is not
 # 1*DIGIT within `UInt64` is never sent (RFC 9110 section 8.6, #2038;
 # decision 0036).
 
@@ -16,6 +18,9 @@ private class BodyLimitsHandler
   TEN_BYTES = "0123456789"
 
   getter list_of_refusals = Channel(Exception).new(8)
+  # What each handler's own `response.close` ended with: `nil` when it
+  # returned, else the error it raised.
+  getter list_of_close_results = Channel(Exception?).new(8)
   # A file /grown_file reads, which grows between its stat and its copy.
   property grown_file_path = ""
   # The `Content-Length` field /declared_length and /declared_length_at_close
@@ -37,6 +42,11 @@ private class BodyLimitsHandler
     when "/length_5_body_5"
       response.content_length = 5
       response.print "01234"
+    when "/length_5_body_6_left_buffered"
+      # The excess stays in the output's buffer; the server's own close,
+      # after this handler returns, is the call that carries it.
+      response.content_length = 5
+      response.print "012345"
     when "/length_5_body_6"
       response.content_length = 5
       refusing { response.print "012345"; response.flush }
@@ -76,7 +86,33 @@ private class BodyLimitsHandler
     when "/head_length_5_body_10"
       response.content_length = 5
       response.print TEN_BYTES
+    when "/body"
+      # ?status=, ?length= (the content-length set), ?print= (the body),
+      # ?close=handler (the handler closes the response itself) and
+      # ?reset=handler (the handler flushes, resets the stream, then closes).
+      params = context.request.query_params
+      response.status_code = params.fetch("status", "200").to_i
+      if length = params["length"]?
+        response.content_length = length.to_u64
+      end
+      text = params.fetch("print", "")
+      if params["reset"]? == "handler"
+        closing(response) do
+          response.print text
+          response.flush
+          response.as(Amber::HTTP2::StreamResponse).reset_stream_with_internal_error
+        end
+      elsif params["close"]? == "handler"
+        closing(response) { response.print text }
+      else
+        response.print text
+      end
+    when "/huge_body"
+      response.status_code = context.request.query_params.fetch("status", "200").to_i
+      closing(response) { response.write(Bytes.new(70_000, 'x'.ord.to_u8)) }
     when "/declared_length"
+      # ?status= sets the status before the field is committed.
+      response.status_code = context.request.query_params.fetch("status", "200").to_i
       response.headers["Content-Length"] = declared_length_field
       refusing { response.print declared_length_body; response.flush }
     when "/declared_length_at_close"
@@ -103,6 +139,15 @@ private class BodyLimitsHandler
     # `Amber::Server::InvalidContentLength`, matched by its parent so this
     # file still compiles against a parent commit without it.
     list_of_refusals.send(error)
+  end
+
+  # Runs the block, closes *response* and reports how the close ended.
+  private def closing(response : HTTP::Server::Response, &) : Nil
+    yield
+    response.close
+    list_of_close_results.send(nil)
+  rescue error
+    list_of_close_results.send(error)
   end
 end
 
@@ -147,6 +192,32 @@ private def expect_refusal(error : Exception, excess : UInt32) : Nil
   if error.is_a?(Amber::Server::ResponseLengthExceeded)
     error.excess.should eq excess
     error.message.should eq refusal_message(excess)
+  end
+end
+
+# What the handler's own `response.close` ended with, waiting at most 10
+# seconds.
+private def next_close_result(handler : BodyLimitsHandler) : Exception?
+  select
+  when result = handler.list_of_close_results.receive
+    result
+  when timeout(10.seconds)
+    fail "the handler's response.close did not end within 10 seconds"
+  end
+end
+
+# Names the class by its name and reads `missing` through `responds_to?`,
+# so this file also compiles against a `src/` without
+# `Amber::Server::ResponseLengthShort`, where these assertions fail.
+private def expect_short(error : Exception?, missing : UInt64) : Nil
+  error.class.name.should eq "Amber::Server::ResponseLengthShort"
+  error.should be_a IO::Error
+  unit = missing == 1_u64 ? "byte" : "bytes"
+  error.try(&.message).should eq "Response body ended #{missing} #{unit} short of its declared Content-Length; the HTTP/2 stream was reset"
+  if error.responds_to?(:missing)
+    error.missing.should eq missing
+  else
+    fail "#{error.class.name} has no missing byte count"
   end
 end
 
@@ -310,6 +381,17 @@ describe "HTTP/2 response body limits" do
         end
       end
 
+      it "sends n bytes and resets the stream when the server's own close carries byte n + 1" do
+        with_h2c_client(BodyLimitsHandler.new) do |client|
+          result = client.response(client.send_request("GET", "/length_5_body_6_left_buffered"))
+          result.header("content-length").should eq "5"
+          result.body_text.should eq "01234"
+          result.has_ended?.should be_false
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+          client.response(client.send_request("GET", "/ten")).body_text.should eq "0123456789"
+        end
+      end
+
       it "sends n bytes of one write larger than the output buffer" do
         handler = BodyLimitsHandler.new
         with_h2c_client(handler) do |client|
@@ -386,6 +468,232 @@ describe "HTTP/2 response body limits" do
           end
         ensure
           File.delete?(path)
+        end
+      end
+    end
+  end
+
+  describe "a body that ends short of its committed content-length (RFC 9113 section 8.1.1, #2036)" do
+    context "at the boundary: exactly n bytes, and bodies that are never short" do
+      it "ends the stream with END_STREAM after exactly 10 of 10 bytes, with no reset" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/body?length=10&print=0123456789&close=handler"))
+          next_close_result(handler).should be_nil
+          result.header("content-length").should eq "10"
+          result.body_text.should eq "0123456789"
+          result.has_ended?.should be_true
+          result.reset_code.should be_nil
+        end
+      end
+
+      it "ends a body declared empty with one HEADERS frame carrying END_STREAM" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/body?length=0&close=handler"))
+          next_close_result(handler).should be_nil
+          result.header("content-length").should eq "0"
+          result.count_of_data_frames.should eq 0_u32
+          result.ended_by_headers?.should be_true
+          result.reset_code.should be_nil
+        end
+      end
+
+      it "never counts a HEAD with content-length: 10 and no body as short" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("HEAD", "/body?length=10&close=handler"))
+          next_close_result(handler).should be_nil
+          result.header("content-length").should eq "10"
+          result.count_of_data_frames.should eq 0_u32
+          result.ended_by_headers?.should be_true
+          result.reset_code.should be_nil
+        end
+      end
+
+      it "closes quietly after the handler reset the stream itself, 5 bytes short" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/body?length=10&print=01234&reset=handler"))
+          next_close_result(handler).should be_nil
+          result.body_text.should eq "01234"
+          result.has_ended?.should be_false
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+        end
+      end
+
+      it "never counts a 304 with content-length: 10 and no body as short" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/body?status=304&length=10&close=handler"))
+          next_close_result(handler).should be_nil
+          result.status.should eq 304
+          result.header("content-length").should eq "10"
+          result.count_of_data_frames.should eq 0_u32
+          result.ended_by_headers?.should be_true
+          result.reset_code.should be_nil
+        end
+      end
+    end
+
+    context "just past the boundary: fewer than n bytes" do
+      it "sends 5 bytes of the largest legal length, resets the stream and raises with the rest missing" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/body?length=18446744073709551615&print=01234&close=handler"))
+          expect_short(next_close_result(handler), 18446744073709551610_u64)
+          result.header("content-length").should eq "18446744073709551615"
+          result.body_text.should eq "01234"
+          result.has_ended?.should be_false
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+        end
+      end
+
+      it "sends 5 of 10 bytes, resets the stream and raises from close with 5 missing" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/body?length=10&print=01234&close=handler"))
+          expect_short(next_close_result(handler), 5_u64)
+          result.header("content-length").should eq "10"
+          result.body_text.should eq "01234"
+          result.has_ended?.should be_false
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+        end
+      end
+
+      it "sends 9 of 10 bytes, resets the stream and raises from close with 1 missing" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/body?length=10&print=012345678&close=handler"))
+          expect_short(next_close_result(handler), 1_u64)
+          result.body_text.should eq "012345678"
+          result.has_ended?.should be_false
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+        end
+      end
+
+      it "sends the HEADERS and no DATA for 0 of 10 bytes, resets the stream and raises with 10 missing" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/body?length=10&close=handler"))
+          expect_short(next_close_result(handler), 10_u64)
+          result.status.should eq 200
+          result.header("content-length").should eq "10"
+          result.count_of_data_frames.should eq 0_u32
+          result.ended_by_headers?.should be_false
+          result.has_ended?.should be_false
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+        end
+      end
+
+      it "resets the stream when the server closes a handler's 5 of 10 bytes, and the connection carries on" do
+        with_h2c_client(BodyLimitsHandler.new) do |client|
+          result = client.response(client.send_request("GET", "/body?length=10&print=01234"))
+          result.body_text.should eq "01234"
+          result.has_ended?.should be_false
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+          client.response(client.send_request("GET", "/ten")).body_text.should eq "0123456789"
+        end
+      end
+
+      it "resets the stream when the server closes a handler's 0 of 10 bytes" do
+        with_h2c_client(BodyLimitsHandler.new) do |client|
+          result = client.response(client.send_request("GET", "/body?length=10"))
+          result.count_of_data_frames.should eq 0_u32
+          result.has_ended?.should be_false
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+        end
+      end
+    end
+  end
+
+  describe "a 204 or 304 response (RFC 9110 sections 15.3.5 and 15.4.5, #2037)" do
+    context "at the boundary: the statuses that keep their body or their length field" do
+      it "sends the body of a 200 from the same route (golden case)" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/body?status=200&print=x&close=handler"))
+          next_close_result(handler).should be_nil
+          result.status.should eq 200
+          result.body_text.should eq "x"
+          result.has_ended?.should be_true
+          result.ended_by_headers?.should be_false
+        end
+      end
+
+      it "still sends the body of a 205, the next status" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/body?status=205&print=x&close=handler"))
+          next_close_result(handler).should be_nil
+          result.status.should eq 205
+          result.body_text.should eq "x"
+          result.has_ended?.should be_true
+        end
+      end
+
+      it "keeps a 304's content-length: 10 on HEADERS with END_STREAM" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/body?status=304&length=10&close=handler"))
+          next_close_result(handler).should be_nil
+          result.header("content-length").should eq "10"
+          result.ended_by_headers?.should be_true
+          result.reset_code.should be_nil
+        end
+      end
+    end
+
+    context "just past the boundary: a body written to a 204 or 304" do
+      it "sends one HEADERS frame with END_STREAM, no DATA and no content-length for a 204 that prints x" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/body?status=204&print=x&close=handler"))
+          next_close_result(handler).should be_nil
+          result.status.should eq 204
+          result.header("content-length").should be_nil
+          result.count_of_data_frames.should eq 0_u32
+          result.body.size.should eq 0
+          result.ended_by_headers?.should be_true
+          result.reset_code.should be_nil
+        end
+      end
+
+      it "removes the content-length: 1 a 204's handler set" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/body?status=204&length=1&print=x&close=handler"))
+          next_close_result(handler).should be_nil
+          result.header("content-length").should be_nil
+          result.count_of_data_frames.should eq 0_u32
+          result.ended_by_headers?.should be_true
+          result.reset_code.should be_nil
+        end
+      end
+
+      it "sends no DATA and raises nothing for a 204 body past the output buffer (70,000 bytes)" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/huge_body?status=204"))
+          next_close_result(handler).should be_nil
+          result.status.should eq 204
+          result.header("content-length").should be_nil
+          result.count_of_data_frames.should eq 0_u32
+          result.ended_by_headers?.should be_true
+          result.reset_code.should be_nil
+        end
+      end
+
+      it "sends one HEADERS frame with END_STREAM and no DATA for a 304 that prints x" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/body?status=304&print=x&close=handler"))
+          next_close_result(handler).should be_nil
+          result.status.should eq 304
+          result.count_of_data_frames.should eq 0_u32
+          result.body.size.should eq 0
+          result.ended_by_headers?.should be_true
+          result.reset_code.should be_nil
         end
       end
     end
@@ -515,6 +823,23 @@ describe "HTTP/2 response body limits" do
     context "just past the boundary: two values in one field" do
       it "refuses \"5, 5\"" do
         expect_refused_content_length("5, 5")
+      end
+    end
+
+    context "a 204, whose content-length is removed before the check (#2037)" do
+      it "sends a 204 whose handler set \"5x\" without the field, and refuses nothing" do
+        handler = BodyLimitsHandler.new
+        handler.declared_length_field = "5x"
+        handler.declared_length_body = "x"
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/declared_length?status=204"))
+          result.status.should eq 204
+          result.header("content-length").should be_nil
+          result.count_of_data_frames.should eq 0_u32
+          result.ended_by_headers?.should be_true
+          result.reset_code.should be_nil
+          expect_no_refusal(handler)
+        end
       end
     end
 
