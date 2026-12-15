@@ -38,11 +38,16 @@ module Amber::Schema
       # whatever it leaves unread through the same cap; a longer body is
       # answered with 400 `parameter_limit_exceeded`. A parser that raises
       # `Amber::Schema::RequestParseError` is answered with that error as
-      # raised. Any other exception is answered with 400
-      # `invalid_request_body`, and the response includes the exception's
-      # message, so raise messages a client may read (a parse position, not a
-      # file path or a secret). Media types without a registered parser keep
-      # their default answer; XML types are answered with 415.
+      # raised. A defect in the parser (`NilAssertionError`, `IndexError`,
+      # `KeyError`, `TypeCastError`, `ArithmeticError` such as
+      # `OverflowError`, `NotImplementedError`) and an `IO::Error` from the
+      # body other than `IO::EOFError` are raised as they are, so the server
+      # answers them as its own error. Any other exception is answered with
+      # 400 `invalid_request_body`, and the response includes the
+      # exception's message, so raise messages a client may read (a parse
+      # position, not a file path or a secret). Media types without a
+      # registered parser keep their default answer; XML types are answered
+      # with 415.
       def self.register_body_parser(content_type : String, &parser : IO -> Hash(String, JSON::Any)) : Nil
         request_body_parsers[normalize_content_type(content_type)] = parser
       end
@@ -203,8 +208,12 @@ module Amber::Schema
         end
       end
 
-      # Runs an application-registered parser, reporting its failure as a
-      # malformed request body rather than a server error. The parser reads
+      # Runs an application-registered parser, reporting its failure to
+      # parse as a malformed request body. A defect in the parser itself (a
+      # `NilAssertionError`, for example) or an `IO::Error` other than an
+      # early end of the body is raised as it is and answered as a server
+      # error, since the client's bytes did not cause it (decision record
+      # 0047). The parser reads
       # the body through a `BoundedIO` capped at `max_document_body_bytes`,
       # and whatever it leaves unread is drained through the same cap, so a
       # parser that stops early cannot accept a body over the limit.
@@ -222,6 +231,12 @@ module Amber::Schema
         raise ex
       rescue ex : Amber::Exceptions::BadRequest
         raise bad_request_error(ex)
+      rescue ex : NilAssertionError | IndexError | KeyError | TypeCastError | ArithmeticError | NotImplementedError
+        # A defect in the parser, not a malformed body.
+        raise ex
+      rescue ex : IO::Error
+        raise ex unless ex.is_a?(IO::EOFError)
+        raise RequestParseError.new("Malformed request body: #{ex.message}")
       rescue ex
         raise RequestParseError.new("Malformed request body: #{ex.message}")
       end

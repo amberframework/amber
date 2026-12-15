@@ -255,10 +255,12 @@ module Amber::Schema::COSE
     end
     raise Error.new unless is_authentic
     plaintext
-  rescue ex : Error | Amber::Exceptions::ParameterLimitExceeded | HTTP::Server::ClientError
-    # A client error goes through untouched (see `Amber::Pipe::Error#call`).
-    raise ex
-  rescue
+  rescue CBOR::DecodeError
+    # Only a fault in the client's bytes fails authentication. Any other
+    # error, such as an `IO::Error` from the connection or from the key
+    # provider's `resolve`, is raised as it is and answered as a server
+    # error; a client error goes through untouched (see
+    # `Amber::Pipe::Error#call`).
     raise Error.new
   end
 
@@ -270,7 +272,7 @@ module Amber::Schema::COSE
     raise Error.new unless reader.read_int == HEADER_ALGORITHM
     raise Error.new unless reader.read_int == ALG_CHACHA20_POLY1305
     reader.finish!
-  rescue
+  rescue CBOR::DecodeError
     raise Error.new
   end
 
