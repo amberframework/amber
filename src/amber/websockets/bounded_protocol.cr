@@ -1,3 +1,5 @@
+require "./frame_protocol"
+
 module Amber
   module WebSockets
     # A WebSocket protocol reader that caps how many bytes one message may
@@ -10,7 +12,7 @@ module Amber
     # When a count passes *max_message_bytes* it sends a close frame with
     # code 1009 (message too big) and stops reading, so an oversized message
     # is never assembled.
-    class BoundedProtocol < HTTP::WebSocket::Protocol
+    class BoundedProtocol < FrameProtocol
       Log = ::Log.for(self)
 
       getter max_message_bytes : Int64
@@ -21,6 +23,14 @@ module Amber
       def initialize(io : IO, max_message_bytes : Int, sync_close = true)
         @max_message_bytes = max_message_bytes.to_i64
         super(io, sync_close: sync_close)
+      end
+
+      # Reject the declared size before waiting for the first payload byte.
+      # collar: none, the inherited Protocol#receive calls this once per frame (rfc6455_spec.cr)
+      private def read_header : Opcode
+        opcode = super
+        reject_oversized_message if !control? && @remaining > @max_message_bytes - @data_message_bytes
+        opcode
       end
 
       def receive(buffer : Bytes) : HTTP::WebSocket::Protocol::PacketInfo
@@ -49,6 +59,11 @@ module Amber
       def send(data : Bytes, opcode : HTTP::WebSocket::Protocol::Opcode,
                flags : HTTP::WebSocket::Protocol::Flags = HTTP::WebSocket::Protocol::Flags::FINAL,
                flush : Bool = true) : Nil
+        if opcode.ping? || opcode.pong? || opcode.close?
+          unless flags == HTTP::WebSocket::Protocol::Flags::FINAL && data.size <= 125
+            raise ArgumentError.new("WebSocket control frames must be final and at most 125 bytes")
+          end
+        end
         io = @io
         return super unless flush && !@masked && io.is_a?(Amber::HTTP2::StreamTunnel)
         head = uninitialized StaticArray(UInt8, 10)
@@ -84,6 +99,8 @@ module Amber
       # required.
       def close(code : HTTP::WebSocket::CloseCode? = nil, message = nil) : Nil
         super
+      rescue invalid_frame : ArgumentError
+        raise invalid_frame
       rescue write_error
         {% begin %}
           {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | ::Beryl::TLS::Error".id : "IO::Error".id %}
