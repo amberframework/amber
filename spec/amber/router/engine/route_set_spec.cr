@@ -176,9 +176,12 @@ describe Amber::Router::RouteSet do
         result.payload?.should eq expected
         result["path"].should eq "x"
       end
-      # Measured with crystal-alpha 1.22.3 on m4-mini-02 (2026-12-15): 1,317 to
-      # 1,713 bytes per call over three runs, so 2 KiB leaves about 20% headroom.
-      expect_allocation_under(2_048_u64, "find, find_best and find_span for #{path}") do
+      # Measured with crystal-alpha 1.22.3 on m4-mini-02 (2026-12-15): 1,175 to
+      # 2,031 bytes per call over six runs of 64 calls. The collector counts
+      # small objects by the block it carves them from, so one refill can move
+      # a run by a few hundred bytes; 256 calls dilute that, and the bound sits
+      # about 25% above the highest reading.
+      expect_allocation_under(2_560_u64, "find, find_best and find_span for #{path}", calls: 256) do
         {router.find(path), router.find_best(path), router.find_span(path)}
       end
     end
