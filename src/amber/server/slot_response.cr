@@ -27,6 +27,213 @@ module Amber
         # Whether the response sends only its status line and headers.
         getter? discards_its_body : Bool
 
+        # Records the connection decision even if a handler resets the
+        # response headers or changes them after a flush.
+        getter? closes_connection = false
+
+        @requires_final_status = false
+        @interim_refused = false
+        @answers_connect = false
+        @handoff_started = false
+        @headers_started = false
+        @handoff_canceled = false
+
+        # Returns whether writing a content byte should commit headers only.
+        def commits_only_headers? : Bool
+          @interim_refused || @status.informational? || @status.no_content? || @status.not_modified? ||
+            @handoff_started || (@answers_connect && @status.success?)
+        end
+
+        # Marks this response as the last one on the connection.
+        def close_after_response : Nil
+          @closes_connection = true
+        end
+
+        # Cancels a pending upgrade after a failed body read or header write.
+        def cancel_handoff_and_close : Nil
+          @handoff_canceled = true
+          @upgrade_handler = nil
+          close_after_response
+        end
+
+        # Returns the owner only after a complete successful CONNECT
+        # response, or an ordinary upgrade whose handoff still stands.
+        def committed_upgrade_handler : Proc(IO, Nil)?
+          return nil if @handoff_canceled
+          return nil if @answers_connect && (!headers_written? || !@handoff_started)
+          @upgrade_handler
+        end
+
+        # Applies the client's persistence options before the handler runs.
+        def apply_request_connection(request : HTTP::Request) : Nil
+          @requires_final_status = true
+          @answers_connect = request.request_line_method == "CONNECT"
+          if keeps_alive?(request.version, request.headers)
+            @headers["Connection"] = "keep-alive"
+          else
+            close_after_response
+          end
+        end
+
+        # Applies RFC 9112 §§6.3, 9.3 and 9.6 before Output emits headers.
+        # On a buffered close Output computes the length. On an earlier
+        # write, an HTTP/1.0 body without a declared length needs EOF.
+        def prepare_connection_header : Nil
+          return if headers_written?
+          @headers_started = true
+          # RFC 9110 §15.2. This is the handler's final response slot.
+          # Only a protocol switch with an owner can end HTTP with 1xx.
+          if @requires_final_status && @status.informational?
+            unless @status.switching_protocols? && @upgrade_handler && !@answers_connect
+              @interim_refused = true
+              refuse_final_status(HTTP::Status::INTERNAL_SERVER_ERROR)
+              return
+            end
+          end
+          if @answers_connect
+            if @status.success?
+              prepare_connect(!@upgrade_handler.nil?)
+              return
+            end
+            @upgrade_handler = nil
+          end
+          remove_prohibited_framing
+          if @status.switching_protocols?
+            @handoff_started = true
+            return
+          end
+          forced = closes_connection? || @source.http1_closing? || close_delimited?
+          return if !forced && keeps_alive?(@version, @headers)
+
+          # A reset can remove the HTTP/1.0 keep-alive option. Decide
+          # persistence while there is still time to announce the close.
+          close_after_response
+          @headers.delete("Keep-Alive")
+          return if !forced && announces_close?
+          @headers["Connection"] = final_connection_options
+        end
+
+        # RFC 9110 §8.6 and RFC 9112 §6.1 permit representation metadata
+        # on HEAD and 304 but forbid both fields on 1xx and 204.
+        private def remove_prohibited_framing : Nil
+          if @status.informational? || @status.no_content?
+            @headers.delete("Content-Length")
+            @headers.delete("Transfer-Encoding")
+          elsif @version == "HTTP/1.0"
+            @headers.delete("Transfer-Encoding")
+          elsif @headers.has_key?("Transfer-Encoding")
+            # RFC 9112 §6.2. A coding and a length cannot coexist.
+            @headers.delete("Content-Length")
+          end
+        end
+
+        # RFC 9112 §6.3 item 2. Once CONNECT succeeds the next byte belongs
+        # to the new owner. Without an owner, end HTTP with an empty refusal.
+        private def prepare_connect(has_handoff : Bool) : Nil
+          @handoff_started = true
+          close_after_response
+          if has_handoff
+            @headers.delete("Connection")
+            @headers.delete("Keep-Alive")
+            @headers.delete("Content-Length")
+            @headers.delete("Transfer-Encoding")
+          else
+            refuse_final_status(HTTP::Status::NOT_IMPLEMENTED)
+          end
+        end
+
+        private def refuse_final_status(status : HTTP::Status) : Nil
+          cancel_handoff_and_close
+          @status = status
+          @status_message = nil
+          @headers.clear
+          @headers["Connection"] = "close"
+          @headers["Content-Length"] = "0"
+        end
+
+        # Leave the handler's explicit close list intact when it alone
+        # ended reuse. A forced close still removes keep-alive options.
+        private def announces_close? : Bool
+          value = @headers["Connection"]? || return false
+          each_connection_option(value) do |token|
+            return true if token_is?(token, "close")
+          end
+          false
+        end
+
+        # RFC 9110 §7.6.1 requires retaining the handler's field nominations
+        # even when the client or EOF framing makes this the last response.
+        private def final_connection_options : String
+          value = @headers["Connection"]?
+          return "close" unless value
+          return "close" if value == "keep-alive" || value == "close"
+
+          String.build do |options|
+            options << "close"
+            each_connection_option(value) do |token|
+              next if token_is?(token, "keep-alive") || token_is?(token, "close")
+              options << ", "
+              options.write(token)
+            end
+          end
+        end
+
+        # Whether the message keeps its connection open, read as stdlib 1.22.3
+        # reads it: HTTP/1.1 unless a `Connection` token is `close` or
+        # `upgrade`, HTTP/1.0 only with a `keep-alive` token. Each
+        # comma-separated token counts, so `Connection: close, keep-alive`
+        # closes. Stdlib 1.22.0 to 1.22.2 compare the whole header value
+        # instead, and kept such a connection open for another request. The
+        # tokens are compared in place. A single field needs no joined
+        # string. For repeated lines, HTTP::Headers joins the values first.
+        # collar: none, shared by request and response framing; the close-token and keep-alive cases of request_loop_spec.cr drive it on every 1.22 release
+        private def keeps_alive?(version : String, headers : HTTP::Headers) : Bool
+          keeps_alive = version != "HTTP/1.0"
+          value = headers["Connection"]?
+          return keeps_alive unless value
+          each_connection_option(value) do |token|
+            return false if token_is?(token, "close") || token_is?(token, "upgrade")
+            keeps_alive = true if token_is?(token, "keep-alive")
+          end
+          keeps_alive
+        end
+
+        # Yields nonempty options as views into the header, excluding SP and HTAB.
+        private def each_connection_option(value : String, & : Bytes ->) : Nil
+          bytes = value.to_slice
+          start = 0_u32
+          while start < bytes.size
+            stop = (bytes.index(','.ord.to_u8, start) || bytes.size).to_u32
+            first = start
+            last = stop
+            while first < last && (bytes[first] == ' '.ord || bytes[first] == '\t'.ord)
+              first += 1_u32
+            end
+            while last > first && (bytes[last - 1_u32] == ' '.ord || bytes[last - 1_u32] == '\t'.ord)
+              last -= 1_u32
+            end
+            yield bytes[first, last - first] if first < last
+            start = stop + 1_u32
+          end
+        end
+
+        # Whether *token* is *word* (lowercase ASCII) in any letter case.
+        # collar: none, shared by persistence and forced close on every 1.22 release
+        private def token_is?(token : Bytes, word : String) : Bool
+          return false unless token.size == word.bytesize
+          token.each_with_index do |byte, index|
+            lowered = 'A'.ord <= byte <= 'Z'.ord ? byte + 32_u8 : byte
+            return false unless lowered == word.to_unsafe[index]
+          end
+          true
+        end
+
+        private def close_delimited? : Bool
+          return false unless @version == "HTTP/1.0"
+          return false if discards_its_body? || @status.informational? || @status.no_content? || @status.not_modified?
+          !@headers.has_key?("Content-Length")
+        end
+
         def initialize(io : IO, @source : RequestSlotSource, version : String = "HTTP/1.1", *, @discards_its_body : Bool = false)
           check_stdlib_internals
           @io = io
@@ -67,20 +274,61 @@ module Amber
           released_cleanly
         end
 
-        def reset : Nil
-          raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+        # Crystal checks this before changing the status, reason or version.
+        # Its own written flag is set only after the final header byte.
+        private def check_headers : Nil
+          raise IO::Error.new("Headers already sent") if @headers_started
           super
+        end
+
+        # Lock ownership for committed protocol switches. Ordinary responses
+        # still allow installing a callback between output close and retirement.
+        private def check_mutable_owner : Nil
+          raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+          raise IO::Error.new("CONNECT headers already sent") if @answers_connect && (@handoff_started || headers_written?)
+          raise IO::Error.new("Headers already sent") if @interim_refused || @handoff_started
+        end
+
+        # Resets a pending response before its headers go on the wire.
+        def reset : Nil
+          check_mutable_owner
+          raise IO::Error.new("Headers already sent") if @headers_started
+          slot_output.synchronize_calls do
+            check_mutable_owner
+            raise IO::Error.new("Headers already sent") if @headers_started
+            super
+            @upgrade_handler = nil
+          end
         end
 
         # Writes the status line and headers to the connection and sets the
         # handler `RequestLoop` hands the connection to, as one counted call
         # on the output (review 1, finding M2). Raises `IO::Error` once the
-        # response's request has finished.
+        # response starts or its request has finished.
         def upgrade(&block : IO ->) : Nil
-          raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+          # Explicit close can retire the output before the response.
+          # Preserve the owner error both before and inside the call lock.
+          check_mutable_owner
+          check_headers
           slot_output.counted_call do
-            raise IO::Error.new("Closed stream: this response's request has finished") if retired?
-            super(&block)
+            check_mutable_owner
+            check_headers
+            next if @requires_final_status && @status.informational? && !@status.switching_protocols?
+            if @answers_connect
+              next unless @status.success?
+              prepare_connect(true)
+            else
+              remove_prohibited_framing
+              # Reject reentrant changes even while the first write is suspended.
+              @handoff_started = true if @status.switching_protocols?
+            end
+            @headers_started = true
+            # The standard upgrade path writes directly, outside SlotOutput.
+            begin
+              super(&block)
+            rescue error : IO::Error
+              slot_output.fail_header_write(error)
+            end
           end
         end
 
@@ -89,8 +337,11 @@ module Amber
         # reads the handler once, before it retires the response, so a
         # handler set after that read is never used.
         def upgrade_handler=(handler : (IO ->)?) : (IO ->)?
-          raise IO::Error.new("Closed stream: this response's request has finished") if retired?
-          super
+          check_mutable_owner
+          slot_output.synchronize_calls do
+            check_mutable_owner
+            super
+          end
         end
 
         def respond_with_status(status : HTTP::Status, message : String? = nil) : Nil

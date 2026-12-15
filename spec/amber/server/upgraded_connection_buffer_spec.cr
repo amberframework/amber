@@ -7,6 +7,33 @@ require "../../spec_helper"
 # WebSocket's whole life, through its `RequestSlotSource` and through the
 # retired response output the WebSocket handler's context keeps.
 {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+  # Only HeapRequestSlotLease resolves GC here. Forward both operations to
+  # the real allocator and observe the one address captured before handoff.
+  # Clearing the lease's pointer alone must leave the observation pending.
+  class Amber::Server::HeapRequestSlotLease
+    module GC
+      PENDING_ADDRESS = Atomic(UInt64).new(0_u64)
+
+      # Allocates the same unscanned bytes as the production lease.
+      def self.malloc_atomic(size : UInt32) : Void*
+        ::GC.malloc_atomic(size)
+      end
+
+      # Acknowledges the matching release only after the allocator returns.
+      def self.free(pointer : Void*) : Nil
+        address = pointer.address
+        ::GC.free(pointer)
+        PENDING_ADDRESS.compare_and_set(address, 0_u64)
+      end
+    end
+  end
+
+  private def watch_upgrade_buffer(lease : Amber::Server::RequestSlotLease) : Nil
+    lease.buffer.null?.should be_false
+    lease.bytesize.should be > 0
+    Amber::Server::HeapRequestSlotLease::GC::PENDING_ADDRESS.set(lease.buffer.address)
+  end
+
   # The largest buffer the settings allow, so one held per connection stands
   # far above everything else an upgraded connection keeps.
   UPGRADE_SPEC_BUFFER_BYTESIZE = Amber::Configuration::RequestSlotsConfig::MAX_BUFFER_BYTESIZE
@@ -195,6 +222,7 @@ require "../../spec_helper"
     getter? lease_bound_while_open = false
     getter? lease_free_during_upgrade = false
     getter? buffer_freed_during_upgrade = false
+    getter? allocation_released_during_upgrade = false
     getter generation_during_upgrade = 0_u64
     getter? source_holds_lease_during_upgrade = true
     getter writer_count_during_upgrade = -1
@@ -212,6 +240,7 @@ require "../../spec_helper"
         if lease = @lease_while_open
           @lease_free_during_upgrade = lease.free?
           @buffer_freed_during_upgrade = lease.buffer.null?
+          @allocation_released_during_upgrade = Amber::Server::HeapRequestSlotLease::GC::PENDING_ADDRESS.get == 0
           @generation_during_upgrade = lease.generation
         end
         @source_holds_lease_during_upgrade = !response.source.connection_lease.nil?
@@ -226,6 +255,7 @@ require "../../spec_helper"
         @lease_while_open = response.source.connection_lease
       end
       if lease = @lease_while_open
+        watch_upgrade_buffer(lease)
         @lease_bound_while_open = !lease.free?
         @generation_while_open = lease.generation
       end
@@ -233,12 +263,16 @@ require "../../spec_helper"
   end
 
   describe "Amber::Server::RequestLoop handing a connection to an upgrade handler" do
+    after_each do
+      Amber::Server::HeapRequestSlotLease::GC::PENDING_ADDRESS.set(0_u64)
+    end
+
     context "with request slots off" do
       it "counts the 101 on the connection's lease, releases it once, and frees its buffer before the handler runs" do
         recorder = UpgradingAndRecordingLeases.new(nil)
         request_loop = Amber::Server::RequestLoop.new(nil, 4096) { |context| recorder.call(context) }
         output = IO::Memory.new
-        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\n\r\n"), output)
+        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n"), output)
 
         output.to_s.should start_with("HTTP/1.1 101 Switching Protocols\r\n")
         recorder.lease_while_open.should_not be_nil
@@ -248,6 +282,7 @@ require "../../spec_helper"
         # never be bound again (generation 0).
         recorder.generation_while_open.should eq 1
         recorder.buffer_freed_during_upgrade?.should be_true
+        recorder.allocation_released_during_upgrade?.should be_true
         recorder.generation_during_upgrade.should eq 0
         recorder.writer_count_during_upgrade.should eq 0
         recorder.source_holds_lease_during_upgrade?.should be_false
@@ -260,6 +295,7 @@ require "../../spec_helper"
         taken = pool.try_take.should_not be_nil
         held_lease : Amber::Server::RequestSlotLease? = nil
         held_buffer_is_null = false
+        allocation_released = false
         request_loop = Amber::Server::RequestLoop.new(pool) do |context|
           response = context.response.as?(Amber::Server::SlotResponse)
           raise "RequestLoop made a #{context.response.class}, not a SlotResponse" unless response
@@ -269,15 +305,20 @@ require "../../spec_helper"
             installed_lease = response.slot_output.@lease.get
             held_lease = installed_lease
             held_buffer_is_null = installed_lease.nil? || installed_lease.buffer.null?
+            allocation_released = Amber::Server::HeapRequestSlotLease::GC::PENDING_ADDRESS.get == 0
           end
+          lease = response.slot_output.@lease.get
+          fail "Expected a heap fallback for the 101" unless lease.is_a?(Amber::Server::HeapRequestSlotLease)
+          watch_upgrade_buffer(lease)
         end
         output = IO::Memory.new
-        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\n\r\n"), output)
+        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n"), output)
 
         output.to_s.should start_with("HTTP/1.1 101 Switching Protocols\r\n")
         pool.slot_miss_count.should eq 1
         held_lease.should be_a(Amber::Server::HeapRequestSlotLease)
         held_buffer_is_null.should be_true
+        allocation_released.should be_true
         taken.free?.should be_true
       end
     end
@@ -288,7 +329,7 @@ require "../../spec_helper"
         recorder = UpgradingAndRecordingLeases.new(pool)
         request_loop = Amber::Server::RequestLoop.new(pool) { |context| recorder.call(context) }
         output = IO::Memory.new
-        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\n\r\n"), output)
+        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n"), output)
 
         output.to_s.should start_with("HTTP/1.1 101 Switching Protocols\r\n")
         recorder.lease_while_open.should_not be_nil
@@ -296,11 +337,14 @@ require "../../spec_helper"
         recorder.generation_while_open.should eq 1
         recorder.lease_free_during_upgrade?.should be_true
         recorder.buffer_freed_during_upgrade?.should be_false
+        recorder.allocation_released_during_upgrade?.should be_false
         recorder.generation_during_upgrade.should eq 1
         recorder.writer_count_during_upgrade.should eq 0
         recorder.pool_free_count_during_upgrade.should eq 1
         pool.free_count.should eq 1
         pool.all_slots_free?.should be_true
+        reused = pool.try_take.should_not be_nil
+        reused.buffer.address.should eq Amber::Server::HeapRequestSlotLease::GC::PENDING_ADDRESS.get
       end
     end
   end

@@ -429,10 +429,55 @@ module Amber::Router::Parsers
       expect_raises(Amber::Exceptions::UnsupportedCharset, /not supported/) { request.form_params }
     end
 
-    it "answers bytes its declared charset cannot decode with a bad request" do
+    # WHATWG Encoding §6 uses replacement mode for decoding.
+    it "replaces each invalid Shift_JIS byte and caches the exact decoded form" do
       request = HTTP::Request.new("PUT", "/", HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}, "title=".to_slice + Bytes[0xFD, 0xFF])
-      error = expect_raises(Amber::Exceptions::BadRequest, /could not be decoded/) { request.form_params }
-      error.status_code.should eq 400
+      request.param_budget.param_count.should eq 0_u8
+      request.form_params["title"]?.should eq "��"
+      request.param_budget.param_count.should eq 1_u8
+      request.form_params["title"]?.should eq "��"
+      request.param_budget.param_count.should eq 1_u8
+    end
+
+    it "keeps a Shift_JIS lead byte across a refill and flushes a final incomplete sequence" do
+      headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
+      prefix = "x" * 4_093_u16
+      body = "a=#{prefix}".to_slice + Bytes[0x82, 0xA0] + "&b=ok&c=".to_slice + Bytes[0x82]
+      request = HTTP::Request.new("POST", "/", headers, body)
+      request.form_params["a"]?.should eq "#{prefix}あ"
+      request.form_params["b"]?.should eq "ok"
+      request.form_params["c"]?.should eq "�"
+      request.param_budget.param_count.should eq 3_u8
+    end
+
+    it "drains a replacement split across scanner reads before decoding the next field" do
+      # After "a=", U+FFFD ends at byte 4,096 or leaves one or two bytes
+      # for the next read. The raw input block ends before the next value.
+      {4_091_u16, 4_092_u16, 4_093_u16}.each do |prefix_bytes|
+        prefix = "x" * prefix_bytes
+        headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
+        body = "a=#{prefix}".to_slice + Bytes[0xFF] + "&b=ok".to_slice
+        request = HTTP::Request.new("POST", "/", headers, body)
+
+        request.param_budget.param_count.should eq 0_u8
+        params = request.form_params
+        params["a"]?.should eq "#{prefix}�"
+        params["b"]?.should eq "ok"
+        request.param_budget.param_count.should eq 2_u8
+        request.form_params["a"]?.should eq "#{prefix}�"
+        request.param_budget.param_count.should eq 2_u8
+      end
+    end
+
+    it "bounds allocation for replacement and continues with the next field" do
+      headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
+      body = "a=".to_slice + Bytes[0x82] + "&b=ok".to_slice
+      request = HTTP::Request.new("POST", "/", headers, body)
+      request.form_params["a"]?.should eq "�"
+      request.form_params["b"]?.should eq "ok"
+      expect_allocation_under(32_768_u64, "Shift_JIS replacement form") do
+        HTTP::Request.new("POST", "/", headers, body).form_params
+      end
     end
   end
 
@@ -542,6 +587,40 @@ module Amber::Router::Parsers
         Amber::Schema::CBOR.decode_object(IO::Memory.new(body))
       end
       (GC.stats.total_bytes - allocated_before).should be < 262_144
+    end
+
+    context "at the boundary: RFC 9052 section 12 COSE document budgets" do
+      it "opens the last allowed byte of a configured or fixed-size document" do
+        provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "k")
+        short = Amber::Schema::COSE.encrypt0(Bytes.empty, provider)
+        Amber::Schema::COSE.decrypt0(IO::Memory.new(short), provider, max_document_body_bytes: short.size).should eq(Bytes.empty)
+        # 25 bytes of headers, a 5-byte length and a 16-byte tag.
+        plain = Bytes.new(1_048_530, 0_u8)
+        wire = Amber::Schema::COSE.encrypt0(plain, provider)
+        wire.size.should eq(1_048_576)
+        Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), provider).should eq(plain)
+      end
+    end
+
+    context "just past the boundary: one byte over each COSE document limit" do
+      it "distinguishes the configured refusal from the format cap" do
+        provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "k")
+        short = Amber::Schema::COSE.encrypt0(Bytes.empty, provider)
+        short.size.should eq(42)
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          Amber::Schema::COSE.decrypt0(IO::Memory.new(short), provider, max_document_body_bytes: 41)
+        end
+        error.message.should eq("Request parameters exceed the max_document_body_bytes limit of 41.")
+        error.limit_name.should eq("max_document_body_bytes")
+        error.status_code.should eq(400)
+        wire = Amber::Schema::COSE.encrypt0(Bytes.new(1_048_531, 0_u8), provider)
+        wire.size.should eq(1_048_577)
+        error = expect_raises(Amber::Schema::COSE::Error) do
+          Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), provider)
+        end
+        error.message.should eq("Encrypted request authentication failed")
+        error.http_status.should eq(400)
+      end
     end
 
     it "reports a COSE body over max_document_body_bytes as a limit error" do
