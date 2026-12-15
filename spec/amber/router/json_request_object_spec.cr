@@ -26,7 +26,7 @@ describe Amber::Router::JSONRequestObject do
         request = HTTP::Request.new("POST", "/", nil, body)
         error = expect_raises(Amber::Exceptions::BadRequest) { Amber::Router::Parsers::JSON.parse(request) }
         error.status_code.should eq 400
-        error.message.should eq "Invalid JSON request body"
+        error.message.should eq "Invalid JSON request document."
         invalid = expect_raises(Amber::Schema::RequestParseError) do
           Amber::Schema::Parser::JSONParser.parse_request_body(body)
         end
@@ -60,8 +60,31 @@ describe Amber::Router::JSONRequestObject do
         field = "[" * 513 + "0" + "]" * 513
         request = HTTP::Request.new("POST", "/", nil, %({"first":1,"custom":#{field}}))
         error = expect_raises(Amber::Exceptions::BadRequest) { Amber::Router::Parsers::JSON.parse(request) }
-        error.message.should eq "Invalid JSON request body"
+        error.message.should eq "Invalid JSON request document."
         error.status_code.should eq 400
+      end
+    end
+  end
+end
+
+describe Amber::Router::JSONRequestObject do
+  describe ".pull_parser" do
+    it "opens a reader at the first token of the body" do
+      Amber::Router::JSONRequestObject.pull_parser(%({"a":1})).kind.begin_object?.should be_true
+    end
+
+    context "at the boundary: 512 containers inside an object member" do
+      it "reads the whole document" do
+        pull = Amber::Router::JSONRequestObject.pull_parser(%({"a":#{"[" * 512}0#{"]" * 512}}))
+        pull.skip
+        pull.kind.eof?.should be_true
+      end
+    end
+
+    context "just past the boundary: 513 containers inside an object member" do
+      it "raises at the extra container" do
+        pull = Amber::Router::JSONRequestObject.pull_parser(%({"a":#{"[" * 513}0#{"]" * 513}}))
+        expect_raises(JSON::ParseException, "Nesting of 514 is too deep") { pull.skip }
       end
     end
   end

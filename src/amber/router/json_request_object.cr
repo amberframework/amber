@@ -10,25 +10,44 @@ class Amber::Router::JSONRequestObject
   @[JSON::Field(ignore: true)]
   @params = Amber::Router::Types::Params.new
 
+  # Opens a pull parser over *body* with Amber's request nesting limit. An
+  # object envelope does not count, so each of its members may hold
+  # `MAX_FIELD_DEPTH` containers; any other root counts as the first of its
+  # `MAX_FIELD_DEPTH` containers. The field reader and `Params#json_as` share it.
+  def self.pull_parser(body : String) : ::JSON::PullParser
+    pull = ::JSON::PullParser.new(body)
+    pull.max_nesting = pull.kind.begin_object? ? MAX_FIELD_DEPTH.to_i + 1 : MAX_FIELD_DEPTH.to_i
+    pull
+  end
+
   # Reads one JSON document into params. `_json` holds the whole body. When
   # the root is an object, each member is also stored under its key (see
-  # `#on_unknown_json_attribute`); any other root gives only `_json`. An array
-  # root counts as the first of its `MAX_FIELD_DEPTH` containers; the object
-  # envelope does not count. Raises `JSON::ParseException` past that depth,
-  # on incomplete input, or when a second document follows the first.
+  # `#on_unknown_json_attribute`), and an empty object gives no params at all;
+  # any other root gives only `_json`. Raises `JSON::ParseException` past the
+  # `.pull_parser` depth, on incomplete input, or when a second value follows
+  # the first.
   def self.read(body : String) : self
-    pull = ::JSON::PullParser.new(body)
-    if pull.kind.begin_object?
-      pull.max_nesting = MAX_FIELD_DEPTH.to_i + 1
+    pull = pull_parser(body)
+    object_root = pull.kind.begin_object?
+    if object_root
       document = new(pull)
     else
-      pull.max_nesting = MAX_FIELD_DEPTH.to_i
+      # A top-level scalar can leave the pull reader at EOF while another
+      # token remains, so the lexer confirms the scalar is the whole body.
+      require_single_scalar(pull, body) unless pull.kind.begin_array?
       pull.skip
       document = new
     end
     pull.raise("Expected the end of the JSON body") unless pull.kind.eof?
-    document.to_params["_json"] ||= body
+    params = document.to_params
+    params["_json"] ||= body unless object_root && params.empty?
     document
+  end
+
+  private def self.require_single_scalar(pull : ::JSON::PullParser, body : String) : Nil
+    lexer = ::JSON::Lexer.new(body)
+    lexer.next_token
+    pull.raise("Expected the end of the JSON body") unless lexer.next_token.kind.eof?
   end
 
   private def initialize
@@ -47,6 +66,7 @@ class Amber::Router::JSONRequestObject
   #
   # `JSON::Serializable` calls this for every member, since the class declares
   # no fields. Crystal supplies the source coordinates at its own integer width.
+  # collar: none, JSON::Serializable calls it; the `.read` specs cover it at 512 and 513 containers.
   protected def on_unknown_json_attribute(pull : ::JSON::PullParser, key : String, key_location : Tuple(T, T)) : Nil forall T
     if pull.kind.string?
       @params[key] = pull.read_string
@@ -60,6 +80,7 @@ class Amber::Router::JSONRequestObject
 
   # Copies the value at the parser's position to *builder*, parsing each
   # number so it is written in Crystal's canonical form.
+  # collar: none, `#on_unknown_json_attribute` calls it; the `.read` specs cover it at 512 and 513 containers.
   private def copy_value(pull : ::JSON::PullParser, builder : ::JSON::Builder) : Nil
     case pull.kind
     when .null?

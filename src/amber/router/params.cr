@@ -108,7 +108,8 @@ module Amber::Router
 
     # Decodes the entire application/json body as a `JSON::Serializable`
     # type, keeping arrays and nested objects intact (RFC 8259 sections 4
-    # and 5). Uses the same bounded body as string field reads.
+    # and 5). Uses the same bounded body and nesting limit
+    # (`JSONRequestObject.pull_parser`) as string field reads.
     # A rejected document raises BadRequest again on subsequent body and
     # JSON field reads, including reads of previously cached fields.
     #
@@ -135,7 +136,7 @@ module Amber::Router
     # the request document, even after a valid first object.
     private def decode_document(type : T.class, body : String) : T forall T
       raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless body.valid_encoding?
-      reader = ::JSON::PullParser.new(body)
+      reader = JSONRequestObject.pull_parser(body)
       begin
         document = type.new(reader)
       rescue error : ArgumentError | ::Time::Format::Error
@@ -156,7 +157,7 @@ module Amber::Router
     # Preserve the latter only after verifying the complete wire object.
     private def callback_parse_failure?(type : T.class, body : String, error : ::JSON::ParseException) : Bool forall T
       return false if error.is_a?(::JSON::SerializableError) && error.klass == type.to_s
-      replay = ::JSON::PullParser.new(body)
+      replay = JSONRequestObject.pull_parser(body)
       return false unless replay.kind.begin_object?
       replay.skip
       replay.kind.eof?
@@ -168,7 +169,7 @@ module Amber::Router
     # standard conversions and match the position immediately after that
     # string. A callback that stopped earlier owns its original exception.
     private def failed_time_conversion?(type : T.class, body : String, failed_reader : ::JSON::PullParser) : Bool forall T
-      replay = ::JSON::PullParser.new(body)
+      replay = JSONRequestObject.pull_parser(body)
       invalid_calendar_field?(type, replay) && replay.location == failed_reader.location
     rescue ::JSON::ParseException
       # The callback stopped before the malformed remainder was read.

@@ -204,12 +204,12 @@ module Amber::Router
         end
       end
 
-      it "honors the 512-container JSON parser limit in both read orders" do
+      it "honors the 512-container field limit in both read orders (#1749)" do
         [true, false].each do |fields_first|
-          [511_u16, 512_u16].each do |arrays|
+          [512_u16, 513_u16].each do |arrays|
             nested = "[" * arrays + "0" + "]" * arrays
             request = document_request(%({"ids":[1],"extra":#{nested}}))
-            if arrays == 511_u16
+            if arrays == 512_u16
               request.params["extra"]?.should eq nested if fields_first
               request.params.json_as(SubmittedDocument).ids.should eq [1_u8]
               request.params["extra"]?.should eq nested
