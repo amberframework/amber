@@ -59,7 +59,7 @@ module Amber
         Log = ::Log.for("http.server")
 
         # The byte that ends an HTTP/1 request line (RFC 9112 §2.2).
-        LINE_FEED = '\n'.ord.to_u8
+        private LINE_FEED = '\n'.ord.to_u8
 
         # The pool each response takes its buffer from, or `nil` with
         # request slots off.
