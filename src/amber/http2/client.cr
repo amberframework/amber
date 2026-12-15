@@ -10,6 +10,7 @@ require "../server/ssl"
 # The strict chunked reader of Crystal 1.22.3 for the compilers before it, so
 # an HTTP/1.1 response body is held to the same framing as a request body.
 require "../server/chunked_content_trailer"
+require "../support/field_list"
 require "./request_line_method"
 
 module Amber::HTTP2
@@ -1013,20 +1014,27 @@ module Amber::HTTP2
 
     # Returns the HTTP/2 header block of *request*: the pseudo-header
     # fields, then its fields with lowercase names, less the ones HTTP/2
-    # leaves out (`te` only as `trailers`).
+    # leaves out: the connection-specific ones, every field named in
+    # `Connection`, and `te` except as `trailers`.
     private def request_fields(request : ::HTTP::Request, body_bytes : Bytes?) : Array(HPACK::Header)
       headers = request.headers
       authority = headers["Host"]? || origin_authority
       path = request.resource.presence || "/"
       list_of_fields = [HPACK::Header.new(":method", request.request_line_method), HPACK::Header.new(":scheme", uses_tls? ? "https" : "http"),
                         HPACK::Header.new(":authority", authority), HPACK::Header.new(":path", path)]
-      request.cookies.add_request_headers(headers).each do |name, values|
+      list_of_headers = request.cookies.add_request_headers(headers)
+      connection = list_of_headers["Connection"]?
+      list_of_headers.each do |name, values|
         field_name = name.downcase
         next if LIST_OF_DROPPED_FIELD_NAMES.includes?(field_name)
-        values.each do |value|
-          next if field_name == "te" && value != "trailers"
-          list_of_fields << HPACK::Header.new(field_name, value)
+        next if connection && Amber::Support::FieldList.lists?(connection, field_name)
+        if field_name == "te"
+          # RFC 9113 §8.2.2: `te` may carry only `trailers`, sent once when
+          # the caller's list names it.
+          list_of_fields << HPACK::Header.new("te", "trailers") if values.any? { |value| Amber::Support::FieldList.lists?(value, "trailers") }
+          next
         end
+        values.each { |value| list_of_fields << HPACK::Header.new(field_name, value) }
       end
       unless headers.has_key?("Content-Length")
         if body_bytes
@@ -1070,9 +1078,11 @@ module Amber::HTTP2
                         HPACK::Header.new(":scheme", uses_tls? ? "https" : "http"),
                         HPACK::Header.new(":authority", authority), HPACK::Header.new(":path", path.presence || "/")]
       has_version = false
+      connection = headers ? headers["Connection"]? : nil
       headers.try &.each do |name, values|
         field_name = name.downcase
         next if LIST_OF_DROPPED_FIELD_NAMES.includes?(field_name) || field_name == "sec-websocket-key"
+        next if connection && Amber::Support::FieldList.lists?(connection, field_name)
         has_version = true if field_name == "sec-websocket-version"
         values.each { |value| list_of_fields << HPACK::Header.new(field_name, value) }
       end

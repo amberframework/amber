@@ -1,3 +1,5 @@
+require "../support/field_list"
+
 module Amber::HTTP2
   # One request on an HTTP/2 connection: it turns the request's header
   # fields into an `HTTP::Request`, runs the app's handler on it in its own
@@ -201,17 +203,23 @@ module Amber::HTTP2
 
     # Records the response status and headers as HPACK fields in
     # *list_of_fields*, which it clears first: names in lowercase,
-    # connection-specific fields left out, cookies set with
+    # connection-specific fields (the fixed list and every field named in
+    # `Connection`) left out, cookies set with
     # `response.cookies` already among *headers*. The list belongs to the
     # response's output, which reuses it only once the core has encoded
     # these fields (see `StreamResponse::PooledStreamOutput#stage_headers`).
+    # collar: none, called by the response output when it stages headers; dual_protocol_server_spec.cr drives it through h2c responses (the §8.2.2 rows)
     def stage_response_headers(status : ::HTTP::Status, headers : ::HTTP::Headers,
                                list_of_fields : Array(::Mica::HPACK::Header) = [] of ::Mica::HPACK::Header) : Nil
       list_of_fields.clear
       list_of_fields << ::Mica::HPACK::Header.new(":status", self.class.status_value(status.code))
+      # RFC 9110 §7.6.1: a field the handler named in `Connection` is
+      # connection-specific too, so HTTP/2 leaves it out (RFC 9113 §8.2.2).
+      connection = headers["Connection"]?
       headers.each do |name, list_of_values|
         field_name = self.class.lowercase_name(name)
         next if LIST_OF_HOP_BY_HOP_HEADER_NAMES.includes?(field_name)
+        next if connection && Amber::Support::FieldList.lists?(connection, field_name)
         list_of_values.each do |value|
           list_of_fields << ::Mica::HPACK::Header.new(field_name, value)
         end

@@ -63,6 +63,11 @@ private class HTTP2SpecHandler
       response.headers["Proxy-Connection"] = "close"
       response.headers["TE"] = "trailers"
       response.print "ok"
+    when "/connection-named"
+      response.headers["Connection"] = request.headers["X-Response-Connection"]
+      response.headers["X-Hop"] = "hop"
+      response.headers["X-End-To-End"] = "kept"
+      response.print "ok"
     when "/request_fields"
       # Each request field as the handler sees it, one name=values line each.
       request.headers.each { |name, list_of_values| response.print "#{name}=#{list_of_values.join("|")}\n" }
@@ -1873,6 +1878,44 @@ describe "RFC 9113 connection transitions" do
         end
       ensure
         client.close
+      end
+    end
+  end
+
+  # RFC 9110 §7.6.1: a field the handler named in `Connection` is
+  # connection-specific, so HTTP/2 leaves it out with `Connection` itself.
+  context "a response field named in Connection (§8.2.2)" do
+    {"X-Hop", "close, x-HOP", "close,\tx-hop ,keep-alive", "a, , X-Hop"}.each do |connection|
+      it "drops x-hop when Connection is #{connection.inspect}" do
+        serving_http2(HTTP2SpecHandler.new) do |_server, port|
+          client = h2c_client(port)
+          begin
+            response = client.response(client.send_request("GET", "/connection-named", [{"x-response-connection", connection}]))
+            response.status.should eq 200
+            response.header("x-hop").should be_nil
+            response.header("connection").should be_nil
+            response.header("x-end-to-end").should eq "kept"
+            response.body_text.should eq "ok"
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+
+    {"close", "X-Hop-Not", "\"X-Hop\"", "X-Hop;x=1"}.each do |connection|
+      it "keeps x-hop when Connection is #{connection.inspect}, which does not name it" do
+        serving_http2(HTTP2SpecHandler.new) do |_server, port|
+          client = h2c_client(port)
+          begin
+            response = client.response(client.send_request("GET", "/connection-named", [{"x-response-connection", connection}]))
+            response.status.should eq 200
+            response.header("x-hop").should eq "hop"
+            response.header("connection").should be_nil
+          ensure
+            client.close
+          end
+        end
       end
     end
   end

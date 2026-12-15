@@ -121,6 +121,19 @@ module Amber::Support
       true
     end
 
+    # Whether an element of the list *value*, whole, is *word* in any ASCII
+    # letter case, as a `Connection` option or the `trailers` element of
+    # `TE` is found. An element with parameters (`x;a=1`) is not *word*,
+    # and a list with an unterminated quoted string lists nothing.
+    # collar: none, module function; field_list_spec.cr ".lists?" and the HTTP/2 Connection and TE rows drive it
+    def self.lists?(value : String, word : String) : Bool
+      found = false
+      is_well_formed = each_element(value) do |element|
+        found = true if same_token?(element, word)
+      end
+      found && is_well_formed
+    end
+
     # Whether *bytes* is one complete quoted string (RFC 9110 §5.6.4):
     # `"`, then `qdtext` or quoted pairs, then the closing `"` as the last
     # byte.

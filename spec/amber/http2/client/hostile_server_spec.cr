@@ -355,6 +355,100 @@ describe "HTTP/2 client field limits" do
     end
   end
 
+  # RFC 9113 §8.2.2: `te` carries only `trailers`; RFC 9110 §5.6.1 makes it
+  # a list compared by coding name in any case.
+  context "at the boundary: a TE list that names trailers" do
+    {"trailers", "Trailers", "TRAILERS", "trailers, deflate", "deflate;q=0.5, trailers", " , trailers ,"}.each do |value|
+      it "sends te: trailers once for #{value.inspect}" do
+        observed = Channel(Array(HPACK::Header)).new(1)
+        server = HTTP2HostileServer.new do |peer, _index|
+          peer.send_settings
+          while request = peer.next_request
+            observed.send(request.list_of_headers)
+            peer.respond(request.stream_id)
+          end
+        end
+        client = h2c_client(server.port)
+        begin
+          client.get("/te", HTTP::Headers{"TE" => value}).status_code.should eq 200
+          observed.receive.select { |field| field.name == "te" }.map(&.value).should eq ["trailers"]
+        ensure
+          client.close
+          server.close
+        end
+      end
+    end
+  end
+
+  context "just past the boundary: a TE list without the trailers coding" do
+    {"deflate", "trailersx", "x-trailers", "deflate;x=\"trailers\"", "trailers;x=\"a"}.each do |value|
+      it "sends no te for #{value.inspect}" do
+        observed = Channel(Array(HPACK::Header)).new(1)
+        server = HTTP2HostileServer.new do |peer, _index|
+          peer.send_settings
+          while request = peer.next_request
+            observed.send(request.list_of_headers)
+            peer.respond(request.stream_id)
+          end
+        end
+        client = h2c_client(server.port)
+        begin
+          client.get("/te", HTTP::Headers{"TE" => value}).status_code.should eq 200
+          observed.receive.find { |field| field.name == "te" }.should be_nil
+        ensure
+          client.close
+          server.close
+        end
+      end
+    end
+  end
+
+  # RFC 9110 §7.6.1: a field named in `Connection` is connection-specific.
+  {"X-Hop", "close, x-HOP", "\tx-hop ,keep-alive"}.each do |connection|
+    it "drops the field #{connection.inspect} names and keeps the others (§8.2.2)" do
+      observed = Channel(Array(HPACK::Header)).new(1)
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        while request = peer.next_request
+          observed.send(request.list_of_headers)
+          peer.respond(request.stream_id)
+        end
+      end
+      client = h2c_client(server.port)
+      begin
+        headers = HTTP::Headers{"Connection" => connection, "X-Hop" => "hop", "X-Hop-Not" => "kept"}
+        client.get("/named", headers).status_code.should eq 200
+        sent = observed.receive
+        sent.find { |field| field.name == "x-hop" }.should be_nil
+        sent.find { |field| field.name == "x-hop-not" }.try(&.value).should eq "kept"
+      ensure
+        client.close
+        server.close
+      end
+    end
+  end
+
+  {"X-Hop-Not", "\"X-Hop\"", "X-Hop;x=1"}.each do |connection|
+    it "keeps x-hop when Connection is #{connection.inspect}, which does not name it" do
+      observed = Channel(Array(HPACK::Header)).new(1)
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        while request = peer.next_request
+          observed.send(request.list_of_headers)
+          peer.respond(request.stream_id)
+        end
+      end
+      client = h2c_client(server.port)
+      begin
+        client.get("/named", HTTP::Headers{"Connection" => connection, "X-Hop" => "hop"}).status_code.should eq 200
+        observed.receive.find { |field| field.name == "x-hop" }.try(&.value).should eq "hop"
+      ensure
+        client.close
+        server.close
+      end
+    end
+  end
+
   {"te" => "gzip", "connection" => "close", "transfer-encoding" => "chunked"}.each do |field_name, value|
     it "drops #{field_name} on its own (§8.2.2)" do
       observed = Channel(Array(HPACK::Header)).new(1)
@@ -567,6 +661,34 @@ describe "RFC 8441 section 3, SETTINGS_ENABLE_CONNECT_PROTOCOL" do
           server.close
         end
       end
+    end
+  end
+
+  it "leaves a field named in Connection out of the extended CONNECT (RFC 9113 §8.2.2)" do
+    observed = Channel(Array(HPACK::Header)).new(1)
+    server = HTTP2HostileServer.new do |peer, _index|
+      peer.send_settings([H2::Setting.new(H2::SettingId::EnableConnectProtocol, 1_u32)])
+      while frame = peer.next_frame
+        if frame.is_a?(H2::HeadersFrame)
+          peer.take_request(frame)
+          observed.send(peer.open_request_headers(frame.stream_id.to_i) || [] of HPACK::Header)
+          peer.respond(frame.stream_id.to_i, body: "\x88\x00")
+        else
+          peer.take_request(frame)
+        end
+      end
+    end
+    client = h2c_client(server.port)
+    begin
+      session = client.open_websocket("/ws", HTTP::Headers{"Connection" => "X-Hop", "X-Hop" => "hop", "X-Kept" => "kept"})
+      session.receive?.should be_nil
+      sent = observed.receive
+      sent.find { |field| field.name == "x-hop" }.should be_nil
+      sent.find { |field| field.name == "connection" }.should be_nil
+      sent.find { |field| field.name == "x-kept" }.try(&.value).should eq "kept"
+    ensure
+      client.close
+      server.close
     end
   end
 
