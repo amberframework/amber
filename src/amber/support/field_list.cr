@@ -105,13 +105,12 @@ module Amber::Support
       end
     end
 
-    # Whether *bytes* equals *word* (given in lowercase ASCII) in any ASCII
-    # letter case, as token names such as coding names compare.
+    # Whether *bytes* and *word* hold the same text in any ASCII letter
+    # case, as token names such as coding and field names compare.
     def self.same_token?(bytes : Bytes, word : String) : Bool
       return false unless bytes.size == word.bytesize
       bytes.each_with_index do |byte, index|
-        lowered = 'A'.ord <= byte <= 'Z'.ord ? byte + 32_u8 : byte
-        return false unless lowered == word.to_unsafe[index]
+        return false unless ascii_lowercase(byte) == ascii_lowercase(word.to_unsafe[index])
       end
       true
     end
@@ -186,6 +185,10 @@ module Amber::Support
         last -= 1_u32
       end
       bytes[first, last - first]
+    end
+
+    private def self.ascii_lowercase(byte : UInt8) : UInt8
+      'A'.ord <= byte <= 'Z'.ord ? byte + 32_u8 : byte
     end
 
     private def self.blank?(byte : UInt8) : Bool

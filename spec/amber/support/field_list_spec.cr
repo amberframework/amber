@@ -176,10 +176,16 @@ describe Amber::Support::FieldList do
   end
 
   describe ".same_token?" do
-    it "compares in any ASCII letter case" do
+    it "compares in any ASCII letter case on either side" do
       {"chunked", "CHUNKED", "Chunked", "cHuNkEd"}.each do |name|
         Amber::Support::FieldList.same_token?(name.to_slice, "chunked").should be_true
+        Amber::Support::FieldList.same_token?(name.to_slice, "CHUNKED").should be_true
       end
+    end
+
+    it "folds only ASCII letters" do
+      Amber::Support::FieldList.same_token?("[".to_slice, "{").should be_false
+      Amber::Support::FieldList.same_token?("\u00C9".to_slice, "\u00E9").should be_false
     end
 
     it "refuses a name one byte longer, one byte shorter or one byte different" do
