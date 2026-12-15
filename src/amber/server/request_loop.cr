@@ -358,16 +358,36 @@ module Amber
         # including its separator, before the parser consumes the line.
         private def read_request(io : RequestHeadIO) : {HTTP::Request | HTTP::Status | Nil, Bool}
           prefix = "HEAD ".to_slice
+          limit = max_request_line_size
           if bytes = io.peek
             return {nil, false} if bytes.empty?
-            if bytes.size >= prefix.size
+            # A visible LF lets the parser apply the line limit itself.
+            if bytes.size >= prefix.size && (limit < 0 || bytes.includes?(10_u8))
               answers_head = bytes[0, prefix.size] == prefix
               return {parse_request(io), answers_head}
             end
           end
 
-          # No peek or a split method. Replay at most five bytes through
-          # the same parser, preserving its line limit and the next request.
+          # RFC 9112 §§2.2–3. A line that spans input splits is counted in
+          # bytes before LF, including CR. Crystal's character reader can
+          # consume LF or finish a multibyte character past the limit, so
+          # stop on the first excess byte before decoding.
+          if limit >= 0
+            line = IO::Memory.new
+            while byte = io.read_byte
+              if line.size == limit && byte != 10_u8
+                return {HTTP::Status::URI_TOO_LONG, line.to_slice[0, prefix.size]? == prefix}
+              end
+              line.write_byte(byte)
+              break if byte == 10_u8
+            end
+            return {nil, false} if line.size == 0
+            start = line.to_slice
+            return {parse_request(RequestLineReplay.new(start, io)), start[0, prefix.size]? == prefix}
+          end
+
+          # Without a limit, replay at most five bytes through the same
+          # parser, preserving the next request.
           start = io.gets(prefix.size) || return {nil, false}
           {parse_request(HTTP2::ReplayedIO.new(start.to_slice, io)), start == "HEAD "}
         end
@@ -504,6 +524,15 @@ module Amber
         rescue error
           Log.error(exception: error) { "Response output raised while closing" }
           false
+        end
+
+        # Presents only the bounded line to the parser. Once the parser
+        # consumes LF, the original connection controls all subsequent peeks.
+        private class RequestLineReplay < HTTP2::ReplayedIO
+          # Shows the unread line, then the connection's own buffer or nil.
+          def peek : Bytes?
+            @list_of_early_bytes.empty? ? @io.peek : @list_of_early_bytes
+          end
         end
 
         # RFC 9112 §9.3 permits reuse only after the parser's original body
