@@ -148,7 +148,8 @@ class CiChangesTest < Minitest::Test
   end
 
   # The workflow fetches the base branch's current tip into
-  # refs/remotes/origin/v2-dev; the selector diffs from it.
+  # refs/remotes/origin/v2-dev; the selector diffs from it. Side effect:
+  # this moves that ref in the fixture repository to `base`.
   def event(base, head, merge)
     git("update-ref", "refs/remotes/origin/v2-dev", base)
     {"EVENT_NAME" => "pull_request", "BASE_REF" => "v2-dev", "HEAD_REF" => "topic",
@@ -271,6 +272,8 @@ class CiChangesTest < Minitest::Test
       assert_equal [], cli(docs_only)
       git("update-ref", "-d", "refs/remotes/origin/v2-dev")
       assert_equal GROUPS.keys, cli(docs_only)
+      _, err, = Open3.capture3(docs_only, RbConfig.ruby, @dir + "/scripts/ci_changes.rb", "github-output")
+      assert_equal "ci_changes.rb: falling back to all groups (base branch tip unavailable: origin/v2-dev)\n", err
     end
   end
 
