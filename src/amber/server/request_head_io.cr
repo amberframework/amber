@@ -67,6 +67,8 @@ module Amber
           # Crystal raises ArgumentError when it converts a head it has read:
           # the method token, the target, the version and Content-Length.
           # The same error from a read is a server fault, not the client's.
+          # That includes a decoder's ArgumentError when the connection IO
+          # has an encoding set: it propagates, with no 400 written.
           raise error if error.same?(@read_failure)
           HTTP::Status::BAD_REQUEST
         ensure
