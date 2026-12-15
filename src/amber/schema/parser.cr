@@ -160,7 +160,21 @@ module Amber::Schema
         # A client error goes through untouched (see `Amber::Pipe::Error#call`).
         raise ex
       rescue ex
+        # A server fault is raised as it is, so it is answered and logged as
+        # the server's error (decision record 0047).
+        raise ex if server_fault?(ex)
         raise SchemaDefinitionError.new("Failed to parse request: #{ex.message}")
+      end
+
+      # Whether *ex* is a fault of the server rather than of the client's
+      # bytes: an `IO::Error` other than an early end of the body (a reset
+      # connection, a key service that is down), or a stdlib error that only
+      # a defect in the code raises. Decision record 0047.
+      private def self.server_fault?(ex : Exception) : Bool
+        return false if ex.is_a?(IO::EOFError)
+        ex.is_a?(IO::Error) || ex.is_a?(NilAssertionError) || ex.is_a?(IndexError) ||
+          ex.is_a?(KeyError) || ex.is_a?(TypeCastError) || ex.is_a?(OverflowError) ||
+          ex.is_a?(DivisionByZeroError) || ex.is_a?(NotImplementedError)
       end
 
       private def self.max_document_body_bytes(request : HTTP::Request) : Int32
@@ -231,13 +245,8 @@ module Amber::Schema
         raise ex
       rescue ex : Amber::Exceptions::BadRequest
         raise bad_request_error(ex)
-      rescue ex : NilAssertionError | IndexError | KeyError | TypeCastError | OverflowError | DivisionByZeroError | NotImplementedError
-        # A defect in the parser, not a malformed body.
-        raise ex
-      rescue ex : IO::Error
-        raise ex unless ex.is_a?(IO::EOFError)
-        raise RequestParseError.new("Malformed request body: #{ex.message}")
       rescue ex
+        raise ex if server_fault?(ex)
         raise RequestParseError.new("Malformed request body: #{ex.message}")
       end
 

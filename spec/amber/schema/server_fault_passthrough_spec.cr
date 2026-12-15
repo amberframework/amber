@@ -75,6 +75,14 @@ describe "Schema body decoding and a server fault" do
       end
     end
 
+    it "raises an IO::Error from the connection as it is through a schema parse" do
+      request = registered_parser_request("application/cbor", BodyOnAFailedConnection.new)
+      error = expect_raises(IO::Error, "Connection reset by peer") do
+        Amber::Schema::Parser::ParserRegistry.parse_request(request)
+      end
+      error.should_not be_a(Amber::Schema::RequestParseError)
+    end
+
     it "still answers a truncated document with its decode error" do
       expect_raises(Amber::Schema::CBOR::DecodeError, "unexpected end of input") do
         Amber::Schema::CBOR.decode_object(IO::Memory.new(Bytes[0xa1, 0x61]))
