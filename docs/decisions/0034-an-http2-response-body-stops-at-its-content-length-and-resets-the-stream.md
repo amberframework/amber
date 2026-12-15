@@ -1,6 +1,6 @@
 # 0034. An HTTP/2 response body stops at its committed content-length, and the stream is reset
 
-Date: 2026-12-15. Pull request: (this change). Issue: #2004.
+Date: 2026-12-15. Pull request: #2033. Issues: #2003, #2004.
 
 ## What was chosen
 Once an HTTP/2 response's HEADERS commit `content-length: n`, `Amber::HTTP2::StreamResponse::StreamOutput` sends at most n DATA bytes. At exactly n the stream ends with END_STREAM as before. The call that carries bytes past n (a write larger than the buffer, a flush, or the close at the end of the request) sends the bytes up to n without END_STREAM, drops the rest (buffered bytes included), resets the stream with RST_STREAM INTERNAL_ERROR, and raises `Amber::Server::ResponseLengthExceeded` with `excess` (`UInt32`) and the message "Response body passed its declared Content-Length by N byte(s); the excess was not sent and the HTTP/2 stream was reset". Every later call that carries body bytes is refused the same way. Only that stream is reset; the connection and its other streams carry on. The limit is the value committed with the HEADERS: a `content-length` changed afterward does not move it. A response to HEAD has no limit, since it sends no DATA at all (#2003).
