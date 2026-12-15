@@ -429,10 +429,55 @@ module Amber::Router::Parsers
       expect_raises(Amber::Exceptions::UnsupportedCharset, /not supported/) { request.form_params }
     end
 
-    it "answers bytes its declared charset cannot decode with a bad request" do
+    # WHATWG Encoding §6 uses replacement mode for decoding.
+    it "replaces each invalid Shift_JIS byte and caches the exact decoded form" do
       request = HTTP::Request.new("PUT", "/", HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}, "title=".to_slice + Bytes[0xFD, 0xFF])
-      error = expect_raises(Amber::Exceptions::BadRequest, /could not be decoded/) { request.form_params }
-      error.status_code.should eq 400
+      request.param_budget.param_count.should eq 0_u8
+      request.form_params["title"]?.should eq "��"
+      request.param_budget.param_count.should eq 1_u8
+      request.form_params["title"]?.should eq "��"
+      request.param_budget.param_count.should eq 1_u8
+    end
+
+    it "keeps a Shift_JIS lead byte across a refill and flushes a final incomplete sequence" do
+      headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
+      prefix = "x" * 4_093_u16
+      body = "a=#{prefix}".to_slice + Bytes[0x82, 0xA0] + "&b=ok&c=".to_slice + Bytes[0x82]
+      request = HTTP::Request.new("POST", "/", headers, body)
+      request.form_params["a"]?.should eq "#{prefix}あ"
+      request.form_params["b"]?.should eq "ok"
+      request.form_params["c"]?.should eq "�"
+      request.param_budget.param_count.should eq 3_u8
+    end
+
+    it "drains a replacement split across scanner reads before decoding the next field" do
+      # After "a=", U+FFFD ends at byte 4,096 or leaves one or two bytes
+      # for the next read. The raw input block ends before the next value.
+      {4_091_u16, 4_092_u16, 4_093_u16}.each do |prefix_bytes|
+        prefix = "x" * prefix_bytes
+        headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
+        body = "a=#{prefix}".to_slice + Bytes[0xFF] + "&b=ok".to_slice
+        request = HTTP::Request.new("POST", "/", headers, body)
+
+        request.param_budget.param_count.should eq 0_u8
+        params = request.form_params
+        params["a"]?.should eq "#{prefix}�"
+        params["b"]?.should eq "ok"
+        request.param_budget.param_count.should eq 2_u8
+        request.form_params["a"]?.should eq "#{prefix}�"
+        request.param_budget.param_count.should eq 2_u8
+      end
+    end
+
+    it "bounds allocation for replacement and continues with the next field" do
+      headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
+      body = "a=".to_slice + Bytes[0x82] + "&b=ok".to_slice
+      request = HTTP::Request.new("POST", "/", headers, body)
+      request.form_params["a"]?.should eq "�"
+      request.form_params["b"]?.should eq "ok"
+      expect_allocation_under(32_768_u64, "Shift_JIS replacement form") do
+        HTTP::Request.new("POST", "/", headers, body).form_params
+      end
     end
   end
 
