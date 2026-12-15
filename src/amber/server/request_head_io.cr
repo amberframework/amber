@@ -73,10 +73,11 @@ module Amber
           if @reading_head && bytes && (lf = bytes.index('\n'.ord.to_u8))
             length = lf.to_u32
             length -= 1_u32 if length > 0 && bytes[length - 1_u32] == '\r'.ord
-            check_line(bytes[0, length])
-            if adjusted = padded_length_line(bytes[0, lf + 1], length)
+            line = refused_line(bytes[0, lf + 1], length) || bytes
+            if adjusted = padded_length_line(line[0, lf + 1], length)
               return adjusted
             end
+            return line
           end
           bytes
         end
@@ -86,10 +87,11 @@ module Amber
         def gets(limit : Int32, chomp : Bool = false) : String?
           line = super
           if @reading_head && chomp && line
-            check_line(line.to_slice)
-            if adjusted = padded_length_line(line.to_slice, line.bytesize.to_u32)
+            refused = refused_line(line.to_slice, line.bytesize.to_u32)
+            if adjusted = padded_length_line(refused || line.to_slice, line.bytesize.to_u32)
               return String.new(adjusted)
             end
+            return String.new(refused) if refused
           end
           line
         end
@@ -136,16 +138,23 @@ module Amber
           byte == ' '.ord || byte == '\t'.ord
         end
 
-        # Older parsers silently strip other leading ASCII whitespace.
-        private def check_line(line : Bytes) : Nil
+        # Crystal before 1.22.3 strips leading VT, FF and CR from a field
+        # value, where 1.22.3 refuses the field at its own line. In a
+        # private copy of the line, NUL replaces each of those bytes, so the
+        # older parser refuses the same line and reads no further. The flag
+        # keeps the 400 for a request line, which no field check covers.
+        private def refused_line(bytes : Bytes, length : UInt32) : Bytes?
           {% if compare_versions(Crystal::VERSION, "1.22.3") < 0 %}
-            line.each do |byte|
+            adjusted = nil
+            bytes[0, length].each_with_index do |byte, index|
               case byte
               when '\v'.ord, '\f'.ord, '\r'.ord
                 @invalid_whitespace = true
-                return
+                copy = adjusted ||= bytes.dup
+                copy[index] = 0_u8
               end
             end
+            adjusted
           {% end %}
         end
       end
