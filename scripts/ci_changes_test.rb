@@ -22,6 +22,10 @@ class CiChangesTest < Minitest::Test
   # The macOS jobs' own event condition, so a failed selection cannot run them.
   RELEASE_EVENT = "(github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || " \
                   "startsWith(github.ref, 'refs/heads/release/'))"
+  # Jobs a pull request never runs, so the org's shared Linux runners go to
+  # the split spec jobs (decision 0042). Pushes and releases run them.
+  PUSH_ONLY = %w[test-floor linkage].freeze
+  NOT_A_PULL_REQUEST = "github.event_name != 'pull_request' && "
   # Each compute job, in workflow order, and every group it needs.
   JOB_GROUPS = {
     "test" => %w[spec], "test-macos" => %w[spec macos], "test-floor" => %w[spec],
@@ -352,9 +356,10 @@ class CiChangesTest < Minitest::Test
       selected = needed.map { |group| "!contains(needs.changes.outputs.skip, '|#{group}|')" }.join(" && ")
       macos = needed.include?("macos")
       guard = macos ? "#{RELEASE_EVENT} && " : ""
+      guard = NOT_A_PULL_REQUEST if PUSH_ONLY.include?(id)
       assert_equal "${{ !cancelled() && #{guard}(needs.changes.result != 'success' || #{selected}) }}", job["if"]
       release = event == "workflow_dispatch" || ref.start_with?("refs/tags/", "refs/heads/release/")
-      !canceled && (release || !macos) &&
+      !canceled && (release || !macos) && !(PUSH_ONLY.include?(id) && event == "pull_request") &&
         (result != "success" || needed.none? { |group| skip.include?(group) })
     end.keys
   end
@@ -383,8 +388,12 @@ class CiChangesTest < Minitest::Test
     # Outside a release event no macOS job is scheduled, even when the selection fails.
     linux = all - %w[test-macos linkage-macos]
     everything = docs.transform_values { "true" }
-    assert_equal linux, scheduled({}, result: "failure", event: "pull_request", ref: "refs/pull/1/merge")
-    assert_equal linux, scheduled(everything, event: "pull_request", ref: "refs/pull/1/merge")
+    # A pull request also leaves out Crystal 1.20.0 and the Linux linkage check.
+    pull_request = linux - PUSH_ONLY
+    assert_equal %w[test crystal-alpha regex-on-mica lock-checksums], pull_request
+    assert_equal pull_request, scheduled({}, result: "failure", event: "pull_request", ref: "refs/pull/1/merge")
+    assert_equal pull_request, scheduled(everything, event: "pull_request", ref: "refs/pull/1/merge")
+    assert_equal linux, scheduled(everything, event: "push", ref: "refs/heads/v2-dev")
     assert_equal linux, scheduled({}, result: "failure", ref: "refs/heads/v2-dev")
     assert_equal linux, scheduled(everything, ref: "refs/heads/releases/v2")
     assert_equal all, scheduled(everything, event: "workflow_dispatch")
@@ -394,8 +403,9 @@ class CiChangesTest < Minitest::Test
 
   def test_every_compute_check_keeps_its_name_and_selector_inputs
     linkage = "No PCRE2, no OpenSSL with -Dwithout_openssl, no libz with -Dwithout_zlib, on Crystal 1.22.2 on"
-    names = ["Crystal 1.22.1 on ubuntu-24.04", "Crystal 1.22.1 on macos-15",
-             "Crystal 1.20.0 on ubuntu-24.04", "crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04",
+    # The split jobs add ", part N of M" on a pull request and nothing otherwise.
+    names = ["Crystal 1.22.1 on ubuntu-24.04${{ matrix.part.label }}", "Crystal 1.22.1 on macos-15",
+             "Crystal 1.20.0 on ubuntu-24.04", "crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04${{ matrix.part.label }}",
              "#{linkage} ubuntu-24.04", "#{linkage} macos-15", "Every regex runs on Mica",
              "shard.lock checksums verified by Minecart"]
     assert_equal JOB_GROUPS.keys.sort, (JOBS.keys - %w[changes macos]).sort
@@ -452,7 +462,7 @@ class CiChangesTest < Minitest::Test
     gate = JOBS.fetch("macos")
     assert_equal "macOS", gate.fetch("name")
     assert_equal %w[changes test-macos linkage-macos], gate.fetch("needs")
-    assert_equal "${{ always() }}", gate.fetch("if")
+    assert_equal "${{ always() && github.event_name != 'pull_request' }}", gate.fetch("if")
     assert_equal "${{ join(needs.*.result, ' ') }}", gate.fetch("steps").first.dig("env", "RESULTS")
     script = gate.fetch("steps").first.fetch("run")
     run = lambda do |results|

@@ -49,17 +49,22 @@ jobs:
               steps.select.outputs.regex == 'false' && '|regex|' || '',
               steps.select.outputs.lock == 'false' && '|lock|' || '',
               steps.select.outputs.macos == 'false' && '|macos|' || '') || '' }}
+      # Spec files for each part of a split spec job (decision 0042). Empty
+      # unless the planner finished; the jobs then fall back to one full run.
+      test_parts: ${{ steps.parts.outputs.parts_complete == 'true' && steps.parts.outputs.test_parts || '' }}
+      alpha_parts: ${{ steps.parts.outputs.parts_complete == 'true' && steps.parts.outputs.alpha_parts || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-          # git ls-files and both diffs still cover the full index.
+          # git ls-files and both diffs still cover the full index. The
+          # spec-part planner's test compares the index with spec/ on disk.
           sparse-checkout: |
             .github/workflows
             scripts
-            spec/amber
+            spec
       # Checkout trusts the runner-owned mount only in its temporary HOME.
       - name: Trust the checked-out workspace for Git in this container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -67,6 +72,14 @@ jobs:
         run: ruby scripts/ci_concurrency_test.rb
       - name: Test path selection
         run: ruby scripts/ci_changes_test.rb
+      - name: Test the spec-part planner
+        run: ruby scripts/ci_spec_parts_test.rb
+      # Fails when a spec file would run in no part or in two (decision 0042).
+      - name: Split the spec runs into parts
+        id: parts
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: ruby scripts/ci_spec_parts.rb github-output >> "$GITHUB_OUTPUT"
       # pull_request.base.sha keeps the base of the last push on a reopen or a
       # rerun, so the selector diffs from the base branch's current tip.
       - name: Fetch the current base branch tip
@@ -92,12 +105,20 @@ jobs:
   test:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|')) }}
-    name: Crystal 1.22.1 on ubuntu-24.04
+    # A pull request runs the suite in parts, split by spec file and balanced
+    # by scripts/ci_spec_times.json; every other event runs it whole, as one
+    # part with no file list (decision 0042). A failed planner means one part.
+    strategy:
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.test_parts || '[{"label":"","files":"","steps":"|contract|orphaned-reads|format|"}]') }}
+    name: Crystal 1.22.1 on ubuntu-24.04${{ matrix.part.label }}
     runs-on: ubuntu-24.04
     env:
       CRYSTAL_VERSION: 1.22.1
       CRYSTAL_TARBALL: crystal-1.22.1-1-linux-x86_64-bundled.tar.gz
       CRYSTAL_SHA256: 8fe554e47ca8c669694956ad8b0fe5847a3304f154e7b52cbd49f5a9deac794d
+      SPEC_FILES: ${{ matrix.part.files }}
+      SPEC_STEPS: ${{ matrix.part.steps }}
     steps: &test-steps
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -137,10 +158,13 @@ jobs:
         run: shards install --frozen
 
       - name: Check Amber V2 beta contract
+        if: contains(env.SPEC_STEPS, '|contract|')
         run: scripts/check_beta_contract.sh
 
+      # Its first command is the HTTP/2 four-worker run, so a job that runs
+      # this step leaves the step of that name at the end out.
       - name: Exercise orphaned reads and verify both reader mutations
-        if: runner.os == 'Linux' && env.CRYSTAL_VERSION == '1.22.1'
+        if: runner.os == 'Linux' && env.CRYSTAL_VERSION == '1.22.1' && contains(env.SPEC_STEPS, '|orphaned-reads|')
         timeout-minutes: 14
         env:
           CRYSTAL_WORKERS: "4"
@@ -179,7 +203,11 @@ jobs:
         # Defined order for now: the suite has pre-existing order-dependent
         # specs (respond_with + others fail under --order random regardless of
         # recent changes). Tracked as a cleanup task before switching to random.
-        run: crystal spec --junit_output .spec-timings/junit.xml
+        # SPEC_FILES is empty (the whole suite) or this part's spec paths,
+        # which the planner limits to [A-Za-z0-9_./-], so word splitting is safe.
+        run: |
+          # shellcheck disable=SC2086 # SPEC_FILES is a list of words by design.
+          crystal spec --junit_output .spec-timings/junit.xml $SPEC_FILES
         env:
           # Spec fixture programs build with the compiler that runs the suite
           # (spec/support/fixture_compiler.cr).
@@ -189,17 +217,20 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: spec-timings-${{ runner.os }}-${{ env.CRYSTAL_VERSION }}
+          name: spec-timings-${{ github.job }}-${{ runner.os }}-${{ env.CRYSTAL_VERSION }}-${{ strategy.job-index }}
           path: .spec-timings/junit.xml
           if-no-files-found: ignore
           retention-days: 30
 
       - name: Check formatting
+        if: contains(env.SPEC_STEPS, '|format|')
         run: crystal tool format --check
 
       - name: Exercise HTTP/2 on four workers with execution contexts
         # The HTTP/2 suite uses Parallel and Isolated execution contexts.
-        # Every job that shares these test steps runs this step.
+        # Every job that shares these test steps runs it once: here, or as
+        # the first command of the orphaned-read step on Linux 1.22.1.
+        if: contains(env.SPEC_STEPS, '|http2-mt|')
         timeout-minutes: 14
         env:
           CRYSTAL: crystal
@@ -218,18 +249,24 @@ jobs:
       CRYSTAL_VERSION: 1.22.1
       CRYSTAL_TARBALL: crystal-1.22.1-1-darwin-universal.tar.gz
       CRYSTAL_SHA256: 8f2dc1ba8219bb2606a2390b11f903f70be346cfeae869557b7c927f37ed9023
+      SPEC_FILES: ""
+      SPEC_STEPS: "|contract|format|http2-mt|"
     steps: *test-steps
 
-  # Keep this cell at the minimum version declared by shard.yml.
+  # Keep this cell at the minimum version declared by shard.yml. It and the
+  # Linux linkage check run on pushes and releases, not on pull requests: the
+  # org's 20 concurrent Linux jobs are shared by every open PR (decision 0042).
   test-floor:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|')) }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|')) }}
     name: Crystal 1.20.0 on ubuntu-24.04
     runs-on: ubuntu-24.04
     env:
       CRYSTAL_VERSION: 1.20.0
       CRYSTAL_TARBALL: crystal-1.20.0-1-linux-x86_64-bundled.tar.gz
       CRYSTAL_SHA256: 9f6fb0dd6b38daa22b6fba07342ff72390efe533639d181360793a218ca164c9
+      SPEC_FILES: ""
+      SPEC_STEPS: "|contract|format|http2-mt|"
     steps: *test-steps
 
   # A minimal JSON API on stock Crystal links no regex engine. The stock
@@ -239,7 +276,7 @@ jobs:
   # built with -Dwithout_zlib it links no libz and still gzips its responses.
   linkage:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|linkage|')) }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|linkage|')) }}
     name: No PCRE2, no OpenSSL with -Dwithout_openssl, no libz with -Dwithout_zlib, on Crystal 1.22.2 on ubuntu-24.04
     runs-on: ubuntu-24.04
     env:
@@ -393,14 +430,20 @@ jobs:
     # fork publishes no prebuilt compiler, so this job builds it from an exact
     # commit (git verifies every object against that SHA, and the tree hash is
     # checked too) inside the official Crystal 1.22.1 build image, pinned by
-    # digest, which supplies the bootstrap compiler, shards and LLVM.
-    name: crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04
+    # digest, which supplies the bootstrap compiler, shards and LLVM. A pull
+    # request runs the suite in parts like the 1.22.1 job (decision 0042).
+    strategy:
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.alpha_parts || '[{"label":"","files":"","steps":"|contract|h2spec|format|"}]') }}
+    name: crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04${{ matrix.part.label }}
     runs-on: ubuntu-24.04
     container:
       image: crystallang/crystal:1.22.1-build@sha256:037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2
     env:
       CRYSTAL_ALPHA_COMMIT: 4dfa742dbdb623b89a1d8f8cd7da0c5df4be90ae # tag v1.22.3-incremental-11
       CRYSTAL_ALPHA_TREE: 4581bb2a9c91157f9c682e28b147af84cbaa5c5e
+      SPEC_FILES: ${{ matrix.part.files }}
+      SPEC_STEPS: ${{ matrix.part.steps }}
     defaults:
       run:
         shell: bash
@@ -428,13 +471,35 @@ jobs:
           test "$(git rev-parse 'HEAD^{tree}')" = "$CRYSTAL_ALPHA_TREE"
           test -z "$(git status --porcelain)"
 
+      # The build is the same for a given commit, tree, build image and make
+      # flags, so the key names all four. The cache holds only .build/; the
+      # source beside it is the checkout verified above, and the next step
+      # checks the compiler's version and commit.
+      - name: Restore the crystal-alpha build
+        id: alpha-build
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v6.1.0
+        with:
+          path: crystal-alpha/.build
+          key: crystal-alpha-${{ env.CRYSTAL_ALPHA_COMMIT }}-${{ env.CRYSTAL_ALPHA_TREE }}-image-037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2-release-no-debug
+
       - name: Build crystal-alpha
+        if: steps.alpha-build.outputs.cache-hit != 'true'
         working-directory: crystal-alpha
         run: |
           set -euo pipefail
           make crystal release=1 FLAGS=--no-debug \
             CRYSTAL_CONFIG_BUILD_COMMIT="${CRYSTAL_ALPHA_COMMIT:0:7}"
-          echo "$PWD/bin" >> "$GITHUB_PATH"
+
+      - name: Save the crystal-alpha build
+        if: steps.alpha-build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v6.1.0
+        with:
+          path: crystal-alpha/.build
+          key: ${{ steps.alpha-build.outputs.cache-primary-key }}
+
+      - name: Put crystal-alpha first on PATH
+        working-directory: crystal-alpha
+        run: echo "$PWD/bin" >> "$GITHUB_PATH"
 
       - name: Confirm compiler version
         run: |
@@ -447,6 +512,7 @@ jobs:
         run: shards install --frozen
 
       - name: Check Amber V2 beta contract
+        if: contains(env.SPEC_STEPS, '|contract|')
         working-directory: amber
         run: scripts/check_beta_contract.sh
 
@@ -460,6 +526,7 @@ jobs:
       # The pinned build image has no curl. Use the Actions runtime and
       # check the bottle against its digest before extracting any files.
       - name: Download the h2spec 2.6.0 Linux bottle
+        if: contains(env.SPEC_STEPS, '|h2spec|')
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         timeout-minutes: 3
         env: &h2spec-bottle
@@ -488,6 +555,7 @@ jobs:
             fs.writeFileSync(archive, bytes, { flag: 'wx' })
 
       - name: Verify h2c and TLS with h2spec 2.6.0
+        if: contains(env.SPEC_STEPS, '|h2spec|')
         env: *h2spec-bottle
         working-directory: amber
         shell: bash
@@ -531,7 +599,10 @@ jobs:
 
       - name: Run specs
         working-directory: amber
-        run: crystal spec --junit_output .spec-timings/junit.xml
+        # SPEC_FILES: see the 1.22.1 job's Run specs step.
+        run: |
+          # shellcheck disable=SC2086 # SPEC_FILES is a list of words by design.
+          crystal spec --junit_output .spec-timings/junit.xml $SPEC_FILES
         env:
           # Spec fixture programs build with the compiler that runs the suite
           # (spec/support/fixture_compiler.cr).
@@ -541,19 +612,22 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: spec-timings-crystal-alpha
+          name: spec-timings-${{ github.job }}-${{ strategy.job-index }}
           path: amber/.spec-timings/junit.xml
           if-no-files-found: ignore
           retention-days: 30
 
       - name: Check formatting
+        if: contains(env.SPEC_STEPS, '|format|')
         working-directory: amber
         run: crystal tool format --check
 
-  # One check that resolves whether the macOS jobs ran or were skipped.
+  # One check that resolves whether the macOS jobs ran or were skipped. A pull
+  # request never runs them (decision 0040), so it skips this check too and
+  # keeps its runner slot (decision 0042).
   macos:
     needs: [changes, test-macos, linkage-macos]
-    if: ${{ always() }}
+    if: ${{ always() && github.event_name != 'pull_request' }}
     name: macOS
     runs-on: ubuntu-24.04
     timeout-minutes: 5
