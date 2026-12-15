@@ -27,8 +27,15 @@ class CiChanges
   MACOS_PATH = %r{\.(?:c|h|m|mm|swift|s|S)\z|\Ascripts/check_linkage\.sh\z|\Ascripts/linkage/}
   PLATFORM_CODE = /flag\?\(\s*:?"?(?:darwin|macos|apple|linux|unix|win32|windows|bsd|freebsd|openbsd|netbsd|dragonfly|android|gnu|musl|aarch64|arm|arm64|armhf|x86_64|i386|bits32|bits64|wasm32|wasi|solaris)\b|^\s*lib\s+[A-Z]|@\[Link\b|\bLibC\b|^\s*fun\s+[a-z_]/
 
+  # These paths hold no platform code: documentation, Markdown anywhere,
+  # release notes and the contributor-process programs, which run on Linux
+  # in CI. They keep every other group they select, but never macOS.
+  NO_MACOS_PATH = %r{\Adocs/|\.md\z|\ARELEASE_NOTES_|\Ascripts/contributing/}
+
   def self.groups_for_path(path)
     groups = groups_by_name(path)
+    return groups - %w[macos] if path.match?(NO_MACOS_PATH)
+
     path.match?(MACOS_PATH) ? (groups | %w[macos]) : groups
   end
 
@@ -132,7 +139,9 @@ class CiChanges
     selection = select_for_paths(paths)
     unless selection["macos"]
       commits = [merge_base(root, base, env["HEAD_SHA"]), env["HEAD_SHA"], env["MERGE_SHA"]]
-      selection["macos"] = paths.any? { |path| path.end_with?(".cr") && platform_code?(root, path, commits) }
+      selection["macos"] = paths.any? do |path|
+        path.end_with?(".cr") && !path.match?(NO_MACOS_PATH) && platform_code?(root, path, commits)
+      end
     end
     selection
   rescue InputError, SystemCallError => error
