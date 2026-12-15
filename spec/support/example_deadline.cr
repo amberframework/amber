@@ -1,38 +1,64 @@
-# Ends the spec run, with a message naming the example, when one example
-# of a file that opted in runs past `ExampleDeadline::LIMIT`: an example
-# that waits forever (a lost wakeup, a mutation under test) then fails the
-# run at once instead of stalling it until an outer time cap kills it
-# without a word.
+require "spec"
+
+# Ends the spec run, with a message naming the example, when any example
+# runs past its deadline: an example that waits forever (a lost wakeup, a
+# receive nobody sends to, a mutation under test) then fails the run at once
+# instead of stalling it until an outer time cap kills it without a word.
 #
-# A spec file opts in with `ExampleDeadline.cover_this_file` below its
-# requires: the HTTP/2 inline-tunnel and race specs, whose examples each
-# take seconds and whose mutations hang. Examples of every other file run
-# with no limit, so a legitimately long one (an HTTP/1.1 fuzz run) is
-# left to finish.
+# Every example of every spec file is watched. The limit is
+# `DEFAULT_LIMIT` (90 s); `AMBER_SPEC_EXAMPLE_DEADLINE_SECONDS` sets it for
+# one run, and a spec file whose examples legitimately take longer raises it
+# for that file alone with `ExampleDeadline.allow(<span>, __FILE__)` below its
+# requires.
 #
 # The watch runs on a thread of its own where execution contexts exist
 # (Crystal 1.22 on), so an example that never yields its thread is caught
 # too; on older Crystal it is a fiber, which catches examples that wait.
 module ExampleDeadline
-  LIMIT = 90.seconds
+  DEFAULT_LIMIT = 90.seconds
+  LIMIT_SETTING = "AMBER_SPEC_EXAMPLE_DEADLINE_SECONDS"
 
   @@lock = Mutex.new
-  @@current : {String, Time::Instant}? = nil
+  @@limit : Time::Span = DEFAULT_LIMIT
+  @@current : {Spec::Example, Time::Span, Time::Instant}? = nil
   @@is_watching = false
-  @@list_of_covered_files = Set(String).new
+  @@limit_for_file = {} of String => Time::Span
 
-  # Puts the examples of the spec file that calls it under the deadline.
-  def self.cover_this_file(file : String = __FILE__) : Nil
-    @@lock.synchronize { @@list_of_covered_files << file }
+  # The limit *value* (the text of `AMBER_SPEC_EXAMPLE_DEADLINE_SECONDS`)
+  # names: `DEFAULT_LIMIT` when it is not set, otherwise that many seconds.
+  # Raises `ArgumentError` unless *value* is a whole number of seconds from 1
+  # to `UInt32::MAX`.
+  def self.limit_from(value : String?) : Time::Span
+    return DEFAULT_LIMIT if value.nil?
+    seconds = value.to_u32?(whitespace: false)
+    unless seconds && seconds > 0
+      raise ArgumentError.new("#{LIMIT_SETTING} must be a positive whole number of seconds, got #{value}")
+    end
+    seconds.seconds
   end
 
-  # Runs *example*, under the deadline when its file opted in.
+  # Sets the limit for the run from `AMBER_SPEC_EXAMPLE_DEADLINE_SECONDS`;
+  # a value it cannot use stops the run before any example, with the reason
+  # on standard error and exit status 1.
+  def self.limit_from_environment : Nil
+    @@limit = limit_from(ENV[LIMIT_SETTING]?)
+  rescue error : ArgumentError
+    STDERR.puts error.message
+    exit 1
+  end
+
+  # Gives the examples of the spec file that calls it *limit* instead of the
+  # run's limit, for a file whose examples legitimately run longer.
+  def self.allow(limit : Time::Span, file : String = __FILE__) : Nil
+    @@lock.synchronize { @@limit_for_file[file] = limit }
+  end
+
+  # Runs *example* under its file's deadline.
   def self.run(example : Spec::Example::Procsy) : Nil
     running_example = example.example
-    is_covered = @@lock.synchronize { @@list_of_covered_files.includes?(running_example.file) }
-    return example.run unless is_covered
     @@lock.synchronize do
-      @@current = {"#{running_example.description} (#{running_example.file}:#{running_example.line})", Time.instant}
+      limit = @@limit_for_file.fetch(running_example.file, @@limit)
+      @@current = {running_example, limit, Time.instant}
       start_watching unless @@is_watching
       @@is_watching = true
     end
@@ -56,14 +82,16 @@ module ExampleDeadline
       sleep 1.second
       current = @@lock.synchronize { @@current }
       next unless current
-      description, started_at = current
-      next if Time.instant - started_at < LIMIT
+      running_example, limit, started_at = current
+      next if Time.instant - started_at < limit
       STDOUT.flush
-      STDERR.puts "\nExample timed out after #{LIMIT.total_seconds.to_i} s (per-example deadline): #{description}"
+      STDERR.puts "\nExample timed out after #{limit.total_seconds.to_i} s (per-example deadline): " \
+                  "#{running_example.description} (#{running_example.file}:#{running_example.line})"
       STDERR.flush
       LibC._exit(1)
     end
   end
 end
 
+ExampleDeadline.limit_from_environment
 Spec.around_each { |example| ExampleDeadline.run(example) }

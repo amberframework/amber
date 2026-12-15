@@ -1,0 +1,123 @@
+require "../spec_helper"
+
+private EXAMPLE_DEADLINE_FIXTURE = "spec/fixtures/example_deadline/hang.cr"
+
+# How long the parent waits for the fixture program to end on its own,
+# well past the largest limit these examples give it (2 s, checked once a
+# second), before it stops the program and fails.
+private FIXTURE_RUN_WAIT = 30.seconds
+
+private record FixtureRun, exit_code : Int32, output : String, error : String, elapsed : Time::Span
+
+# Builds the fixture program once per spec run.
+private def example_deadline_fixture : String
+  path = File.join(Dir.tempdir, "amber_example_deadline_fixture_#{Process.pid}")
+  unless File.exists?(path)
+    build_output = IO::Memory.new
+    status = Process.run(FixtureCompiler.executable, ["build", "--no-debug", EXAMPLE_DEADLINE_FIXTURE, "-o", path],
+      output: build_output, error: build_output)
+    raise "the example deadline fixture did not build: #{build_output}" unless status.success?
+  end
+  path
+end
+
+# Runs the fixture program with the deadline limit set to *limit* (the
+# text of AMBER_SPEC_EXAMPLE_DEADLINE_SECONDS) and its first example hanging
+# when *is_hanging*; fails when the program is still running after
+# `FIXTURE_RUN_WAIT`.
+private def run_example_deadline_fixture(limit : String, is_hanging : Bool) : FixtureRun
+  output = IO::Memory.new
+  error = IO::Memory.new
+  environment = {
+    "AMBER_SPEC_EXAMPLE_DEADLINE_SECONDS" => limit,
+    "EXAMPLE_DEADLINE_FIXTURE"            => is_hanging ? "hang" : "return",
+  }
+  started_at = Time.instant
+  process = Process.new(example_deadline_fixture, ["--no-color"], env: environment, output: output, error: error)
+  exited = Channel(Process::Status).new(1)
+  spawn { exited.send(process.wait) }
+  select
+  when status = exited.receive
+    FixtureRun.new(status.exit_code, output.to_s, error.to_s, Time.instant - started_at)
+  when timeout(FIXTURE_RUN_WAIT)
+    process.terminate(graceful: false)
+    fail "the fixture spec program was still running #{FIXTURE_RUN_WAIT.total_seconds.to_i} s after it started " \
+         "(limit #{limit}); the per-example deadline never ended it"
+  end
+end
+
+# The line the guard prints for the fixture's hanging example under a
+# *seconds* limit.
+private def timed_out_line(seconds : Int32) : String
+  source = File.expand_path(EXAMPLE_DEADLINE_FIXTURE)
+  line = File.read_lines(source).index!(&.includes?(%(it "waits on a channel nobody sends to"))) + 1
+  "Example timed out after #{seconds} s (per-example deadline): waits on a channel nobody sends to (#{source}:#{line})"
+end
+
+private def refusal(value : String) : String
+  "AMBER_SPEC_EXAMPLE_DEADLINE_SECONDS must be a positive whole number of seconds, got #{value}"
+end
+
+describe ExampleDeadline do
+  describe "a spec program whose example waits on a receive nobody sends to" do
+    it "ends the run at the deadline with the line naming that example, and exit status 1" do
+      run = run_example_deadline_fixture("2", is_hanging: true)
+
+      run.exit_code.should eq 1
+      run.error.lines.should contain timed_out_line(2)
+      run.output.should_not contain "the second example ran"
+      run.elapsed.should be >= 2.seconds
+    end
+
+    context "at the boundary: a 1 s limit, the smallest" do
+      it "ends the hanging example after 1 s" do
+        run = run_example_deadline_fixture("1", is_hanging: true)
+
+        run.exit_code.should eq 1
+        run.error.lines.should contain timed_out_line(1)
+        run.elapsed.should be >= 1.second
+      end
+
+      it "lets examples that return within it run to the end" do
+        run = run_example_deadline_fixture("1", is_hanging: false)
+
+        run.exit_code.should eq 0
+        run.output.should contain "the second example ran"
+        run.output.should contain "2 examples, 0 failures, 0 errors, 0 pending"
+      end
+    end
+
+    context "just past the boundary: a 0 s limit" do
+      it "stops the run before any example, naming the setting and the value" do
+        run = run_example_deadline_fixture("0", is_hanging: false)
+
+        run.exit_code.should eq 1
+        run.error.lines.should contain refusal("0")
+        run.output.should_not contain "examples,"
+      end
+    end
+  end
+
+  describe ".limit_from" do
+    it "reads a whole number of seconds, and gives 90 s when the setting is not set" do
+      ExampleDeadline.limit_from("120").should eq 120.seconds
+      ExampleDeadline.limit_from(nil).should eq ExampleDeadline::DEFAULT_LIMIT
+      ExampleDeadline::DEFAULT_LIMIT.should eq 90.seconds
+    end
+
+    context "at the boundary: 1 s and UInt32::MAX seconds" do
+      it "accepts both" do
+        ExampleDeadline.limit_from("1").should eq 1.second
+        ExampleDeadline.limit_from(UInt32::MAX.to_s).should eq UInt32::MAX.seconds
+      end
+    end
+
+    context "just past the boundary: 0, one above UInt32::MAX, and values that are not whole numbers" do
+      it "refuses each, naming the setting and the value" do
+        ["0", (UInt32::MAX.to_u64 + 1).to_s, "-1", "1.5", "abc", "", " 5"].each do |value|
+          expect_raises(ArgumentError, refusal(value)) { ExampleDeadline.limit_from(value) }
+        end
+      end
+    end
+  end
+end
