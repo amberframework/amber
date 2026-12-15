@@ -37,8 +37,9 @@ module Amber::Mailer
     private HEADER_NAME            = /\A[\x21-\x39\x3B-\x7E]+\z/
     private HEADER_NAME_MAX_LENGTH = 64
 
-    # RFC 2045, section 5.1: `type/subtype`, each a token.
-    private MEDIA_TYPE = /\A[A-Za-z0-9!#$&^_.+\-]+\/[A-Za-z0-9!#$&^_.+\-]+\z/
+    # RFC 2045, section 5.1: `type/subtype`, each a token of printable
+    # US-ASCII other than the tspecials `()<>@,;:\"/[]?=`.
+    private MEDIA_TYPE = /\A[!#$%&'*+\-.0-9A-Z^_`a-z{|}~]+\/[!#$%&'*+\-.0-9A-Z^_`a-z{|}~]+\z/
 
     # RFC 5321, section 4.1.2: a domain, or an address literal in brackets.
     private HELO_DOMAIN = /\A(?:[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)*|\[[A-Za-z0-9:.\-]+\])\z/
@@ -66,7 +67,8 @@ module Amber::Mailer
       name
     end
 
-    # Raises `InvalidEmailError` unless *media_type* is `type/subtype`.
+    # Raises `InvalidEmailError` unless *media_type* is `type/subtype` with
+    # each part an RFC 2045 section 5.1 token.
     def self.require_media_type(media_type : String) : String
       return media_type if MEDIA_TYPE.matches?(media_type)
       raise InvalidEmailError.new("Attachment media type #{media_type.inspect} is not a valid media type")
