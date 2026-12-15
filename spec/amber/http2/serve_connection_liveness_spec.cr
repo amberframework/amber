@@ -294,13 +294,28 @@ describe Amber::HTTP2::ServeConnection do
       socket.write(::Mica::HTTP2::PREFACE)
       socket.write(::Mica::HTTP2::SettingsFrame.new([] of ::Mica::HTTP2::Setting).to_slice(max_frame_size: 16_384))
       socket.flush
-      # The connection settles: SETTINGS both ways, then silence.
-      sleep 300.milliseconds
+      header = Bytes.new(9)
+      # The connection settles: the server's SETTINGS and its ACK of ours
+      # arrive, then the connection is idle.
+      has_server_settings = false
+      has_settings_ack = false
+      until has_server_settings && has_settings_ack
+        begin
+          socket.read_fully(header)
+        rescue IO::TimeoutError
+          fail "the server's SETTINGS and its ACK of ours did not arrive within 2 s"
+        end
+        socket.skip((header[0].to_i << 16) | (header[1].to_i << 8) | header[2].to_i)
+        if header[3] == 4
+          is_ack = header[4] & 1 == 1
+          has_settings_ack ||= is_ack
+          has_server_settings ||= !is_ack
+        end
+      end
       socket.write(::Mica::HTTP2::PingFrame.new(42_u64).to_slice(max_frame_size: 16_384))
       socket.flush
       started_at = Time.instant
       has_ping_ack = false
-      header = Bytes.new(9)
       until has_ping_ack
         socket.read_fully(header)
         length = (header[0].to_i << 16) | (header[1].to_i << 8) | header[2].to_i

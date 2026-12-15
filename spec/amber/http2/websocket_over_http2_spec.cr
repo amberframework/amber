@@ -256,6 +256,11 @@ class Amber::HTTP2::Client::Connection
   def spec_open_stream_count : Int32
     @lock.synchronize { @streams.size }
   end
+
+  # How many streams wait for flow-control window to send more DATA.
+  def spec_waiting_to_send_count : Int32
+    @lock.synchronize { @list_of_streams_waiting_to_send.size }
+  end
 end
 
 # What the flood socket's 200 KB send did: "sent", or "raised" and the
@@ -1998,7 +2003,8 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
           sender_outcome.send(error.class.name)
         end
         # The send spends the 64 KiB stream window, then waits.
-        sleep 1.second
+        connection = client.spec_websocket_connection || fail "the WebSocket has no HTTP/2 connection"
+        eventually { connection.spec_waiting_to_send_count == 1 } || fail "the send never waited for flow-control window"
         started_at = Time.instant
         session.abort
         abort_duration = Time.instant - started_at
@@ -2250,10 +2256,14 @@ module Amber::HTTP2
           session.send("warm")
           session.receive.should eq "CONNECT warm"
           # The watchdog's looks at the first inline serve have passed; its
-          # next one is a PING timeout away.
-          sleep 300.milliseconds
+          # next one is a PING timeout (20 s) away, and the sweep has let go.
+          settled = eventually do
+            next_due_at = connection.watchdog_due_at
+            !next_due_at.nil? && next_due_at - Time.instant > 10.seconds &&
+              !InlineTunnelSweep::INSTANCE.lists_at_work?(connection)
+          end
+          settled || fail "the watchdog never moved its next look a PING timeout away"
           due_at = connection.watchdog_due_at.should_not be_nil
-          InlineTunnelSweep::INSTANCE.lists_at_work?(connection).should be_false
           3.times do |index|
             session.send("read #{index}")
             session.receive.should eq "CONNECT read #{index}"

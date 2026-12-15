@@ -439,7 +439,7 @@ module DirectSendRaceSpec
       client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port))
       # No WINDOW_UPDATE for the answer: no later frame wakes a writer.
       client.opens_windows = false
-      observed_socket, connection = accepted.receive
+      observed_socket, connection = receive_or_fail(accepted, "the server to accept the connection")
       gated_socket = observed_socket.as?(GatedSocket) || fail("the socket is not gated")
       tunnel_id = open_tunnel(client, "/answer")
       gated_socket.hold_next_write
@@ -488,7 +488,7 @@ describe Amber::HTTP2::ServeConnection do
             client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port), initial_window_size: Int32::MAX)
             client.send_window_update(0, Int32::MAX - 65_535)
             client.opens_windows = false
-            observed_socket, connection = accepted.receive
+            observed_socket, connection = DirectSendRaceSpec.receive_or_fail(accepted, "the server to accept the connection")
             tunnel_id = DirectSendRaceSpec.open_tunnel(client, "/answer")
             message = DirectSendRaceSpec.client_message(1)
             answer_frame_bytesize = DirectSendRaceSpec::ANSWER_BYTESIZE + 2
@@ -591,7 +591,7 @@ describe Amber::HTTP2::ServeConnection do
       wrap = ->(socket : TCPSocket) { DirectSendRaceSpec::ObservedSocket.new(socket) }
       DirectSendRaceSpec.serving(wrap) do |port, accepted|
         client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port))
-        observed_socket, _connection = accepted.receive
+        observed_socket, _connection = DirectSendRaceSpec.receive_or_fail(accepted, "the server to accept the connection")
         tunnel_id = DirectSendRaceSpec.open_tunnel(client, "/answer")
         answer_frame_bytesize = DirectSendRaceSpec::ANSWER_BYTESIZE + 2
 

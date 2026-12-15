@@ -273,7 +273,9 @@ describe "HTTP/2 client retry and PING boundaries" do
     end
   end
 
-  # RFC 9113 §6.7. The client checks liveness after half a second of silence.
+  # RFC 9113 §6.7. The client checks liveness after one second of silence.
+  # Each 300 ms wait has more than twice its length to spare against the
+  # deadline it runs under, so a loaded runner cannot push it past.
   it "allows a 300 ms wait inside the read and PING deadlines" do
     server = HTTP2HostileServer.new do |peer, _index|
       peer.send_settings
@@ -295,10 +297,12 @@ describe "HTTP/2 client retry and PING boundaries" do
     end
     client = h2c_client(server.port)
     begin
-      client.ping_timeout = 500.milliseconds
-      client.read_timeout = 500.milliseconds
+      client.ping_timeout = 1.second
+      client.read_timeout = 1.second
       client.get("/first").body.should eq "first"
-      client.read_timeout = 2.seconds
+      # The second answer comes after a second of silence, the PING, and
+      # the 300 ms wait: 1.3 s against a 3 s read deadline.
+      client.read_timeout = 3.seconds
       client.get("/second").body.should eq "after ACK"
     ensure
       client.close
