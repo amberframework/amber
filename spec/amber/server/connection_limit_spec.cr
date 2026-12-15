@@ -1617,14 +1617,39 @@ describe Amber::Server::ListenerWithConnectionLimit do
       end
     end
 
-    it "counts nothing and holds no slot when the listener is closed" do
-      limit = Amber::Server::ConnectionLimit.new(1)
-      listener = Amber::Server::ListenerWithConnectionLimit.new(TCPServer.new("127.0.0.1", 0), limit)
-      listener.close
-      listener.accept?.should be_nil
-      limit.accepted_connection_count.should eq 0_u64
-      limit.open_connection_count.should eq 0
-      limit.waiting_listener_count.should eq 0
+    context "at the boundary: a listener waiting to accept, closed before any client" do
+      it "counts nothing while it waits, and gives its slot back when it returns nil" do
+        limit = Amber::Server::ConnectionLimit.new(1)
+        listener = Amber::Server::ListenerWithConnectionLimit.new(TCPServer.new("127.0.0.1", 0), limit)
+        accepted = Channel(IO?).new(1)
+        spawn { accepted.send(listener.accept?) }
+        wait_until("the listener did not start waiting to accept within 10 s") { limit.waiting_listener_count == 1 }
+        limit.accepted_connection_count.should eq 0_u64
+        limit.open_connection_count.should eq 0
+
+        listener.close
+        select
+        when io = accepted.receive
+          io.should be_nil
+        when timeout(10.seconds)
+          fail "accept? did not return within 10 s of the listener closing"
+        end
+        limit.accepted_connection_count.should eq 0_u64
+        limit.waiting_listener_count.should eq 0
+        limit.open_connection_count.should eq 0 # the slot came back
+      end
+    end
+
+    context "just past the boundary: the listener is closed" do
+      it "counts nothing and holds no slot when the listener is closed" do
+        limit = Amber::Server::ConnectionLimit.new(1)
+        listener = Amber::Server::ListenerWithConnectionLimit.new(TCPServer.new("127.0.0.1", 0), limit)
+        listener.close
+        listener.accept?.should be_nil
+        limit.accepted_connection_count.should eq 0_u64
+        limit.open_connection_count.should eq 0
+        limit.waiting_listener_count.should eq 0
+      end
     end
   end
 end
