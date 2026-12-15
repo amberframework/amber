@@ -116,7 +116,6 @@ class CiChanges
   end
 
   def self.format_github_output(selection)
-(selection)
     unless selection.is_a?(Hash) && selection.keys.sort == GROUPS.sort
       raise InputError, "expected exactly #{GROUPS.join(', ')}"
     end

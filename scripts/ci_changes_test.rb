@@ -62,7 +62,17 @@ class CiChangesTest < Minitest::Test
       "scripts/contributing/check_issue_is_linked.cr" => GROUPS.keys - %w[macos],
       ".github/workflows/ci.yml" => GROUPS.keys - %w[macos],
       "shard.lock" => GROUPS.keys - %w[macos],
-      "docs/rfc-map.md" => []
+      "docs/rfc-map.md" => [],
+      "spec/support/shim.h" => %w[spec regex],
+      # Markdown and release notes outside docs/ hold no platform code but
+      # still run every Linux group.
+      ".github/CONTRIBUTING.md" => WITHOUT_MACOS,
+      ".github/pull_request_template.md" => WITHOUT_MACOS,
+      ".claude/skills/take-work/SKILL.md" => WITHOUT_MACOS,
+      "RELEASE_NOTES_V2_BETA23.md" => WITHOUT_MACOS,
+      "RELEASE_NOTES_V2_BETA23.txt" => WITHOUT_MACOS,
+      "docs/plans/notes.txt" => WITHOUT_MACOS,
+      "docs/contributing/review_rules.yml" => WITHOUT_MACOS
     }.each { |path, expected| assert_equal expected, enabled(path), path }
   end
 

@@ -4,17 +4,22 @@ Generated apps pin a framework version, so a framework prerelease reaches users
 through an Amber CLI release. A framework release is announced only after the
 CLI that pins it passes the vision gate.
 
-1. Run the macOS jobs on the release commit and wait for them to pass before
-   tagging. Pull requests and pushes to `v2-dev` skip macOS (decision 0015), so
-   this is the first macOS run of the release's changes. Push the release
-   commit to a `release/**` branch, or run the workflow by hand on it:
+1. Run the macOS jobs on the exact commit you will tag, and wait for them to
+   pass. Pull requests and pushes to `v2-dev` skip macOS (decision 0015), so
+   this is the first macOS run of the release's changes. Commit every release
+   edit first, then push that commit to a `release/**` branch (which starts the
+   run) or run the workflow by hand on it:
 
    ```bash
    gh workflow run ci.yml -R amberframework/amber --ref <release branch>
+   gh run list -R amberframework/amber -w ci.yml -b <release branch> -L 5 \
+     --json headSha,event,conclusion
    ```
 
-   `Crystal 1.22.1 on macos-15`, the macOS linkage job and the `macOS` check
-   must all be green. Fix any failure before tagging.
+   The run whose `headSha` is the commit to tag must show `conclusion` =
+   `success`, with `Crystal 1.22.1 on macos-15`, the macOS linkage job and the
+   `macOS` check green. Tag only that commit (step 2); if the branch gains a
+   commit, run macOS again on the new one.
 2. Publish the framework prerelease with its tag commit and source archive
    checksum (`scripts/release_checksums.sh`).
 3. Move the Amber CLI's generated-app pin to it and release the CLI

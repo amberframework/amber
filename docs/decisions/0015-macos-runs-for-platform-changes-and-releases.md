@@ -1,7 +1,7 @@
 # 0015. macOS jobs run at release time only
 
-Date: 2026-12-14, revised 2026-12-15. Pull requests: #1970, #2049, and the
-revision's pull request. Issue: #1969.
+Date: 2026-12-14, revised 2026-12-15. Pull requests: #1970, #2049 and
+#2052. Issue: #1969.
 
 ## What was chosen
 
