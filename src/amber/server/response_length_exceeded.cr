@@ -5,7 +5,9 @@ module Amber
     # declared length were sent; the excess was not, and the connection
     # closes after the response (RFC 9112 §9.6).
     class ResponseLengthExceeded < IO::Error
-      # How many bytes of the refused call fell past the declared length.
+      # How many bytes past the declared length the refused call was carrying
+      # to the connection. A call that only empties a buffer which already
+      # held excess counts those buffered bytes, not the slice it was given.
       getter excess : UInt32
 
       # Names how many bytes past the declared length the call carried.

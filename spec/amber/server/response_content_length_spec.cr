@@ -118,6 +118,51 @@ require "../../spec_helper"
         bytes.should eq HEAD_OF_THREE + "abc"
       end
 
+      it "keeps the length committed by a flush when the handler changes Content-Length afterward" do
+        excess = 0_u32
+        bytes, calls = serve_with_next do |context|
+          response = context.response
+          response.content_length = 3_u8
+          response.print "ab"
+          response.flush
+          response.content_length = 10_u8
+          response.print "cd"
+          begin
+            response.flush
+          rescue error : Amber::Server::ResponseLengthExceeded
+            excess = error.excess
+          end
+        end
+        excess.should eq 1_u32
+        calls.should eq 1_u8
+        bytes.should eq HEAD_OF_THREE + "abc"
+      end
+
+      it "delivers the n bytes over a buffered socket that the loop shuts after the refusal" do
+        listener = TCPServer.new("127.0.0.1", 0)
+        client = TCPSocket.new("127.0.0.1", listener.local_address.port)
+        accepted = listener.accept? || raise "no connection accepted"
+        accepted.sync = false # as HTTP::Server#handle_client sets it
+        calls = 0_u8
+        processor = Amber::Server::RequestLoop.new do |context|
+          calls += 1_u8
+          context.response.content_length = 3_u8
+          context.response.print "abcd"
+        end
+        begin
+          client << FIRST_REQUEST << NEXT_REQUEST
+          client.flush
+          processor.process(accepted)
+          accepted.close rescue IO::Error
+          client.read_timeout = 5.seconds
+          client.gets_to_end.should eq HEAD_OF_THREE + "abc"
+          calls.should eq 1_u8
+        ensure
+          client.close
+          listener.close
+        end
+      end
+
       it "refuses the first byte of a body declared empty" do
         excess = 0_u32
         bytes, calls = serve_with_next do |context|
