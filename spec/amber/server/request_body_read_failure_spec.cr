@@ -284,7 +284,24 @@ describe "a request body whose read fails" do
         end
       end
 
-      {"80000000" => "one past the largest size", "" => "an empty size", "-1" => "a signed size", "+1" => "a size with a plus sign"}.each do |size, reason|
+      # The edges of HEXDIG: each digit at an end of its range is a size.
+      {"9" => 9, "a" => 10, "A" => 10, "f" => 15, "F" => 15}.each do |size, bytesize|
+        describe "at the boundary: chunk size #{size}, a hex digit at an end of its range" do
+          it "reads #{bytesize} bytes and serves the next request on the same connection" do
+            NEXT_REQUEST_RUNS.set(0)
+            with_server(read_failure_pipeline, timeouts) do |port|
+              received, _ = post_chunked(port, "#{size}\r\n#{"x" * bytesize}\r\n0\r\n\r\n")
+              received.should contain("read:#{"x" * bytesize}")
+              received.scan("HTTP/1.1 200 ").size.should eq 2
+              NEXT_REQUEST_RUNS.get.should eq 1
+            end
+          end
+        end
+      end
+
+      {"80000000" => "one past the largest size", "" => "an empty size", "-1" => "a signed size", "+1" => "a size with a plus sign",
+       "/" => "the byte before 0", ":" => "the byte after 9", "@" => "the byte before A",
+       "G" => "the byte after F", "`" => "the byte before a", "g" => "the byte after f"}.each do |size, reason|
         describe "just past the boundary: #{reason} (#{size.inspect})" do
           it "raises IO::Error \"Invalid HTTP chunked content: invalid chunk line\" before any chunk data, again on the next read, and closes the connection" do
             NEXT_REQUEST_RUNS.set(0)
