@@ -138,11 +138,15 @@ module Amber::HTTP2
     # request's `OutputHandle`. Unlike stdlib's, it never sets `#output` to
     # the output itself, which a handler could keep past the request
     # (review 1, minor finding 1). Raises `IO::Error` once the request has
-    # finished.
+    # finished, and once the stream has sent its HEADERS: the status and
+    # `content-length` the client was told are final, as HTTP/1's
+    # `SlotResponse#reset` keeps them (decision 0034).
+    # collar: none, response_body_limits_spec.cr drives both edges: reset before the HEADERS ("lets reset clear") and after a flush sent them ("calls reset afterward")
     def reset : Nil
       handle = open_handle
       handle.counted_call do
         raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+        raise IO::Error.new("Headers already sent") if @stream.try(&.has_sent_headers?)
         @headers.clear
         @cookies = nil
         @status = ::HTTP::Status::OK
@@ -370,7 +374,7 @@ module Amber::HTTP2
         super
         stream.end_response
       rescue error : Amber::Server::ResponseLengthExceeded
-        raise error
+        raise error # re-raised as is: the IO::Error clause below would turn it into a ClientError
       rescue error : IO::Error
         raise ::HTTP::Server::ClientError.new("Error while writing data to the client", error)
       end
@@ -394,7 +398,7 @@ module Amber::HTTP2
         end
         send_up_to_declared_length(slice, left)
       rescue error : Amber::Server::ResponseLengthExceeded
-        raise error
+        raise error # re-raised as is: the IO::Error clause below would turn it into a ClientError
       rescue error : IO::Error
         unbuffered_close
         raise ::HTTP::Server::ClientError.new("Error while writing data to the client", error)

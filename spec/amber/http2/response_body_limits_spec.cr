@@ -47,6 +47,21 @@ private class BodyLimitsHandler
       # itself can still be changed.
       response.headers["Content-Length"] = "10"
       refusing { response.print "2345"; response.flush }
+    when "/reset_before_commit"
+      response.content_length = 5
+      response.print "dropped"
+      response.reset
+      response.print "kept"
+    when "/reset_after_commit"
+      response.content_length = 5
+      response.print "01"
+      response.flush
+      begin
+        response.reset
+      rescue error : IO::Error
+        list_of_refusals.send(error)
+      end
+      response.print "234"
     when "/write_after_refusal"
       response.content_length = 5
       refusing { response.print "012345"; response.flush }
@@ -216,6 +231,16 @@ describe "HTTP/2 response body limits" do
           result.reset_code.should be_nil
         end
       end
+
+      it "lets reset clear a length its HEADERS have not sent yet" do
+        with_h2c_client(BodyLimitsHandler.new) do |client|
+          result = client.response(client.send_request("GET", "/reset_before_commit"))
+          result.header("content-length").should eq "4"
+          result.body_text.should eq "kept"
+          result.has_ended?.should be_true
+          result.reset_code.should be_nil
+        end
+      end
     end
 
     context "just past the boundary: byte n + 1 and later" do
@@ -261,6 +286,20 @@ describe "HTTP/2 response body limits" do
           result.header("content-length").should eq "5"
           result.body_text.should eq "01234"
           result.reset_code.should eq INTERNAL_ERROR_CODE
+        end
+      end
+
+      it "keeps the status and length committed by a flush when the handler calls reset afterward" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/reset_after_commit"))
+          error = next_refusal(handler)
+          error.should be_a IO::Error
+          error.message.should eq "Headers already sent"
+          result.header("content-length").should eq "5"
+          result.body_text.should eq "01234"
+          result.has_ended?.should be_true
+          result.reset_code.should be_nil
         end
       end
 
