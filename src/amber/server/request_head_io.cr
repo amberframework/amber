@@ -8,10 +8,10 @@ module Amber
       # Checks the wire field before Crystal interprets its value. Only the
       # request parser sees the adjusted line. Body reads pass through unchanged.
       private class RequestHeadIO < IO::Stapled
-        private CONTENT_LENGTH = "content-length:"
         private alias Head = {HTTP::Request | HTTP::Status | Nil, Bool}
         @waiting = Atomic(Bool).new(false)
         @reading_head = false
+        @request_line_pending = false
         @invalid_whitespace = false
 
         # Shares the transport's buffers and addresses. The read side can
@@ -58,11 +58,13 @@ module Amber
         # can retain this IO, so stop inspecting lines before dispatch.
         def parse(& : -> HTTP::Request | HTTP::Status | Nil) : HTTP::Request | HTTP::Status | Nil
           @reading_head = true
+          @request_line_pending = true
           request = yield
           return HTTP::Status::BAD_REQUEST if @invalid_whitespace && request.is_a?(HTTP::Request)
           request
         ensure
           @reading_head = false
+          @request_line_pending = false
           @invalid_whitespace = false
         end
 
@@ -74,7 +76,7 @@ module Amber
             length = lf.to_u32
             length -= 1_u32 if length > 0 && bytes[length - 1_u32] == '\r'.ord
             line = refused_line(bytes[0, lf + 1], length) || bytes
-            if adjusted = padded_length_line(line[0, lf + 1], length)
+            if adjusted = normalized_line(line[0, lf + 1], length)
               return adjusted
             end
             return line
@@ -88,7 +90,7 @@ module Amber
           line = super
           if @reading_head && chomp && line
             refused = refused_line(line.to_slice, line.bytesize.to_u32)
-            if adjusted = padded_length_line(refused || line.to_slice, line.bytesize.to_u32)
+            if adjusted = normalized_line(refused || line.to_slice, line.bytesize.to_u32)
               return String.new(adjusted)
             end
             return String.new(refused) if refused
@@ -108,25 +110,29 @@ module Amber
           transport.local_address if transport.responds_to?(:local_address)
         end
 
-        # RFC 9112 §5.1 excludes outer SP and HTAB. Crystal strips leading
-        # padding but converts Content-Length before returning the request.
-        # Move trailing padding to the front of the value in a private copy
-        # so the parser charges the original byte count, including CRLF.
-        private def padded_length_line(bytes : Bytes, length : UInt32) : Bytes?
-          start = CONTENT_LENGTH.bytesize.to_u32
-          return if length <= start || length > @field_limit
-          return unless padding?(bytes[length - 1_u32])
-          CONTENT_LENGTH.to_slice.each_with_index do |expected, index|
-            byte = bytes[index]
-            byte += 32_u8 if 'A'.ord <= byte <= 'Z'.ord
-            return unless byte == expected
+        # RFC 9110 §5.5 and RFC 9112 §5.1 exclude outer SP and HTAB before
+        # evaluation. Crystal strips leading padding but interprets some
+        # fields, such as Content-Length, while building the request. Move
+        # trailing padding to the front of the value in a private copy of
+        # the current field line, so the parser charges the original byte
+        # count, including CRLF. The request line keeps its bytes.
+        private def normalized_line(bytes : Bytes, length : UInt32) : Bytes?
+          if @request_line_pending
+            @request_line_pending = false
+            return
           end
+          return if length == 0 || length > @field_limit
+          return unless padding?(bytes[length - 1_u32])
+          colon = bytes.index(':'.ord.to_u8) || return
+          start = colon.to_u32 + 1_u32
           stop = length
           while stop > start && padding?(bytes[stop - 1_u32])
             stop -= 1_u32
           end
           return if stop == start
 
+          # Copy only the current line. The original buffer can also hold
+          # body bytes and a subsequent request on the same connection.
           padding = length - stop
           adjusted = bytes.dup
           adjusted[start, padding].fill(' '.ord.to_u8)

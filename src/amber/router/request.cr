@@ -15,6 +15,17 @@ class HTTP::Request
   @matched_route : Amber::Router::RoutedResult(Amber::Route)?
   @request_constraint_checked_match : Amber::Router::RoutedResult(Amber::Route)?
   @request_constraint_check_passed = false
+
+  # Records whether an Accept constraint participated in route selection,
+  # even when it failed and the next route handled this request.
+  getter? negotiated_by_accept : Bool = false
+
+  # Marks this request as varying by Accept before examining the field.
+  # collar: none, Accept#matches? calls this for each candidate. Pipeline#call exercises nested and fallback routes.
+  def note_accept_negotiation : Nil
+    @negotiated_by_accept = true
+  end
+
   @requested_method : String?
   @effective_method : String?
   @params : Amber::Router::Params?

@@ -14,7 +14,7 @@ module Amber
       PATH_EXTENSIONS = Controller::Helpers::Responders::Content::TYPE.keys.map { |key| ".#{key}" }
       # The order `#allowed_methods_at` lists these methods in; a method
       # drawn outside the list follows them, in the order it was first drawn.
-      LIST_OF_METHODS_IN_ALLOW_ORDER = %w(GET HEAD POST PUT PATCH DELETE OPTIONS TRACE CONNECT)
+      LIST_OF_METHODS_IN_ALLOW_ORDER = %w[GET HEAD POST PUT PATCH DELETE OPTIONS TRACE CONNECT]
       property :routes, :routes_hash, :socket_routes, :scope
 
       def initialize
@@ -131,7 +131,9 @@ module Amber
       # uppercase ASCII letters. Any other character in a request's method
       # (a lowercase letter, or a letter outside ASCII that a case conversion
       # would turn into one) names a different method.
-      private def names_a_routable_method?(request_method : String) : Bool
+      # :nodoc:
+      # collar: none, Pipeline uses this same predicate for unknown methods.
+      def names_a_routable_method?(request_method : String) : Bool
         return false if request_method.empty?
         # Runs on every request: the block form allocates no iterator.
         request_method.each_byte do |byte|
@@ -184,7 +186,7 @@ module Amber
       # `/` (`/admin/`) still matches as before. Step 2 applies the same
       # rule to the path without its extension, and is skipped when the
       # extension is the whole last segment (`/admin/.json`).
-      def match(http_verb, resource, request : HTTP::Request? = nil) : RoutedResult(Route)
+      def match(http_verb : Symbol | String, resource : String, request : HTTP::Request? = nil) : RoutedResult(Route)
         return RoutedResult(Route).new(nil) if has_an_empty_or_dot_segment?(resource)
 
         resource = RoutePath.for_match(resource) || return RoutedResult(Route).new(nil)
@@ -207,13 +209,22 @@ module Amber
         end
 
         stripped = find_route(http_verb, stripped_resource)
-        if rejected_route
-          return stripped if stripped.found? && !same_registration?(stripped.payload?, rejected_route)
-          return RoutedResult(Route).new(nil)
-        end
+        return fallback_after_rejection(stripped, rejected_route) if rejected_route
         return stripped if stripped.found?
 
         literal || find_route(http_verb, resource)
+      end
+
+      # A rejected extension must never select the same route again.
+      private def fallback_after_rejection(stripped : RoutedResult(Route), rejected : Route) : RoutedResult(Route)
+        return stripped if stripped.found? && !same_registration?(stripped.payload?, rejected)
+        RoutedResult(Route).new(nil)
+      end
+
+      # Returns whether this server recognizes *method* on any resource.
+      # collar: none, Pipeline#call checks built-in and drawn methods before sending 405.
+      def recognizes_method?(method : String) : Bool
+        LIST_OF_METHODS_IN_ALLOW_ORDER.includes?(method) || @list_of_drawn_methods.includes?(method)
       end
 
       # The methods a request to *path* can use: each method some route on
@@ -452,6 +463,12 @@ module Amber
       private def method_takes_request_at?(drawn_method : String, path : String, request : HTTP::Request?) : Bool
         return match(drawn_method, path).found? unless request
 
+        # While serving an OPTIONS companion, the selected registration
+        # already established that this method is allowed on this exact path.
+        if drawn_method == "OPTIONS" && request.method == drawn_method && path == request.path
+          return true if request.request_constraint_accepted?(request.matched_route)
+        end
+
         request.keeping_constraint_check do
           route_takes_request?(match(drawn_method, path, request), request)
         end
@@ -474,6 +491,8 @@ module Amber
       # without recording the answer on *request*, which already holds the
       # check for the route that is answering it.
       private def constraint_would_accept?(result : RoutedResult(Route), request : HTTP::Request) : Bool
+        return true if request.request_constraint_accepted?(result)
+        return false if request.request_constraint_rejected?(result)
         constraint = result.payload?.try(&.request_constraint)
         return true unless constraint
         request.matching_candidate(result) { constraint.matches?(request) }

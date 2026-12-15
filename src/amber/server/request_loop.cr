@@ -132,7 +132,20 @@ module Amber
                 end
 
                 original_body = request.body
-                resolve_upgrade_expectation(request, io) if request.headers.has_key?("Expect")
+                if expectation = request.headers["Expect"]?
+                  # The standard body reader sends the interim response on
+                  # the first read. A 1.0 request never gets it (§10.1.1).
+                  expects_continue = expects_continue?(expectation)
+                  if request.version == "HTTP/1.1" && !expects_continue
+                    response.close_after_response
+                    response.respond_with_status(HTTP::Status::EXPECTATION_FAILED)
+                    return
+                  end
+                  if original_body.is_a?(HTTP::Content)
+                    original_body.expects_continue = request.version == "HTTP/1.1" && expects_continue
+                  end
+                  resolve_upgrade_expectation(request, io)
+                end
                 if original_body
                   request_body = RetirableRequestBody.new(original_body)
                   request.body = request_body
@@ -272,6 +285,20 @@ module Amber
           end
         end
 
+        # The body reader sends a single 100 even if multiple header fields
+        # or list members name the same expectation (RFC 9110 §10.1.1).
+        # collar: none, head_response_spec.cr exercises repeated fields through process.
+        private def expects_continue?(field : String) : Bool
+          found = false
+          field.split(',') do |member|
+            expectation = member.strip(" \t")
+            next if expectation.empty?
+            return false unless expectation.compare("100-continue", case_insensitive: true) == 0
+            found = true
+          end
+          found
+        end
+
         # RFC 9110 §7.8. Resolve Continue before the handler can switch
         # protocols. Leave ordinary requests with Crystal's deferred reader.
         private def resolve_upgrade_expectation(request : HTTP::Request, io : IO) : Nil
@@ -280,7 +307,7 @@ module Amber
             return unless request.version == "HTTP/1.1" && request.headers.has_key?("Upgrade")
             # RFC 9112 §5.1. Older parsers can retain the field's trailing OWS.
             field = request.headers["Expect"]? || return
-            return unless field.strip(" \t").compare("100-continue", case_insensitive: true) == 0
+            return unless expects_continue?(field)
           end
 
           body = request.body

@@ -48,6 +48,133 @@ require "../../spec_helper"
     end
   end
 
+  private class EchoRequestFields
+    include HTTP::Handler
+
+    def call(context : HTTP::Server::Context) : Nil
+      if body = context.request.body
+        context.response.print(body.gets_to_end)
+      else
+        context.response.print(context.request.headers["X-Value"]? || "missing")
+      end
+    end
+  end
+
+  # Exercises the line reader used when the transport cannot offer a complete line.
+  private class UnbufferedFieldInput < IO::Stapled
+    def peek : Bytes?
+      nil
+    end
+  end
+
+  private def read_field_request(raw : String, *, buffered : Bool, limit : UInt32 = 1024_u32) : String
+    input = IO::Memory.new(raw.gsub("\n", "\r\n"))
+    output = IO::Memory.new
+    processor = Amber::Server::RequestLoop.new(EchoRequestFields.new)
+    processor.max_headers_size = limit.to_i
+    processor.process(buffered ? input : UnbufferedFieldInput.new(input, output), output)
+    output.to_s
+  end
+
+  describe "request field whitespace before evaluation (RFC 9110 section 5.5)" do
+    it "delivers one byte for a decimal length with outer spaces and tabs" do
+      {true, false}.each do |buffered|
+        {"1 ", "1\t", " \t1 \t", "1"}.each do |length|
+          raw = "POST / HTTP/1.1\nHost: x\ncOnTeNt-LeNgTh: #{length}\nConnection: close\n\nx"
+          head, body = split_after_head(read_field_request(raw, buffered: buffered))
+          head.should start_with("HTTP/1.1 200 OK\r\n")
+          body.should eq "x"
+        end
+      end
+    end
+
+    it "leaves the length absent when the field is missing" do
+      raw = "GET / HTTP/1.1\nHost: x\nConnection: close\n\n"
+      head, body = split_after_head(exchange(raw, EchoRequestFields.new))
+      head.should start_with("HTTP/1.1 200 OK\r\n")
+      body.should eq "missing"
+    end
+
+    it "refuses empty and internally spaced decimal lengths before dispatch" do
+      {true, false}.each do |buffered|
+        {"", " \t", "1 0 ", "1\t0\t", "x "}.each do |length|
+          raw = "POST / HTTP/1.1\nHost: x\nContent-Length: #{length}\nConnection: close\n\nx"
+          head, body = split_after_head(read_field_request(raw, buffered: buffered))
+          head.should start_with("HTTP/1.1 400 Bad Request\r\n")
+          body.should eq "400 Bad Request\n"
+        end
+      end
+    end
+
+    it "charges the original padded field at the byte limit and refuses one more space" do
+      # Host takes nine bytes and the padded length takes twenty, including CRLF.
+      {"1 ", "1  "}.each do |length|
+        raw = "POST / HTTP/1.1\nHost: x\nContent-Length: #{length}\n\nx"
+        head, body = split_after_head(read_field_request(raw, buffered: true, limit: 29_u32))
+        if length == "1 "
+          head.should start_with("HTTP/1.1 200 OK\r\n")
+          body.should eq "x"
+        else
+          head.should start_with("HTTP/1.1 431 Request Header Fields Too Large\r\n")
+          body.should eq "431 Request Header Fields Too Large\n"
+        end
+      end
+    end
+
+    it "keeps field-like body bytes intact and trims the next request on the same connection" do
+      payload = "X: a \t\r\n"
+      first = "POST / HTTP/1.1\nHost: x\nContent-Length: 8 \t\n\nX: a \t\n"
+      second = "GET / HTTP/1.1\nHost: x\nX-Value: \t b \t c \t\nConnection: close\n\n"
+      {true, false}.each do |buffered|
+        head, rest = split_after_head(read_field_request(first + second, buffered: buffered))
+        head.should start_with("HTTP/1.1 200 OK\r\n")
+        following, body = split_after_head(rest)
+        following.should start_with("#{payload}HTTP/1.1 200 OK\r\n")
+        body.should eq "b \t c"
+      end
+    end
+  end
+
+  describe "HTTP/1 request fields (RFC 9110 sections 5.5 and 10.1.1)" do
+    it "trims only leading and trailing SP and HTAB in ordinary fields" do
+      raw = "GET / HTTP/1.1\nHost: x\nX-Value: \t a \t b \t \nConnection: close\n\n"
+      _, body = split_after_head(exchange(raw, EchoRequestFields.new))
+      body.should eq "a \t b"
+    end
+
+    context "at the boundary: HTTP/1.1 100-continue" do
+      it "sends one interim response before reading the body" do
+        ["100-continue", "100-Continue", "100-continue \t", "100-continue, 100-Continue",
+         ",\t100-continue, ,", "100-Continue\nExpect: 100-continue"].each do |expectation|
+          raw = "POST / HTTP/1.1\nHost: x\nConnection: close\nContent-Length: 1\nExpect: #{expectation}\n\nx"
+          interim, remaining = split_after_head(exchange(raw, EchoRequestFields.new))
+          interim.should eq "HTTP/1.1 100 Continue\r\n\r\n"
+          final, body = split_after_head(remaining)
+          final.should start_with("HTTP/1.1 200 OK\r\n")
+          body.should eq "x"
+        end
+      end
+    end
+
+    context "just past the boundary: an older version or an unsupported expectation" do
+      it "ignores 100-continue on HTTP/1.0 and sends no interim response" do
+        ["100-continue", "100-continue, 100-Continue"].each do |expectation|
+          raw = "POST / HTTP/1.0\nContent-Length: 1\nExpect: #{expectation}\n\nx"
+          final, body = split_after_head(exchange(raw, EchoRequestFields.new))
+          final.should start_with("HTTP/1.0 200 OK\r\n")
+          body.should eq "x"
+        end
+      end
+
+      it "returns 417 without dispatching mixed expectations" do
+        raw = "POST / HTTP/1.1\nHost: x\nContent-Length: 1\nExpect: 100-continue, foo\n\nx"
+        answer = exchange(raw, EchoRequestFields.new)
+        answer.should start_with("HTTP/1.1 417 Expectation Failed\r\n")
+        answer.includes?("100 Continue").should be_false
+      end
+    end
+  end
+
   private SECOND_REQUEST = "GET /head-response/hello HTTP/1.1\nHost: x\nConnection: close\n\n"
 
   describe "Amber::Server::RequestLoop answering HEAD (RFC 9110 section 9.3.2)" do
@@ -72,6 +199,20 @@ require "../../spec_helper"
         first, rest = split_after_head(bytes)
         first.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n"
         rest.should start_with "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+      end
+
+      it "sends the corresponding GET coding and length without a HEAD body" do
+        compressed = ->(method : String) do
+          pipe = Amber::Pipe::Compression.new
+          pipe.next = PrintEverywhere.new("compressible" * 500)
+          exchange("#{method} /any HTTP/1.1\nHost: x\nAccept-Encoding: gzip\nConnection: close\n\n", pipe)
+        end
+        get_headers, get_body = split_after_head(compressed.call("GET"))
+        get_headers.should contain "Content-Encoding: gzip\r\n"
+        get_body.should_not be_empty
+        head_headers, head_body = split_after_head(compressed.call("HEAD"))
+        head_headers.should eq get_headers
+        head_body.should eq ""
       end
 
       it "sends a controller action's headers with the Content-Length its GET reports" do
@@ -157,6 +298,21 @@ require "../../spec_helper"
         first.should contain "Content-Length: 11\r\n"
         rest.should eq "Hello world"
       end
+    end
+  end
+
+  describe "field lines across requests (RFC 9110 section 5.5)" do
+    it "traces a missing field, repeated values in order and a final clean field on one connection" do
+      observed = [] of Array(String)
+      handler = HTTP::Handler::HandlerProc.new do |context|
+        observed << (context.request.headers.get?("X-Value") || [] of String)
+        context.response.print "ok"
+      end
+      raw = "GET / HTTP/1.1\nHost: a\n\n" \
+            "GET / HTTP/1.1\nHost: a\nX-Value: first \t\nX-Value: a \t b\nX-Value: \t\n\n" \
+            "GET / HTTP/1.1\nHost: a\nX-Value: last\nConnection: close\n\n"
+      exchange(raw, handler)
+      observed.should eq [[] of String, ["first", "a \t b", ""], ["last"]]
     end
   end
 {% end %}

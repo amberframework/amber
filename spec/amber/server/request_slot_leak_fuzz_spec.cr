@@ -792,5 +792,43 @@ require "../../support/slot_fuzz_records"
       options_loop = measure.call(Amber::Server::RequestLoop.new(handler), options)
       (options_loop - options_stdlib).should be <= 512
     end
+
+    it "keeps a padded field within the same 512-byte request overhead" do
+      check_request_overhead("GET / HTTP/1.1\r\nHost: a \t\r\n\r\n")
+    end
+
+    it "stays within the same 512-byte budget with sixteen extra single-value fields" do
+      fields = String.build do |io|
+        16_u8.times { |index| io << "X-Field-" << index << ": x\r\n" }
+      end
+      check_request_overhead("GET / HTTP/1.1\r\nHost: a\r\n#{fields}\r\n")
+    end
+  end
+
+  private def check_request_overhead(request : String) : Nil
+    requests = 2_000_u16
+    input = request * requests
+    completed = 0_u16
+    handler = HTTP::Handler::HandlerProc.new do |context|
+      context.response.print "ok"
+      completed += 1_u16
+    end
+    # The least of five runs, so an allocation elsewhere in the process
+    # (an idle server fiber, another thread) does not count.
+    measure = ->(processor : HTTP::Server::RequestProcessor) do
+      processor.process(IO::Memory.new(input), DiscardingIO.new)
+      Array.new(5_u8) do
+        completed = 0_u16
+        before = GC.stats.total_bytes
+        processor.process(IO::Memory.new(input), DiscardingIO.new)
+        allocated = GC.stats.total_bytes - before
+        completed.should eq requests
+        allocated / requests
+      end.min
+    end
+    stdlib_bytes = measure.call(HTTP::Server::RequestProcessor.new(handler))
+    loop_bytes = measure.call(Amber::Server::RequestLoop.new(handler))
+    STDOUT.puts "\nallocation per request: stdlib #{stdlib_bytes.round} B, RequestLoop (slots off) #{loop_bytes.round} B"
+    (loop_bytes - stdlib_bytes).should be <= 512
   end
 {% end %}

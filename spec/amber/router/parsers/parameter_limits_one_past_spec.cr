@@ -33,6 +33,18 @@ private def expect_limit(limit_name : String, &) : Nil
   error.limit_name.should eq limit_name
 end
 
+# Establish the same wire length on Crystal versions that infer it and
+# those that leave it unset when a request is constructed from a String.
+private def set_test_length(request : HTTP::Request, body : String, declared : Bool) : Nil
+  if declared
+    request.headers["Content-Length"] = body.bytesize.to_s
+    request.headers["Content-Length"]?.should eq body.bytesize.to_s
+  else
+    request.headers.delete("Content-Length")
+    request.headers["Content-Length"]?.should be_nil
+  end
+end
+
 # Expects the block to raise the schema's 400 for the limit *limit_name*.
 private def expect_schema_limit(limit_name : String, &) : Nil
   error = expect_raises(Amber::Schema::RequestParseError) do
@@ -693,9 +705,29 @@ describe "request parameter limits, at the limit and one unit past it" do
   end
 
   describe "max_form_body_bytes" do
+    it "accepts a zero-byte form without creating parameters" do
+      limits = limits_with(&.max_form_body_bytes = 16)
+      form_request("", limits).params.form_params.should be_empty
+    end
+
     config = limits_with(&.max_form_body_bytes = 16)
     at_limit = "a=" + "x" * 14
     one_past = "a=" + "x" * 15
+
+    it "checks the exact form body boundary with and without an explicit length" do
+      [false, true].each do |declared|
+        one_past.bytesize.should eq at_limit.bytesize + 1
+        accepted = form_request(at_limit, config)
+        set_test_length(accepted, at_limit, declared)
+        accepted.params.form_params["a"]?.should eq "x" * 14_u8
+        refused = form_request(one_past, config)
+        set_test_length(refused, one_past, declared)
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { refused.params.form_params["a"]? }
+        error.status_code.should eq 400
+        error.limit_name.should eq "max_form_body_bytes"
+        error.message.should eq "Request parameters exceed the max_form_body_bytes limit of #{at_limit.bytesize}."
+      end
+    end
 
     it "accepts a 16-byte URL-encoded body and rejects a 17-byte one through request.params" do
       at_limit.bytesize.should eq 16
@@ -757,6 +789,24 @@ describe "request parameter limits, at the limit and one unit past it" do
     at_limit = multipart_body([{"note", nil, "x" * 10}])
     one_past = multipart_body([{"note", nil, "x" * 11}])
     config = limits_with(&.max_multipart_body_bytes = at_limit.bytesize.to_i64)
+
+    it "checks the exact multipart body boundary with and without an explicit length" do
+      [false, true].each do |declared|
+        one_past.bytesize.should eq at_limit.bytesize + 1
+        accepted = multipart_request(at_limit, config)
+        set_test_length(accepted, at_limit, declared)
+        accepted.params.multipart_params["note"]?.should eq "x" * 10_u8
+        refused = multipart_request(one_past, config)
+        set_test_length(refused, one_past, declared)
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { refused.params.multipart_params["note"]? }
+        error.status_code.should eq 400
+        error.limit_name.should eq "max_multipart_body_bytes"
+        error.message.should eq "Request parameters exceed the max_multipart_body_bytes limit of #{at_limit.bytesize}."
+      ensure
+        accepted.try(&.delete_uploaded_files)
+        refused.try(&.delete_uploaded_files)
+      end
+    end
 
     it "accepts a body of exactly the limit and rejects one byte more through Multipart.parse" do
       parse_multipart(multipart_request(at_limit, config))["note"]?.should eq "x" * 10
@@ -828,6 +878,32 @@ describe "request parameter limits, at the limit and one unit past it" do
     config = limits_with(&.max_document_body_bytes = 16)
     json_at_limit = %({"a":"12345678"})
     json_one_past = %({"a":"123456789"})
+
+    it "checks the exact document body boundary with and without an explicit length" do
+      [false, true].each do |declared|
+        json_one_past.bytesize.should eq json_at_limit.bytesize + 1
+        accepted = json_request(json_at_limit, config)
+        set_test_length(accepted, json_at_limit, declared)
+        accepted.params["a"]?.should eq "12345678"
+        refused = json_request(json_one_past, config)
+        set_test_length(refused, json_one_past, declared)
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { refused.params["a"]? }
+        error.status_code.should eq 400
+        error.limit_name.should eq "max_document_body_bytes"
+        error.message.should eq "Request parameters exceed the max_document_body_bytes limit of #{json_at_limit.bytesize}."
+      end
+    end
+
+    it "applies the exact document limit without Content-Length (RFC 9110 section 15.5.14)" do
+      accepted = json_request(json_at_limit, config)
+      accepted.headers.delete("Content-Length")
+      accepted.params["a"]?.should eq "12345678"
+      refused = json_request(json_one_past, config)
+      refused.headers.delete("Content-Length")
+      error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { refused.params["a"]? }
+      error.status_code.should eq 400
+      error.message.should eq "Request parameters exceed the max_document_body_bytes limit of 16."
+    end
 
     it "accepts a 16-byte JSON body and rejects a 17-byte one through ParserRegistry.parse_request" do
       json_at_limit.bytesize.should eq 16
