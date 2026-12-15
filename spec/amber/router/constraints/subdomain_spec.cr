@@ -63,6 +63,13 @@ module Amber::Router::Constraints
           end
         end
 
+        {"127.0.0.1", "127.0.0.1:80"}.each do |field|
+          it "refuses the IPv4 address #{field.inspect}, which has no subdomain" do
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
+            Subdomain.new("127").matches?(request).should be_false
+          end
+        end
+
         it "refuses a Kelvin sign, which is not the ASCII letter k" do
           headers = HTTP::Headers.new
           headers.add_field_checked_by_http2_core("Host", "\u212A.example.com")

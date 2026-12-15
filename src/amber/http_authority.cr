@@ -27,18 +27,26 @@ module Amber::HTTPAuthority
   # case-insensitive in A-Z only, RFC 3986 §3.2.2). Nil when the request has
   # no `Host` field, more than one, or an invalid one. `Amber::Router::
   # Constraints::Host` reads this value and `Subdomain` reads
-  # `comparable_registered_name`, both built on the same field, so they give
-  # one request one answer.
+  # `comparable_registered_name`; both come from the one private
+  # `comparable_host`, so they give one request one answer.
   def self.comparable_hostname(request : HTTP::Request) : String?
     field = single_host_field(request) || return
-    hostname(field).try &.downcase(Unicode::CaseOptions::ASCII)
+    comparable_host(field)
   end
 
   # As `comparable_hostname`, but nil for an IP literal (`[::1]`,
-  # `[v1.api]`): only a registered name has subdomains (RFC 3986 §3.2.2).
+  # `[v1.api]`) or an IPv4 address (`127.0.0.1`): only a registered name has
+  # subdomains (RFC 3986 §3.2.2).
   def self.comparable_registered_name(request : HTTP::Request) : String?
     field = single_host_field(request) || return
     return if field.starts_with?('[')
+    host = comparable_host(field) || return
+    host unless Socket::IPAddress.valid_v4?(host)
+  end
+
+  # The one normalization both public readers share: *field* validated,
+  # without its port or IPv6 brackets, ASCII letters lowercased.
+  private def self.comparable_host(field : String) : String?
     hostname(field).try &.downcase(Unicode::CaseOptions::ASCII)
   end
 
