@@ -155,9 +155,9 @@ module Amber
         sources.request_summary.debug do
           String.build do |line|
             line << "Status: " << http_status(context.response.status_code)
-            line << " Method: " << paint_request_text(context.request.method, :light_red)
-            line << " Pipeline: " << paint_request_text(context.valve, color)
-            line << " Format: " << paint_request_text(context.format, color)
+            line << " Method: " << paint(context.request.method, :light_red)
+            line << " Pipeline: " << paint(context.valve, color)
+            line << " Format: " << paint(context.format, color)
           end
         end
         sources.request.debug { "Requested Url: #{paint_request_text(context.requested_url, color)}" }

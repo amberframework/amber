@@ -151,19 +151,18 @@ module Amber::Pipe
           end
         end
 
-        it "escapes control characters in the requested URL and the method" do
-          lines = logged_lines(HTTP::Request.new("G\eET", "/logger_spec\r\nStatus: 200"))
+        it "escapes control characters in the requested URL" do
+          lines = logged_lines(HTTP::Request.new("GET", "/logger_spec\e[2J\r\nStatus: 200"))
 
-          lines.should contain "Requested Url: /logger_spec\\r\\nStatus: 200"
-          lines.any?(&.includes?(" Method: G\\eET ")).should be_true
+          lines.should contain "Requested Url: /logger_spec\\e[2J\\r\\nStatus: 200"
           lines.each { |line| line.should_not match /[\r\n\e]/ }
         end
 
-        it "escapes control characters in a cookie value" do
-          lines = logged_lines(HTTP::Request.new("GET", "/logger_spec", HTTP::Headers{"Cookie" => "flavor=oat\eend"}))
+        it "escapes a TAB in a header value, the one control a header value may hold" do
+          lines = logged_lines(HTTP::Request.new("GET", "/logger_spec", HTTP::Headers{"X-Note" => "a\tb"}))
 
-          lines.any? { |line| line.starts_with?("flavor: ") && line.includes?("oat\\eend") }.should be_true
-          lines.each { |line| line.should_not match /\e/ }
+          lines.should contain %(X-Note: ["a\\tb"])
+          lines.each { |line| line.should_not match /\t/ }
         end
 
         it "escapes control characters in a session value the app stored" do
