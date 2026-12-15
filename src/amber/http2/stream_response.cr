@@ -231,6 +231,7 @@ module Amber::HTTP2
     # is HEAD (RFC 9110 section 9.3.2, RFC 9113 section 8.1), as Amber's
     # HTTP/1.1 loop does (decision 0007). The output still counts the body,
     # so a HEAD reports the `content-length` a GET would.
+    # collar: none, read by the output on every write; the HEAD cases of response_body_limits_spec.cr drive it end to end, with a GET of the same route as the golden case
     def discards_its_body? : Bool
       if request_stream = @stream
         request_stream.answers_head?
@@ -362,6 +363,7 @@ module Amber::HTTP2
       # Ends the stream: what is buffered goes out as the last DATA frame,
       # with END_STREAM. Raises `Amber::Server::ResponseLengthExceeded`
       # when what is buffered passes the committed `content-length`.
+      # collar: none, reached through StreamResponse#close and Stream#finish_response; the exact-n and grown-file cases of response_body_limits_spec.cr drive both edges
       def close : Nil
         return if closed?
         @is_closing = true
@@ -378,6 +380,7 @@ module Amber::HTTP2
       # END_STREAM at `close`. RFC 9113 section 8.1.1: DATA past the
       # committed `content-length` would make the response malformed, so
       # only the bytes up to it are sent (decision 0020).
+      # collar: none, private, reached through every write and flush; response_body_limits_spec.cr drives n, n + 1, 0 + 1 and one write past the buffer
       private def unbuffered_write(slice : Bytes) : Nil
         return if slice.empty?
         ensure_headers_written
@@ -402,6 +405,7 @@ module Amber::HTTP2
       # the stream with INTERNAL_ERROR so the client learns the response
       # failed, and raises `Amber::Server::ResponseLengthExceeded`. Every
       # later call that carries body bytes is refused the same way.
+      # collar: none, private, called only by #unbuffered_write; the "just past the boundary" cases of response_body_limits_spec.cr assert its bytes, reset and error
       private def send_up_to_declared_length(slice : Bytes, left : UInt64) : NoReturn
         request_stream = stream
         # *left* is under *slice*'s size here, so it fits an `Int32`.
@@ -415,6 +419,7 @@ module Amber::HTTP2
       # Stages the headers as stdlib does, then takes the committed
       # `content-length` as the body's limit: a field changed after this
       # cannot change a length the client has been told.
+      # collar: none, private, called by stdlib's output and #unbuffered_write; the "changes content-length afterward" case of response_body_limits_spec.cr drives it
       private def ensure_headers_written : Nil
         owner = response
         return if owner.wrote_headers?
@@ -424,6 +429,7 @@ module Amber::HTTP2
 
       # The committed `content-length` when it frames the body, else
       # `UInt64::MAX` (no limit).
+      # collar: none, private, called only by #ensure_headers_written; response_body_limits_spec.cr drives a length of 0, 5 and a HEAD's dropped length
       private def declared_body_length(owner : ::HTTP::Server::Response) : UInt64
         return UInt64::MAX if owner.discards_its_body?
         value = owner.headers["Content-Length"]?

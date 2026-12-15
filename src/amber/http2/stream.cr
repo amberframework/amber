@@ -433,7 +433,9 @@ module Amber::HTTP2
     # Builds the request from the header fields the core validated, or
     # returns nil when one is still unusable (a method or path stdlib
     # refuses). Cookie fields, which HTTP/2 may split, are joined with "; "
-    # (RFC 9113 section 8.2.3), and `:authority` becomes `Host`.
+    # (RFC 9113 section 8.2.3), and `:authority` becomes `Host`. Records
+    # whether the method is HEAD (`#answers_head?`).
+    # collar: none, private, called only by #serve in a live connection; every HTTP/2 request spec drives it, the HEAD and GET cases of response_body_limits_spec.cr its `answers_head` flag
     private def build_request : ::HTTP::Request?
       method = nil
       path = nil

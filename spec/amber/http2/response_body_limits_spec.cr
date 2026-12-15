@@ -143,146 +143,154 @@ describe "HTTP/2 response body limits" do
       end
     end
 
-    it "sends no DATA for a static file served by Amber::Pipe::Static" do
-      directory = File.tempname("amber-h2-head")
-      Dir.mkdir(directory)
-      begin
-        File.write(File.join(directory, "app.js"), "0123456789")
-        with_h2c_client(Amber::Pipe::Static.new(directory)) do |client|
-          head = client.response(client.send_request("HEAD", "/app.js"))
-          head.status.should eq 200
-          head.header("content-length").should eq "10"
-          head.count_of_data_frames.should eq 0_u32
-          head.ended_by_headers?.should be_true
-          get = client.response(client.send_request("GET", "/app.js"))
-          get.body_text.should eq "0123456789"
+    context "at the boundary: every way a handler writes a HEAD body" do
+      it "sends no DATA for a static file served by Amber::Pipe::Static" do
+        directory = File.tempname("amber-h2-head")
+        Dir.mkdir(directory)
+        begin
+          File.write(File.join(directory, "app.js"), "0123456789")
+          with_h2c_client(Amber::Pipe::Static.new(directory)) do |client|
+            head = client.response(client.send_request("HEAD", "/app.js"))
+            head.status.should eq 200
+            head.header("content-length").should eq "10"
+            head.count_of_data_frames.should eq 0_u32
+            head.ended_by_headers?.should be_true
+            get = client.response(client.send_request("GET", "/app.js"))
+            get.body_text.should eq "0123456789"
+          end
+        ensure
+          FileUtils.rm_rf(directory)
         end
-      ensure
-        FileUtils.rm_rf(directory)
+      end
+
+      it "sends no DATA when the body passes the output buffer before the head is decided" do
+        with_h2c_client(BodyLimitsHandler.new) do |client|
+          result = client.response(client.send_request("HEAD", "/huge"))
+          result.status.should eq 200
+          result.header("content-length").should be_nil
+          result.count_of_data_frames.should eq 0_u32
+          result.ended_by_headers?.should be_true
+        end
+      end
+
+      it "sends no DATA when the handler flushes and then writes more" do
+        with_h2c_client(BodyLimitsHandler.new) do |client|
+          result = client.response(client.send_request("HEAD", "/flush_then_more"))
+          result.status.should eq 200
+          result.count_of_data_frames.should eq 0_u32
+          result.ended_by_headers?.should be_true
+          result.reset_code.should be_nil
+        end
       end
     end
 
-    it "sends no DATA when the body passes the output buffer before the head is decided" do
-      with_h2c_client(BodyLimitsHandler.new) do |client|
-        result = client.response(client.send_request("HEAD", "/huge"))
-        result.status.should eq 200
-        result.header("content-length").should be_nil
-        result.count_of_data_frames.should eq 0_u32
-        result.ended_by_headers?.should be_true
-      end
-    end
-
-    it "sends no DATA when the handler flushes and then writes more" do
-      with_h2c_client(BodyLimitsHandler.new) do |client|
-        result = client.response(client.send_request("HEAD", "/flush_then_more"))
-        result.status.should eq 200
-        result.count_of_data_frames.should eq 0_u32
-        result.ended_by_headers?.should be_true
-        result.reset_code.should be_nil
-      end
-    end
-
-    it "applies no content-length limit, since nothing is sent" do
-      handler = BodyLimitsHandler.new
-      with_h2c_client(handler) do |client|
-        result = client.response(client.send_request("HEAD", "/head_length_5_body_10"))
-        result.header("content-length").should eq "5"
-        result.count_of_data_frames.should eq 0_u32
-        result.ended_by_headers?.should be_true
-        result.reset_code.should be_nil
-        select
-        when error = handler.list_of_refusals.receive
-          fail "a HEAD response raised #{error.message}"
-        else
+    context "just past the boundary: a HEAD body longer than its content-length" do
+      it "applies no content-length limit, since nothing is sent" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("HEAD", "/head_length_5_body_10"))
+          result.header("content-length").should eq "5"
+          result.count_of_data_frames.should eq 0_u32
+          result.ended_by_headers?.should be_true
+          result.reset_code.should be_nil
+          select
+          when error = handler.list_of_refusals.receive
+            fail "a HEAD response raised #{error.message}"
+          else
+          end
         end
       end
     end
   end
 
   describe "a committed content-length (RFC 9113 section 8.1.1, #2004)" do
-    it "ends the stream normally at exactly n bytes" do
-      with_h2c_client(BodyLimitsHandler.new) do |client|
-        result = client.response(client.send_request("GET", "/length_5_body_5"))
-        result.header("content-length").should eq "5"
-        result.body_text.should eq "01234"
-        result.has_ended?.should be_true
-        result.reset_code.should be_nil
-      end
-    end
-
-    it "sends n bytes, resets the stream and raises at byte n + 1" do
-      handler = BodyLimitsHandler.new
-      with_h2c_client(handler) do |client|
-        result = client.response(client.send_request("GET", "/length_5_body_6"))
-        expect_refusal(next_refusal(handler), 1_u32)
-        result.body_text.should eq "01234"
-        result.has_ended?.should be_false
-        result.reset_code.should eq INTERNAL_ERROR_CODE
-      end
-    end
-
-    it "sends n bytes of one write larger than the output buffer" do
-      handler = BodyLimitsHandler.new
-      with_h2c_client(handler) do |client|
-        result = client.response(client.send_request("GET", "/length_5_one_write_70000"))
-        expect_refusal(next_refusal(handler), 69_995_u32)
-        result.body_text.should eq "xxxxx"
-        result.has_ended?.should be_false
-        result.reset_code.should eq INTERNAL_ERROR_CODE
-      end
-    end
-
-    it "refuses the first byte of a body declared empty" do
-      handler = BodyLimitsHandler.new
-      with_h2c_client(handler) do |client|
-        result = client.response(client.send_request("GET", "/length_0_body_1"))
-        expect_refusal(next_refusal(handler), 1_u32)
-        result.header("content-length").should eq "0"
-        result.count_of_data_frames.should eq 0_u32
-        result.has_ended?.should be_false
-        result.reset_code.should eq INTERNAL_ERROR_CODE
-      end
-    end
-
-    it "keeps the length committed by a flush when the handler changes content-length afterward" do
-      handler = BodyLimitsHandler.new
-      with_h2c_client(handler) do |client|
-        result = client.response(client.send_request("GET", "/length_changed_after_commit"))
-        expect_refusal(next_refusal(handler), 1_u32)
-        result.header("content-length").should eq "5"
-        result.body_text.should eq "01234"
-        result.reset_code.should eq INTERNAL_ERROR_CODE
-      end
-    end
-
-    it "refuses every later write the same way and sends none of it" do
-      handler = BodyLimitsHandler.new
-      with_h2c_client(handler) do |client|
-        result = client.response(client.send_request("GET", "/write_after_refusal"))
-        expect_refusal(next_refusal(handler), 1_u32)
-        expect_refusal(next_refusal(handler), 1_u32)
-        result.body_text.should eq "01234"
-        result.reset_code.should eq INTERNAL_ERROR_CODE
-      end
-    end
-
-    it "sends the stat's bytes of a file that grew between the stat and the copy" do
-      handler = BodyLimitsHandler.new
-      path = File.tempname("amber-h2-grown", ".txt")
-      File.write(path, "0123456789")
-      handler.grown_file_path = path
-      begin
-        with_h2c_client(handler) do |client|
-          result = client.response(client.send_request("GET", "/grown_file"))
-          expect_refusal(next_refusal(handler), 1_u32)
-          result.header("content-length").should eq "10"
-          result.body_text.should eq "0123456789"
-          result.reset_code.should eq INTERNAL_ERROR_CODE
-          # The connection carries on: the next stream is answered.
-          client.response(client.send_request("GET", "/ten")).body_text.should eq "0123456789"
+    context "at the boundary: exactly n bytes" do
+      it "ends the stream normally at exactly n bytes" do
+        with_h2c_client(BodyLimitsHandler.new) do |client|
+          result = client.response(client.send_request("GET", "/length_5_body_5"))
+          result.header("content-length").should eq "5"
+          result.body_text.should eq "01234"
+          result.has_ended?.should be_true
+          result.reset_code.should be_nil
         end
-      ensure
-        File.delete?(path)
+      end
+    end
+
+    context "just past the boundary: byte n + 1 and later" do
+      it "sends n bytes, resets the stream and raises at byte n + 1" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/length_5_body_6"))
+          expect_refusal(next_refusal(handler), 1_u32)
+          result.body_text.should eq "01234"
+          result.has_ended?.should be_false
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+        end
+      end
+
+      it "sends n bytes of one write larger than the output buffer" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/length_5_one_write_70000"))
+          expect_refusal(next_refusal(handler), 69_995_u32)
+          result.body_text.should eq "xxxxx"
+          result.has_ended?.should be_false
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+        end
+      end
+
+      it "refuses the first byte of a body declared empty" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/length_0_body_1"))
+          expect_refusal(next_refusal(handler), 1_u32)
+          result.header("content-length").should eq "0"
+          result.count_of_data_frames.should eq 0_u32
+          result.has_ended?.should be_false
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+        end
+      end
+
+      it "keeps the length committed by a flush when the handler changes content-length afterward" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/length_changed_after_commit"))
+          expect_refusal(next_refusal(handler), 1_u32)
+          result.header("content-length").should eq "5"
+          result.body_text.should eq "01234"
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+        end
+      end
+
+      it "refuses every later write the same way and sends none of it" do
+        handler = BodyLimitsHandler.new
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/write_after_refusal"))
+          expect_refusal(next_refusal(handler), 1_u32)
+          expect_refusal(next_refusal(handler), 1_u32)
+          result.body_text.should eq "01234"
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+        end
+      end
+
+      it "sends the stat's bytes of a file that grew between the stat and the copy" do
+        handler = BodyLimitsHandler.new
+        path = File.tempname("amber-h2-grown", ".txt")
+        File.write(path, "0123456789")
+        handler.grown_file_path = path
+        begin
+          with_h2c_client(handler) do |client|
+            result = client.response(client.send_request("GET", "/grown_file"))
+            expect_refusal(next_refusal(handler), 1_u32)
+            result.header("content-length").should eq "10"
+            result.body_text.should eq "0123456789"
+            result.reset_code.should eq INTERNAL_ERROR_CODE
+            # The connection carries on: the next stream is answered.
+            client.response(client.send_request("GET", "/ten")).body_text.should eq "0123456789"
+          end
+        ensure
+          File.delete?(path)
+        end
       end
     end
   end
