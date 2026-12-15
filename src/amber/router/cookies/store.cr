@@ -115,8 +115,14 @@ module Amber::Router::Cookies
 
     # Queues a fully encoded cookie after checking the same limits as #set.
     # The store keeps its own copy, so a later change to the caller's cookie
-    # cannot bypass those checks before #write.
+    # cannot bypass those checks before #write. *name* must equal the
+    # cookie's own name, byte for byte (cookie names are case-sensitive), so
+    # the store answers for the cookie the browser receives; otherwise this
+    # raises `ArgumentError` and queues nothing.
     def []=(name : String, cookie : HTTP::Cookie) : Nil
+      unless cookie.name == name
+        raise ArgumentError.new("Cookie name #{cookie.name.inspect} does not match its store key #{name.inspect}")
+      end
       checked_cookie = cookie.dup
       validate_response_cookie(checked_cookie)
       queue_cookie(name, checked_cookie)
