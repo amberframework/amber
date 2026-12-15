@@ -13,6 +13,10 @@ linkage check and its programs; and every path that already runs all checks
 Pushes to `v2-dev` skip macOS. Tags, `release/**` branches, manual runs, fork
 pull requests and any selection that fails run both macOS jobs. One `macOS`
 check passes when each macOS job passed or was skipped.
+Paths that hold no platform code never select macOS, even when they run
+every other check: everything under `docs/`, Markdown anywhere, `RELEASE_NOTES_*`
+and the contributor-process programs under `scripts/contributing/`, which run
+on Linux in CI.
 
 ## Why
 

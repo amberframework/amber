@@ -40,8 +40,51 @@ class CiChangesTest < Minitest::Test
     assert_equal %w[lock], enabled("scripts/install_pinned_minecart.sh")
     assert_equal %w[spec regex lock], enabled("docs/rfc-map.md", "spec/a.cr", "scripts/install_pinned_minecart.sh")
     %w[unknown shard.yml shard.lock src/amber.cr .github/workflows/ci.yml scripts/ci_changes.rb
-       docs/contributing/review_rules.yml docs/unknown.cr spec-other/a.cr].each do |path|
+       spec-other/a.cr].each do |path|
       assert_equal GROUPS.keys, enabled("docs/rfc-map.md", path), path
+    end
+    %w[docs/contributing/review_rules.yml docs/unknown.cr].each do |path|
+      assert_equal GROUPS.keys - %w[macos], enabled("docs/rfc-map.md", path), path
+    end
+  end
+
+  # Paths with no platform code select no macOS, whatever else they select.
+  def test_documentation_and_contributor_programs_select_no_macos
+    everything_but_macos = GROUPS.keys - %w[macos]
+    {
+      "docs/contributing/review_rules.yml" => everything_but_macos,
+      "docs/plans/notes.txt" => everything_but_macos,
+      "docs/examples/bridge.c" => everything_but_macos,
+      ".github/CONTRIBUTING.md" => everything_but_macos,
+      ".github/pull_request_template.md" => everything_but_macos,
+      ".claude/skills/take-work/SKILL.md" => everything_but_macos,
+      "RELEASE_NOTES_V2_BETA23.md" => everything_but_macos,
+      "RELEASE_NOTES_V2_BETA23.txt" => everything_but_macos,
+      "scripts/contributing/check_issue_is_linked.cr" => everything_but_macos,
+      "scripts/contributing/bin/check_cited_lines.cr" => everything_but_macos
+    }.each { |path, expected| assert_equal expected, enabled(path), path }
+    assert_equal everything_but_macos, enabled("docs/rfc-map.md", ".github/CONTRIBUTING.md", "RELEASE_NOTES_V2_BETA23.md")
+    # One step outside each prefix still runs macOS.
+    %w[doc/a.txt docs.txt scripts/contributing.cr scripts/contributor/a.cr RELEASE_NOTES
+       release_notes_v2.txt a.mdx .github/workflows/ci.yml].each do |path|
+      assert_includes enabled(path), "macos", path
+    end
+    assert_equal GROUPS.keys, enabled(".github/workflows/ci.yml", "docs/rfc-map.md", "scripts/contributing/a.cr")
+  end
+
+  def test_contributor_program_with_libc_selects_no_macos
+    fixture do |base|
+      FileUtils.mkdir_p(@dir + "/scripts/contributing")
+      File.write(@dir + "/scripts/contributing/pid.cr", "PID = LibC.getpid\n")
+      head = commit
+      assert_equal GROUPS.keys - %w[macos], cli(event(base, head, head))
+      File.write(@dir + "/docs/guide.md", "docs only\n")
+      docs = commit
+      assert_equal [], cli(event(head, docs, docs))
+      FileUtils.mkdir_p(@dir + "/.github/workflows")
+      File.write(@dir + "/.github/workflows/ci.yml", "on: push\n")
+      workflow = commit
+      assert_equal GROUPS.keys, cli(event(docs, workflow, workflow))
     end
   end
 
