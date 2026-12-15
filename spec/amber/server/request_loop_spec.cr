@@ -2150,18 +2150,22 @@ require "log/spec"
         end
       end
 
-      it "just past the boundary: charges a bare LF ending one byte on a reader without peek" do
+      # "Host: x\n" is 8 bytes; a bare LF ends a field line in one byte.
+      it "at the boundary: charges a bare LF ending one byte and accepts 16,384 on a reader without peek" do
         lf_at_limit = "GET / HTTP/1.1\r\nHost: x\nX: #{"a" * 16_372}\n\r\n"
         calls = 0_u8
         output = IO::Memory.new
         Amber::Server::RequestLoop.new { calls += 1_u8 }.process(TwoReadRequest.new(lf_at_limit, 0_u16, peeks: false), output)
         calls.should eq 1
         output.to_s.should eq success
+      end
 
-        output = IO::Memory.new
+      it "just past the boundary: answers 16,385 bytes with bare LF endings with 431 on a reader without peek" do
         lf_past_limit = "GET / HTTP/1.1\r\nHost: x\nX: #{"a" * 16_373}\n\r\n"
+        calls = 0_u8
+        output = IO::Memory.new
         Amber::Server::RequestLoop.new { calls += 1_u8 }.process(TwoReadRequest.new(lf_past_limit, 0_u16, peeks: false), output)
-        calls.should eq 1
+        calls.should eq 0
         output.to_s.should eq refusal
       end
     end

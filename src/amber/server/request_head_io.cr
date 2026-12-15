@@ -62,8 +62,8 @@ module Amber
           # The peer or the deadline reaper already closed it.
         end
 
-        # Keeps Crystal's status for an oversized line or section. A body
-        # can retain this IO, so stop inspecting lines before dispatch.
+        # Answers 431 for a section #gets found too large, else Crystal's
+        # status. A body can retain this IO, so stop inspecting lines before dispatch.
         def parse(& : -> HTTP::Request | HTTP::Status | Nil) : HTTP::Request | HTTP::Status | Nil
           @reading_head = true
           @request_line_pending = true

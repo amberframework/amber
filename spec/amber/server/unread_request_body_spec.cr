@@ -312,13 +312,18 @@ describe "a request whose body framing Crystal may misread" do
     {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}.each do |method|
       it "gets one refusal and a close for #{method}, with connection deadlines #{state}" do
         as_one_chunk = "#{HELD_REQUEST.bytesize.to_s(16)}\r\n#{HELD_REQUEST}\r\n0\r\n\r\n"
-        list_of_framings = {
-          "Transfer-Encoding: Chunked", "Transfer-Encoding: chunked, chunked", "Transfer-Encoding: gzip",
+        list_of_framings = [
+          "Transfer-Encoding: chunked, chunked", "Transfer-Encoding: gzip",
           "Transfer-Encoding: gzip, chunked", "Transfer-Encoding: identity", "Transfer-Encoding:",
           "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked", "Transfer-Encoding : chunked",
           "Content-Length : #{HELD_REQUEST.bytesize}", "Content-Length\t: #{HELD_REQUEST.bytesize}",
           " Content-Length: #{HELD_REQUEST.bytesize}",
-        }
+        ]
+        # From Crystal 1.22 Amber reads `Chunked` as chunked (decision 0044,
+        # spec/amber/server/rfc_9112_spec.cr); before that it is refused.
+        {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+          list_of_framings << "Transfer-Encoding: Chunked"
+        {% end %}
         with_server(unread_body_pipeline, timeouts) do |port|
           list_of_framings.each do |framing|
             {"", "Upgrade: websocket\r\n"}.each do |extra_header|
