@@ -589,6 +589,40 @@ module Amber::Router::Parsers
       (GC.stats.total_bytes - allocated_before).should be < 262_144
     end
 
+    context "at the boundary: RFC 9052 section 12 COSE document budgets" do
+      it "opens the last allowed byte of a configured or fixed-size document" do
+        provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "k")
+        short = Amber::Schema::COSE.encrypt0(Bytes.empty, provider)
+        Amber::Schema::COSE.decrypt0(IO::Memory.new(short), provider, max_document_body_bytes: short.size).should eq(Bytes.empty)
+        # 25 bytes of headers, a 5-byte length and a 16-byte tag.
+        plain = Bytes.new(1_048_530, 0_u8)
+        wire = Amber::Schema::COSE.encrypt0(plain, provider)
+        wire.size.should eq(1_048_576)
+        Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), provider).should eq(plain)
+      end
+    end
+
+    context "just past the boundary: one byte over each COSE document limit" do
+      it "distinguishes the configured refusal from the format cap" do
+        provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "k")
+        short = Amber::Schema::COSE.encrypt0(Bytes.empty, provider)
+        short.size.should eq(42)
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          Amber::Schema::COSE.decrypt0(IO::Memory.new(short), provider, max_document_body_bytes: 41)
+        end
+        error.message.should eq("Request parameters exceed the max_document_body_bytes limit of 41.")
+        error.limit_name.should eq("max_document_body_bytes")
+        error.status_code.should eq(400)
+        wire = Amber::Schema::COSE.encrypt0(Bytes.new(1_048_531, 0_u8), provider)
+        wire.size.should eq(1_048_577)
+        error = expect_raises(Amber::Schema::COSE::Error) do
+          Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), provider)
+        end
+        error.message.should eq("Encrypted request authentication failed")
+        error.http_status.should eq(400)
+      end
+    end
+
     it "reports a COSE body over max_document_body_bytes as a limit error" do
       provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "primary")
       encrypted = Amber::Schema::COSE.encrypt0(Amber::Schema::CBOR.encode({"title" => ::JSON::Any.new("x" * 40)}), provider)
