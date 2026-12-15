@@ -852,9 +852,21 @@ describe "request parameter limits, at the limit and one unit past it" do
       cbor_one_past.size.should eq 17
 
       Amber::Schema::Parser::ParserRegistry.parse_request(cbor_request(cbor_at_limit, config))["t"].as_s.should eq "c" * 12
-      expect_schema_limit("max_document_body_bytes") do
+      error = expect_raises(Amber::Schema::RequestParseError) do
         Amber::Schema::Parser::ParserRegistry.parse_request(cbor_request(cbor_one_past, config))
       end
+      error.http_status.should eq 400
+      error.code.should eq "parameter_limit_exceeded"
+      error.message.should eq "Request parameters exceed the max_document_body_bytes limit of 16."
+    end
+
+    it "distinguishes the one-byte empty map from a missing CBOR body" do
+      Amber::Schema::CBOR.decode_object(Bytes[0xa0], 1).should be_empty
+      error = expect_raises(Amber::Schema::CBOR::DecodeError) do
+        Amber::Schema::CBOR.decode_object(Bytes.empty, 1)
+      end
+      error.message.should eq("Invalid CBOR: unexpected end of input")
+      error.http_status.should eq(400)
     end
 
     it "accepts a 16-byte CBOR body and rejects a 17-byte one in the decoder, with the limit's name" do
@@ -862,9 +874,12 @@ describe "request parameter limits, at the limit and one unit past it" do
       cbor_one_past = Amber::Schema::CBOR.encode({"t" => JSON::Any.new("c" * 13)})
 
       Amber::Schema::CBOR.decode_object(IO::Memory.new(cbor_at_limit), 16)["t"].as_s.should eq "c" * 12
-      expect_limit("max_document_body_bytes") do
+      error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
         Amber::Schema::CBOR.decode_object(IO::Memory.new(cbor_one_past), 16)
       end
+      error.status_code.should eq 400
+      error.limit_name.should eq "max_document_body_bytes"
+      error.message.should eq "Request parameters exceed the max_document_body_bytes limit of 16."
     end
   end
 
