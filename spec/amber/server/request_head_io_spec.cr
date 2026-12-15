@@ -6,15 +6,17 @@ require "../../spec_helper"
   # Serves its bytes, then either ends or raises the ArgumentError a faulty
   # transport or wrapper could raise. With peek, Crystal reads whole lines
   # from the peek buffer. Without it, Amber replays the request line.
+  # With *reads* off, only peek serves bytes, so the parser's first skip fails.
   private class HeadReadFailure < IO
     @bytes : Bytes
 
-    def initialize(raw : String, @peeks : Bool, @fails : Bool)
+    def initialize(raw : String, @peeks : Bool, @fails : Bool, @reads : Bool = true)
       @bytes = raw.to_slice
     end
 
     def read(slice : Bytes) : Int32
       return 0 if slice.empty?
+      raise ArgumentError.new(READ_FAILURE) unless @reads
       if @bytes.empty?
         raise ArgumentError.new(READ_FAILURE) if @fails
         return 0
@@ -40,6 +42,17 @@ require "../../spec_helper"
     output = IO::Memory.new
     Amber::Server::RequestLoop.new(handler).process(HeadReadFailure.new(raw, peeks, fails), output)
     output.to_s
+  end
+
+  # Runs a transport that raises inside the head, asserts the exact error
+  # propagates, and returns the bytes written and the handler calls.
+  private def fail_head(transport : HeadReadFailure) : {String, UInt8}
+    calls = 0_u8
+    output = IO::Memory.new
+    expect_raises(ArgumentError, READ_FAILURE) do
+      Amber::Server::RequestLoop.new(HTTP::Handler::HandlerProc.new { calls += 1_u8 }).process(transport, output)
+    end
+    {output.to_s, calls}
   end
 
   describe Amber::Server::RequestLoop do
@@ -82,23 +95,23 @@ require "../../spec_helper"
         end
 
         it "raises an ArgumentError from a read inside the head and writes nothing" do
-          calls = 0_u8
-          output = ""
-          expect_raises(ArgumentError, READ_FAILURE) do
-            output = serve_head("GET / HTTP/1.1\r\n", peeks: peeks, fails: true) { calls += 1_u8 }
-          end
+          output, calls = fail_head(HeadReadFailure.new("GET / HTTP/1.1\r\n", peeks, true))
           calls.should eq 0
           output.should be_empty
         end
 
         it "raises an ArgumentError from a read after a complete field line" do
-          calls = 0_u8
-          expect_raises(ArgumentError, READ_FAILURE) do
-            serve_head("GET / HTTP/1.1\r\nHost: x\r\n", peeks: peeks, fails: true) { calls += 1_u8 }
-          end
+          output, calls = fail_head(HeadReadFailure.new("GET / HTTP/1.1\r\nHost: x\r\n", peeks, true))
           calls.should eq 0
+          output.should be_empty
         end
       end
+    end
+
+    it "raises an ArgumentError from the skip past a peeked request line" do
+      output, calls = fail_head(HeadReadFailure.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n", true, false, reads: false))
+      calls.should eq 0
+      output.should be_empty
     end
   end
 {% end %}
