@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - v2-dev
+      - "release/**"
     tags:
       - "v2.*"
   pull_request:
@@ -41,11 +42,13 @@ jobs:
             (steps.select.outputs.linkage == 'true' || steps.select.outputs.linkage == 'false') &&
             (steps.select.outputs.regex == 'true' || steps.select.outputs.regex == 'false') &&
             (steps.select.outputs.lock == 'true' || steps.select.outputs.lock == 'false') &&
-            format('{0}{1}{2}{3}',
+            (steps.select.outputs.macos == 'true' || steps.select.outputs.macos == 'false') &&
+            format('{0}{1}{2}{3}{4}',
               steps.select.outputs.spec == 'false' && '|spec|' || '',
               steps.select.outputs.linkage == 'false' && '|linkage|' || '',
               steps.select.outputs.regex == 'false' && '|regex|' || '',
-              steps.select.outputs.lock == 'false' && '|lock|' || '') || '' }}
+              steps.select.outputs.lock == 'false' && '|lock|' || '',
+              steps.select.outputs.macos == 'false' && '|macos|' || '') || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,6 +71,7 @@ jobs:
         id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           BASE_REPO: ${{ github.repository }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           BASE_REF: ${{ github.base_ref }}
@@ -142,9 +146,20 @@ jobs:
       - name: Check formatting
         run: crystal tool format --check
 
+      - name: Exercise HTTP/2 on four workers with execution contexts
+        # The HTTP/2 suite uses Parallel and Isolated execution contexts.
+        # Every job that shares these test steps runs this step.
+        timeout-minutes: 14
+        env:
+          CRYSTAL: crystal
+          CRYSTAL_WORKERS: "4"
+        run: crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2
+
+  # macOS jobs run for platform-specific changes, release branches, tags and
+  # dispatches only (decision 0015); the macos job below reports for them.
   test-macos:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|')) }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|') && !contains(needs.changes.outputs.skip, '|macos|')) }}
     name: Crystal 1.22.1 on macos-15
     runs-on: macos-15
     env:
@@ -212,7 +227,7 @@ jobs:
 
   linkage-macos:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|linkage|')) }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|linkage|') && !contains(needs.changes.outputs.skip, '|macos|')) }}
     name: No PCRE2, no OpenSSL with -Dwithout_openssl, no libz with -Dwithout_zlib, on Crystal 1.22.2 on macos-15
     runs-on: macos-15
     env:
@@ -401,3 +416,24 @@ jobs:
       - name: Check formatting
         working-directory: amber
         run: crystal tool format --check
+
+  # One check that resolves whether the macOS jobs ran or were skipped.
+  macos:
+    needs: [changes, test-macos, linkage-macos]
+    if: ${{ always() }}
+    name: macOS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every macOS job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -eu
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "a job this check depends on ended: $result" >&2; exit 1 ;;
+            esac
+          done
+          echo "macOS jobs: $RESULTS"

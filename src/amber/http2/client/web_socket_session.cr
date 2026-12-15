@@ -1,3 +1,5 @@
+require "../../websockets/frame_protocol"
+
 module Amber::HTTP2
   class Client
     # One WebSocket carried by a stream of an HTTP/2 connection (RFC 8441),
@@ -29,6 +31,31 @@ module Amber::HTTP2
       alias Opcode = ::HTTP::WebSocket::Protocol::Opcode
       alias CloseCode = ::HTTP::WebSocket::CloseCode
 
+      # Rejects a complete oversized declaration before waiting for any
+      # payload bytes. The session also checks cumulative fragment sizes.
+      private class TunnelProtocol < ::Amber::WebSockets::FrameProtocol
+        # Signals a legal frame length above the configured message limit.
+        class OversizedFrame < Exception
+        end
+
+        # Reads unmasked server frames and closes the tunnel with the session.
+        def initialize(tunnel : StreamTunnel, @limit : UInt64)
+          @available = @limit
+          super(tunnel, masked: true, sync_close: true)
+        end
+
+        private def read_header : Opcode
+          opcode = super
+          # Charge each data declaration once. Controls can intervene at
+          # zero credit. The next message starts with the entire allowance.
+          unless control?
+            raise OversizedFrame.new if @remaining > @available
+            @available = final? ? @limit : @available - @remaining
+          end
+          opcode
+        end
+      end
+
       # Bytes read from the stream at once.
       RECEIVE_BUFFER_BYTESIZE = 4_096
 
@@ -57,10 +84,19 @@ module Amber::HTTP2
       @has_sent_close = false
       @has_received_close = false
 
+      # Validates the signed client setting before unsigned frame accounting.
+      # Zero permits empty messages and all valid control frames.
+      # collar: none, Client#max_response_body_bytesize= refuses a negative value before any stream opens (websocket_over_http2_spec.cr:2065)
+      def self.validate_message_limit(limit : Int64) : Nil
+        raise ArgumentError.new("WebSocket message limit must be nonnegative, got #{limit}") if limit < 0
+      end
+
+      # Wraps a negotiated tunnel with its validated message limit.
       def initialize(@tunnel : StreamTunnel, @response_headers : ::HTTP::Headers, @max_message_bytesize : Int64)
+        WebSocketSession.validate_message_limit(@max_message_bytesize)
         # Closing the protocol (after the close frame) closes the tunnel,
         # which ends the client's side of the stream.
-        @protocol = ::HTTP::WebSocket::Protocol.new(@tunnel, masked: true, sync_close: true)
+        @protocol = TunnelProtocol.new(@tunnel, @max_message_bytesize.to_u64)
       end
 
       # The id of the HTTP/2 stream this session runs on.
@@ -83,10 +119,14 @@ module Amber::HTTP2
         end
       end
 
-      # Sends a PING; the server's PONG is read (and dropped) by `receive?`.
+      # Sends a Ping containing up to 125 bytes. An oversized Ping raises
+      # ArgumentError and leaves the session open for retry.
       def ping(message : String? = nil) : Nil
         @send_lock.synchronize do
           check_open
+          if message && message.bytesize > MAX_CONTROL_PAYLOAD_BYTESIZE
+            raise ArgumentError.new("WebSocket Ping payload exceeds 125 bytes")
+          end
           @protocol.ping(message)
         end
       end
@@ -102,18 +142,24 @@ module Amber::HTTP2
       # own first), the end of the server's side of the stream (even inside
       # a frame header), or a reset.
       #
-      # Raises `WebSocketProtocolError` when the server breaks the protocol,
+      # A one-byte close or an invalid peer code receives a 1002 response
+      # and returns nil. For the following violations the session raises
+      # `WebSocketProtocolError`
       # after closing with the code below and releasing the stream; later
       # calls return nil:
       # - 1002 (protocol error) for a masked frame (on Crystal 1.22 and
-      #   later), a reserved opcode, or a control frame (close, ping, pong)
-      #   over 125 bytes or fragmented;
+      #   later), a reserved bit or opcode, an invalid 64-bit length, an
+      #   unexpected data opcode, or a fragmented or oversized control frame.
+      # - 1007 for invalid UTF-8 in a text message or close reason.
       # - 1009 (message too big) for a message over `max_message_bytesize`.
       def receive? : String | Bytes | Nil
         return nil if @has_received_close
         loop do
           frame_info = begin
             @protocol.receive(@receive_buffer)
+          rescue TunnelProtocol::OversizedFrame
+            close_for_protocol_error(CloseCode::MessageTooBig)
+            raise WebSocketProtocolError.new("The server sent a message over max_message_bytesize (#{@max_message_bytesize} bytes) on stream #{stream_id}")
           rescue error : IO::Error
             Log.debug { "HTTP/2 WebSocket on stream #{stream_id} ended: #{error.message}" }
             finish_receiving
@@ -129,7 +175,7 @@ module Amber::HTTP2
             # Stdlib raises a plain `Exception` for a masked frame (after
             # sending close 1002 itself) and for a reserved opcode; any
             # other error is not the server's.
-            raise error unless error.class == Exception
+            raise error unless error.class == Exception || error.is_a?(::Amber::WebSockets::FrameProtocol::FrameError)
             close_for_protocol_error
             raise WebSocketProtocolError.new("The server broke the WebSocket protocol on stream #{stream_id}: #{error.message}")
           end
@@ -165,16 +211,25 @@ module Amber::HTTP2
       end
 
       # Sends a close frame with *code* and *message* (once) and ends the
-      # client's side of the stream.
+      # client's side of the stream. Invalid codes and reasons over 123
+      # bytes raise ArgumentError before committing the close.
       def close(code : CloseCode = CloseCode::NormalClosure, message : String? = nil) : Nil
         @send_lock.synchronize do
           next if @has_sent_close
+          unless sendable_close_code?(code.value)
+            raise ArgumentError.new("Invalid WebSocket close code #{code.value}")
+          end
+          if message && message.bytesize > MAX_CONTROL_PAYLOAD_BYTESIZE - 2_u8
+            raise ArgumentError.new("WebSocket close reason exceeds 123 bytes")
+          end
           @has_sent_close = true
-          @protocol.close(code, message)
+          begin
+            @protocol.close(code, message)
+          ensure
+            # Release the tunnel on a failed write after a valid close.
+            @tunnel.close
+          end
         end
-      ensure
-        # Ends the client's side even when the close frame could not be sent.
-        @tunnel.close
       end
 
       # Returns true once either side sent its close frame, or the stream
@@ -214,6 +269,10 @@ module Amber::HTTP2
         elsif payload.size >= 2
           code_value = IO::ByteFormat::NetworkEndian.decode(UInt16, payload).to_i
           code = sendable_close_code?(code_value) ? CloseCode.new(code_value) : CloseCode::ProtocolError
+          if sendable_close_code?(code_value) && !Unicode.valid?(payload + 2)
+            close_for_protocol_error(CloseCode::InvalidFramePayloadData)
+            raise WebSocketProtocolError.new("Invalid UTF-8 in WebSocket close reason on stream #{stream_id}")
+          end
         end
         @close_payload.clear
         begin
@@ -259,6 +318,10 @@ module Amber::HTTP2
         opcode = @message_opcode
         @message_opcode = nil
         bytes = @message.to_slice
+        if opcode && opcode.text? && !Unicode.valid?(bytes)
+          close_for_protocol_error(CloseCode::InvalidFramePayloadData)
+          raise WebSocketProtocolError.new("Invalid UTF-8 in WebSocket text on stream #{stream_id}")
+        end
         message = opcode && opcode.binary? ? bytes.dup : String.new(bytes)
         @message.clear
         message

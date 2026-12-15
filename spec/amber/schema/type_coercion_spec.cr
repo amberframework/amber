@@ -191,6 +191,71 @@ module Amber::Schema
         end
       end
 
+      context "at the boundary: RFC 3339 section 5.6 time fields and Amber year limits" do
+        it "normalizes the minimum and maximum clock values to a 20-byte UTC timestamp" do
+          {
+            "1000-01-01T00:00:00Z"      => "1000-01-01T00:00:00Z",
+            "1000-01-01T00:00:00+00:00" => "1000-01-01T00:00:00Z",
+            "9999-12-31T23:59:59Z"      => "9999-12-31T23:59:59Z",
+            "2026-06-15T00:00:00+23:59" => "2026-06-14T00:01:00Z",
+            "2026-06-15T00:00:00-23:59" => "2026-06-15T23:59:00Z",
+            # The year range also holds after the offset moves the time to UTC.
+            "1000-01-01T23:59:00+23:59" => "1000-01-01T00:00:00Z",
+            "9999-12-31T00:00:59-23:59" => "9999-12-31T23:59:59Z",
+          }.each do |input, normalized|
+            result = TypeCoercion.coerce(JSON::Any.new(input), "Time")
+            result.should eq(JSON::Any.new(normalized))
+            if result
+              result.as_s.bytesize.should eq(20)
+            end
+          end
+        end
+
+        it "normalizes the space-separated extension at both year and offset extremes" do
+          {
+            "1000-01-01 00:00:00 -2359" => "1000-01-01T23:59:00Z",
+            "9999-12-31 23:59:59 +2359" => "9999-12-31T00:00:59Z",
+            "1000-01-01 23:59:00 +2359" => "1000-01-01T00:00:00Z",
+          }.each do |input, normalized|
+            input.bytesize.should eq(25)
+            result = TypeCoercion.coerce(JSON::Any.new(input), "Time")
+            result.should eq(JSON::Any.new(normalized))
+            if result
+              result.as_s.bytesize.should eq(20)
+            end
+          end
+        end
+      end
+
+      context "just past the boundary: unsupported years, clock fields and numeric offsets" do
+        it "rejects malformed and missing fields before accepting the next valid timestamp" do
+          valid = JSON::Any.new("2026-01-15T23:59:59Z")
+          TypeCoercion.coerce(valid, "Time").should eq(valid)
+          {
+            "", "2026-01-15T23:59:Z", "2026-01-15T23:59:59+",
+            "0999-12-31T23:59:59Z", "10000-01-01T00:00:00Z",
+            "2026-01-15T24:00:00Z", "2026-01-15T23:60:00Z",
+            # Amber currently accepts whole seconds through 59.
+            "2026-01-15T23:59:60Z",
+            "2026-01-15T23:59:59+24:00", "2026-01-15T23:59:59-24:00",
+            "2026-01-15T23:59:59+23:60", "2026-01-15T23:59:59-23:60",
+            "0999-12-31 23:59:59", "10000-01-01 00:00:00",
+            "0999-12-31 23:59:59 +0000", "0999-12-31 23:59:59 -2359",
+            "0999-12-31", "10000-01-01",
+            # Accepted as written, but outside the range once moved to UTC.
+            "1000-01-01T00:00:00+00:01", "9999-12-31T23:59:59-00:01",
+            "1000-01-01 00:00:00 +0001", "9999-12-31 23:59:59 -0001",
+            "2026-01-15 23:59:59 +2400", "2026-01-15 23:59:59 -2400",
+            "2026-01-15 23:59:59 +2360", "2026-01-15 23:59:59 -2360",
+          }.each do |input|
+            TypeCoercion.coerce(JSON::Any.new(input), "Time").should be_nil
+          end
+          TypeCoercion.coerce(valid, "Time").should eq(valid)
+          TypeCoercion.coerce(JSON::Any.new("9999-12-31 23:59:59 +2359"), "Time")
+            .should eq(JSON::Any.new("9999-12-31T00:00:59Z"))
+        end
+      end
+
       context "at the boundary: exact RFC 3339 subsecond and calendar date boundaries" do
         it "coerces 9-digit nanoseconds and exact date-only strings" do
           nano = TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00.123456789Z"), "Time")
@@ -211,6 +276,56 @@ module Amber::Schema
           TypeCoercion.coerce(JSON::Any.new("2026-01-15 10:30:00 +2400"), "Time").should be_nil
           TypeCoercion.coerce(JSON::Any.new("2026-01-15garbage"), "Time").should be_nil
           TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00Zgarbage"), "Time").should be_nil
+        end
+      end
+
+      # RFC 9562 §4 defines the hyphenated representation. Amber also
+      # accepts Crystal's compact hex form and the UUID URN.
+      context "at the boundary: UUID text forms" do
+        it "normalizes 32, 36 and 45 bytes to one lowercase UUID" do
+          expected = JSON::Any.new("550e8400-e29b-41d4-a716-446655440000")
+          ["550E8400E29B41D4A716446655440000",
+           "550E8400-E29B-41D4-A716-446655440000",
+           "urn:uuid:550E8400-E29B-41D4-A716-446655440000"].each do |text|
+            TypeCoercion.coerce(JSON::Any.new(text), "UUID").should eq expected
+          end
+        end
+
+        it "bounds allocations for the longest accepted form" do
+          value = JSON::Any.new("urn:uuid:550E8400-E29B-41D4-A716-446655440000")
+          expect_allocation_under(1_024_u64, "UUID URN coercion") do
+            TypeCoercion.coerce(value, "UUID")
+          end
+        end
+      end
+
+      context "just past the boundary: UUID text forms" do
+        it "refuses a missing value and one digit either side of each form" do
+          TypeCoercion.coerce(JSON::Any.new(nil), "UUID").should be_nil
+          ["550e8400e29b41d4a71644665544000",
+           "550e8400e29b41d4a7164466554400000",
+           "550e8400-e29b-41d4-a716-44665544000",
+           "550e8400-e29b-41d4-a716-4466554400000",
+           "urn:uuid:550e8400-e29b-41d4-a716-44665544000",
+           "urn:uuid:550e8400-e29b-41d4-a716-4466554400000"].each do |text|
+            TypeCoercion.coerce(JSON::Any.new(text), "UUID").should be_nil
+          end
+        end
+
+        it "rejects malformed text of the right length between valid calls" do
+          text = "550e8400-e29b-41d4-a716-446655440000"
+          valid = JSON::Any.new(text)
+          TypeCoercion.coerce(valid, "UUID").should eq valid
+          ["550e8400e29b41d4a71644665544000g",
+           "550e8400_e29b-41d4-a716-446655440000",
+           "urn:guid:#{text}",
+           "urn:uuid:550e8400_e29b-41d4-a716-446655440000",
+           "urn:uuid:550e8400-e29b_41d4-a716-446655440000",
+           "urn:uuid:550e8400-e29b-41d4_a716-446655440000",
+           "urn:uuid:550e8400-e29b-41d4-a716_446655440000"].each do |input|
+            TypeCoercion.coerce(JSON::Any.new(input), "UUID").should be_nil
+          end
+          TypeCoercion.coerce(valid, "UUID").should eq valid
         end
       end
 

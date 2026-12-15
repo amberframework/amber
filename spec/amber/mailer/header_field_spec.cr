@@ -101,8 +101,9 @@ describe "Amber::Mailer message headers" do
 
     mime = email_with(subject: subject).to_mime
 
-    subject_lines = header_block(mime).split("\r\n").skip_while { |line| !line.starts_with?("Subject: ") }.take_while { |line| line.starts_with?("Subject: ") || line.starts_with?(' ') }
-    list_of_words = subject_lines.map { |line| line.lchop("Subject: ").strip }
+    subject_lines = header_block(mime).split("\r\n").skip_while { |line| !line.starts_with?("Subject:") }.take_while { |line| line.starts_with?("Subject:") || line.starts_with?(' ') }
+    subject_lines.each { |line| line.bytesize.should be <= 76 }
+    list_of_words = subject_lines.map { |line| line.lchop("Subject:").strip }.reject(&.empty?)
     list_of_words.each do |word|
       word.size.should be <= 75
       word.should start_with("=?UTF-8?B?")
@@ -209,5 +210,228 @@ describe "Amber::Mailer header lines" do
   it "gives every mailer error one base class" do
     Amber::Mailer::InvalidEmailError.new("x").should be_a(Amber::Mailer::Error)
     Amber::Mailer::SMTPError.new("x").should be_a(Amber::Mailer::Error)
+  end
+end
+
+describe Amber::Mailer::MimeBuilder do
+  describe ".check_headers" do
+    it "accepts the shortest type and subtype in the attachment field" do
+      attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, "a/b")
+      email = email_with(attachments: [attachment])
+      Amber::Mailer::MimeBuilder.check_headers(email)
+      email.to_mime.should contain("Content-Type: a/b; name=\"a\"\r\n")
+    end
+
+    context "at the boundary: RFC 2045 section 5.1 with the complete 998-byte field" do
+      it "accounts for the file name when measuring the media type" do
+        media_type = "a/" + "b" * 972
+        field = "Content-Type: #{media_type}; name=\"a\""
+        field.bytesize.should eq(998)
+        attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, media_type)
+        email = email_with(attachments: [attachment])
+        Amber::Mailer::MimeBuilder.check_headers(email)
+        email.to_mime.should contain("#{field}\r\n")
+      end
+
+      it "accepts every RFC 2045 token character in the type and subtype" do
+        token = "!#$%&'*+-.^_`{|}~09AZaz"
+        attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, "#{token}/#{token}")
+        email = email_with(attachments: [attachment])
+        Amber::Mailer::MimeBuilder.check_headers(email)
+        email.to_mime.should contain("Content-Type: #{token}/#{token}; name=\"a\"\r\n")
+      end
+
+      it "counts a long ASCII name and an RFC 2231 encoded name toward the 998-byte field" do
+        {"a" * 100, "é" * 30}.each do |file_name|
+          parameter = Amber::Mailer::HeaderField.file_name_parameter("name", file_name)
+          media_type = "a/" + "b" * (998 - "Content-Type: a/; ".bytesize - parameter.bytesize)
+          field = "Content-Type: #{media_type}; #{parameter}"
+          field.bytesize.should eq(998)
+          email = email_with(attachments: [Amber::Mailer::Attachment.new(file_name, "x".to_slice, media_type)])
+          Amber::Mailer::MimeBuilder.check_headers(email)
+          email.to_mime.should contain("#{field}\r\n")
+
+          longer = email_with(attachments: [Amber::Mailer::Attachment.new(file_name, "x".to_slice, media_type + "b")])
+          expected = "Attachment media type and name exceed the 998-character Content-Type line limit"
+          error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::MimeBuilder.check_headers(longer) }
+          error.message.should eq(expected)
+          error = expect_raises(Amber::Mailer::InvalidEmailError) { longer.to_mime }
+          error.message.should eq(expected)
+        end
+      end
+    end
+
+    context "just past the boundary: an absent subtype or one extra byte" do
+      it "refuses each tspecial, a control character and a non-ASCII letter in the subtype" do
+        {"(", ")", "<", ">", "@", ",", ";", ":", "\\", "\"", "/", "[", "]", "?", "=", "\t", "\u007F", "é"}.each do |character|
+          value = "a/b#{character}"
+          attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, value)
+          error = expect_raises(Amber::Mailer::InvalidEmailError) do
+            Amber::Mailer::MimeBuilder.check_headers(email_with(attachments: [attachment]))
+          end
+          error.message.should eq("Attachment media type #{value.inspect} is not a valid media type")
+        end
+      end
+
+      it "names a missing or invalid type during preflight" do
+        {"", "a/", "a/ b"}.each do |value|
+          attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, value)
+          error = expect_raises(Amber::Mailer::InvalidEmailError) do
+            Amber::Mailer::MimeBuilder.check_headers(email_with(attachments: [attachment]))
+          end
+          error.message.should eq("Attachment media type \"#{value}\" is not a valid media type")
+        end
+      end
+
+      it "refuses an overlong field during preflight and serialization" do
+        attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, "a/" + "b" * 973)
+        email = email_with(attachments: [attachment])
+        expected = "Attachment media type and name exceed the 998-character Content-Type line limit"
+        error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::MimeBuilder.check_headers(email) }
+        error.message.should eq(expected)
+        error = expect_raises(Amber::Mailer::InvalidEmailError) { email.to_mime }
+        error.message.should eq(expected)
+      end
+    end
+  end
+end
+
+describe Amber::Mailer::HeaderField do
+  describe ".file_name_parameter" do
+    it "writes the smallest attachment name in both MIME fields" do
+      attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, "text/plain")
+      mime = email_with(attachments: [attachment]).to_mime
+      mime.should contain("Content-Type: text/plain; name=\"a\"\r\n")
+      mime.should contain("Content-Disposition: attachment; filename=\"a\"\r\n")
+    end
+
+    context "at the boundary: 998 bytes after quoting or RFC 2231 encoding" do
+      it "counts every escape and the entire Content-Disposition prefix" do
+        {
+          "a" * 954        => "filename=\"#{"a" * 954}\"",
+          "a" * 952 + "\"" => "filename=\"#{"a" * 952}\\\"\"",
+          "a" * 942 + "é"  => "filename*=UTF-8''#{"a" * 942}%C3%A9",
+        }.each do |file_name, expected|
+          parameter = Amber::Mailer::HeaderField.file_name_parameter("filename", file_name)
+          parameter.should eq(expected)
+          field = "Content-Disposition: attachment; #{parameter}"
+          field.bytesize.should eq(998)
+          attachment = Amber::Mailer::Attachment.new(file_name, "x".to_slice, "text/plain")
+          email_with(attachments: [attachment]).to_mime.should contain("#{field}\r\n")
+        end
+      end
+    end
+
+    context "just past the boundary: missing, malformed or 999 bytes on the wire" do
+      it "refuses an empty file name" do
+        error = expect_raises(Amber::Mailer::InvalidEmailError) do
+          Amber::Mailer::HeaderField.file_name_parameter("filename", "")
+        end
+        error.message.should eq("Attachment file name must not be empty")
+      end
+
+      it "rejects a line break before checking the encoded size" do
+        error = expect_raises(Amber::Mailer::InvalidEmailError) do
+          Amber::Mailer::HeaderField.file_name_parameter("filename", "a" * 999 + "\n")
+        end
+        error.message.should eq("Attachment file name holds a line break or a NUL character")
+      end
+
+      it "refuses one extra byte and leaves the next attachment unchanged" do
+        {"a" * 955, "a" * 953 + "\"", "a" * 943 + "é", "a" * 999}.each do |file_name|
+          attachment = Amber::Mailer::Attachment.new(file_name, "x".to_slice, "text/plain")
+          error = expect_raises(Amber::Mailer::InvalidEmailError) do
+            email_with(attachments: [attachment]).to_mime
+          end
+          error.message.should eq("Attachment file name exceeds the 998-character Content-Disposition line limit")
+          Amber::Mailer::HeaderField.file_name_parameter("filename", "a").should eq("filename=\"a\"")
+        end
+      end
+    end
+  end
+
+  describe ".text_line" do
+    it "writes an RFC 2047 section 2 encoded word" do
+      Amber::Mailer::HeaderField.text_line("Subject", "é", "The subject").should eq("Subject: =?UTF-8?B?w6k=?=\r\n")
+    end
+
+    context "at the boundary: the first encoded word and the 76th column" do
+      it "leaves empty text empty, writes ASCII directly and encodes one character" do
+        header_block(email_with(subject: "").to_mime).should contain("Subject: \r\n")
+        header_block(email_with(subject: "x").to_mime).should contain("Subject: x\r\n")
+        header_block(email_with(subject: "é").to_mime).should contain("Subject: =?UTF-8?B?w6k=?=\r\n")
+      end
+
+      it "uses the last column before folding a one-character longer field name" do
+        text = "é" + "a" * 43
+        word = "=?UTF-8?B?#{Base64.strict_encode(text)}?="
+        word.bytesize.should eq(72)
+        mime = email_with(headers: {"XX" => text, "XXX" => text}).to_mime
+        header_block(mime).should contain("XX: #{word}\r\n")
+        header_block(mime).should contain("XXX:\r\n #{word}\r\n")
+      end
+
+      it "fits 45 bytes in one word with an 85-byte Subject field budget" do
+        text = "é" + "a" * 43
+        field = Amber::Mailer::HeaderField.text_line("Subject", text, "The subject")
+        field.bytesize.should eq(85)
+        field.should eq("Subject:\r\n =?UTF-8?B?#{Base64.strict_encode(text)}?=\r\n")
+        email_with(subject: text).to_mime.should contain(field)
+      end
+    end
+
+    context "just past the boundary: byte 46" do
+      it "starts a new word before the triggering character and preserves both chunks" do
+        {"é" + "a" * 43 => "b", "a" * 44 => "é"}.each do |first, last|
+          text = first + last
+          text.bytesize.should eq(46)
+          field = Amber::Mailer::HeaderField.text_line("Subject", text, "The subject")
+          field.should eq("Subject:\r\n =?UTF-8?B?#{Base64.strict_encode(first)}?=\r\n =?UTF-8?B?#{Base64.strict_encode(last)}?=\r\n")
+          field.bytesize.should eq(104)
+          field.split("\r\n").each { |line| line.bytesize.should be <= 76 }
+        end
+      end
+
+      it "rejects a malformed subject before folding and leaves the next message intact" do
+        error = expect_raises(Amber::Mailer::InvalidEmailError) do
+          email_with(subject: "é" * 23 + "\r").to_mime
+        end
+        error.message.should eq("The subject holds a line break or a NUL character")
+        header_block(email_with(subject: "é").to_mime).should contain("Subject: =?UTF-8?B?w6k=?=\r\n")
+      end
+    end
+  end
+
+  describe ".address_line" do
+    it "preserves quoted spaces and commas between mailboxes" do
+      quoted = Amber::Mailer::Mailbox.parse(%("A, B" <a@b>), "To")
+      other = Amber::Mailer::Mailbox.parse("c@d", "To")
+      field = Amber::Mailer::HeaderField.address_line("To", [quoted, other])
+      field.should eq(%(To: "A, B" <a@b>, c@d\r\n))
+    end
+
+    context "at the boundary: the first display word fills column 76" do
+      it "moves the address to the next physical line" do
+        text = "é" + "a" * 43
+        mailbox = Amber::Mailer::Mailbox.parse("#{text} <a@b>", "To")
+        field = Amber::Mailer::HeaderField.address_line("To", [mailbox])
+        field.should eq("To: =?UTF-8?B?#{Base64.strict_encode(text)}?=\r\n <a@b>\r\n")
+      end
+    end
+
+    context "just past the boundary: one more display byte" do
+      it "keeps both display words, the address and the next mailbox in order" do
+        first = "é" + "a" * 43
+        mime = email_with(to: ["#{first}b <a@b>", "c@d"]).to_mime
+        header_block(mime).should contain("To: =?UTF-8?B?#{Base64.strict_encode(first)}?=\r\n =?UTF-8?B?Yg==?= <a@b>, c@d\r\n")
+      end
+
+      it "refuses a line break before writing the display name" do
+        error = expect_raises(Amber::Mailer::InvalidEmailError) do
+          email_with(to: ["#{"é" * 23}\n <a@b>"]).to_mime
+        end
+        error.message.should eq("A To address holds a line break or a NUL character")
+      end
+    end
   end
 end

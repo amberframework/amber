@@ -633,3 +633,69 @@ module Amber::Router
     end
   end
 end
+
+module Amber::Router
+  describe Router do
+    it "keeps the declared verb above the path root" do
+      router = Router.new
+      router.add(route_audit_route(0, "/../post/items"))
+      router.add(route_audit_route(1, "/%2e%2e/post/encoded"))
+      router.add(route_audit_route(2, "/.."))
+      router.match("GET", "/post/items").payload.try(&.controller).should eq "R0"
+      router.match("GET", "/post/encoded").payload.try(&.controller).should eq "R1"
+      router.match("GET", "/").payload.try(&.controller).should eq "R2"
+      router.match("POST", "/items").found?.should be_false
+      router.match("POST", "/encoded").found?.should be_false
+    end
+
+    it "compares unreserved escapes before stripping a response extension" do
+      router = Router.new
+      router.add(route_audit_route(0, "/users/:id"))
+      router.add(route_audit_route(1, "/overview"))
+      router.add(route_audit_route(2, "/overview%2Emd"))
+      {"/users/1.json", "/users/1%2Ejson", "/users/1.%6Ason", "/users/1%2E%6A%73%6F%6E"}.each do |resource|
+        router.match("GET", resource)["id"]?.should eq "1"
+      end
+      {"/overview.md", "/overview%2Emd", "/overview.%6Dd"}.each do |resource|
+        router.match("GET", resource).payload.try(&.controller).should eq "R2"
+      end
+      router.match("GET", "/overview").payload.try(&.controller).should eq "R1"
+      router.match("GET", "/users/1%2Fjson")["id"]?.should eq "1%2Fjson"
+      router.match("GET", "/users/1%252Ejson")["id"]?.should eq "1%252Ejson"
+      router.match("GET", "/users/1%2Ejs%2").found?.should be_false
+    end
+
+    it "keeps rejected optional routes out of the drawn route list and priority index" do
+      router = Router.new
+      router.add(route_audit_route(0, "/kept"))
+      kept_priority = router.match("GET", "/kept").priority
+      before = router.list_of_drawn_routes.size
+      before_insert_count = router.routes.insert_count
+      router.drawn_order_of(kept_priority).should eq 0
+
+      expect_raises(ArgumentError, "Invalid percent escape in route path") do
+        router.add(route_audit_route(1, "/items(/%)"))
+      end
+      router.list_of_drawn_routes.size.should eq before
+      router.routes.insert_count.should eq before_insert_count
+      router.drawn_order_of(kept_priority).should eq 0
+      router.match("GET", "/items").found?.should be_false
+      router.match("GET", "/kept").payload.try(&.controller).should eq "R0"
+
+      router.add(route_audit_route(2, "/items(/%61)"))
+      router.list_of_drawn_routes.size.should eq before + 1
+      router.routes.insert_count.should eq before_insert_count + 2
+      base_match = router.match("GET", "/items")
+      expanded_match = router.match("GET", "/items/a")
+      base_match.payload.try(&.controller).should eq "R2"
+      expanded_match.payload.try(&.controller).should eq "R2"
+
+      router.add(route_audit_route(3, "/after"))
+      after_match = router.match("GET", "/after")
+      router.drawn_order_of(kept_priority).should eq 0
+      router.drawn_order_of(base_match.priority).should eq 1
+      router.drawn_order_of(expanded_match.priority).should eq 1
+      router.drawn_order_of(after_match.priority).should eq 2
+    end
+  end
+end

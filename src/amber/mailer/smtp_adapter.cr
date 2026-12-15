@@ -9,7 +9,8 @@ module Amber::Mailer
   # Implements the SMTP protocol using Crystal's standard library Socket.
   # Supports STARTTLS (`use_tls`, port 587) and implicit TLS
   # (`use_implicit_tls`, port 465), which need `require "amber/tls"` in the
-  # app, and AUTH LOGIN for authentication. TLS is TLS 1.3 only: the server's
+  # app. Authentication uses PLAIN or LOGIN only when advertised over TLS.
+  # TLS is TLS 1.3 only: the server's
   # certificate chain and name are verified, against the Mozilla roots or the
   # certificates in `ca_certificates_file`, and a server that offers no TLS
   # 1.3 fails delivery with an error that names the requirement.
@@ -36,7 +37,7 @@ module Amber::Mailer
   # 3. Send EHLO
   # 4. Optionally upgrade to TLS via STARTTLS
   # 5. Re-send EHLO after TLS upgrade
-  # 6. Authenticate via AUTH LOGIN if credentials are provided
+  # 6. Authenticate using an advertised mechanism on the protected connection
   # 7. Send MAIL FROM, RCPT TO, DATA commands
   # 8. Send the MIME message
   # 9. Send QUIT
@@ -81,15 +82,34 @@ module Amber::Mailer
     )
     end
 
+    # RFC 4954 section 4: an AUTH response line holds at most 12,288
+    # bytes including CRLF.
+    AUTH_RESPONSE_MAX_BYTES = 12286_u32
+
+    # Raw bytes whose padded Base64 encoding fits `AUTH_RESPONSE_MAX_BYTES`.
+    AUTH_RESPONSE_MAX_RAW_BYTES = AUTH_RESPONSE_MAX_BYTES // 4_u32 * 3_u32
+
+    # Raises `InvalidEmailError` when *encoded_bytes* for *field* exceed
+    # the RFC 4954 section 4 response buffer budget before CRLF.
+    # Base64 itself emits groups of four.
+    def self.require_auth_line_size(encoded_bytes : UInt32, field : String) : Nil
+      return if encoded_bytes <= AUTH_RESPONSE_MAX_BYTES
+      raise InvalidEmailError.new("SMTP #{field} exceeds the #{AUTH_RESPONSE_MAX_BYTES}-byte encoded line limit")
+    end
+
     # Delivers an email by connecting to the SMTP server and transmitting
     # the message using the SMTP protocol.
     #
     # Returns a `DeliveryResult` indicating whether the delivery succeeded.
     # On failure, the error message contains details about what went wrong.
     def deliver(email : Email) : DeliveryResult
+      use_tls = @use_tls
+      use_implicit_tls = @use_implicit_tls
+      user = @username
+      password = @password
       # Refused before connecting when the app does not require "amber/tls".
       {% unless Amber::TLS.has_constant?(:Backend) %}
-        if @use_tls || @use_implicit_tls
+        if use_tls || use_implicit_tls
           raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::STARTTLS)
         end
       {% end %}
@@ -102,6 +122,13 @@ module Amber::Mailer
       end
       begin
         helo_domain = HeaderField.require_helo_domain(@helo_domain)
+        if user || password
+          check_credential(user, "username")
+          check_credential(password, "password")
+          unless use_tls || use_implicit_tls
+            raise InvalidEmailError.new("SMTP authentication requires TLS")
+          end
+        end
         envelope = email.envelope
         mime_message = with_crlf_line_endings(email.to_mime)
       rescue ex : InvalidEmailError
@@ -122,29 +149,25 @@ module Amber::Mailer
 
       begin
         # Implicit TLS starts before the greeting (RFC 8314).
-        io = start_tls(socket) if @use_implicit_tls
+        io = start_tls(socket) if use_implicit_tls
 
         # Read server greeting
         read_response(io, expected_code: 220)
 
         # Send EHLO
-        send_command(io, "EHLO #{helo_domain}", expected_code: 250)
+        offer = send_command(io, "EHLO #{helo_domain}", expected_code: 250)
 
         # Upgrade to TLS if requested
-        if @use_tls && !@use_implicit_tls
+        if use_tls && !use_implicit_tls
           send_command(io, "STARTTLS", expected_code: 220)
           io = start_tls(socket)
 
           # Re-send EHLO after TLS upgrade
-          send_command(io, "EHLO #{helo_domain}", expected_code: 250)
+          offer = send_command(io, "EHLO #{helo_domain}", expected_code: 250)
         end
 
-        # Authenticate if credentials are provided
-        if (user = @username) && (pass = @password)
-          send_command(io, "AUTH LOGIN", expected_code: 334)
-          send_command(io, Base64.strict_encode(user), expected_code: 334)
-          send_command(io, Base64.strict_encode(pass), expected_code: 235)
-        end
+        # Only the most recent EHLO describes this TLS session.
+        authenticate(io, offer, user, password) if user && password
 
         # Send envelope
         send_command(io, "MAIL FROM:<#{envelope.sender}>", expected_code: 250)
@@ -222,6 +245,49 @@ module Amber::Mailer
       {% else %}
         raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::STARTTLS)
       {% end %}
+    end
+
+    private def check_credential(value : String?, field : String) : Nil
+      raise InvalidEmailError.new("SMTP #{field} is missing") unless value && !value.empty?
+      raise InvalidEmailError.new("SMTP #{field} contains a NUL byte") if value.includes?('\0')
+      # Compute padded Base64 length without allocating the encoded string.
+      encoded_bytes = ((value.bytesize.to_u32 + 2_u32) // 3_u32) * 4_u32
+      SMTPAdapter.require_auth_line_size(encoded_bytes, field)
+    end
+
+    private def authenticate(io : IO, offer : String, user : String, password : String) : Nil
+      offers_plain = false
+      offers_login = false
+      greeting = true
+      offer.each_line do |line|
+        # The first line identifies the peer. Extensions start on line two.
+        if greeting
+          greeting = false
+          next
+        end
+        next unless line.starts_with?("250-") || line.starts_with?("250 ")
+        tokens = line.byte_slice(4).upcase.split
+        next unless tokens.first? == "AUTH"
+        offers_plain ||= tokens.includes?("PLAIN")
+        offers_login ||= tokens.includes?("LOGIN")
+      end
+
+      # RFC 4616 section 2 includes two NULs for an empty authorization ID.
+      # Send a separate response so the AUTH command stays short.
+      # With LOGIN also offered, an oversized PLAIN response falls back to
+      # LOGIN, whose separate lines each fit the limit (checked earlier).
+      if offers_plain && user.bytesize.to_u32 + password.bytesize.to_u32 + 2_u32 <= AUTH_RESPONSE_MAX_RAW_BYTES
+        send_command(io, "AUTH PLAIN", expected_code: 334)
+        send_command(io, Base64.strict_encode("\0#{user}\0#{password}"), expected_code: 235)
+      elsif offers_login
+        send_command(io, "AUTH LOGIN", expected_code: 334)
+        send_command(io, Base64.strict_encode(user), expected_code: 334)
+        send_command(io, Base64.strict_encode(password), expected_code: 235)
+      elsif offers_plain
+        raise SMTPError.new("SMTP PLAIN response exceeds the #{AUTH_RESPONSE_MAX_BYTES}-byte encoded line limit")
+      else
+        raise SMTPError.new("SMTP server did not advertise PLAIN or LOGIN")
+      end
     end
 
     # Sends a command to the SMTP server and reads the response.

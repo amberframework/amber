@@ -305,7 +305,6 @@ module Amber
         {% begin %}
           {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | ::Beryl::TLS::Error".id : "IO::Error".id %}
           begin
-            @socket.send("ping")
             @socket.ping
             @pings.push(Time.utc)
             @pings.delete_at(0) if @pings.size > 3
@@ -323,6 +322,14 @@ module Amber
 
       protected def subscribed_to_topic?(topic)
         @subscription_manager.subscriptions.has_key?(topic.to_s)
+      end
+
+      # Rechecks membership when the adapter delivers a queued message.
+      # collar: none, Channel#joined_by? checks leave and shared paths in reliability_spec.cr
+      protected def joined_binding?(topic : String, binding : Channel.class) : Bool
+        channel = @subscription_manager.subscriptions[topic]?
+        return false unless channel
+        !disconnecting? && channel.class == binding
       end
 
       # Closes the socket, then runs the disconnect cleanup. `close` marks the
@@ -421,8 +428,9 @@ module Amber
         handle_error(ex, "message_handling")
       end
 
-      protected def decode_message(message)
-        self.class.decoder.decode(message)
+      # Decodes routing fields before the subscription manager sees a message.
+      protected def decode_message(message : String) : ChannelDelivery
+        ChannelDelivery.new(self.class.decoder, message)
       end
 
       private def check_alive!

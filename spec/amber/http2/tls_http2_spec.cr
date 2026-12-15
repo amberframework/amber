@@ -3,7 +3,9 @@ require "../../spec_helper"
 
 # Compiles spec/fixtures/http2/tls_http2_app.cr, which requires "amber/tls",
 # and runs it: it serves HTTP/2 and HTTP/1.1 on one TLS 1.3 listener and
-# reaches it with ALPN h2, ALPN http/1.1 and no ALPN.
+# reaches it with five ALPN offers: `h2, http/1.1`, the reversed
+# `http/1.1, h2`, `h3` alone (refused with alert 120), and then, after that
+# refusal, `http/1.1` alone and no ALPN extension.
 module TLSHTTP2AppProbe
   FIXTURE_DIRECTORY = File.expand_path("../../fixtures/http2", __DIR__)
   CHAIN_SCRIPT      = File.expand_path("../../fixtures/tls/make_spec_chain.sh", __DIR__)
@@ -61,6 +63,22 @@ describe "HTTP/2 over TLS" do
     outcome.value_for("h2_tls_version").should eq "TLSv1.3"
   end
 
+  # RFC 7301 §3.2. The server's preference controls the negotiated protocol.
+  context "at the boundary: both protocols in client preference order" do
+    it "selects h2 when the client puts http/1.1 first" do
+      outcome = TLSHTTP2AppProbe.outcome
+      outcome.value_for("reversed_alpn").should eq("h2"), outcome.output
+    end
+  end
+
+  context "just past the boundary: no protocol in common" do
+    it "receives the no_application_protocol alert for h3 alone" do
+      outcome = TLSHTTP2AppProbe.outcome
+      outcome.value_for("unsupported_alert").should eq("120"), outcome.output
+      outcome.value_for("unsupported_message").should eq("the peer sent the alert NoApplicationProtocol"), outcome.output
+    end
+  end
+
   it "serves a GET over HTTP/2 through the handler" do
     outcome = TLSHTTP2AppProbe.outcome
     outcome.value_for("h2_get_status").should eq "200"
@@ -80,12 +98,65 @@ describe "HTTP/2 over TLS" do
     outcome.value_for("h2_late_body").should eq("POST /echo_late first second third"), outcome.output
   end
 
-  it "serves HTTP/1.1 on the same listener to a client that offers only http/1.1" do
-    outcome = TLSHTTP2AppProbe.outcome
-    outcome.value_for("http1_alpn").should eq "http/1.1"
-    outcome.value_for("http1_version").should eq "HTTP/1.1"
-    outcome.value_for("http1_status").should eq "200"
-    outcome.value_for("http1_body").should eq "GET /plain"
+  context "at the boundary: only http/1.1" do
+    it "serves HTTP/1.1 on the same listener to a client that offers only http/1.1" do
+      outcome = TLSHTTP2AppProbe.outcome
+      outcome.value_for("http1_after_h3_refusal").should eq("true"), outcome.output
+      outcome.value_for("http1_alpn").should eq "http/1.1"
+      outcome.value_for("http1_version").should eq "HTTP/1.1"
+      outcome.value_for("http1_status").should eq "200"
+      outcome.value_for("http1_body").should eq "GET /plain"
+    end
+  end
+
+  describe "Amber::TLS::Backend.bind_listener" do
+    context "at the boundary: the listener feeds an enabled dual-protocol server" do
+      it "negotiates h2 by default and serves HTTP/2" do
+        outcome = TLSHTTP2AppProbe.outcome
+        outcome.value_for("h2_alpn").should eq("h2"), outcome.output
+        outcome.value_for("h2_get_status").should eq("200"), outcome.output
+      end
+
+      it "honors an explicit HTTP/1.1 protocol list" do
+        outcome = TLSHTTP2AppProbe.outcome
+        bytes = outcome.value_for("restricted_binding_bytes") || fail(outcome.output)
+        bytes.to_u64.should be <= 1_048_576_u64
+        outcome.value_for("restricted_listener_alpn").should eq("http/1.1"), outcome.output
+        outcome.value_for("restricted_listener_response").should eq("HTTP/1.1 200 GET /listener"), outcome.output
+      end
+    end
+
+    context "just past the boundary: the server only speaks HTTP/1.1" do
+      ["plain", "disabled", "restricted"].each do |label|
+        it "refuses h2 alone on the #{label} listener with no_application_protocol" do
+          outcome = TLSHTTP2AppProbe.outcome
+          outcome.value_for("#{label}_alert").should eq("120"), outcome.output
+          outcome.value_for("#{label}_message").should eq("the peer sent the alert NoApplicationProtocol"), outcome.output
+        end
+
+        it "serves HTTP/1.1 without ALPN after refusal on the #{label} listener" do
+          outcome = TLSHTTP2AppProbe.outcome
+          outcome.value_for("#{label}_omitted_alpn").should eq("none"), outcome.output
+          outcome.value_for("#{label}_omitted_response").should eq("HTTP/1.1 200 GET /listener"), outcome.output
+        end
+      end
+
+      it "negotiates and serves HTTP/1.1 on a plain HTTP::Server" do
+        outcome = TLSHTTP2AppProbe.outcome
+        bytes = outcome.value_for("plain_binding_bytes") || fail(outcome.output)
+        bytes.to_u64.should be <= 1_048_576_u64
+        outcome.value_for("plain_listener_alpn").should eq("http/1.1"), outcome.output
+        outcome.value_for("plain_listener_response").should eq("HTTP/1.1 200 GET /listener"), outcome.output
+      end
+
+      it "negotiates and serves HTTP/1.1 when the dual server has HTTP/2 disabled" do
+        outcome = TLSHTTP2AppProbe.outcome
+        bytes = outcome.value_for("disabled_binding_bytes") || fail(outcome.output)
+        bytes.to_u64.should be <= 1_048_576_u64
+        outcome.value_for("disabled_listener_alpn").should eq("http/1.1"), outcome.output
+        outcome.value_for("disabled_listener_response").should eq("HTTP/1.1 200 GET /listener"), outcome.output
+      end
+    end
   end
 
   it "closes a connection whose client stopped reading within the PING timeout and the close grace" do
@@ -106,10 +177,14 @@ describe "HTTP/2 over TLS" do
     outcome.value_for("tls_drain_client_seen_end").should eq("true"), outcome.output
   end
 
-  it "serves HTTP/1.1 to a client that offers no ALPN" do
-    outcome = TLSHTTP2AppProbe.outcome
-    outcome.value_for("no_alpn_alpn").should eq "none"
-    outcome.value_for("no_alpn_status").should eq "200"
-    outcome.value_for("no_alpn_body").should eq "GET /plain"
+  context "just past the boundary: omitted ALPN extension" do
+    it "serves HTTP/1.1 to a client that offers no ALPN" do
+      outcome = TLSHTTP2AppProbe.outcome
+      outcome.value_for("no_alpn_after_h3_refusal").should eq("true"), outcome.output
+      outcome.value_for("no_alpn_alpn").should eq "none"
+      outcome.value_for("no_alpn_version").should eq "HTTP/1.1"
+      outcome.value_for("no_alpn_status").should eq "200"
+      outcome.value_for("no_alpn_body").should eq "GET /plain"
+    end
   end
 end

@@ -4,7 +4,7 @@ Date: 2026-12-14. Pull request: #1904. Issue: #1731.
 
 ## What was chosen
 
-On Crystal 1.22 and later, Amber gives the HTTP/1 parser a field line of its original size. When a value has trailing spaces or horizontal tabs, Amber places that padding before the value in a copy of the current line. Crystal skips the leading padding and counts the original bytes toward its header limit. The request line, body and other buffered requests retain their original bytes.
+On Crystal 1.22 and later, Amber gives the HTTP/1 parser a field line of its original size. When a value has trailing spaces or horizontal tabs, Amber places that padding before the value in a copy of the current line. Crystal skips the leading padding and counts the original bytes toward its header limit. The request line, body and other buffered requests retain their original bytes. This extends [the Content-Length padding record](0015-count-content-length-padding-before-conversion.md) from #1883 to every field line, in the same request-head reader (`src/amber/server/request_head_io.cr`).
 
 ## Why
 
