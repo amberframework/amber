@@ -234,9 +234,9 @@ module Amber::HTTP2
     # only its HEADERS, with END_STREAM: true for a request whose `:method`
     # is HEAD (RFC 9110 section 9.3.2, RFC 9113 section 8.1), as Amber's
     # HTTP/1.1 loop does (decision 0007). The output still counts the body,
-    # so a HEAD reports the `content-length` a GET would. `Amber::Router::
-    # Context` reads it to print a HEAD's content; the output itself asks
-    # its `Stream` (`StreamOutput#answers_head?`).
+    # so a HEAD reports the `content-length` a GET would.
+    # `Amber::Router::Context` reads it to print a HEAD's content; the
+    # output itself asks its `Stream` (`StreamOutput#answers_head?`).
     # collar: none, read by Router::Context#finalize_response! for a HEAD; the HEAD cases of response_body_limits_spec.cr drive it end to end, with a GET of the same route as the golden case
     def discards_its_body? : Bool
       if request_stream = @stream
