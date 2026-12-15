@@ -27,9 +27,9 @@ module ContributorWorkflowsSpec
   # `||` does: the first operand that is not null, false, 0 or empty.
   def self.status_group(event_json : String) : String
     event = JSON.parse(event_json)
-    issue_number = event.dig?("issue", "number").try(&.as_i64?).try(&.to_u32?)
+    issue_number = pull_request_number(event.dig?("issue", "number"))
     linked_numbers = event.dig?("workflow_run", "pull_requests").try(&.as_a?) || [] of JSON::Any
-    linked_number = linked_numbers.first?.try { |linked| linked["number"]?.try(&.as_i64?).try(&.to_u32?) }
+    linked_number = pull_request_number(linked_numbers.first?.try(&.["number"]?))
     key = if issue_number && issue_number != 0_u32
             issue_number.to_s
           elsif linked_number && linked_number != 0_u32
@@ -40,6 +40,14 @@ module ContributorWorkflowsSpec
             "#{repository}:#{branch}"
           end
     "contributor-process-statuses-#{key}"
+  end
+
+  # A pull request number from the payload, or nil when it is missing or
+  # outside UInt32.
+  def self.pull_request_number(value : JSON::Any?) : UInt32?
+    number = value.try(&.as_i64?)
+    return nil unless number && number >= 0 && number <= UInt32::MAX
+    number.to_u32
   end
 
   # Returns the text of every `run:` script in *text*: a one-line
