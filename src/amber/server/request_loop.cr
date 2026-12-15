@@ -419,13 +419,13 @@ module Amber
           {parse_request(HTTP2::ReplayedIO.new(start.to_slice, io)), start == "HEAD "}
         end
 
-        # Restrict the conversion to the parser so handler errors stay 500s.
+        # RequestHeadIO#parse answers Crystal's conversion of the head with
+        # 400 and lets a read failure raise. Only the parser runs inside it,
+        # so handler errors stay 500s. A split method adds a replay prefix
+        # outside the connection's reader.
         private def parse_request(io : IO) : HTTP::Request | HTTP::Status | Nil
-          # A split method adds a replay prefix outside the connection's reader.
           reader = io.is_a?(RequestHeadIO) ? io : RequestHeadIO.new(io, field_limit, io)
           reader.parse { request_from(reader) }
-        rescue ArgumentError
-          HTTP::Status::BAD_REQUEST
         end
 
         private def request_from(io : RequestHeadIO) : HTTP::Request | HTTP::Status | Nil
