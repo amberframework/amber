@@ -74,16 +74,19 @@ module Amber::Router
       !!content_type?(URL_ENCODED_FORM)
     end
 
-    # Returns parsed multipart fields, reusing the cached body parse.
+    # Returns a copy of the parsed multipart fields, reusing the cached body
+    # parse. A change to the copy reaches neither `#[]` nor `#fetch_all`, so
+    # the two always answer from the body the client sent.
     def multipart_params : Types::Params
-      multipart
+      multipart.dup
     end
 
-    # Returns all parsed multipart fields including repeated keys such as
-    # `tags[]`, reusing the cached body parse.
+    # Returns a copy of every parsed multipart field, including repeated
+    # keys such as `tags[]`, reusing the cached body parse. Like
+    # `#multipart_params`, a change to the copy leaves `#[]` and
+    # `#fetch_all` unchanged.
     def multipart_form_params : HTTP::Params
-      multipart
-      @multipart_entries || HTTP::Params.new
+      multipart_entries.clone
     end
 
     def []=(key : Types::Key, value)
@@ -100,7 +103,7 @@ module Amber::Router
       if query.has_key?(_key)
         query.fetch_all(_key)
       elsif content_type?(MULTIPART_FORM)
-        multipart_form_params.fetch_all(_key)
+        multipart_entries.fetch_all(_key)
       else
         form.fetch_all(_key)
       end
@@ -382,6 +385,11 @@ module Amber::Router
       Amber::Router::File.discard(earlier_copy) if earlier_copy
       @multipart_entries = entries
       @multipart = fields
+    end
+
+    private def multipart_entries : HTTP::Params
+      multipart
+      @multipart_entries || HTTP::Params.new
     end
 
     private def multipart_value?(key : String) : String?
