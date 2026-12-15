@@ -3,7 +3,7 @@ require "../../support/http2_test_client"
 
 # What an HTTP/2 response sends as DATA: nothing for HEAD (RFC 9110 section
 # 9.3.2, #2003), and at most the committed `content-length` (RFC 9113
-# section 8.1.1, #2004; decision 0020).
+# section 8.1.1, #2004; decision 0034).
 
 # The handlers of this file, by path. Each refusal a handler rescues goes to
 # `#list_of_refusals`, so a spec waits on it instead of on timing.

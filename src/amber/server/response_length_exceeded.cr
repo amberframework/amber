@@ -5,7 +5,7 @@ module Amber
     # declared length were sent; the excess was not. Over HTTP/1.1 the
     # connection closes after the response (RFC 9112 §9.6); over HTTP/2 the
     # stream is reset with INTERNAL_ERROR and the connection carries on
-    # (RFC 9113 §8.1.1, decision 0020).
+    # (RFC 9113 §8.1.1, decision 0034).
     class ResponseLengthExceeded < IO::Error
       # How many bytes past the declared length the refused call was carrying
       # to the connection. A call that only empties a buffer which already

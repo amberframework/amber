@@ -1,4 +1,4 @@
-# 0020. An HTTP/2 response body stops at its committed content-length, and the stream is reset
+# 0034. An HTTP/2 response body stops at its committed content-length, and the stream is reset
 
 Date: 2026-12-15. Pull request: (this change). Issue: #2004.
 

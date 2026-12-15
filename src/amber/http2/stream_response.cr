@@ -379,7 +379,7 @@ module Amber::HTTP2
       # body is dropped here, after the headers are staged; they leave with
       # END_STREAM at `close`. RFC 9113 section 8.1.1: DATA past the
       # committed `content-length` would make the response malformed, so
-      # only the bytes up to it are sent (decision 0020).
+      # only the bytes up to it are sent (decision 0034).
       # collar: none, private, reached through every write and flush; response_body_limits_spec.cr drives n, n + 1, 0 + 1 and one write past the buffer
       private def unbuffered_write(slice : Bytes) : Nil
         return if slice.empty?
