@@ -67,6 +67,13 @@ jobs:
         run: ruby scripts/ci_concurrency_test.rb
       - name: Test path selection
         run: ruby scripts/ci_changes_test.rb
+      # pull_request.base.sha keeps the base of the last push on a reopen or a
+      # rerun, so the selector diffs from the base branch's current tip.
+      - name: Fetch the current base branch tip
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: git fetch --no-tags --filter=blob:none origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
       - name: Select checks
         id: select
         env:
@@ -76,7 +83,6 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           BASE_REF: ${{ github.base_ref }}
           HEAD_REF: ${{ github.head_ref }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           MERGE_SHA: ${{ github.sha }}
         run: ruby scripts/ci_changes.rb github-output >> "$GITHUB_OUTPUT"

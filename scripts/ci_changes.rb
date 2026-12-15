@@ -104,6 +104,18 @@ class CiChanges
     sha
   end
 
+  # The current tip of the base branch, fetched by the workflow. The event's
+  # pull_request.base.sha keeps the base of the last push on a reopen or a
+  # rerun, so diffing from it would count base-branch changes as the PR's.
+  def self.base_tip(root, base_ref)
+    output, _, status = Open3.capture3("git", "-C", root, "rev-parse", "--verify", "--quiet",
+                                       "refs/remotes/origin/#{base_ref}^{commit}")
+    sha = output.strip
+    raise InputError, "base branch tip unavailable: origin/#{base_ref}" unless status.success? && COMMIT_SHA.match?(sha)
+
+    sha
+  end
+
   def self.select_for_event(env, root)
     all = GROUPS.to_h { |group| [group, true] }
     # Pushes to v2-dev skip macOS; tags, release branches and dispatches run it.
@@ -115,10 +127,11 @@ class CiChanges
     return all if head.strip.empty? || head.start_with?("release/", "release-") ||
                   %w[release main master v2-dev].include?(head)
 
-    paths = changed_paths_from_git(root, env["BASE_SHA"], env["HEAD_SHA"], env["MERGE_SHA"])
+    base = base_tip(root, env["BASE_REF"])
+    paths = changed_paths_from_git(root, base, env["HEAD_SHA"], env["MERGE_SHA"])
     selection = select_for_paths(paths)
     unless selection["macos"]
-      commits = [merge_base(root, env["BASE_SHA"], env["HEAD_SHA"]), env["HEAD_SHA"], env["MERGE_SHA"]]
+      commits = [merge_base(root, base, env["HEAD_SHA"]), env["HEAD_SHA"], env["MERGE_SHA"]]
       selection["macos"] = paths.any? { |path| path.end_with?(".cr") && platform_code?(root, path, commits) }
     end
     selection

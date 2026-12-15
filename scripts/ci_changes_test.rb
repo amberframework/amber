@@ -147,10 +147,13 @@ class CiChangesTest < Minitest::Test
     end
   end
 
+  # The workflow fetches the base branch's current tip into
+  # refs/remotes/origin/v2-dev; the selector diffs from it.
   def event(base, head, merge)
+    git("update-ref", "refs/remotes/origin/v2-dev", base)
     {"EVENT_NAME" => "pull_request", "BASE_REF" => "v2-dev", "HEAD_REF" => "topic",
      "BASE_REPO" => "amberframework/amber", "HEAD_REPO" => "amberframework/amber",
-     "BASE_SHA" => base, "HEAD_SHA" => head, "MERGE_SHA" => merge}
+     "HEAD_SHA" => head, "MERGE_SHA" => merge}
   end
 
   def cli(env)
@@ -210,7 +213,7 @@ class CiChangesTest < Minitest::Test
           assert_equal GROUPS.keys, cli(good.merge(field => repo)), "#{field}=#{repo.inspect}"
         end
       end
-      %w[BASE_SHA HEAD_SHA MERGE_SHA].each do |field|
+      %w[HEAD_SHA MERGE_SHA].each do |field|
         [nil, "", "0" * 39, "f" * 41, "A" * 40, "z" * 40, "0" * 40, "f" * 40].each do |sha|
           assert_equal GROUPS.keys, cli(good.merge(field => sha)), "#{field}=#{sha.inspect}"
         end
@@ -224,6 +227,50 @@ class CiChangesTest < Minitest::Test
         values.each { |value| assert_equal GROUPS.keys, cli(good.merge(key => value)) }
       end
       assert_equal [], cli(good.merge("HEAD_REF" => "releases"))
+    end
+  end
+
+  # pull_request.base.sha is the base as of the last push. After v2-dev
+  # gains a workflow change, a reopen (new merge commit, old BASE_SHA) and a
+  # rerun (old merge commit, v2-dev moved again) still judge only the PR.
+  def test_stale_base_sha_is_ignored_on_reopen_and_rerun
+    fixture do |_base|
+      FileUtils.mkdir_p(@dir + "/src/amber")
+      File.write(@dir + "/src/amber/darwin.cr", "{% if flag?(:darwin) %}\nX = 1\n{% end %}\n")
+      stale = commit
+      git("checkout", "-qb", "v2-dev", stale)
+      FileUtils.mkdir_p(@dir + "/.github/workflows")
+      File.write(@dir + "/.github/workflows/ci.yml", "on: push\n")
+      File.write(@dir + "/src/amber/darwin.cr", "{% if flag?(:darwin) %}\nX = 2\n{% end %}\n")
+      tip = commit
+      cases = {
+        "spec only" => [-> { File.write(@dir + "/spec/a_spec.cr", "it \"a\" { }\n") }, %w[spec regex]],
+        "docs only" => [-> { File.write(@dir + "/docs/new.md", "new\n") }, []],
+        "platform code" => [-> { File.write(@dir + "/src/amber/unix.cr", "{% if flag?(:unix) %}\n{% end %}\n") },
+                            %w[spec linkage regex macos]]
+      }
+      cases.each do |name, (change, expected)|
+        git("checkout", "-q", "-B", "topic", stale)
+        change.call
+        head = commit
+        git("checkout", "-q", "-B", "merge", tip)
+        git("merge", "-q", "--no-edit", head)
+        merge = git("rev-parse", "HEAD")
+        assert_equal expected, cli(event(tip, head, merge).merge("BASE_SHA" => stale)), "reopen: #{name}"
+        git("checkout", "-q", "v2-dev")
+        File.write(@dir + "/.github/workflows/ci.yml", "on: [push, #{name.tr(' ', '_')}]\n")
+        later = commit
+        assert_equal expected, cli(event(later, head, merge).merge("BASE_SHA" => stale)), "rerun: #{name}"
+        git("reset", "-q", "--hard", tip)
+      end
+      # Without the fetched tip, the same docs-only PR runs every group.
+      git("checkout", "-q", "-B", "topic", stale)
+      File.write(@dir + "/docs/new.md", "new\n")
+      head = commit
+      docs_only = event(tip, head, head)
+      assert_equal [], cli(docs_only)
+      git("update-ref", "-d", "refs/remotes/origin/v2-dev")
+      assert_equal GROUPS.keys, cli(docs_only)
     end
   end
 
@@ -287,12 +334,18 @@ class CiChangesTest < Minitest::Test
     assert_equal 0, steps.first.dig("with", "fetch-depth")
     assert_equal false, steps.first.dig("with", "persist-credentials")
     assert_equal 'git config --global --add safe.directory "$GITHUB_WORKSPACE"', steps.fetch(1)["run"]
+    fetch = steps.fetch(-2)
+    assert_equal "Fetch the current base branch tip", fetch["name"]
+    assert_equal "${{ github.event_name == 'pull_request' }}", fetch["if"]
+    assert_equal({"BASE_REF" => "${{ github.base_ref }}"}, fetch["env"])
+    assert_equal 'git fetch --no-tags --filter=blob:none origin ' \
+                 '"+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"', fetch["run"]
     assert_equal "select", steps.last["id"]
     assert_equal 'ruby scripts/ci_changes.rb github-output >> "$GITHUB_OUTPUT"', steps.last["run"]
     assert_equal({"EVENT_NAME" => "${{ github.event_name }}", "BASE_REF" => "${{ github.base_ref }}",
                   "REF" => "${{ github.ref }}", "BASE_REPO" => "${{ github.repository }}",
                   "HEAD_REPO" => "${{ github.event.pull_request.head.repo.full_name }}",
-                  "HEAD_REF" => "${{ github.head_ref }}", "BASE_SHA" => "${{ github.event.pull_request.base.sha }}",
+                  "HEAD_REF" => "${{ github.head_ref }}",
                   "HEAD_SHA" => "${{ github.event.pull_request.head.sha }}", "MERGE_SHA" => "${{ github.sha }}"},
                  steps.last["env"])
     JOBS.each_value do |job|
