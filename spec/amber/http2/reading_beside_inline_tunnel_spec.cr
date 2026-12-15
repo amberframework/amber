@@ -55,6 +55,8 @@ private class BesideTunnelWatchedSocket < IO
   end
 
   getter close_write_started = Channel(Nil).new(1)
+  # Signals once the socket closed.
+  getter close_finished = Channel(Nil).new(1)
   getter fail_receive = Atomic(Bool).new(false)
 
   # The connection writer only waits for reader_stopped after a half-close.
@@ -63,13 +65,10 @@ private class BesideTunnelWatchedSocket < IO
     @close_write_started.send(nil)
   end
 
-  # Signals once the socket closed.
-  getter has_closed = Channel(Nil).new(1)
-
   def close : Nil
     @socket.close
     select
-    when @has_closed.send(nil)
+    when @close_finished.send(nil)
     else
     end
   end
@@ -546,7 +545,7 @@ describe Amber::HTTP2::ServeConnection do
             peer.close_write
             receive_beside_tunnel_signal(socket.close_write_started, "the writer to half-close", beside_tunnel_time_left(deadline))
             client.wait_until_closed(beside_tunnel_time_left(deadline)).should be_true
-            receive_beside_tunnel_signal(socket.has_closed, "the socket to close", beside_tunnel_time_left(deadline))
+            receive_beside_tunnel_signal(socket.close_finished, "the socket to close", beside_tunnel_time_left(deadline))
             receive_beside_tunnel_signal(performed, "#perform to return", beside_tunnel_time_left(deadline))
             connection.@lock.synchronize { connection.@has_read_to_end }.should be_true
             connection.@lock.synchronize { connection.@stream_served_inline }.should be_nil
@@ -586,7 +585,7 @@ describe Amber::HTTP2::ServeConnection do
           error = receive_beside_tunnel_signal(handler.receive_failure, "the core exception", beside_tunnel_time_left(deadline))
           error.message.should eq "orphaned tunnel frame refused by the core"
           receive_beside_tunnel_signal(socket.close_write_started, "the writer to half-close", beside_tunnel_time_left(deadline))
-          receive_beside_tunnel_signal(socket.has_closed, "the socket to close", beside_tunnel_time_left(deadline))
+          receive_beside_tunnel_signal(socket.close_finished, "the socket to close", beside_tunnel_time_left(deadline))
           receive_beside_tunnel_signal(performed, "#perform to return", beside_tunnel_time_left(deadline))
           connection.@lock.synchronize { connection.@reader_generation.to_u32 }.should eq orphan
           connection.@has_read_to_end.should be_true
