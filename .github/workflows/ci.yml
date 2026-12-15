@@ -362,13 +362,13 @@ jobs:
     # commit (git verifies every object against that SHA, and the tree hash is
     # checked too) inside the official Crystal 1.22.1 build image, pinned by
     # digest, which supplies the bootstrap compiler, shards and LLVM.
-    name: crystal-alpha 1.22.3-incremental-10 on ubuntu-24.04
+    name: crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04
     runs-on: ubuntu-24.04
     container:
       image: crystallang/crystal:1.22.1-build@sha256:037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2
     env:
-      CRYSTAL_ALPHA_COMMIT: 895eb1e7a188b3c9596caec44ba5b301221356bc # tag v1.22.3-incremental-10
-      CRYSTAL_ALPHA_TREE: 7a6fb23797ea49cb14f562c7fea011ccd5a31f69
+      CRYSTAL_ALPHA_COMMIT: 4dfa742dbdb623b89a1d8f8cd7da0c5df4be90ae # tag v1.22.3-incremental-11
+      CRYSTAL_ALPHA_TREE: 4581bb2a9c91157f9c682e28b147af84cbaa5c5e
     defaults:
       run:
         shell: bash
@@ -383,7 +383,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: crimson-knight/crystal
-          ref: 895eb1e7a188b3c9596caec44ba5b301221356bc # v1.22.3-incremental-10
+          ref: 4dfa742dbdb623b89a1d8f8cd7da0c5df4be90ae # v1.22.3-incremental-11
           path: crystal-alpha
           persist-credentials: false
 
@@ -408,7 +408,7 @@ jobs:
         run: |
           set -euo pipefail
           crystal --version
-          crystal --version | grep -q '^Crystal 1\.22\.3 \[895eb1e\]'
+          crystal --version | grep -q '^Crystal 1\.22\.3 \[4dfa742\]'
 
       - name: Install dependencies
         working-directory: amber

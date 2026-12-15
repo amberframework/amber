@@ -338,6 +338,45 @@ end
   end
 
   describe "Amber::HTTP2::ServeConnection reading beside its inline tunnel (four threads)" do
+    # RFC 9113 §5. A stalled send resets its own stream. Hold the
+    # tunnel reader immediately after it admits the other stream.
+    it "keeps the POST opened by the tunnel read alive across a stall reset" do
+      handler = BesideTunnelHandler.new
+      serving_beside_tunnel(handler) do |client, connection, socket, reader_fiber|
+        client.opens_windows = false
+        tunnel_id = open_beside_tunnel(client, "/drain")
+        beside_tunnel_eventually { tunnel_handler_reads_socket?(connection) }.should be_true
+        tunnel = connection.@lock.synchronize { connection.@streams[tunnel_id] }
+        tunnel.send_response_body(Bytes.new(65_535, 0x61_u8), ends_stream: false)
+        beside_tunnel_eventually { client.stream(tunnel_id).body.size == 65_535 }.should be_true
+        post_id, frame = client.encode_request("POST", "/post", sends_body_later: true)
+        BESIDE_TUNNEL_RECEIVE_GATE.arm(connection, reader_fiber, frame.size) do
+          connection.@lock.synchronize { tunnel.was_reset? }
+        end
+        client.write_bytes(frame)
+        receive_beside_tunnel_signal(BESIDE_TUNNEL_RECEIVE_GATE.reached, "the read that opened the POST")
+        socket.list_of_reads.last[1].should eq frame.size
+        tunnel_handler_reads_socket?(connection).should be_false
+        connection.@lock.synchronize { connection.@streams.size }.should eq 2
+        timeout = 50.milliseconds
+        expect_raises(Amber::HTTP2::StreamClosedError, "HTTP/2 stream #{tunnel_id} took no bytes for #{timeout}") do
+          tunnel.send_response_body("x".to_slice, ends_stream: false, stall_timeout: timeout)
+        end
+        receive_beside_tunnel_signal(BESIDE_TUNNEL_RECEIVE_GATE.released, "the stall reset").should be_true
+        client.response(tunnel_id).reset_code.should eq Mica::HTTP2::ErrorCode::Cancel.value
+        client.stream(tunnel_id).body.size.should eq 65_535
+        client.send_window_update(0, 65_535)
+        client.send_body(post_id, "x".to_slice)
+        result = client.response(post_id)
+        result.reset_code.should be_nil
+        result.status.should eq 200
+        result.body_text.should eq "ok 1"
+        handler.post_served_count.get.should eq 1
+        client.list_of_goaways.should be_empty
+        client.response(client.send_request("GET", "/after")).status.should eq 200
+      end
+    end
+
     it "starts a stream's handler once when the tunnel handler's read that opened it hands reading off" do
       handler = BesideTunnelHandler.new
       serving_beside_tunnel(handler) do |client, connection, _socket, reader_fiber|
@@ -395,6 +434,8 @@ end
           socket.list_of_reads.size >= read_count_before + 2
         end
         client.write_bytes(first_frame + second_frame)
+        # Consume both signals so a later POST waits for its own read.
+        receive_beside_tunnel_signal(BESIDE_TUNNEL_RECEIVE_GATE.reached, "the full read")
         receive_beside_tunnel_signal(BESIDE_TUNNEL_RECEIVE_GATE.released, "the full read to go on").should be_true
         client.response(first_id).status.should eq 200
         client.response(second_id).status.should eq 200

@@ -1,5 +1,5 @@
 require "spec"
-require "./support/fake_github_connection"
+require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/check_pull_request_gates"
 
 private def template_text : String
@@ -13,7 +13,7 @@ end
 # A repository whose pull request gets a force-push, to a commit that changes
 # only a README, right after the gates read its head.
 private class ConnectionWithAPushDuringTheRun < ContributingSpec::FakeGithubConnection
-  def pull_request(number : Int32) : Contributing::Github::PullRequest
+  def pull_request(number : UInt32) : Contributing::Github::PullRequest
     pull_request_before_the_push = super
     pull_requests_by_number[number] = Contributing::Github::PullRequest.new(
       number: number,
@@ -29,21 +29,21 @@ end
 # A repository whose API stops answering reads, as when the hourly allowance
 # runs out.
 private class ConnectionThatFailsToReadThePullRequest < ContributingSpec::FakeGithubConnection
-  def pull_request(number : Int32) : Contributing::Github::PullRequest
+  def pull_request(number : UInt32) : Contributing::Github::PullRequest
     raise Contributing::GithubRequestFailed.new(403, "GET pull request #{number} answered 403")
   end
 end
 
 # The first number the checks judge in full.
-private def first_number_of_the_process : Int32
-  Contributing::CheckPullRequestGates::NEWEST_NUMBER_BEFORE_THE_PROCESS + 1
+private def first_number_of_the_process : UInt32
+  Contributing::CheckPullRequestGates::NEWEST_NUMBER_BEFORE_THE_PROCESS + 1_u32
 end
 
 private def complete_description : String
   "## Issue\nCloses #12.\n\n## What\nNone\n\n## Rules version applied\nreview_rules.yml rules_version: 5\n"
 end
 
-private def add_pull_request_on_the_same_head(connection : ContributingSpec::FakeGithubConnection, number : Int32, body : String) : Nil
+private def add_pull_request_on_the_same_head(connection : ContributingSpec::FakeGithubConnection, number : UInt32, body : String) : Nil
   connection.pull_requests_by_number[number] = Contributing::Github::PullRequest.new(
     number: number,
     user: Contributing::Github::User.new("contributor"),
@@ -54,7 +54,7 @@ private def add_pull_request_on_the_same_head(connection : ContributingSpec::Fak
   connection.comments_by_number[number] << ready_comment
 end
 
-private def connection_with_pull_request(body : String, base_branch : String = "v2-dev", pull_request_number : Int32 = first_number_of_the_process, connection : ContributingSpec::FakeGithubConnection = ContributingSpec::FakeGithubConnection.new) : ContributingSpec::FakeGithubConnection
+private def connection_with_pull_request(body : String, base_branch : String = "v2-dev", pull_request_number : UInt32 = first_number_of_the_process, connection : ContributingSpec::FakeGithubConnection = ContributingSpec::FakeGithubConnection.new) : ContributingSpec::FakeGithubConnection
   connection.pull_requests_by_number[pull_request_number] = Contributing::Github::PullRequest.new(
     number: pull_request_number,
     user: Contributing::Github::User.new("contributor"),
@@ -62,12 +62,12 @@ private def connection_with_pull_request(body : String, base_branch : String = "
     base: Contributing::Github::CommitRef.new(base_branch, "c" * 40),
     body: body,
   )
-  connection.issues_by_number[12] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["contributor"], list_of_label_names: ["claimed"])
+  connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["contributor"], list_of_label_names: ["claimed"])
   connection.changed_files_by_sha[head_sha] << Contributing::Github::ChangedFile.new("src/amber/router/router.cr")
   connection
 end
 
-private def run_gates(connection : ContributingSpec::FakeGithubConnection, sets_statuses : Bool = true, pull_request_number : Int32 = first_number_of_the_process, pull_request_in_event : Contributing::Github::PullRequest? = nil) : Contributing::CheckPullRequestGates
+private def run_gates(connection : ContributingSpec::FakeGithubConnection, sets_statuses : Bool = true, pull_request_number : UInt32 = first_number_of_the_process, pull_request_in_event : Contributing::Github::PullRequest? = nil) : Contributing::CheckPullRequestGates
   gates = Contributing::CheckPullRequestGates.new(
     pull_request_number: pull_request_number,
     repository: "amberframework/amber",
@@ -105,7 +105,7 @@ describe Contributing::CheckPullRequestGates do
   it "sets every status to pending before judging, so a run that stops shows no old answer" do
     connection = connection_with_pull_request("")
     run_gates(connection)
-    connection.list_of_statuses.first(5).map { |status| status[1].state }.uniq.should eq [Contributing::GateState::Pending]
+    connection.list_of_statuses.first(5).map(&.[1].state).uniq!.should eq [Contributing::GateState::Pending]
   end
 
   it "sets the event's head to pending before the first read, so a failed read leaves no old answer" do
@@ -122,7 +122,7 @@ describe Contributing::CheckPullRequestGates do
     connection = connection_with_pull_request(complete_description)
     pull_request_in_event = connection.pull_requests_by_number[first_number_of_the_process]
     run_gates(connection, pull_request_in_event: pull_request_in_event)
-    connection.list_of_statuses.count { |status| status[1].state.pending? }.should eq 5
+    connection.list_of_statuses.count(&.[1].state.pending?).should eq 5
 
     connection = connection_with_pull_request(complete_description)
     older_pull_request_in_event = Contributing::Github::PullRequest.new(
@@ -132,7 +132,7 @@ describe Contributing::CheckPullRequestGates do
       base: pull_request_in_event.base,
     )
     run_gates(connection, pull_request_in_event: older_pull_request_in_event)
-    list_of_pending_shas = connection.list_of_statuses.select { |status| status[1].state.pending? }.map { |status| status[0] }
+    list_of_pending_shas = connection.list_of_statuses.select(&.[1].state.pending?).map(&.[0])
     list_of_pending_shas.should eq ["b" * 40] * 5 + [head_sha] * 5
   end
 

@@ -3,9 +3,8 @@ description: >-
   Installs stock Crystal 1.22.1 from its release tarball, checked against its
   sha256 (the same tarball and hash as ci.yml), and builds
   scripts/contributing/bin/contributor_process.cr from the files already
-  checked out. Linux runners only. The workflows that call this check out
-  the v2-dev branch only, never a pull request's code, so the program that
-  runs is one a maintainer merged.
+  checked out. Linux runners only. Production jobs build the trusted Amber checkout.
+  The read-only self-test builds the proposed change.
 runs:
   using: composite
   steps:
@@ -30,3 +29,19 @@ runs:
         set -euo pipefail
         crystal build --warnings all \
           scripts/contributing/bin/contributor_process.cr -o "$RUNNER_TEMP/contributor_process"
+
+    # Build first. The separate checkout supplies only the caller's policy files.
+    - name: Read the calling repository's policy
+      if: env.CONTRIBUTOR_POLICY == '.caller-policy'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: ${{ github.repository }}
+        ref: refs/heads/${{ env.CONTRIBUTOR_BRANCH }}
+        path: .caller-policy
+        persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /.github/pull_request_template.md
+          /docs/contributing/review_rules.yml
+          /SECURITY.md
+          /MAINTAINERS.md
