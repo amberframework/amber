@@ -103,3 +103,36 @@ describe Amber::Router::JSONRequestObject do
     end
   end
 end
+
+# Type-checks spec/fixtures/compile/json_request_object_entry_points.cr with
+# one `-D` flag (or none) and returns the compiler's status and output.
+private def check_json_request_object_fixture(flag : String?) : {Process::Status, String}
+  fixture_path = File.expand_path("../../fixtures/compile/json_request_object_entry_points.cr", __DIR__)
+  arguments = ["build", "--no-codegen", "--no-color", fixture_path]
+  arguments << "-D#{flag}" if flag
+  compiler_output = IO::Memory.new
+  status = Process.run(FixtureCompiler.executable, arguments, output: compiler_output, error: compiler_output)
+  {status, compiler_output.to_s}
+end
+
+describe Amber::Router::JSONRequestObject do
+  describe "entry points" do
+    it "builds a request object through .read" do
+      status, compiler_output = check_json_request_object_fixture(nil)
+      status.success?.should be_true, failure_message: compiler_output
+    end
+
+    {
+      {"entry_from_json", ".from_json", "Amber::Router::JSONRequestObject.new"},
+      {"entry_new_from_pull", ".new(JSON::PullParser)", "Amber::Router::JSONRequestObject.new"},
+      {"entry_to_json", "#to_json", "Amber::Router::JSONRequestObject#to_json"},
+    }.each do |flag, entry_point, refused_call|
+      it "has no #{entry_point} that skips the request limits" do
+        status, compiler_output = check_json_request_object_fixture(flag)
+        status.success?.should be_false
+        compiler_output.should contain("Error: ")
+        compiler_output.should contain(refused_call)
+      end
+    end
+  end
+end
