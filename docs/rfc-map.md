@@ -9,7 +9,7 @@ This file maps each protocol or format feature Amber implements to the RFC (or o
 
 - **Feature:** what the code does, in plain words.
 - **RFC section:** the section number and title the feature follows.
-- **Source:** repository-relative path and line range. `stdlib` means the Crystal 1.22.3 standard library (`src/` of the compiler); `lib/mica/...` is the pinned `mica` 0.10.3 shard as `shards install` puts it under `lib/`.
+- **Source:** repository-relative path and line range. `stdlib` means the Crystal 1.22.3 standard library (`src/` of the compiler); `lib/mica/...` is the pinned `mica` 0.10.4 shard as `shards install` puts it under `lib/`.
 - **Specs:** spec files and the `it` descriptions that exercise the feature; `none` when nothing does.
 - **Limits:** each size, count, length, time or character rule, its value, and where the value lives (a constant, a setting with its default, or a standard library default).
 - **Boundary-tested:** `yes` when a spec asserts the smallest valid value, the largest valid value and one step outside each, with the exact error. For a limit with no lower bound (empty input is always valid), `yes` means the largest valid value and one above are asserted with the exact error, and small input is exercised. `partial` names the edges that are asserted. `no` means none are. `n/a` means the row has no limit to test at an edge.
