@@ -171,12 +171,13 @@ describe Amber::Router::RouteSet do
     end
     {"/get/x/b", "/get/x/b/a"}.each do |path|
       expected = path.ends_with?("/a") ? :long : :short
-      before = GC.stats.total_bytes
       results = {router.find(path), router.find_best(path), router.find_span(path)}
-      (GC.stats.total_bytes - before).should be < 262_144_u32
       results.each do |result|
         result.payload?.should eq expected
         result["path"].should eq "x"
+      end
+      expect_allocation_under(262_144_u64, "find, find_best and find_span for #{path}") do
+        {router.find(path), router.find_best(path), router.find_span(path)}
       end
     end
   end
