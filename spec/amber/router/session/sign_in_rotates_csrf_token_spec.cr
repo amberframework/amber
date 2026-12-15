@@ -69,8 +69,9 @@ end
 # (`{"POST", "/login"}` carries the attacker's token, as a sign-in form
 # does; `{"GET", "/auth/callback"}` is a sign-in the CSRF pipe does not
 # check, such as an OAuth callback) and returns the forged POST and the
-# victim's own POST with a token issued after sign-in.
-private def play_planted_cookie_sign_in(sign_in_method : String, sign_in_path : String) : {Served, Served}
+# victim's own POST with a token issued after sign-in, and the CSRF token
+# the session held right after `regenerate_session!`.
+private def play_planted_cookie_sign_in(sign_in_method : String, sign_in_path : String) : {Served, Served, String?}
   attacker_token = ""
   attacker = serve("GET", "/login") { |context| attacker_token = Amber::Pipe::CSRF.token(context) }
   attacker.status.should eq 200
@@ -78,9 +79,10 @@ private def play_planted_cookie_sign_in(sign_in_method : String, sign_in_path : 
   planted_cookie.has_key?("Cookie").should be_true
 
   sign_in_token = sign_in_method == "POST" ? attacker_token : nil
+  token_after_sign_in = nil
   signed_in = serve(sign_in_method, sign_in_path, planted_cookie, sign_in_token) do |context|
     context.regenerate_session!
-    context.session[Amber::Pipe::CSRF::CSRF_KEY]?.should be_nil
+    token_after_sign_in = context.session[Amber::Pipe::CSRF::CSRF_KEY]?
     context.session["user_id"] = "victim-42"
   end
   signed_in.status.should eq 200
@@ -99,7 +101,7 @@ private def play_planted_cookie_sign_in(sign_in_method : String, sign_in_path : 
     context.session["user_id"]?.should eq "victim-42"
   end
 
-  {forged, own}
+  {forged, own, token_after_sign_in}
 end
 
 describe "sign-in rotates the CSRF token" do
@@ -108,10 +110,11 @@ describe "sign-in rotates the CSRF token" do
       it "refuses the pre-login token after a sign-in form POST, and accepts the victim's fresh token (PersistentToken)" do
         with_session_store(store) do
           with_token_strategy(Amber::Pipe::CSRF::PersistentToken) do
-            forged, own = play_planted_cookie_sign_in("POST", "/login")
+            forged, own, token_after_sign_in = play_planted_cookie_sign_in("POST", "/login")
 
             forged.status.should eq 403
             own.status.should eq 200
+            token_after_sign_in.should be_nil
           end
         end
       end
@@ -119,10 +122,11 @@ describe "sign-in rotates the CSRF token" do
       it "refuses the pre-login token after a sign-in the CSRF pipe does not check, and accepts the victim's fresh token (PersistentToken)" do
         with_session_store(store) do
           with_token_strategy(Amber::Pipe::CSRF::PersistentToken) do
-            forged, own = play_planted_cookie_sign_in("GET", "/auth/callback")
+            forged, own, token_after_sign_in = play_planted_cookie_sign_in("GET", "/auth/callback")
 
             forged.status.should eq 403
             own.status.should eq 200
+            token_after_sign_in.should be_nil
           end
         end
       end
@@ -130,10 +134,11 @@ describe "sign-in rotates the CSRF token" do
       it "refuses the pre-login token after a sign-in the CSRF pipe does not check, and accepts the victim's fresh token (RefreshableToken)" do
         with_session_store(store) do
           with_token_strategy(Amber::Pipe::CSRF::RefreshableToken) do
-            forged, own = play_planted_cookie_sign_in("GET", "/auth/callback")
+            forged, own, token_after_sign_in = play_planted_cookie_sign_in("GET", "/auth/callback")
 
             forged.status.should eq 403
             own.status.should eq 200
+            token_after_sign_in.should be_nil
           end
         end
       end
