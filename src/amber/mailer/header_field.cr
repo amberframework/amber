@@ -42,7 +42,7 @@ module Amber::Mailer
     private MEDIA_TYPE = /\A[!#$%&'*+\-.0-9A-Z^_`a-z{|}~]+\/[!#$%&'*+\-.0-9A-Z^_`a-z{|}~]+\z/
 
     # RFC 5321, section 4.1.2: a domain, or an address literal in brackets.
-    private HELO_DOMAIN = /\A(?:[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)*|\[[A-Za-z0-9:.\-]+\])\z/
+    private HELO_DOMAIN = /\A(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*|\[[A-Za-z0-9:.\-]+\])\z/
 
     # Raises `InvalidEmailError` unless *value* can sit on one header line.
     def self.require_single_line(value : String, described_as : String) : String
@@ -76,7 +76,7 @@ module Amber::Mailer
 
     # Raises `InvalidEmailError` unless *domain* can follow `EHLO`.
     def self.require_helo_domain(domain : String) : String
-      return domain if HELO_DOMAIN.matches?(domain)
+      return domain if domain.bytesize <= Mailbox::DOMAIN_MAX_BYTES && HELO_DOMAIN.matches?(domain)
       raise InvalidEmailError.new("HELO domain #{domain.inspect} is not a domain name or an address literal")
     end
 

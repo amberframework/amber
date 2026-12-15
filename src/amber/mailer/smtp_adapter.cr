@@ -65,7 +65,7 @@ module Amber::Mailer
     # reading one line stops at this many bytes.
     REPLY_LINE_MAX_BYTES = 4096
     # The most lines read for one reply.
-    REPLY_MAX_LINES = 256
+    REPLY_MAX_LINES = 256_u16
 
     def initialize(
       @host : String = "localhost",
@@ -179,12 +179,12 @@ module Amber::Mailer
         # Send message data
         send_command(io, "DATA", expected_code: 354)
 
-        io << dot_stuffed(mime_message)
-        # Ensure the message ends with CRLF.CRLF
-        unless mime_message.ends_with?("\r\n")
-          io << "\r\n"
-        end
-        send_command(io, ".", expected_code: 250)
+        # Send the terminator in the same write as the body. A separate
+        # small write can wait for a TCP acknowledgment while the server
+        # is still waiting for the dot (RFC 5321 section 4.5.3.2.6).
+        io << terminated_data(mime_message)
+        io.flush
+        read_response(io, expected_code: 250)
 
         # The server accepted the message with its 250 reply to the end of
         # DATA, so the delivery succeeded whatever happens to QUIT.
@@ -211,12 +211,15 @@ module Amber::Mailer
     # RFC 5321 section 4.5.2: a message line that starts with "." gets one more
     # "." in front, so the server does not take it for the end of DATA (and
     # removes the added dot on receipt).
-    private def dot_stuffed(message : String) : String
+    # Append the terminating line after escaping all message lines.
+    private def terminated_data(message : String) : String
       String.build do |io|
         message.each_line(chomp: false) do |line|
           io << '.' if line.starts_with?('.')
           io << line
         end
+        io << "\r\n" unless message.ends_with?("\r\n")
+        io << ".\r\n"
       end
     end
 
@@ -293,7 +296,7 @@ module Amber::Mailer
     # Sends a command to the SMTP server and reads the response.
     #
     # Raises `SMTPError` if the response code does not match the expected code.
-    private def send_command(io : IO, command : String, expected_code : Int32) : String
+    private def send_command(io : IO, command : String, expected_code : UInt16) : String
       io << command << "\r\n"
       io.flush
       read_response(io, expected_code: expected_code)
@@ -308,13 +311,15 @@ module Amber::Mailer
     #
     # Raises `SMTPError` when the server closes the connection, sends a line
     # that is not a reply line or is longer than `REPLY_LINE_MAX_BYTES`,
-    # sends more than `REPLY_MAX_LINES` lines, or
-    # replies with a code other than *expected_code*. A server that stops
-    # answering raises `IO::TimeoutError` after `read_timeout`.
-    private def read_response(io : IO, expected_code : Int32) : String
-      response_code : Int32? = nil
+    # sends a code outside 200 to 559 or with a second digit above 5,
+    # changes the code between the lines of one reply, sends more than
+    # `REPLY_MAX_LINES` lines, or replies with a code other than
+    # *expected_code*. A server that stops answering raises
+    # `IO::TimeoutError` after `read_timeout`.
+    private def read_response(io : IO, expected_code : UInt16) : String
+      response_code : UInt16? = nil
       response = String.build do |buffer|
-        line_count = 0
+        line_count = 0_u16
         loop do
           raw_line = io.gets(REPLY_LINE_MAX_BYTES, chomp: false)
           raise SMTPError.new("SMTP server closed connection unexpectedly") if raw_line.nil?
@@ -324,16 +329,21 @@ module Amber::Mailer
             raise SMTPError.new("SMTP reply line is longer than #{REPLY_LINE_MAX_BYTES} bytes")
           end
           line = raw_line.chomp
-          line_count += 1
+          line_count += 1_u16
           raise SMTPError.new("SMTP reply has more than #{REPLY_MAX_LINES} lines") if line_count > REPLY_MAX_LINES
           buffer << line << "\n"
 
           separator = line[3]?
-          code = line.size >= 3 ? line[0, 3].to_i?(strict: true) : nil
-          unless code && code >= 100 && (separator.nil? || separator == ' ' || separator == '-')
+          code = line.size >= 3 ? line[0, 3].to_u16?(strict: true) : nil
+          # RFC 5321 section 4.2 restricts the first two digits separately.
+          unless code && code >= 200_u16 && code <= 559_u16 && code % 100_u16 < 60_u16 &&
+                 (separator.nil? || separator == ' ' || separator == '-')
             raise SMTPError.new("SMTP reply line is malformed: #{line[0, 80].inspect}")
           end
 
+          if response_code && response_code != code
+            raise SMTPError.new("SMTP multiline reply changed code from #{response_code} to #{code}")
+          end
           response_code = code
           break unless separator == '-'
         end
