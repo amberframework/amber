@@ -15,10 +15,10 @@ module Contributing
       struct LinkedPullRequest
         include JSON::Serializable
 
-        getter number : Int32
+        getter number : UInt32
         getter head : CommitRef
 
-        def initialize(@number : Int32, @head : CommitRef)
+        def initialize(@number : UInt32, @head : CommitRef)
         end
       end
 

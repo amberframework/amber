@@ -371,20 +371,23 @@ module Amber::Schema
     end
 
     private def self.coerce_to_uuid(value : JSON::Any) : JSON::Any?
-      case raw = value.raw
-      when String
-        # Handle empty string
-        return nil if raw.empty?
+      raw = value.raw
+      return unless raw.is_a?(String)
 
-        # Validate UUID format
-        begin
-          uuid = UUID.new(raw)
-          JSON::Any.new(uuid.to_s)
-        rescue
-          nil
-        end
+      # Validate the URN payload through the same RFC 9562 §4 parser
+      # as a bare UUID. Crystal's URN branch skips the separator bytes.
+      case raw.bytesize
+      when 32, 36
+        text = raw
+      when 45
+        return unless raw.starts_with?("urn:uuid:")
+        text = raw.byte_slice(9, 36)
       else
-        nil
+        return
+      end
+
+      if uuid = UUID.parse?(text)
+        JSON::Any.new(uuid.to_s)
       end
     end
 
