@@ -321,6 +321,7 @@ require "log/spec"
 
       it "limits a body declared \"007\" to 7 bytes" do
         excess = 0_u32
+        message = ""
         bytes, calls = serve_with_next do |context|
           response = context.response
           response.headers["Content-Length"] = "007"
@@ -329,9 +330,11 @@ require "log/spec"
             response.flush
           rescue error : Amber::Server::ResponseLengthExceeded
             excess = error.excess
+            message = error.message.to_s
           end
         end
         excess.should eq 1_u32
+        message.should eq OVERRUN_BY_ONE
         calls.should eq 1_u8
         bytes.should eq head_with_length("007") + "abcdefg"
       end

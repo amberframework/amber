@@ -69,6 +69,8 @@ describe Amber::Server::InvalidContentLength do
           Amber::Server::InvalidContentLength.declared_length(headers)
         end
         error.field_value.should eq "5,5"
+        error.message.should eq "Response Content-Length \"5,5\" is not 1*DIGIT within UInt64 " \
+                                "(RFC 9110 section 8.6); the response was not sent"
       end
     end
   end

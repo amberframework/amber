@@ -460,7 +460,7 @@ module Amber::HTTP2
       # `UInt64::MAX` (no limit). `StreamResponse#write_headers` has already
       # refused a field that is not 1*DIGIT within `UInt64`, and this reads
       # it by the same rule (`Amber::Server::InvalidContentLength.declared_length`).
-      # collar: none, private, called only by #ensure_headers_written; response_body_limits_spec.cr drives a length of 0, 007, 5, 18446744073709551615 and a HEAD's dropped length
+      # collar: none, private, called only by #ensure_headers_written; response_body_limits_spec.cr drives a length of 0, 007 and 5 and a HEAD's dropped length; invalid_content_length_spec.cr drives the shared rule at 18446744073709551615 and one past it
       private def declared_body_length(owner : ::HTTP::Server::Response) : UInt64
         return UInt64::MAX if answers_head?
         Amber::Server::InvalidContentLength.declared_length(owner.headers) || UInt64::MAX
