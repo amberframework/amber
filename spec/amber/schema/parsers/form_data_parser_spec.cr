@@ -345,16 +345,17 @@ describe Amber::Schema::Parser::QueryParser do
         failure.message.should eq "Request parameters exceed the max_value_bytes limit of 5."
       end
 
-      it "refuses six bytes with the same HTTP 400 when the form arrives as a request" do
+      it "refuses six bytes with the schema's HTTP 400 when the form arrives as a request" do
         limits = Amber::Configuration::ParamsConfig.new
         limits.max_value_bytes = 5
         headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}
         request = HTTP::Request.new("POST", "/", headers, "price=12.300")
         request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
-        failure = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+        failure = expect_raises(Amber::Schema::RequestParseError) do
           Amber::Schema::Parser::ParserRegistry.parse_request(request)
         end
-        failure.status_code.should eq 400
+        failure.http_status.should eq 400
+        failure.code.should eq "parameter_limit_exceeded"
         failure.message.should eq "Request parameters exceed the max_value_bytes limit of 5."
       end
     end
