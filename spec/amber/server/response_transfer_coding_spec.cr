@@ -63,42 +63,48 @@ require "../../spec_helper"
       {false, true}.each do |deadlines|
         context "with request slots #{slots ? "on" : "off"} and deadlines #{deadlines ? "on" : "off"}" do
           TransferCodingSpecBody.each do |body|
-            {
-              {"chunked", false},
-              {"gzip, chunked", false},
-              {"gzip ,\tCHUNKED", false},
-              {"gzip,chunked", false},
-              {"gzip, , chunked", false},
-              {"gzip, chunked;x=1", false},
-              {"gzip, chunked", true},
-            }.each do |coding, with_length|
-              it "chunks a #{body} body with one last chunk for #{coding.inspect}#{with_length ? " and a length" : ""}, and reuses the connection" do
-                wire, calls = serve_with_coding(coding, body, with_length: with_length, slots: slots, deadlines: deadlines)
-                chunks = body.empty? ? "" : "2\r\nxy\r\n"
-                wire.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: #{coding}\r\n\r\n#{chunks}0\r\n\r\n" + TRANSFER_CODING_NEXT_RESPONSE
-                calls.should eq 2_u8
+            context "at the boundary: chunked is the final coding, with a #{body} body" do
+              {
+                {"chunked", false},
+                {"gzip, chunked", false},
+                {"gzip ,\tCHUNKED", false},
+                {"gzip,chunked", false},
+                {"gzip, , chunked", false},
+                {"gzip, chunked;x=1", false},
+                {"gzip, chunked", true},
+              }.each do |coding, with_length|
+                it "chunks a #{body} body with one last chunk for #{coding.inspect}#{with_length ? " and a length" : ""}, and reuses the connection" do
+                  wire, calls = serve_with_coding(coding, body, with_length: with_length, slots: slots, deadlines: deadlines)
+                  chunks = body.empty? ? "" : "2\r\nxy\r\n"
+                  wire.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: #{coding}\r\n\r\n#{chunks}0\r\n\r\n" + TRANSFER_CODING_NEXT_RESPONSE
+                  calls.should eq 2_u8
+                end
               end
             end
 
-            {
-              {"gzip", false},
-              {"GZIP", false},
-              {"gzip, chunkedx", false},
-              {"gzip", true},
-            }.each do |coding, with_length|
-              it "ends a #{body} body by closing for #{coding.inspect}#{with_length ? " and a length" : ""}" do
-                wire, calls = serve_with_coding(coding, body, with_length: with_length, slots: slots, deadlines: deadlines)
-                content = body.empty? ? "" : "xy"
-                wire.should eq "HTTP/1.1 200 OK\r\nConnection: close\r\nTransfer-Encoding: #{coding}\r\n\r\n#{content}"
-                calls.should eq 1_u8
+            context "at the boundary: the final coding is not chunked, with a #{body} body" do
+              {
+                {"gzip", false},
+                {"GZIP", false},
+                {"gzip, chunkedx", false},
+                {"gzip", true},
+              }.each do |coding, with_length|
+                it "ends a #{body} body by closing for #{coding.inspect}#{with_length ? " and a length" : ""}" do
+                  wire, calls = serve_with_coding(coding, body, with_length: with_length, slots: slots, deadlines: deadlines)
+                  content = body.empty? ? "" : "xy"
+                  wire.should eq "HTTP/1.1 200 OK\r\nConnection: close\r\nTransfer-Encoding: #{coding}\r\n\r\n#{content}"
+                  calls.should eq 1_u8
+                end
               end
             end
 
-            {"chunked, gzip", "Chunked,gzip", "chunked, chunked", "gzip, chunked, chunked", ",", " ", "gzip, ;x=1"}.each do |coding|
-              it "refuses #{coding.inspect} with a #{body} body before any handler byte and closes" do
-                wire, calls = serve_with_coding(coding, body, slots: slots, deadlines: deadlines)
-                wire.should eq TRANSFER_CODING_REFUSAL
-                calls.should eq 1_u8
+            context "just past the boundary: chunked before another coding, or no coding, with a #{body} body" do
+              {"chunked, gzip", "Chunked,gzip", "chunked, chunked", "gzip, chunked, chunked", ",", " ", "gzip, ;x=1"}.each do |coding|
+                it "refuses #{coding.inspect} with a #{body} body before any handler byte and closes" do
+                  wire, calls = serve_with_coding(coding, body, slots: slots, deadlines: deadlines)
+                  wire.should eq TRANSFER_CODING_REFUSAL
+                  calls.should eq 1_u8
+                end
               end
             end
 
