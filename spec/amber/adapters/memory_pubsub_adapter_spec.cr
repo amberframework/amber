@@ -90,6 +90,19 @@ describe Amber::Adapters::MemoryPubSubAdapter do
   end
 
   describe "#remove_channel_listeners" do
+    it "removes the named path's listener and keeps the listener on every other path" do
+      adapter = Amber::Adapters::MemoryPubSubAdapter.new
+      {"room", "inbox"}.each do |path|
+        adapter.register_channel_once(Amber::WebSockets::Channel, path) do |registration|
+          adapter.install_channel_listener(path, registration) { |_, _| nil }
+        end
+      end
+      adapter.remove_channel_listeners("room")
+      adapter.subscriber_count("room").should eq 0_u8
+      adapter.subscriber_count("inbox").should eq 1_u8
+      adapter.active_topics.should eq ["inbox"]
+    end
+
     context "at the boundary: removing the only listener for a declared path" do
       it "allows the same channel to install exactly one replacement" do
         adapter = Amber::Adapters::MemoryPubSubAdapter.new
@@ -124,6 +137,17 @@ describe Amber::Adapters::MemoryPubSubAdapter do
   end
 
   describe "#remove_all_channel_listeners" do
+    it "removes a channel listener and a plain backend subscription together" do
+      adapter = Amber::Adapters::MemoryPubSubAdapter.new
+      adapter.register_channel_once(Amber::WebSockets::Channel, "room") do |registration|
+        adapter.install_channel_listener("room", registration) { |_, _| nil }
+      end
+      adapter.subscribe("events") { |_, _| nil }
+      adapter.active_topics.sort.should eq ["events", "room"]
+      adapter.remove_all_channel_listeners
+      adapter.active_topics.should be_empty
+    end
+
     context "at the boundary: clearing every registered path" do
       it "allows each listener to return once" do
         adapter = Amber::Adapters::MemoryPubSubAdapter.new
