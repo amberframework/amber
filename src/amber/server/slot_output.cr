@@ -117,6 +117,29 @@ module Amber
           installed_lease.free_the_buffer_unless_bound
         end
 
+        # Buffers a write exactly as large as the response buffer, made while
+        # the buffer is empty and the headers are not committed, like any
+        # smaller write. `IO::Buffered#write` hands such a write straight to
+        # `#unbuffered_write`, which would commit chunked framing (or a body
+        # the close ends, on HTTP/1.0) for a body that fits the buffer. The
+        # edge is then the buffer's size however the handler splits its
+        # writes: `buffer_bytesize` bytes get `Content-Length`, one byte more
+        # gets chunks or the close (RFC 9112 §6.3).
+        # collar: none, the output's write; slot_response_spec.cr "body framing at the response buffer size" drives 4096 bytes as one write and as two, and 4097 as one, two and the buffer plus one, on HTTP/1.1 and HTTP/1.0, slots on and off
+        def write(slice : Bytes) : Nil
+          return super unless slice.size == @buffer_size
+          is_buffered = false
+          counted do
+            if @out_count == 0 && !sync? && !flush_on_newline? && !slot_response.headers_written?
+              check_open
+              slice.copy_to(out_buffer, slice.size)
+              @out_count = slice.size
+              is_buffered = true
+            end
+          end
+          super unless is_buffered
+        end
+
         # RFC 9112 §6.3. The status can change while the handler buffers data.
         # Commit the headers before dropping a body, ahead of chunk framing.
         private def unbuffered_write(slice : Bytes) : Nil
