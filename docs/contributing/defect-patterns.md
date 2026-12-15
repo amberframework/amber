@@ -270,7 +270,7 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 
 ## Absent is not an in-range value
 
-**Rule:** "no value" is kept apart from the values a field can legally hold: a nilable type, a flag or an enum, never a number the field can also carry. A sentinel is allowed only outside the legal range, and the code that reads input refuses that value.
+**Rule:** "no value" is kept apart from the values a field can legally hold: a nilable type, a flag or an enum, never a number the field can also carry. A sentinel is allowed only outside the legal range, when the code that reads the input refuses that value before it reaches the field.
 
 **Why:** a sentinel inside the legal range makes the largest (or smallest) legal value behave as "absent". RFC 9110 section 8.6 allows any decimal `Content-Length`, so `UInt64::MAX` is a length a handler can commit, not a free marker.
 
@@ -278,11 +278,11 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 - #2080, round 1: `UInt64::MAX` meant "no length frames the body", so a committed `content-length: 18446744073709551615` with a 5-byte body ended the stream with END_STREAM instead of a reset ([`src/amber/http2/stream_response.cr:388`](https://github.com/amberframework/amber/blob/5abb2169cd93e6a680ecb7fe60966e46f60cee27/src/amber/http2/stream_response.cr#L388)). Fixed by a separate `@has_declared_length` flag.
 - #1973: `declared_body_length` returned the same `UInt64::MAX` "no limit" for a missing `Content-Length`, a chunked body and a value too wide for `UInt64`, so an over-wide length was read as no length at all ([`src/amber/server/slot_output.cr:225`](https://github.com/amberframework/amber/blob/6ae82b660991dd4f907fe37a0b585f8daf236f91/src/amber/server/slot_output.cr#L225)).
 
-**How to check:** `git diff -U0 "$BASE" HEAD | grep -nE '^\+.*(::MAX|::MIN|== -1\b|= -1\b)'` lists the candidates. For each one, the reviewer asks whether a legal input can carry that value. If it can, "absent" needs its own state, and a spec drives the largest legal value through the path that tests for the sentinel.
+**How to check:** `git diff -U0 "$BASE" HEAD -- src | grep -nE '^\+.*(::MAX|::MIN|= -1([^0-9]|$))'` lists the candidates (`$BASE` is the merge base with v2-dev, as in pre-review). For each one, the reviewer asks whether a legal input can carry that value. If it can, "absent" needs its own state, and a spec drives the largest legal value through the path that tests for the sentinel.
 
 ## Partial requires compile alone
 
-**Rule:** a file under `src/amber` that a program can require without the rest of Amber (`amber/http2`, `amber/exceptions/exceptions`, `amber/tls`) calls only methods and names only types its own requires define. A method added to a stdlib class by `amber/extensions` is reachable only from code that requires it.
+**Rule:** a file under `src/amber` that another `src/amber` file or a `spec/fixtures` program requires directly, without `src/amber.cr` (such as `amber/http2`, `amber/exceptions/exceptions`, `amber/tls`), calls only methods and names only types that its requires define, followed transitively. A method added to a stdlib class by `amber/extensions` is reachable only from code that requires it.
 
 **Why:** the spec suite requires all of Amber, so every method is defined there and the per-file specs pass. A program that requires part of Amber (an HTTP/2 client, the TLS fixtures) then fails to compile, and the failure shows only in the CI job that builds that program.
 
@@ -290,4 +290,4 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 - #2033, round 2: `StreamOutput` called `discards_its_body?`, which only `Amber::Extensions::HTTPServerResponse` defines, so the three TLS fixtures that require `amber/http2` alone stopped compiling (CI 1.22.1: 38 errors) ([`src/amber/http2/stream_response.cr:442`](https://github.com/amberframework/amber/blob/ca52cc02899015629e37f585e839d38735a0a981/src/amber/http2/stream_response.cr#L442)). Fixed in 2384a95a by reading HEAD from the output's own stream.
 - #1893: `ValidationFailed` named `Amber::Validators::Error`, defined only under `src/amber/validators`, in `src/amber/exceptions/exceptions.cr`, which `src/amber/http2/client.cr:8` requires alone ([`src/amber/exceptions/exceptions.cr:129`](https://github.com/amberframework/amber/blob/49238b023f745df07d70d0665c1eaa19a6b77a20/src/amber/exceptions/exceptions.cr#L129)). Fixed in 298a4663 by moving the record to `src/amber/validators/error.cr` and requiring it.
 
-**How to check:** when a change adds a call or a type name in a file that another `src/amber` file or a `spec/fixtures` program requires directly, build each such program with `crystal build --no-codegen` (for example every `spec/fixtures/**/*.cr` that requires part of `src/amber`). Name the builds under Testing.
+**How to check:** when a change adds a call or a type name in such a file, the author builds each program that requires it without `src/amber.cr` with `crystal build --no-codegen` (every `spec/fixtures/**/*.cr` that requires part of `src/amber`; `grep -rlE '^require "(\.\./)+src/amber/' spec/fixtures` lists them) and names the builds under the pull request's Testing section. The reviewer checks that list against the changed files.

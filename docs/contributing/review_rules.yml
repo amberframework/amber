@@ -1528,6 +1528,7 @@ rules:
     examples:
       good: |
         @declared_length : UInt64? = nil
+        @bytes_sent : UInt64 = 0_u64
         def short_body? : Bool
           length = @declared_length
           !length.nil? && @bytes_sent < length
@@ -1547,7 +1548,7 @@ rules:
     applies_to: ["src/**"]
     severity: warning
     review_severity: MAJOR
-    message: "Call only methods and name only types that this file's own requires define, or add the require; build each program that requires this file without the rest of Amber with --no-codegen."
+    message: "In a file another src/amber file or a spec/fixtures program requires without src/amber.cr, call only methods and name only types its requires define (followed transitively), or add the require; build each such program with --no-codegen and list the builds under Testing."
     check:
       kind: judgment
     why: >-
