@@ -48,5 +48,14 @@ describe "the WebSocket heartbeat in an app that requires \"amber/tls\"" do
     outcome.value_for("disconnects").should eq "1"
     outcome.value_for("present_after").should eq "false"
     outcome.value_for("reconnection_entry").should eq "true"
+    # Before and after each close, inspect registry membership, presence,
+    # the number of disconnect callbacks and the number of failed flushes.
+    {"fragmented_ping", "invalid_text"}.each do |label|
+      outcome.value_for("#{label}_initial").should eq "true,true,0,0"
+      outcome.value_for("#{label}_final").should eq "false,false,1,1"
+      outcome.value_for("#{label}_closed").should eq "true,true"
+    end
+    outcome.value_for("fragmented_ping_code").should eq "1002"
+    outcome.value_for("invalid_text_code").should eq "1007"
   end
 end

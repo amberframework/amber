@@ -404,8 +404,11 @@ module Amber::HTTP2
     # session.receive # => "hello" from an echo socket
     # session.close
     # ```
+    # The WebSocket message limit uses max_response_body_bytesize. A negative
+    # limit raises ArgumentError before opening a connection or a stream.
     def open_websocket(path : String, headers : ::HTTP::Headers? = nil) : WebSocketSession
       settings = take_settings
+      WebSocketSession.validate_message_limit(settings.max_response_body_bytesize)
       clock = RequestClock.new(settings.read_timeout, settings.request_timeout)
       attempt = 0
       loop do
