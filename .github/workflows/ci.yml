@@ -179,11 +179,20 @@ jobs:
         # Defined order for now: the suite has pre-existing order-dependent
         # specs (respond_with + others fail under --order random regardless of
         # recent changes). Tracked as a cleanup task before switching to random.
-        run: crystal spec
+        run: crystal spec --junit_output .spec-timings/junit.xml
         env:
           # Spec fixture programs build with the compiler that runs the suite
           # (spec/support/fixture_compiler.cr).
           CRYSTAL: crystal
+
+      - name: Keep per-file spec times
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spec-timings-${{ runner.os }}-${{ env.CRYSTAL_VERSION }}
+          path: .spec-timings/junit.xml
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Check formatting
         run: crystal tool format --check
@@ -522,11 +531,20 @@ jobs:
 
       - name: Run specs
         working-directory: amber
-        run: crystal spec
+        run: crystal spec --junit_output .spec-timings/junit.xml
         env:
           # Spec fixture programs build with the compiler that runs the suite
           # (spec/support/fixture_compiler.cr).
           CRYSTAL: crystal
+
+      - name: Keep per-file spec times
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spec-timings-crystal-alpha
+          path: amber/.spec-timings/junit.xml
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Check formatting
         working-directory: amber
