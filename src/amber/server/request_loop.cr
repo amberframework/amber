@@ -58,6 +58,9 @@ module Amber
       class RequestLoop < HTTP::Server::RequestProcessor
         Log = ::Log.for("http.server")
 
+        # The byte that ends an HTTP/1 request line (RFC 9112 §2.2).
+        private LINE_FEED = '\n'.ord.to_u8
+
         # The pool each response takes its buffer from, or `nil` with
         # request slots off.
         getter request_slot_pool : RequestSlotPool?
@@ -389,7 +392,7 @@ module Amber
           if bytes = io.peek
             return {nil, false} if bytes.empty?
             # A visible LF lets the parser apply the line limit itself.
-            if bytes.size >= prefix.size && (limit < 0 || bytes.includes?(10_u8))
+            if bytes.size >= prefix.size && (limit < 0 || bytes.includes?(LINE_FEED))
               answers_head = bytes[0, prefix.size] == prefix
               return {parse_request(io), answers_head}
             end
@@ -402,15 +405,17 @@ module Amber
           if limit >= 0
             line = IO::Memory.new
             while byte = io.read_byte
-              if line.size == limit && byte != 10_u8
+              if line.size == limit && byte != LINE_FEED
                 return {HTTP::Status::URI_TOO_LONG, line.to_slice[0, prefix.size]? == prefix}
               end
               line.write_byte(byte)
-              break if byte == 10_u8
+              break if byte == LINE_FEED
             end
             return {nil, false} if line.size == 0
             start = line.to_slice
-            return {parse_request(RequestLineReplay.new(start, io)), start[0, prefix.size]? == prefix}
+            # The parser peeks only the bounded line until it consumes LF,
+            # then the connection's own buffer.
+            return {parse_request(HTTP2::ReplayedIO.new(start, io)), start[0, prefix.size]? == prefix}
           end
 
           # Without a limit, replay at most five bytes through the same
@@ -551,15 +556,6 @@ module Amber
         rescue error
           Log.error(exception: error) { "Response output raised while closing" }
           false
-        end
-
-        # Presents only the bounded line to the parser. Once the parser
-        # consumes LF, the original connection controls all subsequent peeks.
-        private class RequestLineReplay < HTTP2::ReplayedIO
-          # Shows the unread line, then the connection's own buffer or nil.
-          def peek : Bytes?
-            @list_of_early_bytes.empty? ? @io.peek : @list_of_early_bytes
-          end
         end
 
         # RFC 9112 §9.3 permits reuse only after the parser's original body
