@@ -9,7 +9,7 @@ require "http/common"
 # closes the connection. On Crystal 1.22.0 to 1.22.2 Amber's own request loop
 # refuses the same line (`RequestHeadIO#refused_line`); this brings 1.22.3's
 # `parse_header` over for the versions before 1.22.0, where stdlib's own
-# processor serves HTTP/1.1 (decision 0021).
+# processor serves HTTP/1.1 (decision 0033).
 #
 # The method below is Crystal 1.22.3's own. It is also what stdlib's
 # `HTTP::Client` reads response fields with on those versions, which now
