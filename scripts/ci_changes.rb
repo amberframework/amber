@@ -21,22 +21,9 @@ class CiChanges
     scripts/check_beta_contract.sh scripts/install_pinned_iproute2.sh
   ].freeze
 
-  # macOS runs for platform-specific changes only (decision 0015). These
-  # paths are platform-specific by name; a changed Crystal file is also
-  # platform-specific when it holds PLATFORM_CODE at the base or the head.
-  MACOS_PATH = %r{\.(?:c|h|m|mm|swift|s|S)\z|\Ascripts/check_linkage\.sh\z|\Ascripts/linkage/}
-  PLATFORM_CODE = /flag\?\(\s*:?"?(?:darwin|macos|apple|linux|unix|win32|windows|bsd|freebsd|openbsd|netbsd|dragonfly|android|gnu|musl|aarch64|arm|arm64|armhf|x86_64|i386|bits32|bits64|wasm32|wasi|solaris)\b|^\s*lib\s+[A-Z]|@\[Link\b|\bLibC\b|^\s*fun\s+[a-z_]/
-
-  # These paths hold no platform code: documentation, Markdown anywhere,
-  # release notes and the contributor-process programs, which run on Linux
-  # in CI. They keep every other group they select, but never macOS.
-  NO_MACOS_PATH = %r{\Adocs/|\.md\z|\ARELEASE_NOTES_|\Ascripts/contributing/}
-
+  # macOS is chosen by the event alone (decision 0015), never by a path.
   def self.groups_for_path(path)
-    groups = groups_by_name(path)
-    return groups - %w[macos] if path.match?(NO_MACOS_PATH)
-
-    path.match?(MACOS_PATH) ? (groups | %w[macos]) : groups
+    groups_by_name(path) - %w[macos]
   end
 
   def self.groups_by_name(path)
@@ -87,30 +74,6 @@ class CiChanges
     end.uniq
   end
 
-  # A Crystal file holds platform code at any of the given commits. A path
-  # absent from every commit is an input error.
-  def self.platform_code?(root, path, commits)
-    found = false
-    sources = commits.uniq.filter_map do |sha|
-      source, _, status = Open3.capture3("git", "-C", root, "cat-file", "-p", "#{sha}:#{path}", binmode: true)
-      next unless status.success?
-
-      found = true
-      source
-    end
-    raise InputError, "changed path is absent from every commit: #{path.inspect}" unless found
-
-    sources.any? { |source| source.scrub.match?(PLATFORM_CODE) }
-  end
-
-  def self.merge_base(root, base, head)
-    output, _, status = Open3.capture3("git", "-C", root, "merge-base", base, head)
-    sha = output.strip
-    raise InputError, "merge base unavailable" unless status.success? && COMMIT_SHA.match?(sha)
-
-    sha
-  end
-
   # The current tip of the base branch, fetched by the workflow. The event's
   # pull_request.base.sha keeps the base of the last push on a reopen or a
   # rerun, so diffing from it would count base-branch changes as the PR's.
@@ -123,10 +86,21 @@ class CiChanges
     sha
   end
 
+  # macOS runs at release time only: a tag push, a push to a release/**
+  # branch, or a manual run (decision 0015). Every pull request and every
+  # other push skips it.
+  def self.release_event?(env)
+    return true if env["EVENT_NAME"] == "workflow_dispatch"
+
+    env["EVENT_NAME"] == "push" && env["REF"].to_s.start_with?("refs/tags/", "refs/heads/release/")
+  end
+
   def self.select_for_event(env, root)
+    select_by_paths(env, root).merge("macos" => release_event?(env))
+  end
+
+  def self.select_by_paths(env, root)
     all = GROUPS.to_h { |group| [group, true] }
-    # Pushes to v2-dev skip macOS; tags, release branches and dispatches run it.
-    return all.merge("macos" => false) if env["EVENT_NAME"] == "push" && env["REF"] == "refs/heads/v2-dev"
     return all unless env["EVENT_NAME"] == "pull_request" && env["BASE_REF"] == "v2-dev"
     return all if env["BASE_REPO"].to_s.strip.empty? || env["HEAD_REPO"] != env["BASE_REPO"]
 
@@ -135,21 +109,14 @@ class CiChanges
                   %w[release main master v2-dev].include?(head)
 
     base = base_tip(root, env["BASE_REF"])
-    paths = changed_paths_from_git(root, base, env["HEAD_SHA"], env["MERGE_SHA"])
-    selection = select_for_paths(paths)
-    unless selection["macos"]
-      commits = [merge_base(root, base, env["HEAD_SHA"]), env["HEAD_SHA"], env["MERGE_SHA"]]
-      selection["macos"] = paths.any? do |path|
-        path.end_with?(".cr") && !path.match?(NO_MACOS_PATH) && platform_code?(root, path, commits)
-      end
-    end
-    selection
+    select_for_paths(changed_paths_from_git(root, base, env["HEAD_SHA"], env["MERGE_SHA"]))
   rescue InputError, SystemCallError => error
     warn "ci_changes.rb: falling back to all groups (#{error.message})"
     all
   end
 
   def self.format_github_output(selection)
+(selection)
     unless selection.is_a?(Hash) && selection.keys.sort == GROUPS.sort
       raise InputError, "expected exactly #{GROUPS.join(', ')}"
     end

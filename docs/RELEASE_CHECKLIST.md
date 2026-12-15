@@ -4,11 +4,22 @@ Generated apps pin a framework version, so a framework prerelease reaches users
 through an Amber CLI release. A framework release is announced only after the
 CLI that pins it passes the vision gate.
 
-1. Publish the framework prerelease with its tag commit and source archive
+1. Run the macOS jobs on the release commit and wait for them to pass before
+   tagging. Pull requests and pushes to `v2-dev` skip macOS (decision 0015), so
+   this is the first macOS run of the release's changes. Push the release
+   commit to a `release/**` branch, or run the workflow by hand on it:
+
+   ```bash
+   gh workflow run ci.yml -R amberframework/amber --ref <release branch>
+   ```
+
+   `Crystal 1.22.1 on macos-15`, the macOS linkage job and the `macOS` check
+   must all be green. Fix any failure before tagging.
+2. Publish the framework prerelease with its tag commit and source archive
    checksum (`scripts/release_checksums.sh`).
-2. Move the Amber CLI's generated-app pin to it and release the CLI
+3. Move the Amber CLI's generated-app pin to it and release the CLI
    (amberframework/amber_cli `docs/RELEASE_CHECKLIST.md`).
-3. Publishing that CLI release starts the vision gate on its own
+4. Publishing that CLI release starts the vision gate on its own
    (`release: published`, using the release's own `.sha256` assets). To run it
    again by hand, pass the CLI tag, the three archive sha256 values from the
    release's `.sha256` assets, and the current compiler:
@@ -34,8 +45,8 @@ CLI that pins it passes the vision gate.
    apps must pass `integrity_check`. The gate also checks amber and amber-lsp
    from the release archive and from the Homebrew bottles, minecart, and
    crystal-alpha, and a `-Duse_pcre2` control that must fail.
-4. Confirm the generated apps pin this framework prerelease: each cell's
+5. Confirm the generated apps pin this framework prerelease: each cell's
    `shard.lock` in the gate evidence names it.
-5. Announce the framework release once all three `Vision gate <target>` jobs
+6. Announce the framework release once all three `Vision gate <target>` jobs
    are green, and keep `gate/summary.md` from each platform's
    `vision-gate-<target>` artifact with the release record.
