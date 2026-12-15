@@ -43,7 +43,9 @@ private class BodyLimitsHandler
       response.content_length = 5
       response.print "01"
       response.flush
-      response.content_length = 10
+      # `content_length=` refuses once the head is committed; the field
+      # itself can still be changed.
+      response.headers["Content-Length"] = "10"
       refusing { response.print "2345"; response.flush }
     when "/write_after_refusal"
       response.content_length = 5

@@ -408,8 +408,9 @@ module Amber::HTTP2
       # collar: none, private, called only by #unbuffered_write; the "just past the boundary" cases of response_body_limits_spec.cr assert its bytes, reset and error
       private def send_up_to_declared_length(slice : Bytes, left : UInt64) : NoReturn
         request_stream = stream
-        # *left* is under *slice*'s size here, so it fits an `Int32`.
-        request_stream.send_response_body(slice[0, left.to_i32], false) unless left == 0_u64
+        # *left* is under *slice*'s size here, so it fits an `Int32`. With
+        # nothing left this still sends the HEADERS, if they have not gone.
+        request_stream.send_response_body(slice[0, left.to_i32], false)
         @body_bytes_left = 0_u64
         @out_count = 0
         request_stream.reset_with_internal_error
