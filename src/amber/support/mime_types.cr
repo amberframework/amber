@@ -662,7 +662,7 @@ module Amber
       # above 0 that names a known type (the earlier one on a tie; see
       # `AcceptHeader.preferred`), else "html". A wildcard such as `*/*` or a
       # type with no known extension names no format.
-      def self.get_request_format(request) : String
+      def self.get_request_format(request : HTTP::Request) : String
         path_ext = path_extension_format(request.path)
         return path_ext if path_ext
 
