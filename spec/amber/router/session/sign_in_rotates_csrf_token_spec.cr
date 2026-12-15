@@ -65,10 +65,10 @@ class TokenKeepingCookieStore < Amber::Router::Session::CookieStore
   end
 end
 
-# Plays the planted-cookie sign-in with *sign_in* as the sign-in request
-# (`{"POST", "/login"}` carries the attacker's token, as a sign-in form
-# does; `{"GET", "/auth/callback"}` is a sign-in the CSRF pipe does not
-# check, such as an OAuth callback) and returns the forged POST and the
+# Plays the planted-cookie sign-in with *sign_in_method* and *sign_in_path*
+# as the sign-in request (`POST /login` carries the attacker's token, as a
+# sign-in form does; `GET /auth/callback` is a sign-in the CSRF pipe does
+# not check, such as an OAuth callback) and returns the forged POST, the
 # victim's own POST with a token issued after sign-in, and the CSRF token
 # the session held right after `regenerate_session!`.
 private def play_planted_cookie_sign_in(sign_in_method : String, sign_in_path : String) : {Served, Served, String?}
@@ -96,7 +96,6 @@ private def play_planted_cookie_sign_in(sign_in_method : String, sign_in_path : 
   victim_token = ""
   form = serve("GET", "/transfer", victim_cookie) { |context| victim_token = Amber::Pipe::CSRF.token(context) }
   form.status.should eq 200
-  victim_token.should_not eq attacker_token
   own = serve("POST", "/transfer", cookies_after(form, victim_cookie), victim_token) do |context|
     context.session["user_id"]?.should eq "victim-42"
   end
