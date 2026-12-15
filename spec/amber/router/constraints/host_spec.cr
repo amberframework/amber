@@ -57,6 +57,38 @@ module Amber::Router::Constraints
         end
       end
 
+      # RFC 3986 §3.2.2: a host is case-insensitive (#2005).
+      context "at the boundary: letter case of the host" do
+        {"Example.com", "EXAMPLE.COM", "example.com:8080", " \texample.com\t ", "eXample.com:"}.each do |field|
+          it "matches #{field.inspect} against a lowercase hostname" do
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
+            Host.new("example.com").matches?(request).should be_true
+            request.headers["Host"].should eq field
+          end
+        end
+
+        it "lowercases a hostname configured in mixed case" do
+          request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "example.com"})
+          Host.new("Example.COM").matches?(request).should be_true
+        end
+
+        it "matches an IPv6 literal written in uppercase" do
+          request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "[FE80::1]:443"})
+          Host.new("fe80::1").matches?(request).should be_true
+          Host.new("FE80::1").matches?(request).should be_true
+          Host.new("fe80::2").matches?(request).should be_false
+        end
+      end
+
+      context "just past the boundary: a different host in any case" do
+        {"example.org", "EXAMPLE.ORG", "example.com.evil", "xexample.com"}.each do |field|
+          it "refuses #{field.inspect}" do
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
+            Host.new("Example.com").matches?(request).should be_false
+          end
+        end
+      end
+
       it "does not match when host differs" do
         constraint = Host.new("example.com")
         request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "other.com"})

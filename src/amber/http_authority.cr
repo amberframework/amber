@@ -1,3 +1,4 @@
+require "http/request"
 require "socket"
 require "uri"
 
@@ -18,6 +19,18 @@ module Amber::HTTPAuthority
     else
       field.byte_slice(0_u32, stop)
     end
+  end
+
+  # The request's host as route constraints compare it: its single `Host`
+  # field without outer SP and HTAB (RFC 9112 §5.1), validated, without the
+  # port or IPv6 brackets, in lowercase (a host is case-insensitive, RFC 3986
+  # §3.2.2). Nil when the request has no `Host` field, more than one, or an
+  # invalid one. `Amber::Router::Constraints::Host` and `Subdomain` both read
+  # this one value, so they give one request one answer.
+  def self.comparable_hostname(request : HTTP::Request) : String?
+    fields = request.headers.get?("Host")
+    return unless fields && fields.size == 1
+    hostname(fields.first.strip(" \t")).try &.downcase
   end
 
   # Requires an explicit destination port for CONNECT (RFC 9110 §9.3.6).
