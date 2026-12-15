@@ -174,12 +174,18 @@ private def next_close_result(handler : BodyLimitsHandler) : Exception?
   end
 end
 
+# Names the class by its name and reads `missing` through `responds_to?`,
+# so this file also compiles against a `src/` without
+# `Amber::Server::ResponseLengthShort`, where these assertions fail.
 private def expect_short(error : Exception?, missing : UInt64) : Nil
-  error.should be_a Amber::Server::ResponseLengthShort
-  if error.is_a?(Amber::Server::ResponseLengthShort)
+  error.class.name.should eq "Amber::Server::ResponseLengthShort"
+  error.should be_a IO::Error
+  unit = missing == 1_u64 ? "byte" : "bytes"
+  error.try(&.message).should eq "Response body ended #{missing} #{unit} short of its declared Content-Length; the HTTP/2 stream was reset"
+  if error.responds_to?(:missing)
     error.missing.should eq missing
-    unit = missing == 1_u64 ? "byte" : "bytes"
-    error.message.should eq "Response body ended #{missing} #{unit} short of its declared Content-Length; the HTTP/2 stream was reset"
+  else
+    fail "#{error.class.name} has no missing byte count"
   end
 end
 
