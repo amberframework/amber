@@ -15,11 +15,11 @@ private def validated_response(query : String, accept : String, list_of_rules : 
   create_request_and_return_io(pipe, request)
 end
 
-private def code_rule_list : Array(Amber::Validators::BaseRule)
+private def list_of_code_rules : Array(Amber::Validators::BaseRule)
   [Amber::Validators::RequiredRule.new("code", "Invalid code", false) { |code| code == "A" }] of Amber::Validators::BaseRule
 end
 
-private def location_rule_list : Array(Amber::Validators::BaseRule)
+private def list_of_location_rules : Array(Amber::Validators::BaseRule)
   [
     Amber::Validators::RequiredRule.new("zone", "Unknown zone", false) { |zone| zone == "east" },
     Amber::Validators::RequiredRule.new("area", "Unknown area", false) { |area| area == "south" },
@@ -27,7 +27,7 @@ private def location_rule_list : Array(Amber::Validators::BaseRule)
 end
 
 private def validate_code(query : String, accept : String) : HTTP::Client::Response
-  validated_response(query, accept, ->code_rule_list)
+  validated_response(query, accept, ->list_of_code_rules)
 end
 
 module Amber
@@ -84,10 +84,7 @@ module Amber
           end
 
           it "retains both rule failures and reports them in declaration order" do
-            request = HTTP::Request.new("GET", "/validate-code?zone=west&area=north")
-            params = Amber::Validators::Params.new(request.params)
-            params.add_rule Amber::Validators::RequiredRule.new("zone", "Unknown zone", false) { |zone| zone == "east" }
-            params.add_rule Amber::Validators::RequiredRule.new("area", "Unknown area", false) { |area| area == "south" }
+            params = location_rules("zone=west&area=north")
 
             failure = expect_raises(Amber::Exceptions::Validator::ValidationFailed) { params.validate! }
             failure.status_code.should eq 400
@@ -131,10 +128,10 @@ module Amber
 
           it "renders absent code and each location rule failure as a 400 in declaration order for every Accept type" do
             list_of_cases = {
-              {"", ->code_rule_list, "Validation failed. code: Invalid code"},
-              {"?zone=west&area=north", ->location_rule_list, "Validation failed. zone: Unknown zone, area: Unknown area"},
-              {"?zone=west&area=south", ->location_rule_list, "Validation failed. zone: Unknown zone"},
-              {"?zone=east&area=north", ->location_rule_list, "Validation failed. area: Unknown area"},
+              {"", ->list_of_code_rules, "Validation failed. code: Invalid code"},
+              {"?zone=west&area=north", ->list_of_location_rules, "Validation failed. zone: Unknown zone, area: Unknown area"},
+              {"?zone=west&area=south", ->list_of_location_rules, "Validation failed. zone: Unknown zone"},
+              {"?zone=east&area=north", ->list_of_location_rules, "Validation failed. area: Unknown area"},
             }
             list_of_cases.each do |query, list_of_rules, message|
               {
@@ -148,7 +145,7 @@ module Amber
                 response.body.should eq body
               end
             end
-            validated_response("?zone=east&area=south", "application/json", ->location_rule_list).body.should eq "Accepted"
+            validated_response("?zone=east&area=south", "application/json", ->list_of_location_rules).body.should eq "Accepted"
           end
         end
       end
@@ -224,7 +221,7 @@ end
 private def location_rules(query : String) : Amber::Validators::Params
   request = HTTP::Request.new("GET", "/validate-code?#{query}")
   params = Amber::Validators::Params.new(request.params)
-  location_rule_list.each { |rule| params.add_rule rule }
+  list_of_location_rules.each { |rule| params.add_rule rule }
   params
 end
 
