@@ -40,7 +40,8 @@ module Amber::Configuration
 
     # Value of `X-Frame-Options`, for browsers that predate CSP
     # `frame-ancestors`.
-    # Accepts DENY and SAMEORIGIN, case-insensitively (RFC 7034 section 2.1).
+    # Accepts DENY and SAMEORIGIN, case-insensitively (RFC 7034 section 2.1),
+    # or an empty value, which sends no header.
     # Use the content security policy to specify permitted origins.
     getter frame_options : String = "DENY"
 

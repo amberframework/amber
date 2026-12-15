@@ -39,7 +39,7 @@ describe Amber::Router::JSONRequestObject do
 end
 
 describe Amber::Router::JSONRequestObject do
-  describe "#on_unknown_json_attribute" do
+  describe ".read storing each member of an object root" do
     it "reads application keys through the serializable object" do
       params = Amber::Router::JSONRequestObject.read(%({"custom":"text","count":2})).to_params
       params["custom"].should eq "text"

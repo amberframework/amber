@@ -11,8 +11,9 @@ require "../../spec_helper"
 # `src/amber/server/chunked_content_trailer.cr` before that version. Each
 # ceiling is the highest value measured over 50 runs of each reader on
 # 2026-12-14 (crystal-alpha 1.22.3 for Crystal's, Crystal 1.20.0 for Amber's
-# copy), plus 25 to 40 percent, rounded up (docs/decisions/0004). The two
-# readers allocate alike except for an accepted trailer: Amber's copy hands
+# copy), plus 25 to 40 percent, rounded up
+# (docs/decisions/0004-allocation-ceilings-are-measured-plus-a-quarter.md).
+# The two readers allocate alike except for an accepted trailer: Amber's copy hands
 # `HTTP.parse_header` a copy of the line without its CRLF, one more string of
 # the line's size, so that case has a ceiling for each reader. An input one
 # byte past a limit has its own ceiling, set the same way. A refused trailer
