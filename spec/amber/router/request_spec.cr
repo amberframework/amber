@@ -38,17 +38,25 @@ private struct SubmittedDocument
   getter example_object : NestedExample = NestedExample.new
 end
 
-# A document whose root is an array. `JSON::Serializable` reads an object
-# root, so this type reads the whole array root as raw JSON text instead.
+# A document whose root is a stack of nested arrays around one integer.
+# `JSON::Serializable` reads an object root, so this type walks the arrays
+# itself and counts them.
 private struct NestedListDocument
   include JSON::Serializable
-  getter list_text : String
+  getter depth : UInt16
 
-  def initialize(@list_text : String)
+  def initialize(@depth : UInt16)
   end
 
   def self.new(pull : JSON::PullParser) : self
-    new(pull.read_raw)
+    depth = 0_u16
+    while pull.kind.begin_array?
+      pull.read_begin_array
+      depth += 1_u16
+    end
+    pull.read_int
+    depth.times { pull.read_end_array }
+    new(depth)
   end
 end
 
@@ -251,7 +259,7 @@ module Amber::Router
             nested = "[" * 512_u16 + "0" + "]" * 512_u16
             request = document_request(nested)
             request.params["_json"]?.should eq nested if fields_first
-            request.params.json_as(NestedListDocument).list_text.should eq nested
+            request.params.json_as(NestedListDocument).depth.should eq 512_u16
             request.params["_json"]?.should eq nested
           end
         end
