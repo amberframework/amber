@@ -67,7 +67,7 @@ untouched_code_severity: MINOR # a match on a line the change did not add or mod
 modes:
   contributor:
     context: |
-      Review rules for changes to the Amber repository (rules version 9).
+      Review rules for changes to the Amber repository (rules version 10).
       Index: docs/decisions/README.md and .github/CONTRIBUTING.md.
 
 fixtures:
@@ -854,7 +854,7 @@ rules:
           store: redis
     autofix_hint: "Put the setting in the typed configuration (`config/environments/<env>.yml` read by `Amber::Configuration`), or in the tool's own config file."
 
-  # ------------------------------------------- defect patterns (rules version 9)
+  # ------------------------------------- defect patterns (rules versions 9 and 10)
   #
   # Each rule below is one named pattern from docs/contributing/defect-patterns.md:
   # a kind of defect the RFC conformance push (December 2026) found more than once,
