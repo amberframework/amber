@@ -10,6 +10,7 @@ require "../server/ssl"
 # The strict chunked reader of Crystal 1.22.3 for the compilers before it, so
 # an HTTP/1.1 response body is held to the same framing as a request body.
 require "../server/chunked_content_trailer"
+require "../support/field_list"
 require "./request_line_method"
 
 module Amber::HTTP2
@@ -1013,20 +1014,23 @@ module Amber::HTTP2
 
     # Returns the HTTP/2 header block of *request*: the pseudo-header
     # fields, then its fields with lowercase names, less the ones HTTP/2
-    # leaves out (`te` only as `trailers`).
+    # leaves out: the connection-specific ones, every field named in
+    # `Connection`, and `te` except as `trailers`.
     private def request_fields(request : ::HTTP::Request, body_bytes : Bytes?) : Array(HPACK::Header)
       headers = request.headers
       authority = headers["Host"]? || origin_authority
       path = request.resource.presence || "/"
       list_of_fields = [HPACK::Header.new(":method", request.request_line_method), HPACK::Header.new(":scheme", uses_tls? ? "https" : "http"),
                         HPACK::Header.new(":authority", authority), HPACK::Header.new(":path", path)]
-      request.cookies.add_request_headers(headers).each do |name, values|
+      list_of_headers = request.cookies.add_request_headers(headers)
+      connection = list_of_headers["Connection"]?
+      list_of_headers.each do |name, values|
         field_name = name.downcase
         next if LIST_OF_DROPPED_FIELD_NAMES.includes?(field_name)
-        values.each do |value|
-          next if field_name == "te" && value != "trailers"
-          list_of_fields << HPACK::Header.new(field_name, value)
-        end
+        # `te` is the one field RFC 9110 §10.1.4 asks a sender to name in
+        # `Connection`; RFC 9113 §8.2.2 lets it through as `trailers`.
+        next if connection && field_name != "te" && Amber::Support::FieldList.lists?(connection, field_name)
+        add_request_field(list_of_fields, field_name, values)
       end
       unless headers.has_key?("Content-Length")
         if body_bytes
@@ -1063,21 +1067,39 @@ module Amber::HTTP2
     # Returns the header block of a WebSocket's extended CONNECT (RFC 8441
     # section 5): the five pseudo-header fields, `sec-websocket-version`,
     # then *headers* with lowercase names, less the ones HTTP/2 leaves out
-    # and the HTTP/1.1 handshake's `sec-websocket-key`.
+    # (as for a request: every field named in `Connection`, and `te` except
+    # as `trailers`) and the HTTP/1.1 handshake's `sec-websocket-key`.
     private def websocket_fields(path : String, headers : ::HTTP::Headers?) : Array(HPACK::Header)
       authority = headers.try(&.["Host"]?) || origin_authority
       list_of_fields = [HPACK::Header.new(":method", "CONNECT"), HPACK::Header.new(":protocol", "websocket"),
                         HPACK::Header.new(":scheme", uses_tls? ? "https" : "http"),
                         HPACK::Header.new(":authority", authority), HPACK::Header.new(":path", path.presence || "/")]
       has_version = false
+      connection = headers ? headers["Connection"]? : nil
       headers.try &.each do |name, values|
         field_name = name.downcase
         next if LIST_OF_DROPPED_FIELD_NAMES.includes?(field_name) || field_name == "sec-websocket-key"
+        # `te` is the one field RFC 9110 §10.1.4 asks a sender to name in
+        # `Connection`; RFC 9113 §8.2.2 lets it through as `trailers`.
+        next if connection && field_name != "te" && Amber::Support::FieldList.lists?(connection, field_name)
         has_version = true if field_name == "sec-websocket-version"
-        values.each { |value| list_of_fields << HPACK::Header.new(field_name, value) }
+        add_request_field(list_of_fields, field_name, values)
       end
       list_of_fields << HPACK::Header.new("sec-websocket-version", ::HTTP::WebSocket::Protocol::VERSION) unless has_version
       list_of_fields
+    end
+
+    # Appends each of *values* as a *field_name* field to *list_of_fields*,
+    # except `te`: RFC 9113 §8.2.2 lets `te` carry only `trailers`, so it
+    # goes out once, as `trailers`, when one of its values lists
+    # `trailers`, and not at all otherwise.
+    # collar: none, private; hostile_server_spec.cr drives it through requests ("a TE list that names trailers" contexts) and the extended CONNECT ("the TE of an extended CONNECT" contexts)
+    private def add_request_field(list_of_fields : Array(HPACK::Header), field_name : String, values : Array(String)) : Nil
+      if field_name == "te"
+        list_of_fields << HPACK::Header.new("te", "trailers") if values.any? { |value| Amber::Support::FieldList.lists?(value, "trailers") }
+        return
+      end
+      values.each { |value| list_of_fields << HPACK::Header.new(field_name, value) }
     end
 
     # Sends *body* on *stream*: *body_bytes* when the body is buffered,
