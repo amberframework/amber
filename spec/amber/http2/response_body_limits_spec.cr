@@ -1,0 +1,289 @@
+require "../../spec_helper"
+require "../../support/http2_test_client"
+
+# What an HTTP/2 response sends as DATA: nothing for HEAD (RFC 9110 section
+# 9.3.2, #2003), and at most the committed `content-length` (RFC 9113
+# section 8.1.1, #2004; decision 0020).
+
+# The handlers of this file, by path. Each refusal a handler rescues goes to
+# `#list_of_refusals`, so a spec waits on it instead of on timing.
+private class BodyLimitsHandler
+  include HTTP::Handler
+
+  TEN_BYTES = "0123456789"
+
+  getter list_of_refusals = Channel(Exception).new(8)
+  # A file /grown_file reads, which grows between its stat and its copy.
+  property grown_file_path = ""
+
+  def call(context : HTTP::Server::Context) : Nil
+    response = context.response
+    case context.request.path
+    when "/ten"
+      response.print TEN_BYTES
+    when "/huge"
+      response.write(Bytes.new(70_000, 'x'.ord.to_u8))
+    when "/flush_then_more"
+      response.print "01234"
+      response.flush
+      response.print "56789"
+    when "/length_5_body_5"
+      response.content_length = 5
+      response.print "01234"
+    when "/length_5_body_6"
+      response.content_length = 5
+      refusing { response.print "012345"; response.flush }
+    when "/length_5_one_write_70000"
+      response.content_length = 5
+      refusing { response.write(Bytes.new(70_000, 'x'.ord.to_u8)) }
+    when "/length_0_body_1"
+      response.content_length = 0
+      refusing { response.print "x"; response.flush }
+    when "/length_changed_after_commit"
+      response.content_length = 5
+      response.print "01"
+      response.flush
+      response.content_length = 10
+      refusing { response.print "2345"; response.flush }
+    when "/write_after_refusal"
+      response.content_length = 5
+      refusing { response.print "012345"; response.flush }
+      refusing { response.print "6"; response.flush }
+    when "/head_length_5_body_10"
+      response.content_length = 5
+      response.print TEN_BYTES
+    when "/grown_file"
+      # What HTTP::StaticFileHandler does: the length from the stat, then
+      # a copy of the file, which grew in between.
+      response.content_length = File.info(grown_file_path).size
+      File.open(grown_file_path, "a", &.print("!"))
+      refusing do
+        File.open(grown_file_path) { |file| IO.copy(file, response) }
+        response.close
+      end
+    end
+  end
+
+  private def refusing(&) : Nil
+    yield
+  rescue error : Amber::Server::ResponseLengthExceeded
+    list_of_refusals.send(error)
+  end
+end
+
+# Serves *handler* with a `DualProtocolServer` on a loopback port and gives
+# the block an h2c client. With `AMBER_SERVER_REQUEST_SLOTS_ENABLED=true`
+# (the suite's slots-on run) responses take their buffers from a slot pool.
+private def with_h2c_client(handler : HTTP::Handler, &) : Nil
+  pool = nil
+  if ENV["AMBER_SERVER_REQUEST_SLOTS_ENABLED"]? == "true"
+    pool = Amber::Server::RequestSlotPool.new(64, IO::DEFAULT_BUFFER_SIZE, poison_on_release: true)
+  end
+  buffer_bytesize = pool ? pool.buffer_bytesize : IO::DEFAULT_BUFFER_SIZE
+  server = Amber::HTTP2::DualProtocolServer.new(handler, Amber::Configuration::HTTP2Config.new, pool, buffer_bytesize)
+  address = server.bind_tcp("127.0.0.1", 0)
+  spawn(name: "response body limits server") { server.listen }
+  socket = TCPSocket.new("127.0.0.1", address.port)
+  client = HTTP2TestClient.new(socket)
+  begin
+    yield client
+  ensure
+    client.close
+    server.close unless server.closed?
+  end
+end
+
+private def next_refusal(handler : BodyLimitsHandler) : Exception
+  select
+  when error = handler.list_of_refusals.receive
+    error
+  when timeout(10.seconds)
+    fail "the handler saw no ResponseLengthExceeded within 10 seconds"
+  end
+end
+
+private def refusal_message(excess : UInt32) : String
+  unit = excess == 1_u32 ? "byte" : "bytes"
+  "Response body passed its declared Content-Length by #{excess} #{unit}; the excess was not sent and the HTTP/2 stream was reset"
+end
+
+private def expect_refusal(error : Exception, excess : UInt32) : Nil
+  error.should be_a Amber::Server::ResponseLengthExceeded
+  if error.is_a?(Amber::Server::ResponseLengthExceeded)
+    error.excess.should eq excess
+    error.message.should eq refusal_message(excess)
+  end
+end
+
+private INTERNAL_ERROR_CODE = Mica::HTTP2::ErrorCode::InternalError.value
+
+describe "HTTP/2 response body limits" do
+  describe "a response to HEAD (RFC 9110 section 9.3.2, #2003)" do
+    it "sends one HEADERS frame with END_STREAM and no DATA for a handler that prints 10 bytes" do
+      with_h2c_client(BodyLimitsHandler.new) do |client|
+        result = client.response(client.send_request("HEAD", "/ten"))
+        result.status.should eq 200
+        result.header("content-length").should eq "10"
+        result.count_of_data_frames.should eq 0_u32
+        result.body.size.should eq 0
+        result.ended_by_headers?.should be_true
+        result.reset_code.should be_nil
+      end
+    end
+
+    it "still sends the 10 bytes to a GET of the same route" do
+      with_h2c_client(BodyLimitsHandler.new) do |client|
+        result = client.response(client.send_request("GET", "/ten"))
+        result.status.should eq 200
+        result.header("content-length").should eq "10"
+        result.body_text.should eq "0123456789"
+        result.has_ended?.should be_true
+        result.ended_by_headers?.should be_false
+        result.reset_code.should be_nil
+      end
+    end
+
+    it "sends no DATA for a static file served by Amber::Pipe::Static" do
+      directory = File.tempname("amber-h2-head")
+      Dir.mkdir(directory)
+      begin
+        File.write(File.join(directory, "app.js"), "0123456789")
+        with_h2c_client(Amber::Pipe::Static.new(directory)) do |client|
+          head = client.response(client.send_request("HEAD", "/app.js"))
+          head.status.should eq 200
+          head.header("content-length").should eq "10"
+          head.count_of_data_frames.should eq 0_u32
+          head.ended_by_headers?.should be_true
+          get = client.response(client.send_request("GET", "/app.js"))
+          get.body_text.should eq "0123456789"
+        end
+      ensure
+        FileUtils.rm_rf(directory)
+      end
+    end
+
+    it "sends no DATA when the body passes the output buffer before the head is decided" do
+      with_h2c_client(BodyLimitsHandler.new) do |client|
+        result = client.response(client.send_request("HEAD", "/huge"))
+        result.status.should eq 200
+        result.header("content-length").should be_nil
+        result.count_of_data_frames.should eq 0_u32
+        result.ended_by_headers?.should be_true
+      end
+    end
+
+    it "sends no DATA when the handler flushes and then writes more" do
+      with_h2c_client(BodyLimitsHandler.new) do |client|
+        result = client.response(client.send_request("HEAD", "/flush_then_more"))
+        result.status.should eq 200
+        result.count_of_data_frames.should eq 0_u32
+        result.ended_by_headers?.should be_true
+        result.reset_code.should be_nil
+      end
+    end
+
+    it "applies no content-length limit, since nothing is sent" do
+      handler = BodyLimitsHandler.new
+      with_h2c_client(handler) do |client|
+        result = client.response(client.send_request("HEAD", "/head_length_5_body_10"))
+        result.header("content-length").should eq "5"
+        result.count_of_data_frames.should eq 0_u32
+        result.ended_by_headers?.should be_true
+        result.reset_code.should be_nil
+        select
+        when error = handler.list_of_refusals.receive
+          fail "a HEAD response raised #{error.message}"
+        else
+        end
+      end
+    end
+  end
+
+  describe "a committed content-length (RFC 9113 section 8.1.1, #2004)" do
+    it "ends the stream normally at exactly n bytes" do
+      with_h2c_client(BodyLimitsHandler.new) do |client|
+        result = client.response(client.send_request("GET", "/length_5_body_5"))
+        result.header("content-length").should eq "5"
+        result.body_text.should eq "01234"
+        result.has_ended?.should be_true
+        result.reset_code.should be_nil
+      end
+    end
+
+    it "sends n bytes, resets the stream and raises at byte n + 1" do
+      handler = BodyLimitsHandler.new
+      with_h2c_client(handler) do |client|
+        result = client.response(client.send_request("GET", "/length_5_body_6"))
+        expect_refusal(next_refusal(handler), 1_u32)
+        result.body_text.should eq "01234"
+        result.has_ended?.should be_false
+        result.reset_code.should eq INTERNAL_ERROR_CODE
+      end
+    end
+
+    it "sends n bytes of one write larger than the output buffer" do
+      handler = BodyLimitsHandler.new
+      with_h2c_client(handler) do |client|
+        result = client.response(client.send_request("GET", "/length_5_one_write_70000"))
+        expect_refusal(next_refusal(handler), 69_995_u32)
+        result.body_text.should eq "xxxxx"
+        result.has_ended?.should be_false
+        result.reset_code.should eq INTERNAL_ERROR_CODE
+      end
+    end
+
+    it "refuses the first byte of a body declared empty" do
+      handler = BodyLimitsHandler.new
+      with_h2c_client(handler) do |client|
+        result = client.response(client.send_request("GET", "/length_0_body_1"))
+        expect_refusal(next_refusal(handler), 1_u32)
+        result.header("content-length").should eq "0"
+        result.count_of_data_frames.should eq 0_u32
+        result.has_ended?.should be_false
+        result.reset_code.should eq INTERNAL_ERROR_CODE
+      end
+    end
+
+    it "keeps the length committed by a flush when the handler changes content-length afterward" do
+      handler = BodyLimitsHandler.new
+      with_h2c_client(handler) do |client|
+        result = client.response(client.send_request("GET", "/length_changed_after_commit"))
+        expect_refusal(next_refusal(handler), 1_u32)
+        result.header("content-length").should eq "5"
+        result.body_text.should eq "01234"
+        result.reset_code.should eq INTERNAL_ERROR_CODE
+      end
+    end
+
+    it "refuses every later write the same way and sends none of it" do
+      handler = BodyLimitsHandler.new
+      with_h2c_client(handler) do |client|
+        result = client.response(client.send_request("GET", "/write_after_refusal"))
+        expect_refusal(next_refusal(handler), 1_u32)
+        expect_refusal(next_refusal(handler), 1_u32)
+        result.body_text.should eq "01234"
+        result.reset_code.should eq INTERNAL_ERROR_CODE
+      end
+    end
+
+    it "sends the stat's bytes of a file that grew between the stat and the copy" do
+      handler = BodyLimitsHandler.new
+      path = File.tempname("amber-h2-grown", ".txt")
+      File.write(path, "0123456789")
+      handler.grown_file_path = path
+      begin
+        with_h2c_client(handler) do |client|
+          result = client.response(client.send_request("GET", "/grown_file"))
+          expect_refusal(next_refusal(handler), 1_u32)
+          result.header("content-length").should eq "10"
+          result.body_text.should eq "0123456789"
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+          # The connection carries on: the next stream is answered.
+          client.response(client.send_request("GET", "/ten")).body_text.should eq "0123456789"
+        end
+      ensure
+        File.delete?(path)
+      end
+    end
+  end
+end

@@ -24,6 +24,10 @@ class HTTP2TestClient
     getter body = IO::Memory.new
     property reset_code : UInt32? = nil
     property? has_ended = false
+    # How many DATA frames arrived on the stream, empty ones included.
+    property count_of_data_frames = 0_u32
+    # Whether END_STREAM came on a header block, not on a DATA frame.
+    property? ended_by_headers = false
     getter finished = Channel(Nil).new(1)
     # Receives once for each informational (1xx) header block.
     getter informational_received = Channel(Nil).new(4)
@@ -339,6 +343,7 @@ class HTTP2TestClient
       stream_id = frame.stream_id.to_i
       result = stream(stream_id)
       result.body.write(frame.data)
+      result.count_of_data_frames += 1_u32
       @received_data_bytesize.add(frame.data.size)
       if opens_windows? && frame.payload_size > 0
         write_frame_quietly(H2::WindowUpdateFrame.new(stream_id.to_u32, frame.payload_size.to_u32)) unless frame.end_stream?
@@ -419,6 +424,7 @@ class HTTP2TestClient
     end
     if @open_block_ends_stream
       result.has_ended = true
+      result.ended_by_headers = true
       result.finish
     end
   end
