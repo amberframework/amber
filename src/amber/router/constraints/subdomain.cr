@@ -10,17 +10,18 @@ module Amber::Router::Constraints
     # The configured subdomain in lowercase, followed by a dot.
     @prefix : String
 
-    # Matches hosts that begin with *subdomain* and a dot, in any letter
-    # case (RFC 3986 §3.2.2).
+    # Matches hosts that begin with *subdomain* and a dot, in any ASCII
+    # letter case (RFC 3986 §3.2.2).
     def initialize(subdomain : String)
-      @prefix = "#{subdomain.downcase}."
+      @prefix = "#{subdomain.downcase(Unicode::CaseOptions::ASCII)}."
     end
 
-    # Reads `Amber::HTTPAuthority.comparable_hostname`, the one normalized
-    # host every constraint reads, so a padded, ported or bracketed field is
-    # judged as `Constraints::Host` judges it.
+    # Reads `Amber::HTTPAuthority.comparable_registered_name`, the host
+    # `Constraints::Host` compares with IP literals left out, so a padded or
+    # ported field is judged as `Constraints::Host` judges it and `[v1.api]`
+    # is never the subdomain `v1`.
     def matches?(request : HTTP::Request) : Bool
-      hostname = Amber::HTTPAuthority.comparable_hostname(request)
+      hostname = Amber::HTTPAuthority.comparable_registered_name(request)
       return false unless hostname
       hostname.starts_with?(@prefix)
     end

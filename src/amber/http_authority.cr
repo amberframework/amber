@@ -23,14 +23,31 @@ module Amber::HTTPAuthority
 
   # The request's host as route constraints compare it: its single `Host`
   # field without outer SP and HTAB (RFC 9112 §5.1), validated, without the
-  # port or IPv6 brackets, in lowercase (a host is case-insensitive, RFC 3986
-  # §3.2.2). Nil when the request has no `Host` field, more than one, or an
-  # invalid one. `Amber::Router::Constraints::Host` and `Subdomain` both read
-  # this one value, so they give one request one answer.
+  # port or IPv6 brackets, with ASCII letters lowercased (a host is
+  # case-insensitive in A-Z only, RFC 3986 §3.2.2). Nil when the request has
+  # no `Host` field, more than one, or an invalid one. `Amber::Router::
+  # Constraints::Host` reads this value and `Subdomain` reads
+  # `comparable_registered_name`, both built on the same field, so they give
+  # one request one answer.
   def self.comparable_hostname(request : HTTP::Request) : String?
+    field = single_host_field(request) || return
+    hostname(field).try &.downcase(Unicode::CaseOptions::ASCII)
+  end
+
+  # As `comparable_hostname`, but nil for an IP literal (`[::1]`,
+  # `[v1.api]`): only a registered name has subdomains (RFC 3986 §3.2.2).
+  def self.comparable_registered_name(request : HTTP::Request) : String?
+    field = single_host_field(request) || return
+    return if field.starts_with?('[')
+    hostname(field).try &.downcase(Unicode::CaseOptions::ASCII)
+  end
+
+  # The request's one `Host` field without outer SP and HTAB, or nil when it
+  # has none or more than one.
+  private def self.single_host_field(request : HTTP::Request) : String?
     fields = request.headers.get?("Host")
     return unless fields && fields.size == 1
-    hostname(fields.first.strip(" \t")).try &.downcase
+    fields.first.strip(" \t")
   end
 
   # Requires an explicit destination port for CONNECT (RFC 9110 §9.3.6).

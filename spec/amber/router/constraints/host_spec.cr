@@ -78,6 +78,18 @@ module Amber::Router::Constraints
           Host.new("FE80::1").matches?(request).should be_true
           Host.new("fe80::2").matches?(request).should be_false
         end
+
+        it "refuses another IPv6 literal in any case" do
+          request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "[fe80::2]"})
+          Host.new("fe80::1").matches?(request).should be_false
+          Host.new("FE80::1").matches?(request).should be_false
+        end
+
+        it "folds only ASCII letters of a configured hostname" do
+          request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "k.example.com"})
+          Host.new("\u212A.example.com").matches?(request).should be_false
+          Host.new("K.example.com").matches?(request).should be_true
+        end
       end
 
       context "just past the boundary: a different host in any case" do

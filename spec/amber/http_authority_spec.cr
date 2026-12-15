@@ -1,5 +1,14 @@
 require "../spec_helper"
 
+# A request whose Host field holds *value* as given, unchecked, as the HTTP/2
+# core stores a field it validated (`HTTP::Headers#[]=` refuses control bytes
+# and characters above U+00FF before any constraint could see them).
+private def request_with_raw_host(value : String) : HTTP::Request
+  headers = HTTP::Headers.new
+  headers.add_field_checked_by_http2_core("Host", value)
+  HTTP::Request.new("GET", "/", headers)
+end
+
 describe Amber::HTTPAuthority do
   describe ".normalized" do
     it "preserves a DNS authority with an explicit port" do
@@ -121,7 +130,8 @@ describe Amber::HTTPAuthority do
 
     context "at the boundary: one valid Host field in any case, padded, with a port" do
       { {"Example.COM", "example.com"}, {" \tAPI.example.com:65535\t ", "api.example.com"}, {"[FE80::1]:0", "fe80::1"},
-       {"example.com:", "example.com"}, {"V1.ab:443", "v1.ab"} }.each do |field, hostname|
+       {"example.com:", "example.com"}, {"V1.ab:443", "v1.ab"}, {"AZ.example.com", "az.example.com"},
+       {"~.example.com", "~.example.com"} }.each do |field, hostname|
         it "gives #{hostname.inspect} for #{field.inspect}" do
           request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
           Amber::HTTPAuthority.comparable_hostname(request).should eq hostname
@@ -138,6 +148,16 @@ describe Amber::HTTPAuthority do
         end
       end
 
+      # RFC 3986 §3.2.2 and the character-class edges: a byte outside the
+      # registered-name set is refused before any lowercasing, and only A-Z
+      # fold (the Kelvin sign U+212A never becomes "k").
+      {"\u0000x.test", "\u0001x.test", "x\u001F.test", "x\u007F.test", "\u0080x.test", "\u00E9.example.com",
+       "\u212A.example.com", String.new(Bytes[0x61, 0xFF, 0x2E, 0x74])}.each do |field|
+        it "gives nil for the character-class edge #{field.inspect}" do
+          Amber::HTTPAuthority.comparable_hostname(request_with_raw_host(field)).should be_nil
+        end
+      end
+
       it "gives nil without a Host field" do
         Amber::HTTPAuthority.comparable_hostname(HTTP::Request.new("GET", "/")).should be_nil
       end
@@ -146,6 +166,32 @@ describe Amber::HTTPAuthority do
         headers = HTTP::Headers{"Host" => "example.com"}
         headers.add("Host", "example.com")
         Amber::HTTPAuthority.comparable_hostname(HTTP::Request.new("GET", "/", headers)).should be_nil
+      end
+    end
+  end
+
+  # The host `Constraints::Subdomain` reads (#2005).
+  describe ".comparable_registered_name" do
+    it "gives the lowercase registered name of a padded, ported field" do
+      request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => " API.Example.com:443\t"})
+      Amber::HTTPAuthority.comparable_registered_name(request).should eq "api.example.com"
+    end
+
+    context "at the boundary: a registered name in any ASCII case" do
+      { {"a", "a"}, {"Z.example.com:0", "z.example.com"}, {"~.example.com:65535", "~.example.com"} }.each do |field, name|
+        it "gives #{name.inspect} for #{field.inspect}" do
+          request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
+          Amber::HTTPAuthority.comparable_registered_name(request).should eq name
+        end
+      end
+    end
+
+    context "just past the boundary: an IP literal or an invalid field" do
+      {"[::1]", "[FE80::1]:443", "[v1.api]", "[V1.api]:443", "example.com:65536", ""}.each do |field|
+        it "gives nil for #{field.inspect}" do
+          request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
+          Amber::HTTPAuthority.comparable_registered_name(request).should be_nil
+        end
       end
     end
   end

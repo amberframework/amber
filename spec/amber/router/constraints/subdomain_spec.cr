@@ -42,6 +42,8 @@ module Amber::Router::Constraints
           request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "api.example.com"})
           Subdomain.new("API").matches?(request).should be_true
           Subdomain.new("Web").matches?(request).should be_false
+          web = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "web.example.com"})
+          Subdomain.new("API").matches?(web).should be_false
         end
       end
 
@@ -52,6 +54,21 @@ module Amber::Router::Constraints
             request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
             Subdomain.new("api").matches?(request).should be_false
           end
+        end
+
+        {"[v1.api]", "[V1.api]:443"}.each do |field|
+          it "refuses the IP literal #{field.inspect}, which has no subdomain" do
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
+            Subdomain.new("v1").matches?(request).should be_false
+          end
+        end
+
+        it "refuses a Kelvin sign, which is not the ASCII letter k" do
+          headers = HTTP::Headers.new
+          headers.add_field_checked_by_http2_core("Host", "\u212A.example.com")
+          request = HTTP::Request.new("GET", "/", headers)
+          Subdomain.new("k").matches?(request).should be_false
+          Subdomain.new("\u212A").matches?(request).should be_false
         end
 
         it "refuses two Host fields even when the first matches" do

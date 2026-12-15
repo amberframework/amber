@@ -11,9 +11,9 @@ module Amber::Router::Constraints
     @host : String
 
     # Matches *host*, given without a port and with IPv6 unbracketed, in any
-    # letter case (RFC 3986 §3.2.2).
+    # ASCII letter case (RFC 3986 §3.2.2).
     def initialize(host : String)
-      @host = host.downcase
+      @host = host.downcase(Unicode::CaseOptions::ASCII)
     end
 
     # Compares `Amber::HTTPAuthority.comparable_hostname`, the one
