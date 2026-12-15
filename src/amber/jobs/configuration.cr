@@ -55,13 +55,15 @@ module Amber::Jobs
     # Default: false
     property? is_work_stealing_enabled : Bool = false
 
-    # How frequently workers poll the queue adapter for available jobs.
+    # How frequently workers poll the queue adapter for available jobs, at
+    # most one day (`Amber::Configuration::MAX_INTERVAL_SECONDS`).
     # Default: 1.second
-    property polling_interval : Time::Span = 1.second
+    getter polling_interval : Time::Span = 1.second
 
-    # How frequently the scheduler checks for jobs ready to be promoted.
+    # How frequently the scheduler checks for jobs ready to be promoted, at
+    # most one day (`Amber::Configuration::MAX_INTERVAL_SECONDS`).
     # Default: 5.seconds
-    property scheduler_interval : Time::Span = 5.seconds
+    getter scheduler_interval : Time::Span = 5.seconds
 
     # Whether the jobs system should automatically start workers when
     # the Amber server starts.
@@ -99,6 +101,22 @@ module Amber::Jobs
       configuration.scheduler_interval = jobs_settings.scheduler_interval
       configuration.is_auto_start_enabled = jobs_settings.auto_start
       configuration
+    end
+
+    # Sets how frequently workers poll. Raises
+    # `Amber::Exceptions::ConfigurationError` above one day, since a longer
+    # wait overflows the clock arithmetic of the worker's wait.
+    def polling_interval=(interval : Time::Span) : Time::Span
+      Amber::Configuration::IntervalLimit.check!("jobs.polling_interval", interval.total_seconds)
+      @polling_interval = interval
+    end
+
+    # Sets how frequently the scheduler ticks. Raises
+    # `Amber::Exceptions::ConfigurationError` above one day, since a longer
+    # wait overflows the clock arithmetic of the scheduler's wait.
+    def scheduler_interval=(interval : Time::Span) : Time::Span
+      Amber::Configuration::IntervalLimit.check!("jobs.scheduler_interval", interval.total_seconds)
+      @scheduler_interval = interval
     end
 
     # Convenience setter that accepts an array of strings for queue names.

@@ -33,6 +33,8 @@ module Amber::Jobs
     getter? is_running : Bool = false
     getter? idle_only : Bool = false
     getter jobs_processed : Int64 = 0_i64
+    # Holds one wakeup from `stop` for the fiber waiting between polls.
+    @stop_signal = Channel(Nil).new(1)
 
     # Tracks pending HTTP request count for work-stealing mode.
     # This is incremented/decremented by the HTTP server middleware.
@@ -87,7 +89,7 @@ module Amber::Jobs
           rescue ex
             Log.error(exception: ex) { "Unexpected error in job worker loop" }
           end
-          sleep @polling_interval
+          wait_for_next_poll
         end
 
         Log.info { "Job worker stopped" }
@@ -96,10 +98,23 @@ module Amber::Jobs
 
     # Stops the worker.
     #
-    # The worker will finish processing its current job (if any), complete
-    # its current sleep cycle, and then stop.
+    # The worker finishes its current job (if any) and stops; a worker
+    # waiting for its next poll stops at once rather than at the end of the
+    # wait, which can be as long as a day.
     def stop : Nil
       @is_running = false
+      select
+      when @stop_signal.send(nil)
+      else
+      end
+    end
+
+    # Waits `polling_interval`, or until `stop` ends the wait.
+    private def wait_for_next_poll : Nil
+      select
+      when @stop_signal.receive
+      when timeout(@polling_interval)
+      end
     end
 
     # Attempts to dequeue and execute a single job from the configured queues.

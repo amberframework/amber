@@ -1,5 +1,6 @@
 require "yaml"
 require "./http2_config"
+require "./interval_limit"
 require "../server/request_slot_pool"
 
 module Amber::Configuration
@@ -23,8 +24,8 @@ module Amber::Configuration
     include YAML::Serializable
 
     MIN_BUFFER_BYTESIZE = 4_096
-    # The longest trim interval, one day; longer values cannot be a `Time::Span` safely.
-    MAX_TRIM_INTERVAL_SECONDS =  86_400.0
+    # The longest trim interval: `MAX_INTERVAL_SECONDS`, one day.
+    MAX_TRIM_INTERVAL_SECONDS = MAX_INTERVAL_SECONDS
     MAX_BUFFER_BYTESIZE       = 1_048_576
 
     # Whether responses take their buffers from the slot pool.
