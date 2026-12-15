@@ -986,6 +986,84 @@ describe Amber::Server::ConnectionReaper do
     reaper.under_pressure?.should be_false
   end
 
+  describe "#under_pressure?" do
+    it "counts 90 percent of max_connections as pressure" do
+      Amber::Server::ConnectionReaper::PRESSURE_PERCENT.should eq 90
+    end
+
+    context "at the boundary: 89 of 100 connections open" do
+      it "is not under pressure" do
+        limit = Amber::Server::ConnectionLimit.new(100)
+        reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive_under_pressure: 1.second), connection_limit: limit)
+        89.times { limit.take_slot.should be_true }
+        limit.open_connection_count.should eq 89
+        reaper.under_pressure?.should be_false
+      end
+    end
+
+    context "just past the boundary: 90 of 100 connections open" do
+      it "is under pressure" do
+        limit = Amber::Server::ConnectionLimit.new(100)
+        reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive_under_pressure: 1.second), connection_limit: limit)
+        90.times { limit.take_slot.should be_true }
+        limit.open_connection_count.should eq 90
+        reaper.under_pressure?.should be_true
+      end
+    end
+
+    context "at the boundary: the largest limit, Int32::MAX" do
+      it "answers without overflowing, and the scan goes on" do
+        limit = Amber::Server::ConnectionLimit.new(Int32::MAX)
+        reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 1.hour, keep_alive_under_pressure: 1.second), connection_limit: limit)
+        limit.take_slot.should be_true
+        reaper.under_pressure?.should be_false
+        io = IO::Memory.new
+        reaper.register(io, io)
+        reaper.close_connections_past_deadline(Time.instant + 2.hours)
+        wait_until("the scan under the largest limit did not close the connection past its deadline within 10 s") { io.closed? }
+      end
+    end
+  end
+
+  describe "#interval" do
+    it "is 250 ms by default" do
+      Amber::Server::ConnectionReaper::DEFAULT_INTERVAL.should eq 250.milliseconds
+      Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 1.second)).interval.should eq Amber::Server::ConnectionReaper::DEFAULT_INTERVAL
+    end
+
+    it "is the default on every server Amber builds" do
+      limited = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, Amber::Server::ConnectionLimit.new(2), every_timeout(1.second))
+      (limited.reaper || fail "no reaper").interval.should eq Amber::Server::ConnectionReaper::DEFAULT_INTERVAL
+      built = Amber::Server.instance.build_http_server(Amber::Configuration::ServerConfig.new)
+      (built.reaper || fail "no reaper").interval.should eq Amber::Server::ConnectionReaper::DEFAULT_INTERVAL
+    end
+
+    # Margins: the reaper's fiber sleeps one interval before its first scan,
+    # and a sleep never ends early, so a connection past its deadline is open
+    # at any moment before DEFAULT_INTERVAL; it must be closed within
+    # DEFAULT_INTERVAL plus 2 s, for a loaded runner.
+    it "scans first one interval after start: an expired connection is open before it and closed after it" do
+      reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 1.nanosecond))
+      io = IO::Memory.new
+      deadline = reaper.register(io, io)
+      wait_until("the 1 ns head deadline did not pass within 10 s") { deadline.past_deadline?(Time.instant) }
+      started = Time.instant
+      reaper.start
+      begin
+        sleep 100.milliseconds
+        closed = io.closed?
+        # Read after closed?, so a close seen here happened before this instant.
+        if Time.instant - started < Amber::Server::ConnectionReaper::DEFAULT_INTERVAL
+          closed.should be_false
+        end
+        wait_until("the reaper did not close the expired connection within DEFAULT_INTERVAL + 2 s", Amber::Server::ConnectionReaper::DEFAULT_INTERVAL + 2.seconds) { io.closed? }
+        deadline.expired?.should be_true
+      ensure
+        reaper.stop
+      end
+    end
+  end
+
   it "never closes a connection that has been handed off" do
     reaper = Amber::Server::ConnectionReaper.new(every_timeout(1.millisecond))
     io = IO::Memory.new
@@ -1409,6 +1487,33 @@ describe Amber::Server do
       Amber::Server.connections_fitting(3_000, 1_024_i64).should eq 768
       Amber::Server.connections_fitting(3_000, 256_i64).should eq 192
       Amber::Server.connections_fitting(3_000, 100_i64).should eq 75
+    end
+
+    context "at the boundary: an open file limit with room for every connection and the 256 other files" do
+      it "keeps the limit and logs nothing" do
+        logs = Log.capture("amber.server") do
+          Amber::Server.fit_connections_to(3_000, 3_256_i64).should eq 3_000
+        end
+        logs.empty
+      end
+    end
+
+    context "just past the boundary: one open file less" do
+      it "lowers the limit by one and logs the lowering once" do
+        logs = Log.capture("amber.server") do
+          Amber::Server.fit_connections_to(3_000, 3_255_i64).should eq 2_999
+        end
+        logs.check(:warn, "server.max_connections lowered from 3000 to 2999 to fit the open file limit of 3255; raise LimitNOFILE to allow more")
+        logs.empty
+      end
+    end
+
+    context "at the boundary: the largest limit, Int32::MAX" do
+      it "keeps it with no open file limit and lowers it to fit the largest one" do
+        Amber::Server.connections_fitting(Int32::MAX, -1_i64).should eq Int32::MAX
+        Amber::Server.connections_fitting(Int32::MAX, Int64::MAX).should eq Int32::MAX
+        Amber::Server.connections_fitting(Int32::MAX, Int32::MAX.to_i64).should eq Int32::MAX - 256
+      end
     end
   end
 end

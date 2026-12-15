@@ -218,6 +218,12 @@ module Amber
 
       files_besides = RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS
       open_file_limit = RaiseOpenFileLimit.new(max_connections.to_i64 + files_besides).perform
+      fit_connections_to(max_connections, open_file_limit)
+    end
+
+    # `.connections_fitting`, logging one warning when it lowers
+    # *max_connections* to fit *open_file_limit*.
+    def self.fit_connections_to(max_connections : Int32, open_file_limit : Int64) : Int32
       fitting_connections = connections_fitting(max_connections, open_file_limit)
       if fitting_connections < max_connections
         Log.warn { "server.max_connections lowered from #{max_connections} to #{fitting_connections} to fit the open file limit of #{open_file_limit}; raise LimitNOFILE to allow more" }
