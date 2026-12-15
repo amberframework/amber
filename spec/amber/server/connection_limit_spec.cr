@@ -523,9 +523,8 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     slow_socket = TCPSocket.new("127.0.0.1", port)
     begin
       # Each byte comes well within the deadline; the head as a whole does not.
-      closed_after = trickle_until_closed(slow_socket, SLOW_REQUEST_HEAD, 50.milliseconds)
-      closed_after.should_not be_nil
-      closed_after.not_nil!.should be < 1500.milliseconds
+      closed_after = trickle_until_closed(slow_socket, SLOW_REQUEST_HEAD, 50.milliseconds) || fail "the server never closed the trickled head"
+      closed_after.should be < 1500.milliseconds
 
       next_socket = TCPSocket.new("127.0.0.1", port)
       next_socket.read_timeout = 5.seconds
@@ -1273,7 +1272,8 @@ describe Amber::Server do
       server_settings.request_body_timeout_seconds = 30
       server_settings.write_timeout_seconds = 30
       server = Amber::Server.instance.build_http_server(server_settings)
-      server.connection_limit.not_nil!.max_connections.should eq 3_000
+      connection_limit = server.connection_limit || fail "build_http_server left the server without a connection limit"
+      connection_limit.max_connections.should eq 3_000
       server.timeouts.keep_alive.should eq 60.seconds
       server.timeouts.request_head.should eq 10.seconds
       server.timeouts.request_body.should eq 30.seconds
@@ -1385,8 +1385,8 @@ describe Amber::Server do
         end
         select
         when error = outcome.receive
-          error.should be_a Amber::Exceptions::ConfigurationError
-          error.not_nil!.message.to_s.should contain "max_connections"
+          configuration_error = error.should be_a Amber::Exceptions::ConfigurationError
+          configuration_error.message.to_s.should contain "max_connections"
         when timeout(5.seconds)
           fail "start did not check server.max_connections"
         end
