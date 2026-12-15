@@ -114,6 +114,11 @@ describe Amber::HTTPAuthority do
 
   # The one host route constraints compare (#2005).
   describe ".comparable_hostname" do
+    it "gives the hostname of a plain Host field" do
+      request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "example.com"})
+      Amber::HTTPAuthority.comparable_hostname(request).should eq "example.com"
+    end
+
     context "at the boundary: one valid Host field in any case, padded, with a port" do
       { {"Example.COM", "example.com"}, {" \tAPI.example.com:65535\t ", "api.example.com"}, {"[FE80::1]:0", "fe80::1"},
        {"example.com:", "example.com"}, {"V1.ab:443", "v1.ab"} }.each do |field, hostname|
