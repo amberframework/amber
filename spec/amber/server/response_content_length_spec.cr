@@ -489,13 +489,17 @@ require "log/spec"
         bytes.should eq head_with_length("0") + NEXT_RESPONSE
       end
 
-      it "sends \"18446744073709551615\" with the body the handler wrote" do
+      it "sends \"18446744073709551615\" with the body the handler wrote, then closes the short body (#2084)" do
+        error : Exception? = nil
         bytes, calls = serve_with_next do |context|
           context.response.headers["Content-Length"] = "18446744073709551615"
           context.response.print "abc"
+          error = close_and_capture(context.response)
         end
-        calls.should eq 2_u8
-        bytes.should eq head_with_length("18446744073709551615") + "abc" + NEXT_RESPONSE
+        # The field is accepted as written; 3 bytes of it leave the body short.
+        expect_short(error, 18446744073709551612_u64)
+        calls.should eq 1_u8
+        bytes.should eq head_with_length("18446744073709551615") + "abc"
       end
 
       it "sends \"007\" (1*DIGIT allows leading zeros) with its 7 bytes" do
