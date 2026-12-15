@@ -11,8 +11,9 @@ require "../../spec_helper"
 # `src/amber/server/chunked_content_trailer.cr` before that version. Each
 # ceiling is the highest value measured over 50 runs of each reader on
 # 2026-12-14 (crystal-alpha 1.22.3 for Crystal's, Crystal 1.20.0 for Amber's
-# copy), plus 25 to 40 percent, rounded up (docs/decisions/0004). The two
-# readers allocate alike except for an accepted trailer: Amber's copy hands
+# copy), plus 25 to 40 percent, rounded up
+# (docs/decisions/0004-allocation-ceilings-are-measured-plus-a-quarter.md).
+# The two readers allocate alike except for an accepted trailer: Amber's copy hands
 # `HTTP.parse_header` a copy of the line without its CRLF, one more string of
 # the line's size, so that case has a ceiling for each reader. An input one
 # byte past a limit has its own ceiling, set the same way. A refused trailer
@@ -29,7 +30,8 @@ private CHUNKED_TRAILER_REFUSED_CEILING = 24_576_u64 # 17,958 to 18,251; 18,141 
 private CHUNKED_CUT_OFF_CEILING         =  2_688_u64 # 1,534 to 2,080; 1,680 to 1,915
 
 {% if compare_versions(Crystal::VERSION, "1.22.3") < 0 %}
-  # Amber's copy of the reader: measured 49,805 to 49,937 on Crystal 1.20.0.
+  # Amber's copy of the reader: measured 49,805 to 49,937 over 50 runs on
+  # Crystal 1.20.0, and 49,777 to 50,011 counting the control runs.
   private CHUNKED_TRAILER_LIMIT_CEILING = 63_488_u64
 {% else %}
   # Crystal's reader: measured 33,321 to 33,555 on crystal-alpha 1.22.3.

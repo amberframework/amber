@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Port of amberframework/beryl at a39c79e5. See decision 0014.
+# Port of amberframework/beryl at a39c79e5. See docs/decisions/0014-select-ci-checks-from-both-diffs.md.
 # ruby scripts/ci_changes.rb paths docs/rfc-map.md spec/amber/amber_spec.cr
 # ruby scripts/ci_changes.rb github-output
 require "open3"

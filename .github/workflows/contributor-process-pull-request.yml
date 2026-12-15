@@ -6,7 +6,7 @@ name: Contributor process (pull request)
 # contributor-process.yml (step two, `workflow_run`, run from v2-dev) checks
 # the record belongs to this run, judges the pull request again with
 # v2-dev's code and sets the statuses. Why two steps:
-# docs/decisions/0005-contributor-process-runs-in-two-steps.md.
+# docs/decisions/0020-contributor-process-runs-in-two-steps.md.
 #
 # Safety: a `pull_request` run uses the pull request's own copy of this
 # file, so step two treats the artifact as untrusted data and copies no

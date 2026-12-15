@@ -39,7 +39,8 @@ jobs:
     container:
       image: ruby:3.3.10-bookworm@sha256:04f934033c01409e100cbb35ec701990d589b98a4f6dfefbf6e5f4c59af22842
     outputs:
-      # Publish one skip list only after validating every field (decision 0014).
+      # Publish one skip list only after validating every field
+      # (docs/decisions/0014-select-ci-checks-from-both-diffs.md).
       skip: >-
         ${{ steps.select.outputs.complete == 'true' &&
             (steps.select.outputs.spec == 'true' || steps.select.outputs.spec == 'false') &&

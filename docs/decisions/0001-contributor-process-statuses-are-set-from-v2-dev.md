@@ -1,4 +1,4 @@
-Replaced in part by 0005: pull request events now reach the job in two steps, not through `pull_request_target`.
+Replaced in part by [0020](0020-contributor-process-runs-in-two-steps.md): pull request events now reach the job in two steps, not through `pull_request_target`.
 
 # 0001. The contributor-process statuses are information, set by a workflow that runs v2-dev's code
 

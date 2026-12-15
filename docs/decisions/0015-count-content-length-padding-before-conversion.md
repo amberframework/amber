@@ -2,6 +2,8 @@
 
 Date: 2026-12-13. Pull request: #1883. Issues: #1696 and #1887.
 
+Extended by [0039](0039-normalize-field-values-before-evaluation.md): since #1904, `RequestHeadIO#normalized_line` moves the trailing padding of every field line, not only `Content-Length`, so a padded Host also reaches the parser without its trailing padding. The paragraphs below describe the choice as #1883 made it.
+
 ## What was chosen
 Accept outer spaces and horizontal tabs on a decimal `Content-Length`. Keep their original byte count for the header limit. Before Crystal converts the length, `RequestHeadIO` moves any trailing padding to the front of the value in a private copy of that field line. Crystal then discards the leading optional whitespace normally.
 

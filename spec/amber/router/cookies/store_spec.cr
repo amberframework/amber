@@ -92,7 +92,7 @@ describe Amber::Router::Cookies::Store do
 end
 
 describe Amber::Router::Cookies::Store do
-  # RFC 6265 section 4.1.1 and Amber decision 0014.
+  # RFC 6265 section 4.1.1 and docs/decisions/0024-cookies-per-response.md.
   it "replaces a pending field even when only its attributes change" do
     jar = Amber::Router::Cookies::Store.new
     jar.has_cookies_to_write?.should be_false

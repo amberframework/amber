@@ -7,8 +7,10 @@ require "../../spec_helper"
 # (16,384, counted from the boundary line through the blank line that ends
 # the headers) and `max_value_bytes` (1,048,576). Each ceiling is the
 # highest value measured over 50 runs on 2026-12-10, plus 25 to 40 percent,
-# rounded up (docs/decisions/0004). A request one byte past a limit has its own ceiling, set the
-# same way and below the ceiling of the largest request accepted.
+# rounded up
+# (docs/decisions/0004-allocation-ceilings-are-measured-plus-a-quarter.md).
+# A request one byte past a limit has its own ceiling, set the same way and
+# below the ceiling of the largest request accepted.
 
 private MULTIPART_FORM_CEILING           =     9_216_u64 # measured 6,262 to 6,754
 private MULTIPART_HEADER_LIMIT_CEILING   =    50_176_u64 # measured 38,730 to 39,601

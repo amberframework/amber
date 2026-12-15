@@ -1,6 +1,8 @@
-# 0016. Repeated file fields keep all parts until cleanup
+# 0028. Repeated file fields keep all parts until cleanup
 
 Date: 2026-12-13. Issue: #1863.
+
+Numbered 0016 until it was renumbered for #2020, since other records shared that number. Its old file name was `0016-repeated-file-uploads.md`.
 
 ## What was chosen
 `params.files.get_all(field)` returns the files in arrival order. Hash indexing keeps returning the last file. A schema sees a single file as before and an array for repeated files, including names without brackets. Every file still counts toward the request budget. Request teardown handles every retained part.

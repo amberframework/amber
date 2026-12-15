@@ -31,11 +31,13 @@ module Amber::Mailer
     # Raises `InvalidEmailError` when an address is not exactly one mailbox,
     # when an address header line would exceed 998 characters, when the
     # subject, a custom header, or an attachment's file name or media type
-    # holds a carriage return, a line feed or a NUL character, when the
-    # subject or a custom header value holds any other control character
-    # than HTAB, when a custom header's name is not a header name an
-    # application may add, or when the email holds a second or blank
-    # Message-ID.
+    # holds a carriage return, a line feed or a NUL character, when an
+    # attachment's file name is empty, when an attachment's Content-Type or
+    # Content-Disposition line, file name included, would exceed 998
+    # characters, when the subject or a custom header value holds any other
+    # control character than HTAB, when a custom header's name is not a
+    # header name an application may add, or when the email holds a second
+    # or blank Message-ID.
     def self.build(email : Email) : String
       String.build do |io|
         # The Content-Type and Content-Transfer-Encoding headers the body

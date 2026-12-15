@@ -10,7 +10,11 @@ module Amber::Mailer
   #   it is written `=20` or `=09`.
   # - Every other byte is written as `=` and two uppercase hexadecimal digits.
   # - No encoded line is longer than 76 characters: a longer line is broken
-  #   with a soft line break (`=` at the end of the line).
+  #   with a soft line break (`=` at the end of the line), placed only
+  #   between whole characters, so the `=XX` escapes of one multibyte
+  #   character always stay on one line.
+  # - Text that is not valid UTF-8 raises `InvalidEmailError` before any of
+  #   it is written.
   module QuotedPrintable
     MAX_LINE_LENGTH = 76
     CRLF            = "\r\n"

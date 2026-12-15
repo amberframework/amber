@@ -42,6 +42,9 @@ end
 
 describe "Amber::Schema::COSE Encrypt0 envelope limits (RFC 9052)" do
   context "at the boundary: RFC 9052 sections 3, 3.1 and 5.2" do
+    # The same 42-byte message as "opens an empty message with a 32-byte key,
+    # 12-byte IV and 16-byte tag" below: this example pins the RFC 9052
+    # framing and header labels, that one the RFC 9053 field sizes.
     it "opens the tagged three-element empty message with either unprotected map order" do
       local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 3_u8), "k")
       message = Amber::Schema::COSE.seal0(Bytes.empty, local_provider)
@@ -153,6 +156,9 @@ describe Amber::Schema::COSE do
   end
 
   context "at the boundary: RFC 9053 section 4.3 key, nonce and ciphertext sizes" do
+    # The same 42-byte message as "opens the tagged three-element empty message
+    # with either unprotected map order" above, which pins the RFC 9052
+    # framing and header labels; this example pins the RFC 9053 field sizes.
     it "opens an empty message with a 32-byte key, 12-byte IV and 16-byte tag" do
       local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "k")
       local_provider.current_key.size.should eq(32)
@@ -199,7 +205,7 @@ describe Amber::Schema::COSE do
       end
     end
 
-    it "refuses a missing, 11-byte or 13-byte IV and a missing or 15-byte tag" do
+    it "refuses an empty, 11-byte or 13-byte IV and an empty or 15-byte tag" do
       local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "k")
       message = Amber::Schema::COSE.seal0(Bytes.empty, local_provider)
       wire = message.to_bytes

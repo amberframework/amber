@@ -10,7 +10,7 @@ name: Contributor process
 # pull_request_target in public repositories by default since 2026-12-02:
 # contributor-process-pull-request.yml judges each push read-only and
 # records the results; when it finishes, the workflow_run job here checks
-# that record and sets the statuses. Why: docs/decisions/0005-contributor-process-runs-in-two-steps.md.
+# that record and sets the statuses. Why: docs/decisions/0020-contributor-process-runs-in-two-steps.md.
 #
 # Safety, because these jobs react to text from people outside the project:
 # - Jobs build Amber from v2-dev or the pinned reusable workflow commit.

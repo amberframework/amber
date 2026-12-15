@@ -10,6 +10,11 @@
 # server takes to close that connection is printed. One reads a 1 MiB
 # body slowly during a drain while it keeps sending PINGs; what it received
 # is printed.
+# Last, it binds three HTTP/1.1-only TLS listeners: a plain `HTTP::Server`,
+# a `DualProtocolServer` with HTTP/2 disabled, and one whose ALPN list is
+# restricted to http/1.1. On each it prints the bytes binding allocated, the
+# alert an h2-only offer receives, and the ALPN result and response for a
+# request with no ALPN and for a mixed `h2, http/1.1` offer.
 #
 # Only the files these need are required, so the build stays small. Each
 # result is printed as `key=value`.

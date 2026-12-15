@@ -24,9 +24,9 @@ class Amber::Router::JSONRequestObject
   end
 
   # Reads one JSON document into params. `_json` holds the whole body. When
-  # the root is an object, each member is also stored under its key (see
-  # `#on_unknown_json_attribute`), and an empty object gives no params at all;
-  # any other root gives only `_json`. Raises `JSON::ParseException` past the
+  # the root is an object, the private member reader stores each member under
+  # its key, and an empty object gives no params at all; any other root gives
+  # only `_json`. Raises `JSON::ParseException` past the
   # `.pull_parser` depth, on incomplete input, or when a second value follows
   # the first.
   def self.read(body : String) : self

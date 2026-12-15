@@ -16,7 +16,7 @@ Link the record from the pull request's **Decision records** section.
 
 ## Where records live
 
-- One file per decision in this folder: `docs/decisions/NNNN-short-title.md`, numbered in order (`0001-request-body-size-limit.md`).
+- One file per decision in this folder: `docs/decisions/NNNN-short-title.md`, numbered in order (`0017-a-response-body-stops-at-its-content-length.md`). Each number names one record: take the number after the highest one on `v2-dev` and in the open pull requests, and `spec/amber/docs/decision_records_spec.cr` fails when two files share a number. Cite a record by its full file name.
 - A record is never deleted. When a later decision replaces it, the new record says which one it replaces, and the old one gets a first line: `Replaced by NNNN.`
 - A setting or list in a config file that a record governs carries a one-line comment naming the record.
 

@@ -1,6 +1,8 @@
-# 0014. Amber emits a separate Set-Cookie field for each queued name
+# 0024. Amber emits a separate Set-Cookie field for each queued name
 
 Date: 2026-12-13. Issue: #1859.
+
+Numbered 0014 until it was renumbered for #2020, since other records shared that number. Its old file name was `0014-cookies-per-response.md`.
 
 ## What was chosen
 Keep the existing behavior when an application queues more than 50 distinct cookies. A later write for one name replaces its pending field. Flushing drains the pending changes once.
