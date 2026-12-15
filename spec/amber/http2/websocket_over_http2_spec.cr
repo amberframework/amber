@@ -1907,10 +1907,12 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         before_get.should be >= before + 1_000_012_u64
         # Mica counts DATA payload only. Read the closed stream before
         # another GET can reuse it. The unmasked Close consists of a
-        # ten-byte extended header, two status bytes and the reason.
+        # ten-byte extended header, two status bytes and the reason. The
+        # server then answers the client's 1002 with an empty two-byte
+        # Close before it ends the stream.
         original.@lock.synchronize do
           stream.id.should eq stream_id
-          stream.received_content_bytes.to_u64.should eq 10_u64 + 2_u64 + 1_000_000_u64
+          stream.received_content_bytes.to_u64.should eq 10_u64 + 2_u64 + 1_000_000_u64 + 2_u64
         end
         client.get("/h2ws/hello/3").body.should eq "hello 3"
         original.same?(client.spec_websocket_connection).should be_true
