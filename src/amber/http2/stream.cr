@@ -171,7 +171,7 @@ module Amber::HTTP2
     # it: the stream is reset with INTERNAL_ERROR, so the client learns the
     # response failed instead of reading a short body as complete, and
     # that fiber's call fails when it next sends.
-    # collar: none, called only by #serve; the two-waiter finish and reset cases of request_slot_http2_fuzz_spec.cr drive it
+    # collar: none, called only by #serve; the two-waiter finish and reset cases of request_slot_http2_fuzz_spec.cr drive it, and response_body_limits_spec.cr's "server's own close carries byte n + 1" case drives the refusal it logs
     private def finish_response(response : StreamResponse) : Nil
       return if was_reset?
       return if response.close_unless_busy

@@ -35,6 +35,11 @@ private class BodyLimitsHandler
     when "/length_5_body_5"
       response.content_length = 5
       response.print "01234"
+    when "/length_5_body_6_left_buffered"
+      # The excess stays in the output's buffer; the server's own close,
+      # after this handler returns, is the call that carries it.
+      response.content_length = 5
+      response.print "012345"
     when "/length_5_body_6"
       response.content_length = 5
       refusing { response.print "012345"; response.flush }
@@ -316,6 +321,17 @@ describe "HTTP/2 response body limits" do
           result.body_text.should eq "01234"
           result.has_ended?.should be_false
           result.reset_code.should eq INTERNAL_ERROR_CODE
+        end
+      end
+
+      it "sends n bytes and resets the stream when the server's own close carries byte n + 1" do
+        with_h2c_client(BodyLimitsHandler.new) do |client|
+          result = client.response(client.send_request("GET", "/length_5_body_6_left_buffered"))
+          result.header("content-length").should eq "5"
+          result.body_text.should eq "01234"
+          result.has_ended?.should be_false
+          result.reset_code.should eq INTERNAL_ERROR_CODE
+          client.response(client.send_request("GET", "/ten")).body_text.should eq "0123456789"
         end
       end
 
