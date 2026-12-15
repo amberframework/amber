@@ -40,15 +40,22 @@ require "../../spec_helper"
 
   # Shows only the request line through peek, so Crystal reads the field
   # lines with gets, which decodes through the encoding set on this IO.
-  private class EncodedFieldLines < IO::Memory
+  private class EncodedFieldLines < IO
     def initialize(raw : String, @request_line_end : UInt8)
-      super(raw.to_slice, writable: false)
+      @bytes = IO::Memory.new(raw)
+    end
+
+    def read(slice : Bytes) : Int32
+      @bytes.read(slice)
     end
 
     def peek : Bytes?
-      bytes = super
-      position = pos
-      position < @request_line_end ? bytes[0, @request_line_end - position] : nil
+      position = @bytes.pos
+      position < @request_line_end ? @bytes.peek[0, @request_line_end - position] : nil
+    end
+
+    def write(slice : Bytes) : Nil
+      raise IO::Error.new("Read-only transport")
     end
   end
 
