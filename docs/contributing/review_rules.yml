@@ -47,7 +47,7 @@
 # review_rules_data_spec.cr checks every rule's shape, every `line_regex`
 # pattern against its own examples, and that the page and this file name the
 # same patterns. Decision record:
-# docs/decisions/0019-defect-patterns-are-review-rules.md.
+# docs/decisions/0029-defect-patterns-are-review-rules.md.
 #
 # A change to any rule bumps rules_version here and on that rule. Every review,
 # grade and lint result records the rules_version it applied.

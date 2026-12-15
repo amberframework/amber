@@ -1,4 +1,4 @@
-# 0019. Defects found more than once become named, enforced review rules
+# 0029. Defects found more than once become named, enforced review rules
 
 Date: 2026-12-15. Pull request: #2025. Issue: #2000 (the project lead's instruction of 2026-12-15 to record each defect pattern of the RFC conformance push so planning and review catch it).
 
