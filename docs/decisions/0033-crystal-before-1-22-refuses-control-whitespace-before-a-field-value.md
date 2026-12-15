@@ -1,6 +1,6 @@
 # 0033. On Crystal before 1.22.0, Amber brings over Crystal 1.22.3's field-line parser, so VT, FF or CR before a field value is refused
 
-Date: 2026-12-15. Pull request: (this change). Issue: #2006.
+Date: 2026-12-15. Pull request: #2032. Issue: #2006.
 
 ## What was chosen
 On Crystal before 1.22.0, `src/amber/server/field_value_leading_whitespace.cr` replaces `HTTP.parse_header` with Crystal 1.22.3's own, which skips only SP and HTAB before a field value. A VT, FF or CR after the colon (with or without SP and HTAB before it) stays in the value, stdlib's `HTTP::Headers#add?` refuses it, and `HTTP::Request.from_io` returns 400: stdlib's processor answers `400 Bad Request` and closes the connection, with connection deadlines on or off. The supported floor stays at Crystal 1.20.0 (`shard.yml`).
