@@ -440,3 +440,33 @@ module Amber::Schema::Parser
     end
   end
 end
+
+describe Amber::Schema::Parser::JSONParser do
+  describe ".parse_request_body" do
+    it "wraps scalar roots as values" do
+      Amber::Schema::Parser::JSONParser.parse_request_body("1")["value"].as_i.should eq 1
+    end
+
+    context "at the boundary: an object with no fields" do
+      it "accepts the empty document object" do
+        Amber::Schema::Parser::JSONParser.parse_request_body("{}").should be_empty
+      end
+    end
+
+    context "just past the boundary: trailing data" do
+      it "reports a request error instead of returning partial fields" do
+        expect_raises(Amber::Schema::RequestParseError, "Invalid JSON request body") do
+          Amber::Schema::Parser::JSONParser.parse_request_body("{}{}")
+        end
+      end
+
+      it "refuses a second token after a plain-value root" do
+        {"0 1", %("a" 1), "true false", "1 [", "1.5 2"}.each do |body|
+          expect_raises(Amber::Schema::RequestParseError, "Invalid JSON request body") do
+            Amber::Schema::Parser::JSONParser.parse_request_body(body)
+          end
+        end
+      end
+    end
+  end
+end

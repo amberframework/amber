@@ -1,3 +1,5 @@
+require "../../router/json_request_object"
+
 # JSON parser for request bodies
 module Amber::Schema::Parser
   class JSONParser < Base
@@ -28,15 +30,27 @@ module Amber::Schema::Parser
       request.guard_body_read { parse_request_body(request.read_document_body) }
     end
 
-    # Parses a request body like `parse_string`, except that malformed JSON
-    # raises `RequestParseError` (400), which the request remembers like
-    # any other rejected body.
+    # Only the schema boundary needs application-defined JSON fields.
+    private class RequestFields
+      include ::JSON::Serializable
+      include ::JSON::Serializable::Unmapped
+    end
+
+    # Applies the request field budget to each object member or the entire
+    # non-object root. Invalid documents raise RequestParseError (400).
     def self.parse_request_body(body : String) : Hash(String, JSON::Any)
       return {} of String => JSON::Any if body.empty?
 
-      extract_fields(JSON.parse(body))
-    rescue ex : JSON::ParseException
-      raise RequestParseError.new("Invalid JSON: #{ex.message}")
+      pull = Amber::Router::JSONRequestObject.pull_parser(body)
+      fields = if pull.kind.begin_object?
+                 RequestFields.new(pull).json_unmapped
+               else
+                 extract_fields(::JSON::Any.new(pull))
+               end
+      pull.raise("Expected the end of the JSON body") unless pull.kind.eof?
+      fields
+    rescue JSON::ParseException
+      raise RequestParseError.new("Invalid JSON request body")
     end
 
     # Preserves lexical numbers in nested form fields until schema conversion.
