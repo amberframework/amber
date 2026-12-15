@@ -64,7 +64,6 @@ module Amber::Router::Constraints
 
       it "gives Host and Subdomain one answer for one mixed-case, padded, ported Host" do
         request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => " API.Example.com:8443\t"})
-        Amber::HTTPAuthority.comparable_hostname(request).should eq "api.example.com"
         Host.new("api.example.com").matches?(request).should be_true
         Subdomain.new("api").matches?(request).should be_true
         router = Amber::Router::Router.new

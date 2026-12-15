@@ -111,4 +111,37 @@ describe Amber::HTTPAuthority do
       end
     end
   end
+
+  # The one host route constraints compare (#2005).
+  describe ".comparable_hostname" do
+    context "at the boundary: one valid Host field in any case, padded, with a port" do
+      { {"Example.COM", "example.com"}, {" \tAPI.example.com:65535\t ", "api.example.com"}, {"[FE80::1]:0", "fe80::1"},
+       {"example.com:", "example.com"}, {"V1.ab:443", "v1.ab"} }.each do |field, hostname|
+        it "gives #{hostname.inspect} for #{field.inspect}" do
+          request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
+          Amber::HTTPAuthority.comparable_hostname(request).should eq hostname
+          request.headers["Host"].should eq field
+        end
+      end
+    end
+
+    context "just past the boundary: no Host, two, or an invalid one" do
+      {"", " \t ", "example.com:65536", "exa mple.com", "example.com\t:443", "[::1", "[fe80::1%eth0]"}.each do |field|
+        it "gives nil for #{field.inspect}" do
+          request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
+          Amber::HTTPAuthority.comparable_hostname(request).should be_nil
+        end
+      end
+
+      it "gives nil without a Host field" do
+        Amber::HTTPAuthority.comparable_hostname(HTTP::Request.new("GET", "/")).should be_nil
+      end
+
+      it "gives nil for two Host fields that agree" do
+        headers = HTTP::Headers{"Host" => "example.com"}
+        headers.add("Host", "example.com")
+        Amber::HTTPAuthority.comparable_hostname(HTTP::Request.new("GET", "/", headers)).should be_nil
+      end
+    end
+  end
 end
