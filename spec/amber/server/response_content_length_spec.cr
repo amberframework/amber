@@ -173,6 +173,21 @@ require "log/spec"
         bytes.should eq HEAD_OF_TEN + "01234"
       end
 
+      it "sends 5 of 10 bytes when a flush already sent the head, closes the connection and raises with 5 missing" do
+        error : Exception? = nil
+        bytes, calls = serve_with_next do |context|
+          response = context.response
+          response.content_length = 10_u8
+          response.print "012"
+          response.flush
+          response.print "34"
+          error = close_and_capture(response)
+        end
+        expect_short(error, 5_u64)
+        calls.should eq 1_u8
+        bytes.should eq HEAD_OF_TEN + "01234"
+      end
+
       it "sends 9 of 10 bytes, closes the connection and raises from close with 1 missing" do
         error : Exception? = nil
         bytes, calls = serve_with_next do |context|
