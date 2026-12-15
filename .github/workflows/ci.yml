@@ -71,6 +71,7 @@ jobs:
         id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           BASE_REPO: ${{ github.repository }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           BASE_REF: ${{ github.base_ref }}
@@ -145,8 +146,8 @@ jobs:
       - name: Check formatting
         run: crystal tool format --check
 
-  # On a pull request, macOS jobs run for platform-specific changes only; every
-  # push and dispatch runs them (decision 0015). The macos job below reports for them.
+  # macOS jobs run for platform-specific changes, release branches, tags and
+  # dispatches only (decision 0015); the macos job below reports for them.
   test-macos:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|') && !contains(needs.changes.outputs.skip, '|macos|')) }}

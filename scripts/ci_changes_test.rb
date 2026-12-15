@@ -290,7 +290,7 @@ class CiChangesTest < Minitest::Test
     assert_equal "select", steps.last["id"]
     assert_equal 'ruby scripts/ci_changes.rb github-output >> "$GITHUB_OUTPUT"', steps.last["run"]
     assert_equal({"EVENT_NAME" => "${{ github.event_name }}", "BASE_REF" => "${{ github.base_ref }}",
-                  "BASE_REPO" => "${{ github.repository }}",
+                  "REF" => "${{ github.ref }}", "BASE_REPO" => "${{ github.repository }}",
                   "HEAD_REPO" => "${{ github.event.pull_request.head.repo.full_name }}",
                   "HEAD_REF" => "${{ github.head_ref }}", "BASE_SHA" => "${{ github.event.pull_request.base.sha }}",
                   "HEAD_SHA" => "${{ github.event.pull_request.head.sha }}", "MERGE_SHA" => "${{ github.sha }}"},
@@ -360,17 +360,17 @@ class CiChangesTest < Minitest::Test
     end
   end
 
-  def test_every_push_and_dispatch_selects_macos
+  def test_macos_runs_at_release_time_and_skips_v2_dev_pushes
     fixture do |_base|
-      # What the selector sees on a push or a dispatch: no pull request fields.
-      push = {"EVENT_NAME" => "push", "BASE_REPO" => "amberframework/amber", "HEAD_REPO" => "", "BASE_REF" => "",
-              "HEAD_REF" => "", "BASE_SHA" => "", "HEAD_SHA" => "", "MERGE_SHA" => "0" * 40}
-      # A merged change is tested on macOS right after it lands on v2-dev.
-      assert_equal GROUPS.keys, cli(push.merge("GITHUB_REF" => "refs/heads/v2-dev"))
-      ["refs/tags/v2.0.0", "refs/heads/release/v2.0"].each do |ref|
-        assert_equal GROUPS.keys, cli(push.merge("GITHUB_REF" => ref)), ref
+      everything_but_macos = GROUPS.keys - %w[macos]
+      assert_equal everything_but_macos, cli({"EVENT_NAME" => "push", "REF" => "refs/heads/v2-dev"})
+      [{"EVENT_NAME" => "push", "REF" => "refs/tags/v2.0.0"},
+       {"EVENT_NAME" => "push", "REF" => "refs/heads/release/v2.0"},
+       {"EVENT_NAME" => "push", "REF" => "refs/heads/v2-dev-other"},
+       {"EVENT_NAME" => "push"},
+       {"EVENT_NAME" => "workflow_dispatch", "REF" => "refs/heads/v2-dev"}].each do |env|
+        assert_equal GROUPS.keys, cli(env), env.inspect
       end
-      assert_equal GROUPS.keys, cli(push.merge("EVENT_NAME" => "workflow_dispatch", "GITHUB_REF" => "refs/heads/v2-dev"))
     end
   end
 

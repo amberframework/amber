@@ -1,4 +1,4 @@
-# 0015. macOS jobs run on pull requests for platform-specific changes, and on every push
+# 0015. macOS jobs run for platform-specific changes and at release time
 
 Date: 2026-12-14. Pull request: #1970. Issue: #1969.
 
@@ -10,18 +10,16 @@ an OS or architecture flag, `lib`, `fun`, `@[Link]` or `LibC` at the merge base,
 the head or the tested merge; C, Objective-C, Swift or assembly source; the
 linkage check and its programs; and every path that already runs all checks
 (workflows, the selector, `shard.yml`, `shard.lock`, unclassified paths).
-Every push (to `v2-dev`, to `release/**` branches and of tags), manual runs,
-fork pull requests and any selection that fails run both macOS jobs, so each
-merged change is tested on macOS right after it lands. One `macOS` check
-passes when each macOS job passed or was skipped.
+Pushes to `v2-dev` skip macOS. Tags, `release/**` branches, manual runs, fork
+pull requests and any selection that fails run both macOS jobs. One `macOS`
+check passes when each macOS job passed or was skipped.
 
 ## Why
 
 GitHub's hosted macOS runners are scarce, and the platform-independent change
-that most pull requests make is already proven by three Linux jobs. The push
-that follows each merge still runs macOS, so a macOS-only failure shows up on
-`v2-dev` within one merge. The content check finds platform code wherever
-it sits, so the path list stays short. Reading the file at both ends catches a flag that is added or removed.
+that most pull requests make is already proven by three Linux jobs. The
+content check finds platform code wherever it sits, so the path list stays
+short. Reading the file at both ends catches a flag that is added or removed.
 
 ## Evidence
 
@@ -47,5 +45,5 @@ today, none is a mail, crypto, codec or HTTP message file. Run
 
 ## What would change it
 
-A macOS-only failure found after a merge that its pull request could have
+A macOS-only failure found at release time that a pull request could have
 caught: add the path or the pattern that would have selected it, with a test.

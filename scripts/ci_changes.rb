@@ -21,8 +21,7 @@ class CiChanges
     scripts/check_beta_contract.sh scripts/install_pinned_iproute2.sh
   ].freeze
 
-  # On a pull request, macOS runs for platform-specific changes only
-  # (decision 0015); every push and dispatch runs it. These
+  # macOS runs for platform-specific changes only (decision 0015). These
   # paths are platform-specific by name; a changed Crystal file is also
   # platform-specific when it holds PLATFORM_CODE at the base or the head.
   MACOS_PATH = %r{\.(?:c|h|m|mm|swift|s|S)\z|\Ascripts/check_linkage\.sh\z|\Ascripts/linkage/}
@@ -107,6 +106,8 @@ class CiChanges
 
   def self.select_for_event(env, root)
     all = GROUPS.to_h { |group| [group, true] }
+    # Pushes to v2-dev skip macOS; tags, release branches and dispatches run it.
+    return all.merge("macos" => false) if env["EVENT_NAME"] == "push" && env["REF"] == "refs/heads/v2-dev"
     return all unless env["EVENT_NAME"] == "pull_request" && env["BASE_REF"] == "v2-dev"
     return all if env["BASE_REPO"].to_s.strip.empty? || env["HEAD_REPO"] != env["BASE_REPO"]
 
