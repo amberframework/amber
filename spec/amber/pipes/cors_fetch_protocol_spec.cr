@@ -127,10 +127,10 @@ module Amber::Pipe
 
       it "raises when a setter would make the pair" do
         cors = CORS.new(origins: [APP_ORIGIN], credentials: true)
-        expect_raises(ArgumentError) { cors.origins = ["*"] }
+        expect_raises(ArgumentError, %(Amber::Pipe::CORS cannot allow credentials for any origin ("*"): list the origins that may send credentials, for example origins: ["https://app.example"])) { cors.origins = ["*"] }
 
         open_cors = CORS.new
-        expect_raises(ArgumentError) { open_cors.credentials = true }
+        expect_raises(ArgumentError, %(Amber::Pipe::CORS cannot allow credentials for any origin ("*"): list the origins that may send credentials, for example origins: ["https://app.example"])) { open_cors.credentials = true }
       end
 
       it "answers any origin with a literal * and no credentials header" do
