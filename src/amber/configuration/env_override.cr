@@ -255,13 +255,13 @@ module Amber::Configuration
         config.host = v
       end
       if v = ENV["AMBER_SERVER_PORT"]?
-        config.port = v.to_i
+        config.port = int32_override("AMBER_SERVER_PORT", v)
       end
       if v = ENV["AMBER_SERVER_PORT_REUSE"]?
         config.port_reuse = parse_bool(v)
       end
       if v = ENV["AMBER_SERVER_PROCESS_COUNT"]?
-        config.process_count = v.to_i
+        config.process_count = int32_override("AMBER_SERVER_PROCESS_COUNT", v)
       end
       # A blank variable keeps the secret from the settings file.
       if (v = ENV["AMBER_SERVER_SECRET_KEY_BASE"]?) && !v.blank?
@@ -275,7 +275,7 @@ module Amber::Configuration
         config.trusted_proxy_headers = v.strip
       end
       if v = ENV["AMBER_SERVER_GC_INITIAL_HEAP_MIB"]?
-        config.gc_initial_heap_mib = v.to_i
+        config.gc_initial_heap_mib = int32_override("AMBER_SERVER_GC_INITIAL_HEAP_MIB", v)
       end
       if v = ENV["AMBER_SERVER_TCP_NODELAY"]?
         config.tcp_nodelay = parse_bool(v)
@@ -284,37 +284,37 @@ module Amber::Configuration
         config.unix_socket = v.empty? ? nil : v
       end
       if v = ENV["AMBER_SERVER_LISTEN_BACKLOG"]?
-        config.listen_backlog = v.to_i
+        config.listen_backlog = int32_override("AMBER_SERVER_LISTEN_BACKLOG", v)
       end
       if v = ENV["AMBER_SERVER_MAX_CONNECTIONS"]?
         config.max_connections = ServerConfig.max_connections_within_range(v.to_i64)
       end
       if v = ENV["AMBER_SERVER_GC_FREE_SPACE_DIVISOR"]?
-        config.gc_free_space_divisor = v.to_i
+        config.gc_free_space_divisor = int32_override("AMBER_SERVER_GC_FREE_SPACE_DIVISOR", v)
       end
       if v = ENV["AMBER_SERVER_GC_MAX_HEAP_MIB"]?
-        config.gc_max_heap_mib = v.to_i
+        config.gc_max_heap_mib = int32_override("AMBER_SERVER_GC_MAX_HEAP_MIB", v)
       end
       if v = ENV["AMBER_SERVER_GC_INCREMENTAL"]?
         config.gc_incremental = parse_bool(v)
       end
       if v = ENV["AMBER_SERVER_GC_PAUSE_TARGET_MS"]?
-        config.gc_pause_target_ms = v.to_i
+        config.gc_pause_target_ms = int32_override("AMBER_SERVER_GC_PAUSE_TARGET_MS", v)
       end
       if v = ENV["AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS"]?
-        config.keep_alive_timeout_seconds = v.to_i
+        config.keep_alive_timeout_seconds = int32_override("AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS", v)
       end
       if v = ENV["AMBER_SERVER_KEEP_ALIVE_TIMEOUT_UNDER_PRESSURE_SECONDS"]?
-        config.keep_alive_timeout_under_pressure_seconds = v.to_i
+        config.keep_alive_timeout_under_pressure_seconds = int32_override("AMBER_SERVER_KEEP_ALIVE_TIMEOUT_UNDER_PRESSURE_SECONDS", v)
       end
       if v = ENV["AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS"]?
-        config.request_head_timeout_seconds = v.to_i
+        config.request_head_timeout_seconds = int32_override("AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS", v)
       end
       if v = ENV["AMBER_SERVER_REQUEST_BODY_TIMEOUT_SECONDS"]?
-        config.request_body_timeout_seconds = v.to_i
+        config.request_body_timeout_seconds = int32_override("AMBER_SERVER_REQUEST_BODY_TIMEOUT_SECONDS", v)
       end
       if v = ENV["AMBER_SERVER_WRITE_TIMEOUT_SECONDS"]?
-        config.write_timeout_seconds = v.to_i
+        config.write_timeout_seconds = int32_override("AMBER_SERVER_WRITE_TIMEOUT_SECONDS", v)
       end
     end
 
@@ -333,7 +333,7 @@ module Amber::Configuration
         config.list_of_key_exchange_groups = v.split(',').map(&.strip).reject(&.empty?)
       end
       if v = ENV["AMBER_SERVER_SSL_SESSION_TICKET_COUNT"]?
-        config.session_ticket_count = v.to_i
+        config.session_ticket_count = int32_override("AMBER_SERVER_SSL_SESSION_TICKET_COUNT", v)
       end
     end
 
@@ -351,7 +351,7 @@ module Amber::Configuration
         config.limits = v.strip
       end
       if v = ENV["AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS"]?
-        config.max_concurrent_streams = v.to_i
+        config.max_concurrent_streams = int32_override("AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS", v)
       end
       if v = ENV["AMBER_SERVER_HTTP2_INITIAL_WINDOW_SIZE"]?
         config.initial_window_size = HTTP2Config.check_written_byte_count!("initial_window_size", v, 1_u32)
@@ -360,28 +360,28 @@ module Amber::Configuration
         config.connection_window_size = HTTP2Config.check_written_byte_count!("connection_window_size", v, HTTP2Config::SMALLEST_CONNECTION_WINDOW_SIZE)
       end
       if v = ENV["AMBER_SERVER_HTTP2_MAX_STREAMS_PER_CONNECTION"]?
-        config.max_streams_per_connection = v.to_i
+        config.max_streams_per_connection = int32_override("AMBER_SERVER_HTTP2_MAX_STREAMS_PER_CONNECTION", v)
       end
       if v = ENV["AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE"]?
-        config.header_table_size = v.to_i
+        config.header_table_size = int32_override("AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE", v)
       end
       if v = ENV["AMBER_SERVER_HTTP2_MAX_HEADER_LIST_BYTES"]?
         config.max_header_list_bytes = HTTP2Config.check_written_byte_count!("max_header_list_bytes", v, 1_u32)
       end
       if v = ENV["AMBER_SERVER_HTTP2_PREFACE_TIMEOUT_SECONDS"]?
-        config.preface_timeout_seconds = v.to_f
+        config.preface_timeout_seconds = float_override("AMBER_SERVER_HTTP2_PREFACE_TIMEOUT_SECONDS", v)
       end
       if v = ENV["AMBER_SERVER_HTTP2_IDLE_TIMEOUT_SECONDS"]?
-        config.idle_timeout_seconds = v.to_f
+        config.idle_timeout_seconds = float_override("AMBER_SERVER_HTTP2_IDLE_TIMEOUT_SECONDS", v)
       end
       if v = ENV["AMBER_SERVER_HTTP2_HEADER_TIMEOUT_SECONDS"]?
-        config.header_timeout_seconds = v.to_f
+        config.header_timeout_seconds = float_override("AMBER_SERVER_HTTP2_HEADER_TIMEOUT_SECONDS", v)
       end
       if v = ENV["AMBER_SERVER_HTTP2_PING_TIMEOUT_SECONDS"]?
-        config.ping_timeout_seconds = v.to_f
+        config.ping_timeout_seconds = float_override("AMBER_SERVER_HTTP2_PING_TIMEOUT_SECONDS", v)
       end
       if v = ENV["AMBER_SERVER_HTTP2_DRAIN_TIMEOUT_SECONDS"]?
-        config.drain_timeout_seconds = v.to_f
+        config.drain_timeout_seconds = float_override("AMBER_SERVER_HTTP2_DRAIN_TIMEOUT_SECONDS", v)
       end
     end
 
@@ -390,13 +390,13 @@ module Amber::Configuration
         config.enabled = parse_bool(v)
       end
       if v = ENV["AMBER_SERVER_REQUEST_SLOTS_COUNT"]?
-        config.count = v.to_i
+        config.count = int32_override("AMBER_SERVER_REQUEST_SLOTS_COUNT", v)
       end
       if v = ENV["AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE"]?
-        config.buffer_bytesize = v.to_i
+        config.buffer_bytesize = int32_override("AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE", v)
       end
       if v = ENV["AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS"]?
-        config.trim_interval_seconds = v.to_f
+        config.trim_interval_seconds = float_override("AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS", v)
       end
       if v = ENV["AMBER_SERVER_REQUEST_SLOTS_POISON_ON_RELEASE"]?
         config.poison_on_release = parse_bool(v)
@@ -422,16 +422,16 @@ module Amber::Configuration
         config.store = v
       end
       if v = ENV["AMBER_SESSION_EXPIRES"]?
-        config.expires = v.to_i
+        config.expires = int32_override("AMBER_SESSION_EXPIRES", v)
       end
       if v = ENV["AMBER_SESSION_ADAPTER"]?
         config.adapter = v
       end
       if v = ENV["AMBER_SESSION_MAX_AGE_SECONDS"]?
-        config.max_age_seconds = v.to_i
+        config.max_age_seconds = int32_override("AMBER_SESSION_MAX_AGE_SECONDS", v)
       end
       if v = ENV["AMBER_SESSION_MAX_MEMORY_SESSIONS"]?
-        config.max_memory_sessions = v.to_i
+        config.max_memory_sessions = int32_override("AMBER_SESSION_MAX_MEMORY_SESSIONS", v)
       end
     end
 
@@ -458,16 +458,16 @@ module Amber::Configuration
         config.adapter = v
       end
       if v = ENV["AMBER_JOBS_WORKERS"]?
-        config.workers = v.to_i
+        config.workers = int32_override("AMBER_JOBS_WORKERS", v)
       end
       if v = ENV["AMBER_JOBS_WORK_STEALING"]?
         config.work_stealing = parse_bool(v)
       end
       if v = ENV["AMBER_JOBS_POLLING_INTERVAL_SECONDS"]?
-        config.polling_interval_seconds = v.to_f
+        config.polling_interval_seconds = float_override("AMBER_JOBS_POLLING_INTERVAL_SECONDS", v)
       end
       if v = ENV["AMBER_JOBS_SCHEDULER_INTERVAL_SECONDS"]?
-        config.scheduler_interval_seconds = v.to_f
+        config.scheduler_interval_seconds = float_override("AMBER_JOBS_SCHEDULER_INTERVAL_SECONDS", v)
       end
       if v = ENV["AMBER_JOBS_AUTO_START"]?
         config.auto_start = parse_bool(v)
@@ -494,7 +494,7 @@ module Amber::Configuration
         config.host = v
       end
       if v = ENV["AMBER_MAILER_SMTP_PORT"]?
-        config.port = v.to_i
+        config.port = int32_override("AMBER_MAILER_SMTP_PORT", v)
       end
       if v = ENV["AMBER_MAILER_SMTP_USERNAME"]?
         config.username = v
@@ -518,19 +518,19 @@ module Amber::Configuration
     # apply the same overrides to its parameter limits.
     def self.apply_params(config : ParamsConfig) : Nil
       if v = ENV["AMBER_PARAMS_MAX_ARRAY_INDEX"]?
-        config.max_array_index = v.to_i
+        config.max_array_index = int32_override("AMBER_PARAMS_MAX_ARRAY_INDEX", v)
       end
       if v = ENV["AMBER_PARAMS_MAX_ARRAY_INDEX_GAP"]?
-        config.max_array_index_gap = v.to_i
+        config.max_array_index_gap = int32_override("AMBER_PARAMS_MAX_ARRAY_INDEX_GAP", v)
       end
       if v = ENV["AMBER_PARAMS_MAX_ARRAY_PADDING"]?
-        config.max_array_padding = v.to_i
+        config.max_array_padding = int32_override("AMBER_PARAMS_MAX_ARRAY_PADDING", v)
       end
       if v = ENV["AMBER_PARAMS_MAX_PARAMS"]?
-        config.max_params = v.to_i
+        config.max_params = int32_override("AMBER_PARAMS_MAX_PARAMS", v)
       end
       if v = ENV["AMBER_PARAMS_MAX_NESTING_DEPTH"]?
-        config.max_nesting_depth = v.to_i
+        config.max_nesting_depth = int32_override("AMBER_PARAMS_MAX_NESTING_DEPTH", v)
       end
       if v = ENV["AMBER_PARAMS_ACCEPTS_ENCODED_REQUEST_BODIES"]?
         config.accepts_encoded_request_bodies = parse_bool(v)
@@ -540,31 +540,31 @@ module Amber::Configuration
 
     private def self.apply_params_sizes(config : ParamsConfig) : Nil
       if v = ENV["AMBER_PARAMS_MAX_KEY_BYTES"]?
-        config.max_key_bytes = v.to_i
+        config.max_key_bytes = int32_override("AMBER_PARAMS_MAX_KEY_BYTES", v)
       end
       if v = ENV["AMBER_PARAMS_MAX_VALUE_BYTES"]?
-        config.max_value_bytes = v.to_i
+        config.max_value_bytes = int32_override("AMBER_PARAMS_MAX_VALUE_BYTES", v)
       end
       if v = ENV["AMBER_PARAMS_MAX_FORM_BODY_BYTES"]?
-        config.max_form_body_bytes = v.to_i
+        config.max_form_body_bytes = int32_override("AMBER_PARAMS_MAX_FORM_BODY_BYTES", v)
       end
       if v = ENV["AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES"]?
-        config.max_multipart_body_bytes = v.to_i64
+        config.max_multipart_body_bytes = int64_override("AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES", v)
       end
       if v = ENV["AMBER_PARAMS_MAX_MULTIPART_RESTORE_BYTES"]?
-        config.max_multipart_restore_bytes = v.to_i64
+        config.max_multipart_restore_bytes = int64_override("AMBER_PARAMS_MAX_MULTIPART_RESTORE_BYTES", v)
       end
       if v = ENV["AMBER_PARAMS_MAX_FILE_BYTES"]?
-        config.max_file_bytes = v.to_i64
+        config.max_file_bytes = int64_override("AMBER_PARAMS_MAX_FILE_BYTES", v)
       end
       if v = ENV["AMBER_PARAMS_MAX_PART_HEADER_BYTES"]?
-        config.max_part_header_bytes = v.to_i
+        config.max_part_header_bytes = int32_override("AMBER_PARAMS_MAX_PART_HEADER_BYTES", v)
       end
       if v = ENV["AMBER_PARAMS_MAX_WEBSOCKET_MESSAGE_BYTES"]?
-        config.max_websocket_message_bytes = v.to_i
+        config.max_websocket_message_bytes = int32_override("AMBER_PARAMS_MAX_WEBSOCKET_MESSAGE_BYTES", v)
       end
       if v = ENV["AMBER_PARAMS_MAX_DOCUMENT_BODY_BYTES"]?
-        config.max_document_body_bytes = v.to_i
+        config.max_document_body_bytes = int32_override("AMBER_PARAMS_MAX_DOCUMENT_BODY_BYTES", v)
       end
     end
 
