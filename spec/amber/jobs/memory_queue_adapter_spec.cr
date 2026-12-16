@@ -911,6 +911,42 @@ describe "Amber::Jobs::MemoryQueueAdapter pending-job cap (#2159)" do
         error.message.should eq pending_limit_message(1_u32, refused)
       end
     end
+
+    context "at the boundary: as many jobs running as the cap" do
+      it "remembers each, so each worker's retry is let in past the cap" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 2_u32)
+        first = Amber::Jobs::JobEnvelope.new(job_class: "FirstJob", payload: "{}")
+        second = Amber::Jobs::JobEnvelope.new(job_class: "SecondJob", payload: "{}")
+        adapter.enqueue(first)
+        adapter.enqueue(second)
+        2.times { adapter.dequeue("default") }
+        2.times { adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")) }
+        adapter.schedule(first, 1.minute.from_now)
+        adapter.schedule(second, 1.minute.from_now)
+        adapter.scheduled_size.should eq 2
+        adapter.size("default").should eq 2
+      end
+    end
+
+    context "just past the boundary: one more job running than the cap" do
+      it "forgets the oldest running job, so its retry is refused like a new job" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 2_u32)
+        oldest = Amber::Jobs::JobEnvelope.new(job_class: "OldestJob", payload: "{}")
+        second = Amber::Jobs::JobEnvelope.new(job_class: "SecondJob", payload: "{}")
+        third = Amber::Jobs::JobEnvelope.new(job_class: "ThirdJob", payload: "{}")
+        adapter.enqueue(oldest)
+        adapter.enqueue(second)
+        2.times { adapter.dequeue("default") }
+        adapter.enqueue(third)
+        adapter.dequeue("default")
+        2.times { adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")) }
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.schedule(oldest, 1.minute.from_now) }
+        error.message.should eq pending_limit_message(2_u32, oldest)
+        adapter.schedule(second, 1.minute.from_now)
+        adapter.schedule(third, 1.minute.from_now)
+        adapter.scheduled_size.should eq 2
+      end
+    end
   end
 
   describe "#schedule" do
@@ -958,6 +994,18 @@ describe "Amber::Jobs::MemoryQueueAdapter pending-job cap (#2159)" do
         adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}"))
         error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.schedule(failed, 1.minute.from_now) }
         error.message.should eq pending_limit_message(1_u32, failed)
+      end
+
+      it "refuses a job recorded dead after dequeue like a new job" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
+        dead = Amber::Jobs::JobEnvelope.new(job_class: "DeadJob", payload: "{}")
+        adapter.enqueue(dead)
+        adapter.dequeue("default")
+        adapter.record_dead_job(dead, "boom")
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}"))
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.schedule(dead, 1.minute.from_now) }
+        error.message.should eq pending_limit_message(1_u32, dead)
+        adapter.scheduled_size.should eq 0
       end
 
       it "lets a worker's retry in once, then refuses it like a new job" do

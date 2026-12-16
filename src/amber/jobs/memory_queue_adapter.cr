@@ -31,8 +31,10 @@ module Amber::Jobs
   # `schedule` and `retry_failed` raise `PendingJobsLimitError` for a job once
   # that many wait. `enqueue` and `schedule` let one kind of job back in past
   # the cap: a job `dequeue` handed out that comes back once, as a worker's
-  # retry does through `schedule`. Each running job can do so once, so the
-  # count passes the cap by at most the jobs running at that moment
+  # retry does through `schedule`. Each running job can do so once, and the
+  # adapter remembers at most `max_pending_jobs` running jobs (a job a worker
+  # took and never reported on is forgotten first, oldest first), so the
+  # count passes the cap by at most `max_pending_jobs`
   # (docs/decisions/0059-memory-adapter-refuses-new-jobs-past-a-pending-cap.md).
   #
   # ## Thread Safety
@@ -76,8 +78,9 @@ module Amber::Jobs
     @dead : Hash(String, JobEnvelope)
     @all_envelopes : Hash(String, JobEnvelope)
     # Ids of jobs `dequeue` handed out that have not come back, completed,
-    # died or been marked failed. A job a worker takes and never reports on
-    # stays here until `close`.
+    # died or been marked failed, oldest first, at most `max_pending_jobs` of
+    # them: `dequeue` forgets the oldest when one more would pass that, so a
+    # job a worker takes and never reports on cannot grow it without limit.
     @list_of_running_ids : Set(String)
     @mutex : Mutex
 
@@ -130,7 +133,9 @@ module Amber::Jobs
     # jobs whose `scheduled_at` time has passed into their respective queues.
     # Returns nil if no jobs are ready. The job it returns is recorded as
     # running, so `enqueue` or `schedule` lets it back in once past
-    # `max_pending_jobs` (a worker's retry).
+    # `max_pending_jobs` (a worker's retry). With `max_pending_jobs` jobs
+    # already recorded as running, the oldest of them is forgotten and a
+    # retry of it is then refused like a new job.
     def dequeue(queue : String) : JobEnvelope?
       @mutex.synchronize do
         promote_scheduled_jobs
@@ -140,6 +145,9 @@ module Amber::Jobs
         envelope = q.shift?
         return nil unless envelope
         @list_of_running_ids << envelope.id
+        if @list_of_running_ids.size > @max_pending_jobs
+          @list_of_running_ids.delete(@list_of_running_ids.first)
+        end
         envelope
       end
     end
