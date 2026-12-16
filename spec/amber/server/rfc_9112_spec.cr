@@ -527,8 +527,8 @@ require "../../support/fragmented_request"
       end
 
       it "charges split length padding up to the last byte before a complete field" do
-        # Crystal charges a split line after chomp. Content-Length through
-        # both padding bytes is 19. The following complete Host costs 9.
+        # Each field line is charged with its CRLF on every read path (#1975):
+        # Content-Length through both padding bytes is 21, Host 9.
         prefix = "POST / HTTP/1.1\r\nContent-Length: 1"
         input = FragmentedRequest.new(prefix + "\t \r\nHost: x\r\n\r\nx" + NEXT_REQUEST, prefix.bytesize.to_u8)
         output = IO::Memory.new
@@ -540,7 +540,7 @@ require "../../support/fragmented_request"
             payload = body.gets_to_end
           end
         end
-        processor.max_headers_size = 28
+        processor.max_headers_size = 30
         processor.process(input, output)
         calls.should eq 2_u8
         payload.should eq "x"
@@ -553,7 +553,7 @@ require "../../support/fragmented_request"
         output = IO::Memory.new
         calls = 0_u8
         processor = Amber::Server::RequestLoop.new { calls += 1_u8 }
-        processor.max_headers_size = 28
+        processor.max_headers_size = 30
         processor.process(input, output)
         calls.should eq 0_u8
         output.to_s.should eq "HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Type: text/plain\r\n" \

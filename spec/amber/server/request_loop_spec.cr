@@ -2216,12 +2216,16 @@ require "log/spec"
       end
 
       # The count starts again for each request on a keep-alive connection.
-      first_request = "GET / HTTP/1.1\r\nHost: x\r\nY: 1\r\n\r\n"
+      # A reader with peek keeps one RequestHeadIO for the connection; the
+      # first request's Y line is split across the reads (gets path), and
+      # the second request arrives whole in the second read (peek path).
+      first_request = "GET / HTTP/1.1\r\nHost: x\r\nY: #{"b" * 95}\r\n\r\n"
+      first_split = ("GET / HTTP/1.1\r\nHost: x\r\nY: ".bytesize + 40).to_u16
 
-      it "at the boundary: serves a 16,384-byte second request after a first one on a reader without peek" do
+      it "at the boundary: serves a 16,384-byte second request after a first one on the same connection" do
         calls = 0_u8
         output = IO::Memory.new
-        Amber::Server::RequestLoop.new { calls += 1_u8 }.process(TwoReadRequest.new(first_request + at_limit, 0_u16, peeks: false), output)
+        Amber::Server::RequestLoop.new { calls += 1_u8 }.process(TwoReadRequest.new(first_request + at_limit, first_split), output)
         calls.should eq 2
         output.to_s.should eq success * 2
       end
@@ -2229,7 +2233,7 @@ require "log/spec"
       it "just past the boundary: answers a 16,385-byte second request after a first one with 431" do
         calls = 0_u8
         output = IO::Memory.new
-        Amber::Server::RequestLoop.new { calls += 1_u8 }.process(TwoReadRequest.new(first_request + past_limit, 0_u16, peeks: false), output)
+        Amber::Server::RequestLoop.new { calls += 1_u8 }.process(TwoReadRequest.new(first_request + past_limit, first_split), output)
         calls.should eq 1
         output.to_s.should eq success + refusal
       end
