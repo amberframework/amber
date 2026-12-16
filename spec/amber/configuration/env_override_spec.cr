@@ -315,6 +315,33 @@ module Amber::Configuration
         end
       end
 
+      describe "AMBER_SERVER_MAX_CONNECTIONS" do
+        {"0" => 0_u32, "2147483647" => 2_147_483_647_u32}.each do |value, max_connections|
+          context "at the boundary: #{value}" do
+            it "sets server.max_connections" do
+              with_env({"AMBER_SERVER_MAX_CONNECTIONS" => value}) do
+                config = AppConfig.new
+                config.server.max_connections = 7_u32
+                EnvOverride.apply_all(config)
+                config.server.max_connections.should eq max_connections
+              end
+            end
+          end
+        end
+
+        {"-1", "2147483648"}.each do |value|
+          context "just past the boundary: #{value}" do
+            it "raises with the whole message" do
+              with_env({"AMBER_SERVER_MAX_CONNECTIONS" => value}) do
+                config = AppConfig.new
+                error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(config) }
+                error.message.should eq "server.max_connections must be between 0 (no limit) and 2147483647, got #{value}"
+              end
+            end
+          end
+        end
+      end
+
       it "overrides the connection timeouts from AMBER_SERVER_KEEP_ALIVE_, _REQUEST_HEAD_, _REQUEST_BODY_ and _WRITE_TIMEOUT_SECONDS" do
         with_env({"AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS" => "45", "AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS" => "8", "AMBER_SERVER_REQUEST_BODY_TIMEOUT_SECONDS" => "20", "AMBER_SERVER_WRITE_TIMEOUT_SECONDS" => "25"}) do
           config = AppConfig.new
@@ -461,6 +488,21 @@ module Amber::Configuration
           config = AppConfig.new
           EnvOverride.apply_all(config)
           config.jobs.polling_interval_seconds.should eq 2.5
+        end
+      end
+
+      it "overrides jobs.max_retained_jobs from AMBER_JOBS_MAX_RETAINED_JOBS, and refuses 0, 10001, -1 and 70000" do
+        with_env({"AMBER_JOBS_MAX_RETAINED_JOBS" => "250"}) do
+          config = AppConfig.new
+          EnvOverride.apply_all(config)
+          config.jobs.max_retained_jobs.should eq 250_u16
+        end
+        ["0", "10001", "-1", "70000"].each do |written|
+          with_env({"AMBER_JOBS_MAX_RETAINED_JOBS" => written}) do
+            expect_raises(Amber::Exceptions::ConfigurationError, "jobs.max_retained_jobs must be between 1 and 10000, got #{written}") do
+              EnvOverride.apply_all(AppConfig.new)
+            end
+          end
         end
       end
 

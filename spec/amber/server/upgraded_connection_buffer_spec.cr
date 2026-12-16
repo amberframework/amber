@@ -53,7 +53,7 @@ require "../../spec_helper"
 
   # Server settings with every HTTP/1.1 deadline off and the largest
   # response buffer, request slots off unless *request_slots_on*.
-  private def settings_for_upgrade(request_slots_on : Bool = false, max_connections : Int32 = 0) : Amber::Configuration::ServerConfig
+  private def settings_for_upgrade(request_slots_on : Bool = false, max_connections : UInt32 = 0_u32) : Amber::Configuration::ServerConfig
     server_settings = Amber::Configuration::ServerConfig.new
     server_settings.keep_alive_timeout_seconds = 0
     server_settings.max_connections = max_connections

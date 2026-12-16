@@ -24,6 +24,33 @@ describe Amber::Adapters::MemorySessionAdapter do
     end
   end
 
+  describe "#size" do
+    it "counts sessions as a UInt32, 0 when empty" do
+      adapter = Amber::Adapters::MemorySessionAdapter.new
+      typeof(adapter.size).should eq UInt32
+      adapter.size.should eq 0_u32
+      adapter.set("only", "key", "value")
+      adapter.size.should eq 1_u32
+    end
+
+    context "at the boundary: as many sessions as max_sessions" do
+      it "counts every one" do
+        adapter = Amber::Adapters::MemorySessionAdapter.new(max_sessions: 3)
+        {"a", "b", "c"}.each { |session_id| adapter.set(session_id, "key", session_id) }
+        adapter.size.should eq 3_u32
+      end
+    end
+
+    context "just past the boundary: one session more than max_sessions" do
+      it "stays at max_sessions, since the oldest is evicted" do
+        adapter = Amber::Adapters::MemorySessionAdapter.new(max_sessions: 3)
+        {"a", "b", "c", "d"}.each { |session_id| adapter.set(session_id, "key", session_id) }
+        adapter.size.should_not eq 4_u32
+        adapter.size.should eq 3_u32
+      end
+    end
+  end
+
   describe "#get and #set" do
     it "stores and retrieves values" do
       adapter = Amber::Adapters::MemorySessionAdapter.new

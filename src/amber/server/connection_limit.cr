@@ -25,7 +25,7 @@ module Amber
     # listeners at once. `Amber::HTTP2::DualProtocolServer#bind` refuses more
     # limited listeners than `max_connections`, which would park every slot.
     class ConnectionLimit
-      getter max_connections : Int32
+      getter max_connections : UInt32
 
       # One buffered value per open connection: sending blocks while the
       # channel holds `max_connections` values.
@@ -37,9 +37,13 @@ module Amber
       @given_back_slot_count = Atomic(UInt64).new(0_u64)
       @waiting_take_slot_count = Atomic(UInt32).new(0_u32)
 
-      def initialize(@max_connections : Int32)
-        raise ArgumentError.new("max_connections must be at least 1, got #{@max_connections}") unless @max_connections >= 1
-        @list_of_slots = Channel(Nil).new(@max_connections)
+      # *max_connections* runs from 1 to `Int32::MAX`, the largest capacity a
+      # `Channel` takes; anything else raises `ArgumentError`.
+      def initialize(@max_connections : UInt32)
+        unless @max_connections.in?(1_u32..Int32::MAX.to_u32)
+          raise ArgumentError.new("max_connections must be between 1 and #{Int32::MAX}, got #{@max_connections}")
+        end
+        @list_of_slots = Channel(Nil).new(@max_connections.to_i32)
       end
 
       # Takes a slot for a new connection, waiting while every slot is taken.

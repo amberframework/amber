@@ -108,7 +108,7 @@ describe Amber::Router::Parsers::JSON do
         error = expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params["a"]? }
         error.status_code.should eq 400
         error.message.should eq "Invalid JSON request document."
-        expect_raises(Amber::Exceptions::BadRequest) { request.params["a"]? }.should be(error)
+        expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params["a"]? }.should be(error)
 
         invalid = expect_raises(Amber::Schema::RequestParseError, "Invalid JSON request body") do
           Amber::Schema::Parser::JSONParser.parse_request_body(body)

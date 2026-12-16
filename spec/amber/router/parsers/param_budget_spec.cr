@@ -61,7 +61,7 @@ module Amber::Router::Parsers
         list_of_items = [] of ::JSON::Any
 
         allocated = bytes_allocated_by do
-          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameter array indices must be whole numbers from 0 to 100 (max_array_index).") do
             budget.reserve_array_slot!(list_of_items, "999999999")
           end
           error.status_code.should eq 400
@@ -75,7 +75,7 @@ module Amber::Router::Parsers
       it "rejects an index that overflows Int64 with a 400 instead of OverflowError" do
         budget = ParamBudget.new(Amber::Configuration::ParamsConfig.new)
 
-        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameter array indices must be whole numbers from 0 to 100 (max_array_index).") do
           budget.reserve_array_slot!([] of ::JSON::Any, "99999999999999999999999")
         end
         error.status_code.should eq 400
@@ -86,7 +86,7 @@ module Amber::Router::Parsers
         config.max_array_index_gap = 4
         budget = ParamBudget.new(config)
 
-        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_array_index_gap limit of 4.") do
           budget.reserve_array_slot!([] of ::JSON::Any, "5")
         end
         error.limit_name.should eq "max_array_index_gap"
@@ -98,7 +98,7 @@ module Amber::Router::Parsers
         budget = ParamBudget.new(config)
 
         budget.reserve_array_slot!([] of ::JSON::Any, "30")
-        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_array_padding limit of 50.") do
           budget.reserve_array_slot!([] of ::JSON::Any, "30")
         end
         error.limit_name.should eq "max_array_padding"
@@ -113,7 +113,7 @@ module Amber::Router::Parsers
 
         budget.admit!("a", "1")
         budget.admit!("b", "2")
-        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_params limit of 2.") do
           budget.admit!("c", "3")
         end
         error.limit_name.should eq "max_params"
@@ -136,7 +136,7 @@ module Amber::Router::Parsers
       it "rejects a key nested deeper than max_nesting_depth" do
         budget = ParamBudget.new(Amber::Configuration::ParamsConfig.new)
 
-        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_nesting_depth limit of 32.") do
           budget.admit!("a#{"[b]" * 40}", "x")
         end
         error.limit_name.should eq "max_nesting_depth"
@@ -390,7 +390,7 @@ module Amber::Router::Parsers
 
     it "rejects a deeply nested key on ordinary query access" do
       params = Amber::Router::Params.new(HTTP::Request.new("GET", "/?a#{"[b]" * 40}=x"))
-      error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+      error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_nesting_depth limit of 32.") do
         params["a"]?
       end
       error.limit_name.should eq "max_nesting_depth"

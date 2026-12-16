@@ -25,10 +25,13 @@ module Amber::HTTP2
 
     # Returns the connection limits of *config*: its preset, with the
     # stream counts, windows, header table size and header list size it
-    # sets, and extended CONNECT as `extended_connect` says.
+    # sets, and extended CONNECT as `extended_connect` says. The byte counts
+    # are at most `HTTP2Config::LARGEST_BYTE_COUNT` once *config* has passed
+    # `validate!`, so they fit Mica's `Int32`; an unchecked one past it
+    # raises `OverflowError` here.
     def self.limits_for(config : Amber::Configuration::HTTP2Config) : ::Mica::HTTP2::ConnectionLimits
       preset = config.uses_internal_server_limits? ? ::Mica::HTTP2::ConnectionLimits::INTERNAL_SERVER : ::Mica::HTTP2::ConnectionLimits::PUBLIC_SERVER
-      max_header_list_bytes = config.max_header_list_bytes || preset.max_header_list_bytes
+      max_header_list_bytes = config.max_header_list_bytes.try(&.to_i32) || preset.max_header_list_bytes
       hpack_limits = ::Mica::HPACK::DecodeLimits.custom(
         max_header_list_bytes: Math.max(max_header_list_bytes, preset.hpack_limits.max_header_list_bytes),
         max_header_block_bytes: preset.hpack_limits.max_header_block_bytes,
@@ -41,8 +44,8 @@ module Amber::HTTP2
         frame_limits: preset.frame_limits,
         hpack_limits: hpack_limits,
         max_concurrent_streams: config.max_concurrent_streams || preset.max_concurrent_streams,
-        initial_window_size: config.initial_window_size || preset.initial_window_size,
-        connection_window_size: config.connection_window_size || preset.connection_window_size,
+        initial_window_size: config.initial_window_size.try(&.to_i32) || preset.initial_window_size,
+        connection_window_size: config.connection_window_size.try(&.to_i32) || preset.connection_window_size,
         max_header_list_bytes: max_header_list_bytes,
         max_resets_per_window: preset.max_resets_per_window,
         reset_ratio_floor: preset.reset_ratio_floor,

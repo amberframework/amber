@@ -335,7 +335,7 @@ describe "schema fields and their declared sources" do
       controller.has_param?("request_id").should be_false
       controller.all_params("request_id").should be_empty
       controller.params_as_hash.has_key?("request_id").should be_false
-      expect_raises(KeyError) { controller.param("request_id") }
+      expect_raises(KeyError, %(Missing param name: "request_id")) { controller.param("request_id") }
     end
 
     it "has no value for an optional header field the query string names when the header is absent" do
