@@ -15,10 +15,18 @@ module Amber::Jobs
   # ## Retention
   #
   # It keeps at most `max_retained_jobs` completed jobs and, separately, at most
-  # `max_retained_jobs` dead jobs (`jobs.max_retained_jobs`, default
-  # `DEFAULT_MAX_RETAINED_JOBS`). When one more finishes, the oldest of that kind
-  # is forgotten, so a long-running app with recurring jobs keeps a fixed amount
-  # of history (docs/decisions/0050-memory-adapter-keeps-the-newest-finished-jobs.md).
+  # `max_retained_jobs` dead jobs and at most `max_retained_jobs` failed jobs
+  # (`jobs.max_retained_jobs`, default `DEFAULT_MAX_RETAINED_JOBS`). When one
+  # more of a kind is recorded, the oldest of that kind is forgotten, so a
+  # long-running app with recurring jobs keeps a fixed amount of history
+  # (docs/decisions/0050-memory-adapter-keeps-the-newest-finished-jobs.md).
+  #
+  # It holds at most `max_pending_jobs` jobs waiting to run, queued and
+  # scheduled together (default `DEFAULT_MAX_PENDING_JOBS`). `enqueue` and
+  # `schedule` raise `PendingJobsLimitError` for a new job once that many wait;
+  # a job the adapter already tracks, such as a worker's retry, is still
+  # accepted, so the count can pass the cap by at most the jobs running at
+  # that moment (docs/decisions/0059-memory-adapter-refuses-new-jobs-past-a-pending-cap.md).
   #
   # ## Thread Safety
   #
@@ -32,6 +40,11 @@ module Amber::Jobs
   # adapter.enqueue(envelope)
   # job = adapter.dequeue("default")
   # ```
+  # Raised by `MemoryQueueAdapter#enqueue` and `#schedule` when the adapter
+  # already holds `max_pending_jobs` jobs waiting to run.
+  class PendingJobsLimitError < Exception
+  end
+
   class MemoryQueueAdapter < QueueAdapter
     # How many completed jobs, and how many dead jobs, the adapter keeps by
     # default.
@@ -40,8 +53,19 @@ module Amber::Jobs
     # The largest `max_retained_jobs` a setting may ask for.
     MAX_RETAINED_JOBS_LIMIT = 10_000_u16
 
-    # The most completed jobs, and separately the most dead jobs, kept.
+    # How many jobs may wait to run, queued and scheduled together, by
+    # default.
+    DEFAULT_MAX_PENDING_JOBS = 100_000_u32
+
+    # The largest `max_pending_jobs` the adapter accepts.
+    MAX_PENDING_JOBS_LIMIT = 1_000_000_u32
+
+    # The most completed jobs, and separately the most dead and the most
+    # failed jobs, kept.
     getter max_retained_jobs : UInt16
+
+    # The most jobs that may wait to run, queued and scheduled together.
+    getter max_pending_jobs : UInt32
 
     @queues : Hash(String, Deque(JobEnvelope))
     @scheduled : Array(JobEnvelope)
@@ -52,10 +76,14 @@ module Amber::Jobs
     @mutex : Mutex
 
     # Raises `ArgumentError` when *max_retained_jobs* is 0 or above
-    # `MAX_RETAINED_JOBS_LIMIT`.
-    def initialize(@max_retained_jobs : UInt16 = DEFAULT_MAX_RETAINED_JOBS)
+    # `MAX_RETAINED_JOBS_LIMIT`, or when *max_pending_jobs* is 0 or above
+    # `MAX_PENDING_JOBS_LIMIT`.
+    def initialize(@max_retained_jobs : UInt16 = DEFAULT_MAX_RETAINED_JOBS, @max_pending_jobs : UInt32 = DEFAULT_MAX_PENDING_JOBS)
       unless 1_u16 <= @max_retained_jobs <= MAX_RETAINED_JOBS_LIMIT
         raise ArgumentError.new("max_retained_jobs must be between 1 and #{MAX_RETAINED_JOBS_LIMIT}, got #{@max_retained_jobs}")
+      end
+      unless 1_u32 <= @max_pending_jobs <= MAX_PENDING_JOBS_LIMIT
+        raise ArgumentError.new("max_pending_jobs must be between 1 and #{MAX_PENDING_JOBS_LIMIT}, got #{@max_pending_jobs}")
       end
       @queues = Hash(String, Deque(JobEnvelope)).new
       @scheduled = Array(JobEnvelope).new
@@ -71,8 +99,12 @@ module Amber::Jobs
     # If the envelope's `scheduled_at` is in the future, it is placed in the
     # scheduled set instead of the immediate queue. Otherwise, it is appended
     # to the back of the named queue.
+    #
+    # Raises `PendingJobsLimitError` when `max_pending_jobs` jobs already wait
+    # and the adapter does not track this job yet.
     def enqueue(envelope : JobEnvelope) : Nil
       @mutex.synchronize do
+        check_room_for_new_job(envelope)
         @all_envelopes[envelope.id] = envelope
 
         if envelope.scheduled_at > Time.utc
@@ -105,8 +137,12 @@ module Amber::Jobs
     # Schedules a job envelope for execution at a specific time.
     #
     # Updates the envelope's `scheduled_at` and places it in the scheduled set.
+    # Raises `PendingJobsLimitError` when `max_pending_jobs` jobs already wait
+    # and the adapter does not track this job yet; a worker's retry of a job it
+    # dequeued from this adapter is accepted.
     def schedule(envelope : JobEnvelope, at : Time) : Nil
       @mutex.synchronize do
+        check_room_for_new_job(envelope)
         envelope.scheduled_at = at
         @all_envelopes[envelope.id] = envelope
         @scheduled << envelope
@@ -166,13 +202,16 @@ module Amber::Jobs
       end
     end
 
-    # Marks a job as failed by its ID, recording the error message.
+    # Marks a job as failed by its ID, recording the error message. Past
+    # `max_retained_jobs` failed jobs, the one failed longest ago is forgotten.
     def mark_failed(id : String, error : String) : Nil
       @mutex.synchronize do
         if envelope = @all_envelopes[id]?
           envelope.mark_as_failed(error)
           @all_envelopes[id] = envelope
+          @failed.delete(id)
           @failed[id] = envelope
+          forget_oldest_past_the_cap(@failed)
         end
       end
     end
@@ -294,10 +333,14 @@ module Amber::Jobs
       forget_oldest_past_the_cap(@dead)
     end
 
-    # Drops the oldest entries of *finished* (completed or dead jobs, in the
-    # order they finished) until it holds `max_retained_jobs`, and forgets
-    # each dropped job everywhere unless another collection still tracks it.
-    # Call inside `@mutex`.
+    # Drops the oldest entries of *finished* (completed, dead or failed jobs,
+    # in the order they were recorded) until it holds `max_retained_jobs`, and
+    # forgets each dropped job everywhere unless another of those collections
+    # still holds it. The test of *finished* itself is always false, since the
+    # job was just deleted from it; each of the other two is reached when the
+    # public API records one job in two collections (completed and then
+    # failed or dead, or failed and then completed through `mark_failed`
+    # after `mark_completed`). Call inside `@mutex`.
     private def forget_oldest_past_the_cap(finished : Hash(String, JobEnvelope)) : Nil
       while finished.size > @max_retained_jobs
         oldest_id = finished.first_key
@@ -305,6 +348,18 @@ module Amber::Jobs
         next if @completed.has_key?(oldest_id) || @dead.has_key?(oldest_id) || @failed.has_key?(oldest_id)
         @all_envelopes.delete(oldest_id)
       end
+    end
+
+    # Raises `PendingJobsLimitError` when *envelope* is a job the adapter does
+    # not track yet and `max_pending_jobs` jobs already wait, queued and
+    # scheduled together. Call inside `@mutex`.
+    private def check_room_for_new_job(envelope : JobEnvelope) : Nil
+      return if @all_envelopes.has_key?(envelope.id)
+      pending_count = @scheduled.size + @queues.sum(0, &.last.size)
+      return if pending_count < @max_pending_jobs
+      raise PendingJobsLimitError.new(
+        "The memory job adapter already holds #{@max_pending_jobs} pending jobs (max_pending_jobs), so it refused #{envelope.job_class} job #{envelope.id}"
+      )
     end
 
     # Promotes any scheduled jobs that are now ready to run into their queues.
