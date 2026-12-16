@@ -83,7 +83,7 @@ module Amber::Configuration
     # *written* is the text as written, so a negative number, one too large
     # for any integer type, or one that is not a number at all is refused with
     # the setting's name and the text itself. Digit separators (`1_000`) and
-    # `0x`, `0o` and `0b` prefixes are read as YAML reads integers.
+    # the prefixes `0x`, `0o` and `0b` are accepted.
     def self.check_written_byte_count!(setting : String, written : String, smallest : UInt32) : UInt32
       count = written.to_i64?(underscore: true, prefix: true)
       unless count && smallest <= count <= LARGEST_BYTE_COUNT
@@ -92,29 +92,29 @@ module Amber::Configuration
       count.to_u32
     end
 
-    # The refusal for a byte count outside *smallest* to `LARGEST_BYTE_COUNT`. :nodoc:
+    # The refusal for *written*, the text given for *setting*, when it is not
+    # a whole number from *smallest* to `LARGEST_BYTE_COUNT`. :nodoc:
     def self.byte_count_error(setting : String, written : String, smallest : UInt32) : String
       "server.http2.#{setting} must be between #{smallest} and #{LARGEST_BYTE_COUNT}, got #{written}"
     end
 
-    # Reads the byte count *node* gives for *setting*: an alias of one read
-    # before, or a scalar whose text `check_written_byte_count!` checks.
-    # Raises `YAML::ParseException` naming *setting* for a list or a map.
-    def self.read_written_byte_count(context : YAML::ParseContext, node : YAML::Nodes::Node, setting : String, smallest : UInt32) : UInt32
-      context.read_alias?(node, UInt32) { |count| return count }
-
-      unless node.is_a?(YAML::Nodes::Scalar)
-        node.raise "Expected a number of bytes for server.http2.#{setting}, not #{node.class.name}"
+    # Reads the byte count *node* gives for *setting*: the text of a scalar,
+    # or of the scalar an alias points to, checked by
+    # `check_written_byte_count!` against this setting's own range, so an
+    # alias of another setting's smaller value is refused too. Raises
+    # `YAML::ParseException` naming *setting* for a list or a map.
+    def self.read_written_byte_count(node : YAML::Nodes::Node, setting : String, smallest : UInt32) : UInt32
+      written = node.is_a?(YAML::Nodes::Alias) ? node.value : node
+      unless written.is_a?(YAML::Nodes::Scalar)
+        node.raise "Expected a number of bytes for server.http2.#{setting}, not #{(written || node).class.name}"
       end
-      count = check_written_byte_count!(setting, node.value, smallest)
-      context.record_anchor(node, count)
-      count
+      check_written_byte_count!(setting, written.value, smallest)
     end
 
     # Reads `initial_window_size` (1 to `LARGEST_BYTE_COUNT`).
     module InitialWindowSizeConverter
       def self.from_yaml(context : YAML::ParseContext, node : YAML::Nodes::Node) : UInt32
-        HTTP2Config.read_written_byte_count(context, node, "initial_window_size", 1_u32)
+        HTTP2Config.read_written_byte_count(node, "initial_window_size", 1_u32)
       end
 
       def self.to_yaml(value : UInt32, yaml : YAML::Nodes::Builder) : Nil
@@ -125,7 +125,7 @@ module Amber::Configuration
     # Reads `connection_window_size` (65535 to `LARGEST_BYTE_COUNT`).
     module ConnectionWindowSizeConverter
       def self.from_yaml(context : YAML::ParseContext, node : YAML::Nodes::Node) : UInt32
-        HTTP2Config.read_written_byte_count(context, node, "connection_window_size", SMALLEST_CONNECTION_WINDOW_SIZE)
+        HTTP2Config.read_written_byte_count(node, "connection_window_size", SMALLEST_CONNECTION_WINDOW_SIZE)
       end
 
       def self.to_yaml(value : UInt32, yaml : YAML::Nodes::Builder) : Nil
@@ -136,7 +136,7 @@ module Amber::Configuration
     # Reads `max_header_list_bytes` (1 to `LARGEST_BYTE_COUNT`).
     module MaxHeaderListBytesConverter
       def self.from_yaml(context : YAML::ParseContext, node : YAML::Nodes::Node) : UInt32
-        HTTP2Config.read_written_byte_count(context, node, "max_header_list_bytes", 1_u32)
+        HTTP2Config.read_written_byte_count(node, "max_header_list_bytes", 1_u32)
       end
 
       def self.to_yaml(value : UInt32, yaml : YAML::Nodes::Builder) : Nil

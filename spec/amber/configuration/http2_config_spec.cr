@@ -382,19 +382,22 @@ module Amber::Configuration
       context "at the boundary: 2147483647" do
         it "returns it" do
           node = YAML::Nodes.parse("2147483647").nodes.first
-          HTTP2Config.read_written_byte_count(YAML::ParseContext.new, node, "initial_window_size", 1_u32).should eq HTTP2Config::LARGEST_BYTE_COUNT
+          HTTP2Config.read_written_byte_count(node, "initial_window_size", 1_u32).should eq HTTP2Config::LARGEST_BYTE_COUNT
         end
       end
 
-      context "just past the boundary: 2147483648, and a list in place of a number" do
-        it "raises ConfigurationError for the number and YAML::ParseException naming the setting for the list" do
+      context "just past the boundary: 2147483648, an alias of a smaller setting's count, and a list in place of a number" do
+        it "raises ConfigurationError for the number and the alias, and YAML::ParseException naming the setting for the list" do
+          expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.connection_window_size must be between 65535 and 2147483647, got 10") do
+            HTTP2Config.from_yaml("max_header_list_bytes: &small 10\nconnection_window_size: *small\n")
+          end
           node = YAML::Nodes.parse("2147483648").nodes.first
           expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.initial_window_size must be between 1 and 2147483647, got 2147483648") do
-            HTTP2Config.read_written_byte_count(YAML::ParseContext.new, node, "initial_window_size", 1_u32)
+            HTTP2Config.read_written_byte_count(node, "initial_window_size", 1_u32)
           end
           list = YAML::Nodes.parse("[1]").nodes.first
           expect_raises(YAML::ParseException, /\AExpected a number of bytes for server\.http2\.initial_window_size, not YAML::Nodes::Sequence/) do
-            HTTP2Config.read_written_byte_count(YAML::ParseContext.new, list, "initial_window_size", 1_u32)
+            HTTP2Config.read_written_byte_count(list, "initial_window_size", 1_u32)
           end
         end
       end
