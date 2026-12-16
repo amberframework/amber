@@ -113,7 +113,7 @@ module Amber
         # with its ending and charged in full, a peeked one is charged in
         # `#checked_peek`, and a line past the limit stops the parser so
         # `parse` answers 431. The blank line that ends the head is never
-        # charged, as on Crystal's peek path.
+        # charged, as on Crystal's peek path. A line returned is never longer than *limit* allows.
         def gets(limit : Int32, chomp : Bool = false) : String?
           head_read do
             if @reading_head && chomp && !@request_line_pending
@@ -129,8 +129,8 @@ module Amber
           if @reading_head && bytes && (lf = bytes.index('\n'.ord.to_u8))
             length = lf.to_u32
             length -= 1_u32 if length > 0 && bytes[length - 1_u32] == '\r'.ord
-            # A field line Crystal peeks is consumed whole, so it is charged
-            # here; past the limit, an empty peek ends the parse (431).
+            # Crystal's read_header_line skips a peeked field line whole once it
+            # parses it, so it is charged here; past the limit, an empty peek ends the parse (431).
             unless @request_line_pending || length == 0
               return Bytes.empty unless charged?(lf.to_u32 + 1_u32)
             end
