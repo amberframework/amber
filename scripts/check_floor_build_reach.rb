@@ -67,12 +67,12 @@ module FloorBuildReach
   REGEX_START_AFTER = /(?:\A|[=(\[{,;|&~:+*%<>-]|(?<!\w)[!?]|\b(?:when|return|if|elsif|unless|then|while|until|and|or|not))\s*\z/.freeze
   # The message for a line that a `/` shares with a second statement.
   SLASH_AND_SECOND_STATEMENT = "a `/` and a `;` share this line; put each statement on its own line"
-  # A `def` line, maybe `private`, `protected` or `abstract`. A type
-  # plant leaves such a line and its body as written: Crystal checks a
-  # method only when something calls it, so a use there shows reach.
   # A `module`, `class` or `struct` line and the name it opens, for the
   # full path of a type defined inside it.
   NAMESPACE_LINE = /\A\s*(?:private\s+)?(?:abstract\s+)?(?:module|class|struct)\s+([A-Z]\w*(?:::[A-Z]\w*)*)/.freeze
+  # A `def` line, maybe `private`, `protected` or `abstract`. A type
+  # plant leaves such a line and its body as written: Crystal checks a
+  # method only when something calls it, so a use there shows reach.
   ANY_DEF_LINE = /\A\s*(?:(?:private|protected|abstract)\s+)*def\s/.freeze
 
   # One plant: the line it goes before (a call) or renames (a constant),
@@ -461,7 +461,8 @@ module FloorBuildReach
   # The type *constant* defined on *line_number* with the names of the
   # `module`, `class` and `struct` lines that enclose it, found by
   # indentation: `record Point` indented under `module HTTP` under
-  # `module Amber` is `Amber::HTTP::Point`.
+  # `module Amber` is `Amber::HTTP::Point`. Indentation stands for nesting
+  # because CI runs `crystal tool format --check` on the whole tree.
   def self.full_path_of(lines, line_number, constant)
     names = [constant]
     indent = lines.fetch(line_number - 1)[/\A[ \t]*/].size
