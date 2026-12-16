@@ -1,5 +1,18 @@
 require "../../spec_helper"
 
+# The shape the `SchemaParamsWrapper#json` examples parse a value into.
+private struct SchemaIntegrationSpecAddress
+  include JSON::Serializable
+
+  getter city : String
+end
+
+# A wrapper over validated *data* and the params of a GET with *query*,
+# where "address" is a declared schema field.
+private def schema_integration_spec_wrapper(data : Hash(String, JSON::Any), query : String = "") : Amber::Controller::SchemaParamsWrapper
+  Amber::Controller::SchemaParamsWrapper.new(data, HTTP::Request.new("GET", "/?#{query}").params, Set{"address"})
+end
+
 describe "Amber::Controller Schema Integration" do
   describe "backward compatibility" do
     it "still allows access to original params validation" do
@@ -75,6 +88,42 @@ describe "Amber::Controller Schema Integration" do
       merged_data["name"].as_s.should eq "Ruby"
       merged_data["species"].as_s.should eq "Dog"
       merged_data["adopted"].as_bool.should be_true
+    end
+  end
+
+  describe "SchemaParamsWrapper#json" do
+    it "parses a validated value into the named type" do
+      wrapper = schema_integration_spec_wrapper({"address" => JSON::Any.new(%({"city":"Boston"}))})
+      wrapper.json("address", SchemaIntegrationSpecAddress).city.should eq "Boston"
+    end
+
+    it "parses an undeclared raw parameter into the named type" do
+      wrapper = schema_integration_spec_wrapper({} of String => JSON::Any, URI::Params.encode({"shipping" => %({"city":"Nashua"})}))
+      wrapper.json(:shipping, SchemaIntegrationSpecAddress).city.should eq "Nashua"
+    end
+
+    {"a missing required field" => %({}), "a wrong-typed field" => %({"city":7}), "text that is not JSON" => %({"city")}.each do |description, json|
+      it "refuses #{description} with a 400 BadRequest" do
+        wrapper = schema_integration_spec_wrapper({"address" => JSON::Any.new(json)})
+        error = expect_raises(Amber::Exceptions::BadRequest, %(Parameter "address" is not JSON of the expected shape)) do
+          wrapper.json("address", SchemaIntegrationSpecAddress)
+        end
+        error.status_code.should eq 400
+      end
+    end
+
+    it "refuses a declared field validation left out, even when the query carries it" do
+      wrapper = schema_integration_spec_wrapper({} of String => JSON::Any, URI::Params.encode({"address" => %({"city":"Boston"})}))
+      expect_raises(Amber::Exceptions::BadRequest, %(Parameter "address" has no JSON value)) do
+        wrapper.json("address", SchemaIntegrationSpecAddress)
+      end
+    end
+
+    it "refuses an empty validated value" do
+      wrapper = schema_integration_spec_wrapper({"address" => JSON::Any.new("")})
+      expect_raises(Amber::Exceptions::BadRequest, %(Parameter "address" has no JSON value)) do
+        wrapper.json("address", SchemaIntegrationSpecAddress)
+      end
     end
   end
 

@@ -32,7 +32,7 @@ class HTTP::Request
   @param_budget : Amber::Router::Parsers::ParamBudget?
   @document_body : String?
   @body_rejection : (Amber::Exceptions::BadRequest | Amber::Schema::RequestParseError)?
-  @schema_request_data : Hash(String, JSON::Any)?
+  @schema_request_data : Hash(String, JSON::Any)? # JSON::Any: Amber::Schema's raw input map
 
   # The method this request is routed by: a POST's `_method` parameter, then
   # its `X-HTTP-Method-Override` header, then the method on the request line.
@@ -141,8 +141,9 @@ class HTTP::Request
   # Returns a copy of this request's schema data, computing it with the
   # block only once. Each schema parse of one request then sees the same
   # data, and charges the request's `param_budget` (counts and array
-  # padding) only once.
-  def schema_request_data(& : -> Hash(String, JSON::Any)) : Hash(String, JSON::Any)
+  # padding) only once. `Amber::Schema::Parser` is its only caller.
+  # :nodoc:
+  def schema_request_data(& : -> Hash(String, JSON::Any)) : Hash(String, JSON::Any) # JSON::Any: Amber::Schema's raw input map, read only by the Schema
     data = @schema_request_data ||= yield
     data.clone
   end

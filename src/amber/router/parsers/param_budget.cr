@@ -12,8 +12,9 @@ module Amber::Router::Parsers
   # ```
   # budget = Amber::Router::Parsers::ParamBudget.new
   # budget.admit!("items[3]", "x")
-  # index = budget.reserve_array_slot!(list_of_items, "3")
-  # list_of_items[index] = JSON::Any.new("x")
+  # list_of_items = [] of String?
+  # index = budget.reserve_array_slot!(list_of_items, "3", nil)
+  # list_of_items[index] = "x"
   # ```
   class ParamBudget
     # Bodies are read through an 8 KiB buffer on the fiber stack, so reading a
@@ -72,13 +73,14 @@ module Amber::Router::Parsers
       invalid_index! if negative_integer?(segment)
     end
 
-    # Converts the digits of a bracket index and makes room for it in *array*.
+    # Converts the digits of a bracket index and makes room for it in
+    # *array*, appending *filler* (the same value each time) until the index fits.
     #
     # Returns the index, now within `array.size`. The index must be at most
     # `max_array_index` and at most `max_array_index_gap` past the end of the
-    # array, and the empty entries added to reach it count toward
+    # array, and the *filler* entries added to reach it count toward
     # `max_array_padding`.
-    def reserve_array_slot!(array : Array(::JSON::Any), digits : String) : Int32
+    def reserve_array_slot!(array : Array(T), digits : String, filler : T) : Int32 forall T
       index = parse_index(digits)
       invalid_index! unless index
 
@@ -94,7 +96,7 @@ module Amber::Router::Parsers
       end
 
       while array.size <= index
-        array << ::JSON::Any.new(nil)
+        array << filler
       end
       index
     end
