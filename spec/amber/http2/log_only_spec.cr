@@ -18,7 +18,7 @@ end
   # links with -fuse-ld=lld) both treat `-u` as a hint, and lld has no
   # --require-defined; both refuse a --defsym whose target is undefined:
   # GNU ld "--defsym:1: undefined symbol `amber_application_only' referenced
-  # in expression", lld "-defsym:1: symbol not found: amber_application_only".
+  # in expression", lld "--defsym:1: symbol not found: amber_application_only".
   {% if flag?(:darwin) %}
     private REQUIRE_APPLICATION_SYMBOL = "--link-flags=-Wl,-u,_amber_application_only"
     private MISSING_APPLICATION_SYMBOL = /"_amber_application_only", referenced from:/
