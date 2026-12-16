@@ -70,8 +70,9 @@ describe Amber::Mailer::Mailbox do
     context "just past the boundary: address syntax, local part, label and total size" do
       it "refuses each malformed component with the syntax message" do
         {"@b", "a@", "\"@example.com", "a\u007f@b", "a@-b.c", "a@b..c"}.each do |address|
-          error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::Mailbox.parse(address, "To") }
-          error.message.should eq("To is not one address of the form name@domain")
+          expect_raises(Amber::Mailer::InvalidEmailError, "To is not one address of the form name@domain") do
+            Amber::Mailer::Mailbox.parse(address, "To")
+          end
         end
       end
 

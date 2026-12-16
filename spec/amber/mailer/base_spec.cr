@@ -340,25 +340,40 @@ describe Amber::Mailer::Base do
       end
     end
 
-    it "copies a 1 MiB file once: under 1.5 MiB per call, where reading then copying took over 2 MiB" do
-      path = File.tempname("attach-file-spec", ".bin")
-      File.write(path, Bytes.new(1_048_576, 7_u8))
-      begin
-        allocated = bytes_allocated_per_call(4) { TestWelcomeMailer.new("Alice").attach_file(path) }
-        allocated.should be >= 1_048_576_u64
-        allocated.should be < 1_572_864_u64
-      ensure
-        File.delete(path)
+    context "at the boundary: an empty file, and a 1 MiB file copied once" do
+      it "attaches an empty file as zero bytes" do
+        path = File.tempname("attach-file-spec", ".txt")
+        File.write(path, "")
+        begin
+          mailer = TestWelcomeMailer.new("Alice").attach_file(path)
+          mailer.list_of_attachments[0].content.should be_empty
+        ensure
+          File.delete(path)
+        end
+      end
+
+      it "allocates under 1.5 MiB per call for a 1 MiB file, where reading then copying took over 2 MiB" do
+        path = File.tempname("attach-file-spec", ".bin")
+        File.write(path, Bytes.new(1_048_576, 7_u8))
+        begin
+          allocated = bytes_allocated_per_call(4) { TestWelcomeMailer.new("Alice").attach_file(path) }
+          allocated.should be >= 1_048_576_u64
+          allocated.should be < 1_572_864_u64
+        ensure
+          File.delete(path)
+        end
       end
     end
 
-    it "raises File::NotFoundError for a missing file and attaches nothing" do
-      mailer = TestWelcomeMailer.new("Alice")
-      path = File.tempname("attach-file-spec-missing", ".txt")
-      expect_raises(File::NotFoundError, "Error opening file with mode 'r': '#{path}': No such file or directory") do
-        mailer.attach_file(path)
+    context "just past the boundary: no file at the path" do
+      it "raises File::NotFoundError and attaches nothing" do
+        mailer = TestWelcomeMailer.new("Alice")
+        path = File.tempname("attach-file-spec-missing", ".txt")
+        expect_raises(File::NotFoundError, "Error opening file with mode 'r': '#{path}': No such file or directory") do
+          mailer.attach_file(path)
+        end
+        mailer.list_of_attachments.should be_empty
       end
-      mailer.list_of_attachments.should be_empty
     end
   end
 
