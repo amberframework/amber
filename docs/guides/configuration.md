@@ -24,6 +24,57 @@ logging:
   colorize: true
 ```
 
+## Where Amber Finds the Environment File
+
+`AMBER_ENV` names the environment (`development` when it is unset; the name is read in lowercase). Amber reads its settings from `<env>.yml`, or from the encrypted `.<env>.enc` when there is no `<env>.yml`, in the configuration directory. The directory is, in this order:
+
+1. The path the application assigns with `Amber.path = "..."` before the first settings lookup.
+2. `$AMBER_ROOT/config/environments` when the `AMBER_ROOT` environment variable is set. A relative `AMBER_ROOT` is read from the working directory.
+3. `./config/environments/` in the working directory.
+
+Set `AMBER_ROOT` to the application's root directory when a service manager (systemd, launchd, a container entrypoint) starts the process somewhere else:
+
+```ini
+# /etc/systemd/system/my_app.service
+[Service]
+Environment=AMBER_ENV=production
+Environment=AMBER_ROOT=/srv/my_app
+# Only for encrypted settings (.production.enc): the key is not read from AMBER_ROOT.
+EnvironmentFile=/etc/my_app/encryption.env
+ExecStart=/srv/my_app/bin/my_app
+```
+
+`AMBER_ROOT` locates the environment files only. An encrypted `.<env>.enc` is still decrypted with `AMBER_ENCRYPTION_KEY`, or else `.encryption_key` in the working directory, so a service started outside the app root that uses encrypted settings sets `AMBER_ENCRYPTION_KEY` (above, through an `EnvironmentFile` holding `AMBER_ENCRYPTION_KEY=...`). Without it, startup stops with `Amber::Exceptions::EncryptionKeyMissing`.
+
+When `AMBER_ROOT` is set but is not a readable directory (an empty value, a path that does not exist, a file, a directory the process cannot read, a path under a directory it may not search, or a symlink loop), the first lookup raises `Amber::Exceptions::AmberRootNotReadable`, a `ConfigurationError`, and the application does not start:
+
+```text
+AMBER_ROOT is "/srv/my_ap", which is not a readable directory. Set AMBER_ROOT to the application's root directory (the one that holds config/environments), or unset it to look in the working directory.
+```
+
+### When the environment file is missing
+
+| Environment | Neither `<env>.yml` nor `.<env>.enc` exists |
+|---|---|
+| `development`, `test` | One warning naming both paths, then the default settings: `Environment file missing for development at /app/config/environments/development.yml or /app/config/environments/.development.enc. Using default settings.` |
+| any other (`production`, `staging`, ...) | The first `Amber.settings` lookup, and `Amber.env = :production`, raise `Amber::Exceptions::EnvironmentFileMissing`, a `ConfigurationError`, and the application does not start |
+
+The refusal names the environment and both paths:
+
+```text
+Environment file missing for production: Amber looked for /app/config/environments/production.yml and /app/config/environments/.production.enc. Outside development and test Amber does not start on default settings; add one of these files, or set AMBER_ROOT to the application's root directory.
+```
+
+An application that sets everything through `AMBER_*` variables still ships an environment file for each environment it runs in. A V2 file with an empty `server` section is enough, and the variables apply on top of it:
+
+```yaml
+# config/environments/production.yml
+name: "my_app"
+server: {}
+```
+
+A refused `Amber.env =` leaves the environment and the loaded settings as they were.
+
 ## Configuration Sections
 
 ### AppConfig (Top Level)
@@ -1307,3 +1358,5 @@ secrets:
 - `src/amber/configuration/custom_registry.cr` -- Custom config registration
 - `src/amber/configuration/credentials_directory.cr` -- Credentials directory reader
 - `src/amber/exceptions/credentials_error.cr` -- Named credentials errors
+- `src/amber/environment.cr` -- Configuration directory (`Amber.path`, `AMBER_ROOT`) and the missing-file rule
+- `src/amber/exceptions/configuration_error.cr` -- `ConfigurationError`, `EnvironmentFileMissing`, `AmberRootNotReadable`

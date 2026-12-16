@@ -31,3 +31,41 @@ module Amber::Exceptions
     end
   end
 end
+
+module Amber::Exceptions
+  # Raised by the first `Amber.settings` lookup, and by `Amber.env=`, when
+  # both environment files are missing in an environment other than
+  # `development` and `test`: such a process does not start on the default
+  # settings.
+  class EnvironmentFileMissing < ConfigurationError
+    getter environment : String
+    getter yml_path : String
+    getter enc_path : String
+
+    # Builds the refusal for *environment*, naming both absolute paths the
+    # loader looked for.
+    def initialize(@environment : String, @yml_path : String, @enc_path : String)
+      super(
+        "Environment file missing for #{@environment}: Amber looked for #{@yml_path} and #{@enc_path}. " \
+        "Outside development and test Amber does not start on default settings; " \
+        "add one of these files, or set AMBER_ROOT to the application's root directory."
+      )
+    end
+  end
+
+  # Raised when the `AMBER_ROOT` environment variable is set but does not
+  # name a readable directory, so the configuration directory cannot be
+  # found from it.
+  class AmberRootNotReadable < ConfigurationError
+    getter amber_root : String
+
+    # Builds the refusal for the value *amber_root* that `AMBER_ROOT` held.
+    def initialize(@amber_root : String)
+      super(
+        "AMBER_ROOT is #{@amber_root.inspect}, which is not a readable directory. " \
+        "Set AMBER_ROOT to the application's root directory (the one that holds config/environments), " \
+        "or unset it to look in the working directory."
+      )
+    end
+  end
+end
