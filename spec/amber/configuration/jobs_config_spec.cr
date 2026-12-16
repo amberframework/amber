@@ -71,6 +71,16 @@ module Amber::Configuration
         config.adapter_symbol.should eq :memory
       end
 
+      context "at the boundary: every name the refusal advertises (#1598)" do
+        it "returns a symbol for each name in LIST_OF_SETTINGS_ADAPTER_NAMES" do
+          Amber::Jobs::Configuration::LIST_OF_SETTINGS_ADAPTER_NAMES.each do |name|
+            config = JobsConfig.new
+            config.adapter = name
+            config.adapter_symbol.should be_a Symbol
+          end
+        end
+      end
+
       context "just past the boundary: a name Amber cannot build (#1598)" do
         ["durable", "Memory", "memory ", ""].each do |name|
           it "refuses #{name.inspect} naming the known adapters instead of running on memory" do

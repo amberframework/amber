@@ -117,6 +117,34 @@ describe Amber::Jobs::Configuration do
     end
   end
 
+  describe ".unknown_adapter_refusal" do
+    it "builds the refusal for a name without raising it (#1598)" do
+      error = Amber::Jobs::Configuration.unknown_adapter_refusal("redis")
+      error.should be_a Amber::Exceptions::ConfigurationError
+      error.message.should eq "jobs.adapter \"redis\" is unknown; available: memory. Set a custom adapter in code " \
+                              "with `Amber::Jobs.adapter = ...` and leave jobs.adapter out of the settings."
+    end
+
+    context "just past the boundary: a name Amber cannot build" do
+      it "names the refused adapter, the known adapters and the code-side alternative (#1598)" do
+        message = "jobs.adapter \"durable\" is unknown; available: memory. Set a custom adapter in code " \
+                  "with `Amber::Jobs.adapter = ...` and leave jobs.adapter out of the settings."
+        error = expect_raises(Amber::Exceptions::ConfigurationError, message) do
+          raise Amber::Jobs::Configuration.unknown_adapter_refusal("durable")
+        end
+        error.message.should eq message
+      end
+    end
+
+    context "at the boundary: an empty name" do
+      it "shows the empty name as \"\" (#1598)" do
+        error = Amber::Jobs::Configuration.unknown_adapter_refusal("")
+        error.message.should eq "jobs.adapter \"\" is unknown; available: memory. Set a custom adapter in code " \
+                                "with `Amber::Jobs.adapter = ...` and leave jobs.adapter out of the settings."
+      end
+    end
+  end
+
   describe ".from_settings" do
     it "copies jobs.max_retained_jobs" do
       jobs_settings = Amber::Configuration::JobsConfig.from_yaml("max_retained_jobs: 42\n")
