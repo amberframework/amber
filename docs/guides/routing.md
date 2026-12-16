@@ -137,6 +137,24 @@ resources "posts", PostsController, only: [:index, :show]
 resources "posts", PostsController, except: [:destroy]
 ```
 
+### Routes Inside a Resource
+
+Routes written in a `resources` block are scoped under the resource's path,
+as `namespace` scopes them, and are drawn before the resource's own routes:
+
+```crystal
+routes :web, "/admin" do
+  resources "/users", UsersController, only: [:show] do
+    post "/login", UsersController, :login     # POST /admin/users/login
+    get "/profile", UsersController, :profile  # GET /admin/users/profile
+  end
+end
+```
+
+Because the block comes first, `GET /admin/users/profile` reaches `:profile`
+rather than `:show` with `profile` as its id. Routes after the block are not
+scoped under the resource.
+
 ## Namespaces
 
 Group routes under a URL prefix:

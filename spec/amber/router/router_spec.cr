@@ -80,6 +80,81 @@ module Amber
           router.match(:get, "/hello").path.should eq "get/hello"
         end
 
+        context "with a block of routes (#1321)" do
+          it "draws the block's routes under the resource's path inside a scoped routes block" do
+            router = Router.new
+            router.draw :web, "/admin" do
+              resources "/users", HelloController, except: [:index, :new, :create, :edit, :destroy] do
+                post "/login", HelloController, :world
+                post "/sign-up", HelloController, :create
+              end
+            end
+
+            router.match("POST", "/admin/users/login").found?.should be_true
+            router.match("POST", "/admin/users/login").path.should eq "post/admin/users/login"
+            router.match("POST", "/admin/users/sign-up").path.should eq "post/admin/users/sign-up"
+            router.match("GET", "/admin/users/5").found?.should be_true
+            router.match("POST", "/admin/login").found?.should be_false
+            router.match("POST", "/admin/sign-up").found?.should be_false
+          end
+
+          context "at the boundary: a GET in the block on a path :show would take" do
+            it "answers the block's route, drawn before the resource's own routes" do
+              router = Router.new
+              router.draw :web do
+                resources "users", HelloController do
+                  get "/profile", HelloController, :say_hello
+                end
+              end
+
+              router.match("GET", "/users/profile").path.should eq "get/users/profile"
+              router.match("HEAD", "/users/profile").path.should eq "head/users/profile"
+              router.match("GET", "/users/7").path.should eq "get/users/:id"
+              router.match("GET", "/users/new").path.should eq "get/users/new"
+              router.match("GET", "/users").path.should eq "get/users"
+            end
+          end
+
+          context "just past the boundary: an empty block, and routes after the block" do
+            it "draws only the resource's routes and leaves later routes unscoped" do
+              router = Router.new
+              router.draw :web, "/admin" do
+                resources "users", HelloController, only: [:index, :show] do
+                end
+                get "/after", HelloController, :world
+              end
+
+              router.match("GET", "/admin/users").path.should eq "get/admin/users"
+              router.match("GET", "/admin/users/3").path.should eq "get/admin/users/:id"
+              router.match("GET", "/admin/after").path.should eq "get/admin/after"
+              router.match("GET", "/admin/users/after").path.should eq "get/admin/users/:id"
+              router.match("POST", "/admin/users").found?.should be_false
+            end
+          end
+
+          it "reaches a namespace's POST routes on the resource's path whichever is drawn first" do
+            [true, false].each do |namespace_first|
+              router = Router.new
+              router.draw :web, "/admin" do
+                if namespace_first
+                  namespace "/users" do
+                    post "/logout", HelloController, :world
+                  end
+                end
+                resources "/users", HelloController
+                unless namespace_first
+                  namespace "/users" do
+                    post "/logout", HelloController, :world
+                  end
+                end
+              end
+
+              router.match("POST", "/admin/users/logout").path.should eq("post/admin/users/logout"), "namespace first: #{namespace_first}"
+              router.match("POST", "/admin/users").found?.should be_true
+            end
+          end
+        end
+
         context "when specifying constraints" do
           it "uses constraints for defining crud routes" do
             router = Router.new
