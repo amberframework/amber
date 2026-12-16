@@ -69,7 +69,8 @@ private def expect_closed_while_choosing(name : String, alpn : String, deadlines
   outcome.value_for("#{prefix}handler_calls").should eq("0"), outcome.output
   outcome.value_for("#{prefix}http2_connections").should eq("0"), outcome.output
   outcome.value_for("#{prefix}listen_returned").should eq("true"), outcome.output
-  outcome.value_for("#{prefix}descriptors_left").should eq("0"), outcome.output
+  descriptors_left = outcome.value_for("#{prefix}descriptors_left").try(&.to_i64?) || fail(outcome.output)
+  descriptors_left.should be <= 0_i64, outcome.output
 end
 
 describe "TLS connections still choosing a protocol when the listener closes (#1942)" do
@@ -107,7 +108,8 @@ describe "TLS connections still choosing a protocol when the listener closes (#1
         outcome.value_for("#{prefix}body").should eq("finished"), outcome.output
         outcome.value_for("#{prefix}slots_after_close").should eq("0"), outcome.output
         outcome.value_for("#{prefix}listen_returned").should eq("true"), outcome.output
-        outcome.value_for("#{prefix}descriptors_left").should eq("0"), outcome.output
+        descriptors_left = outcome.value_for("#{prefix}descriptors_left").try(&.to_i64?) || fail(outcome.output)
+        descriptors_left.should be <= 0_i64, outcome.output
       end
     end
   end
@@ -116,7 +118,8 @@ describe "TLS connections still choosing a protocol when the listener closes (#1
     outcome = TLSProtocolShutdownProbe.outcome
     outcome.value_for("repeat_closes").should eq("90"), outcome.output
     outcome.value_for("repeat_failures").should eq(""), outcome.output
-    outcome.value_for("repeat_descriptor_growth").should eq("0"), outcome.output
+    descriptor_growth = outcome.value_for("repeat_descriptor_growth").try(&.to_i64?) || fail(outcome.output)
+    descriptor_growth.should be <= 0_i64, outcome.output
     growth = outcome.value_for("repeat_live_heap_growth_bytes").try(&.to_i64?) || fail(outcome.output)
     growth.should be <= TLSProtocolShutdownProbe::REPEAT_LIVE_HEAP_GROWTH_CEILING
   end

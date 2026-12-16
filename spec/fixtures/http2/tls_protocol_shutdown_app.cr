@@ -126,7 +126,7 @@ def run_case(name : String, deadlines : Bool, ca_file : String, chain_file : Str
   server = Amber::HTTP2::DualProtocolServer.new(handler, Amber::Configuration::HTTP2Config.new,
     connection_limit: limit, timeouts: timeouts)
   pending = server.@pending_protocol_reads
-  address = Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 0, key_file, chain_file, false)
+  address = Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 0, key_file, chain_file, reuse_port: false)
   listen_done = Channel(Nil).new(1)
   spawn(name: "tls protocol shutdown listener") do
     server.listen
@@ -140,7 +140,8 @@ def run_case(name : String, deadlines : Bool, ca_file : String, chain_file : Str
   client = case name
            when "no_hello"     then tcp_socket
            when "http1_silent" then tls_client(tcp_socket, ca_file, ["http/1.1"])
-           else                     tls_client(tcp_socket, ca_file, ["h2", "http/1.1"])
+           when "h2_silent"    then tls_client(tcp_socket, ca_file, ["h2", "http/1.1"])
+           else                     raise ArgumentError.new("Unknown case #{name}")
            end
   begin
     if client.is_a?(::Beryl::TLS::Socket::Client)
@@ -177,7 +178,7 @@ def run_handoff_case(deadlines : Bool, ca_file : String, chain_file : String, ke
   server = Amber::HTTP2::DualProtocolServer.new(handler, Amber::Configuration::HTTP2Config.new,
     connection_limit: limit, timeouts: timeouts)
   pending = server.@pending_protocol_reads
-  address = Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 0, key_file, chain_file, false)
+  address = Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 0, key_file, chain_file, reuse_port: false)
   listen_done = Channel(Nil).new(1)
   spawn(name: "tls handoff listener") do
     server.listen
