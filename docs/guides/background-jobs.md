@@ -328,9 +328,10 @@ already returns due scheduled jobs implements it as an empty method. When
 `schedule` raises for a worker's retry (a lost connection, for example), the
 worker records the job dead through `record_dead_job` with the reason
 "<job error>; its retry was refused: <adapter error>" (the adapter error's
-class name when its message is blank) and goes on to the next job. If `record_dead_job` raises as well, `process_next_job` raises
-`Amber::Jobs::JobLostError` naming the job and both errors, which the worker's
-loop logs before it goes on.
+class name when its message is blank) and goes on to the next job. If
+`record_dead_job` raises as well, `process_next_job` raises
+`Amber::Jobs::JobLostError` naming the job and both errors; the worker's loop
+logs that message as an error and goes on.
 
 ```crystal
 class RedisQueueAdapter < Amber::Jobs::QueueAdapter

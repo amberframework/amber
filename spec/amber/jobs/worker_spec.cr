@@ -691,3 +691,76 @@ describe "Amber::Jobs::Worker retry whose adapter's schedule raises (#2194)" do
     end
   end
 end
+
+# A memory adapter whose `dequeue` raises *error*, the way an adapter can
+# when its connection drops between polls.
+class DequeueRaisingMemoryAdapter < Amber::Jobs::MemoryQueueAdapter
+  def initialize(@error : Exception)
+    super()
+  end
+
+  def dequeue(queue : String) : Amber::Jobs::JobEnvelope?
+    raise @error
+  end
+end
+
+describe "Amber::Jobs::Worker loop when a job is lost (#2194)" do
+  describe "#start" do
+    it "logs the dead job's reason when only the retry is refused, and keeps running" do
+      adapter = RetryRaisingMemoryAdapter.new(IO::Error.new("connection reset"))
+      worker = Amber::Jobs::Worker.new(adapter: adapter, polling_interval: 20.milliseconds)
+      failed = failing_envelope("boom", 0)
+      adapter.enqueue(failed)
+
+      CapturedLogMessages.capture("amber.jobs.worker", :error) do |messages|
+        worker.start
+        begin
+          messages.logged_within?("Job #{failed.id} (FailingTestJob) is dead: Exception: boom; its retry was refused: connection reset", 5.seconds).should be_true
+          adapter.dead_size.should eq 1
+        ensure
+          worker.stop
+        end
+      end
+    end
+
+    context "at the boundary: a job lost because recording it dead fails too" do
+      it "logs the lost job with its own message and runs the next job" do
+        adapter = RetryRaisingMemoryAdapter.new(IO::Error.new("connection reset"), IO::Error.new("still down"))
+        worker = Amber::Jobs::Worker.new(adapter: adapter, polling_interval: 20.milliseconds)
+        failed = failing_envelope("boom", 0)
+        adapter.enqueue(failed)
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "WorkerTestJob", payload: %({"value":"after a lost job"})))
+
+        CapturedLogMessages.capture("amber.jobs.worker", :error) do |messages|
+          worker.start
+          begin
+            messages.logged_within?("Job #{failed.id} (FailingTestJob) is lost: its retry was refused (connection reset) and recording it dead failed (still down)", 5.seconds).should be_true
+            wait_for_worker_test_value("after a lost job").should be_true
+            messages.logged_within?("Unexpected error in job worker loop", 50.milliseconds).should be_false
+          ensure
+            worker.stop
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: any other error from the adapter" do
+      it "keeps the loop's general message for it" do
+        adapter = DequeueRaisingMemoryAdapter.new(IO::Error.new("socket closed"))
+        worker = Amber::Jobs::Worker.new(adapter: adapter, polling_interval: 20.milliseconds)
+
+        error = expect_raises(IO::Error) { worker.process_next_job }
+        error.message.should eq "socket closed"
+
+        CapturedLogMessages.capture("amber.jobs.worker", :error) do |messages|
+          worker.start
+          begin
+            messages.logged_within?("Unexpected error in job worker loop", 5.seconds).should be_true
+          ensure
+            worker.stop
+          end
+        end
+      end
+    end
+  end
+end

@@ -5,9 +5,8 @@ module Amber::Jobs
   # Raised by `Worker#process_next_job` when a failed job's retry was refused
   # by the adapter and recording the job dead failed too, so the adapter has
   # neither a retry nor a dead record of it. Its message names the job and
-  # both errors; its `cause`
-  # is the error from recording the job dead. The worker's loop logs it and
-  # goes on to the next job.
+  # both errors; its `cause` is the error from recording the job dead. The
+  # worker's loop logs its message as an error and goes on to the next job.
   class JobLostError < Exception
   end
 
@@ -100,6 +99,8 @@ module Amber::Jobs
         while @is_running
           begin
             process_next_job
+          rescue lost : JobLostError
+            Log.error(exception: lost) { lost.message.to_s }
           rescue ex
             Log.error(exception: ex) { "Unexpected error in job worker loop" }
           end
