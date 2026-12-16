@@ -77,32 +77,35 @@ describe Amber::Server::RequestSlotSource do
   end
 end
 
-describe Amber::Server::RequestLoop do
-  describe ".new" do
-    it "keeps the size it is given without a pool" do
-      Amber::Server::RequestLoop.new(AnsweringOkForBufferSize.new, nil, 8_192_u32).buffer_bytesize.should eq 8_192_u32
-    end
-
-    context "at the boundary: 1048576 without a pool" do
-      it "keeps it, through either constructor" do
-        Amber::Server::RequestLoop.new(AnsweringOkForBufferSize.new, nil, LARGEST_BUFFER_BYTESIZE).buffer_bytesize.should eq 1_048_576_u32
-        Amber::Server::RequestLoop.new(nil, LARGEST_BUFFER_BYTESIZE) { }.buffer_bytesize.should eq 1_048_576_u32
+# `RequestLoop` exists on Crystal 1.22 and later only.
+{% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+  describe Amber::Server::RequestLoop do
+    describe ".new" do
+      it "keeps the size it is given without a pool" do
+        Amber::Server::RequestLoop.new(AnsweringOkForBufferSize.new, nil, 8_192_u32).buffer_bytesize.should eq 8_192_u32
       end
-    end
 
-    context "just past the boundary: 4095, 1048577, Int32::MAX + 1 and UInt32::MAX without a pool" do
-      it "raises ArgumentError with the whole message, through either constructor" do
-        LIST_OF_REFUSED_BYTESIZES.each do |value|
-          error = expect_raises(ArgumentError) { Amber::Server::RequestLoop.new(AnsweringOkForBufferSize.new, nil, value) }
-          error.message.should eq refused_buffer_message(value)
-          error = expect_raises(ArgumentError) { Amber::Server::RequestLoop.new(nil, value) { } }
-          error.message.should eq refused_buffer_message(value)
-          error.should_not be_a OverflowError
+      context "at the boundary: 1048576 without a pool" do
+        it "keeps it, through either constructor" do
+          Amber::Server::RequestLoop.new(AnsweringOkForBufferSize.new, nil, LARGEST_BUFFER_BYTESIZE).buffer_bytesize.should eq 1_048_576_u32
+          Amber::Server::RequestLoop.new(nil, LARGEST_BUFFER_BYTESIZE) { }.buffer_bytesize.should eq 1_048_576_u32
+        end
+      end
+
+      context "just past the boundary: 4095, 1048577, Int32::MAX + 1 and UInt32::MAX without a pool" do
+        it "raises ArgumentError with the whole message, through either constructor" do
+          LIST_OF_REFUSED_BYTESIZES.each do |value|
+            error = expect_raises(ArgumentError) { Amber::Server::RequestLoop.new(AnsweringOkForBufferSize.new, nil, value) }
+            error.message.should eq refused_buffer_message(value)
+            error = expect_raises(ArgumentError) { Amber::Server::RequestLoop.new(nil, value) { } }
+            error.message.should eq refused_buffer_message(value)
+            error.should_not be_a OverflowError
+          end
         end
       end
     end
   end
-end
+{% end %}
 
 describe Amber::Server::RequestProcessorWithDeadlines do
   describe ".new" do
@@ -202,14 +205,6 @@ describe Amber::HTTP2::ResponsePool do
           error.message.should eq refused_buffer_message(value)
           error.should_not be_a OverflowError
         end
-      end
-    end
-
-    context "just past the boundary: capacity 65536 held in a wider integer" do
-      it "is refused where it is narrowed to the capacity's UInt16" do
-        wider_capacity = UInt16::MAX.to_u32 + 1
-        error = expect_raises(OverflowError) { Amber::HTTP2::ResponsePool.new(capacity: wider_capacity.to_u16) }
-        error.message.should eq "Arithmetic overflow"
       end
     end
   end

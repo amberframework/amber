@@ -13,7 +13,7 @@ Date: 2026-12-16. Pull request: the one that closes #2143. Issue: #2143. Follows
 - The default for code that builds these without a setting is `RequestSlotPool::DEFAULT_BUFFER_BYTESIZE` (`IO::DEFAULT_BUFFER_SIZE` as a `UInt32`, 32768). The setting's default is that constant too.
 - The accepted range does not change: 4096 to 1048576. Neither does the message: `server.request_slots.buffer_bytesize must be between 4096 and 1048576, got <value>`.
 - As in 0055 and 0056, one range method decides it: `RequestSlotsConfig.buffer_bytesize_within_range(Int64) : UInt32`. The YAML converter, the `AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE` override and `validate!` all read through it. So YAML or env `-1`, `4095` and `1048577` get the setting's own message.
-- `RequestSlotPool.new` checks the same range through that method before it rounds to pages. `.round_to_pages` refuses a size whose rounding would pass `UInt32::MAX` with `ArgumentError`. The two limits live on `RequestSlotPool` (`MIN_BUFFER_BYTESIZE`, `MAX_BUFFER_BYTESIZE`), and `RequestSlotsConfig`'s constants of the same names point at them.
+- `RequestSlotPool.new` checks the same range through `RequestSlotPool.buffer_bytesize_within_range(UInt32) : UInt32` before it rounds to pages. `.round_to_pages` refuses a size whose rounding would pass `UInt32::MAX` with `ArgumentError`. The two limits live on `RequestSlotPool` (`MIN_BUFFER_BYTESIZE`, `MAX_BUFFER_BYTESIZE`), and `RequestSlotsConfig`'s constants of the same names point at them.
 - Two counts on the lines this edits also become unsigned:
   - the slot index, `RequestSlot#index`, is a `UInt16`, because it stays below `RequestSlotPool::MAX_COUNT`;
   - `ResponsePool`'s capacity is a `UInt16` (`DEFAULT_CAPACITY` 1024).
