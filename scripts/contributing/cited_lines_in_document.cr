@@ -73,7 +73,7 @@ module Contributing
         next unless list_of_seen_citations.add?("#{path}:#{lines}")
         check(path, lines)
       end
-      blocks_of(document).each { |block| check_short_citations(block, list_of_seen_citations) }
+      blocks_of(document).each { |block| check_short_citations(block) }
       document.scan(CITED_LINK) do |match|
         link_start = match.byte_end(0)
         line_end = document.byte_index('\n', link_start) || document.bytesize
@@ -163,7 +163,7 @@ module Contributing
     # the same file name in *block*, before or after it. A short cite that
     # matches two different paths there could name either, so it is
     # reported rather than guessed.
-    private def check_short_citations(block : String, list_of_seen_citations : Set(String)) : Nil
+    private def check_short_citations(block : String) : Nil
       list_of_full_paths = Set(String).new
       block.scan(FULL_PATH) { |match| list_of_full_paths << match[1] }
       block.scan(SHORT_CITATION) do |match|
@@ -180,8 +180,9 @@ module Contributing
           next
         end
         path = list_of_named_paths.first
-        next unless CHECKED_PATH.matches?(path) && list_of_seen_citations.add?("#{path}:#{lines}")
-        check(path, lines)
+        # A problem the full cite of the same lines already gave is not
+        # reported again (`report`).
+        check(path, lines) if CHECKED_PATH.matches?(path)
       end
     end
 
