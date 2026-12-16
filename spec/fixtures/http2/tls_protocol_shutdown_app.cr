@@ -76,7 +76,15 @@ end
 # Each descriptor in *list_of_numbers* with its file type, for a failure
 # report.
 def describe_descriptors(list_of_numbers : Array(String)) : String
-  list_of_numbers.map { |number| "#{number}:#{File.info?("/dev/fd/#{number}").try(&.type) || "gone"}" }.join(',')
+  list_of_numbers.map { |number| "#{number}:#{descriptor_type(number)}" }.join(',')
+end
+
+# The file type behind descriptor *number*, or why it could not be read.
+def descriptor_type(number : String) : String
+  info = File.info?("/dev/fd/#{number}")
+  info ? info.type.to_s : "gone"
+rescue error : File::Error | IO::Error
+  "#{error.class}: #{error.message}"
 end
 
 # Waits up to 5 s for *condition*, then reports whether it holds.
