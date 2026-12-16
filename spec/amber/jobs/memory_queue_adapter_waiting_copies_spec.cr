@@ -4,8 +4,8 @@ require "../../spec_helper"
 # shows: the record keeps one entry per job waiting to run, so a cleared
 # queue must leave none behind (#2216).
 private class WaitingCopiesMemoryAdapter < Amber::Jobs::MemoryQueueAdapter
-  def waiting_count : Int32
-    @waiting_copy_by_id.size
+  def waiting_count : UInt32
+    @waiting_copy_by_id.size.to_u32
   end
 end
 
@@ -21,7 +21,7 @@ describe "Amber::Jobs::MemoryQueueAdapter waiting copies (#2216)" do
       adapter.schedule(Amber::Jobs::JobEnvelope.new(job_class: "ScheduledJob", payload: "{}"), 1.hour.from_now)
       adapter.clear("default")
 
-      adapter.waiting_count.should eq 0
+      adapter.waiting_count.should eq 0_u32
     end
 
     context "at the boundary: another queue's job waits" do
@@ -32,9 +32,9 @@ describe "Amber::Jobs::MemoryQueueAdapter waiting copies (#2216)" do
         adapter.enqueue(other)
         adapter.clear("default")
 
-        adapter.waiting_count.should eq 1
+        adapter.waiting_count.should eq 1_u32
         adapter.dequeue("other").try(&.id).should eq other.id
-        adapter.waiting_count.should eq 0
+        adapter.waiting_count.should eq 0_u32
       end
     end
 
@@ -47,7 +47,7 @@ describe "Amber::Jobs::MemoryQueueAdapter waiting copies (#2216)" do
         error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.enqueue(refused) }
         error.message.should eq pending_limit_message(1_u32, refused)
 
-        adapter.waiting_count.should eq 1
+        adapter.waiting_count.should eq 1_u32
       end
     end
   end
