@@ -16,7 +16,7 @@ require "../../spec_helper"
     end
 
     module SpareOutputSpec
-      BUFFER_BYTESIZE = 4096
+      BUFFER_BYTESIZE = 4_096_u32
 
       class_getter context : Fiber::ExecutionContext::Parallel { Fiber::ExecutionContext::Parallel.new("h2-spare-race", 4) }
 

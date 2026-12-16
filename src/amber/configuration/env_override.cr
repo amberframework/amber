@@ -255,7 +255,7 @@ module Amber::Configuration
         config.host = v
       end
       if v = ENV["AMBER_SERVER_PORT"]?
-        config.port = v.to_i
+        config.port = ServerConfig.port_within_range(v.to_i64)
       end
       if v = ENV["AMBER_SERVER_PORT_REUSE"]?
         config.port_reuse = parse_bool(v)
@@ -284,7 +284,7 @@ module Amber::Configuration
         config.unix_socket = v.empty? ? nil : v
       end
       if v = ENV["AMBER_SERVER_LISTEN_BACKLOG"]?
-        config.listen_backlog = v.to_i
+        config.listen_backlog = ServerConfig.listen_backlog_within_range(v.to_i64)
       end
       if v = ENV["AMBER_SERVER_MAX_CONNECTIONS"]?
         config.max_connections = ServerConfig.max_connections_within_range(v.to_i64)
@@ -390,10 +390,10 @@ module Amber::Configuration
         config.enabled = parse_bool(v)
       end
       if v = ENV["AMBER_SERVER_REQUEST_SLOTS_COUNT"]?
-        config.count = v.to_i
+        config.count = RequestSlotsConfig.count_within_range(v.to_i64)
       end
       if v = ENV["AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE"]?
-        config.buffer_bytesize = v.to_i
+        config.buffer_bytesize = RequestSlotsConfig.buffer_bytesize_within_range(v.to_i64)
       end
       if v = ENV["AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS"]?
         config.trim_interval_seconds = v.to_f
