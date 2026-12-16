@@ -345,19 +345,34 @@ end
 # framing. Amber's request loop refuses it from Crystal 1.22 and the
 # misread-framing check before that (#2117, decision 0054), so this runs on
 # every compiler CI uses.
+#
+# Before Crystal 1.22 the stdlib parser itself answers a POST whose coding it
+# builds no body for (anything but exactly `chunked`) with a bare 400 and
+# closes, before Amber sees the request, so that answer has no
+# `Connection: close` field; a GET reaches Amber's refusal on every version.
+{% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+  private STDLIB_REFUSES_A_POST_WITHOUT_A_BODY = true
+{% else %}
+  private STDLIB_REFUSES_A_POST_WITHOUT_A_BODY = false
+{% end %}
+
 describe "an HTTP/1.0 request with Transfer-Encoding" do
   {"on" => DEADLINES_ON, "off" => DEADLINES_OFF}.each do |state, timeouts|
     {"chunked", "gzip", "Chunked"}.each do |coding|
-      it "gets exactly 400 and a close for #{coding.inspect}, with connection deadlines #{state}" do
-        with_server(unread_body_pipeline, timeouts) do |port|
-          HELD_REQUEST_RUNS.set(0)
-          # Nothing follows the head, so no unread byte can reset the answer away.
-          received, has_server_closed = exchange(port, "POST /unread-body/ignore HTTP/1.0\r\nHost: x\r\n" \
-                                                       "Connection: keep-alive\r\nTransfer-Encoding: #{coding}\r\n\r\n")
-          has_server_closed.should be_true
-          received.should match(/\AHTTP\/1\.[01] 400 Bad Request\r\n/)
-          received.should contain("\r\nConnection: close\r\n")
-          received.scan(/HTTP\/1\.[01] /).size.should eq 1
+      {"POST", "GET"}.each do |method|
+        it "gets exactly 400 and a close for a #{method} with #{coding.inspect}, with connection deadlines #{state}" do
+          with_server(unread_body_pipeline, timeouts) do |port|
+            HELD_REQUEST_RUNS.set(0)
+            # Nothing follows the head, so no unread byte can reset the answer away.
+            received, has_server_closed = exchange(port, "#{method} /unread-body/ignore HTTP/1.0\r\nHost: x\r\n" \
+                                                         "Connection: keep-alive\r\nTransfer-Encoding: #{coding}\r\n\r\n")
+            has_server_closed.should be_true
+            received.should match(/\AHTTP\/1\.[01] 400 Bad Request\r\n/)
+            unless STDLIB_REFUSES_A_POST_WITHOUT_A_BODY && method == "POST" && coding != "chunked"
+              received.should contain("\r\nConnection: close\r\n")
+            end
+            received.scan(/HTTP\/1\.[01] /).size.should eq 1
+          end
         end
       end
 
