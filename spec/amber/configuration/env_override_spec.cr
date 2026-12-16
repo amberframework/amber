@@ -1111,7 +1111,7 @@ module Amber::Configuration
           end
 
           {"-2147483649", "2147483648", "", "12.5", "0x10"}.each do |written|
-            context "past the boundary or not a whole number: #{written.inspect}" do
+            context "just past the boundary, or not a whole number: #{written.inspect}" do
               it "raises with the whole message" do
                 with_env({"AMBER_SERVER_LISTEN_BACKLOG" => written}) do
                   error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
@@ -1134,7 +1134,7 @@ module Amber::Configuration
           end
 
           {"-9223372036854775809", "9223372036854775808", ""}.each do |written|
-            context "past the boundary or not a whole number: #{written.inspect}" do
+            context "just past the boundary, or not a whole number: #{written.inspect}" do
               it "raises with the whole message" do
                 with_env({"AMBER_PARAMS_MAX_FILE_BYTES" => written}) do
                   error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
@@ -1157,7 +1157,7 @@ module Amber::Configuration
           end
 
           {"1.8e308", "-1.8e308", "inf", "nan", ""}.each do |written|
-            context "past the boundary or not a finite number: #{written.inspect}" do
+            context "just past the boundary, or not a finite number: #{written.inspect}" do
               it "raises with the whole message" do
                 with_env({"AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS" => written}) do
                   error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
