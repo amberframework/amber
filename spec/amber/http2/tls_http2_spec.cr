@@ -19,6 +19,17 @@ private class FailingCloseIO < IO
   end
 end
 
+# A stop channel whose send raises *error*, for the FixtureCleanup examples.
+private class FailingSendChannel < Channel(Nil)
+  def initialize(@error : Exception)
+    super(1)
+  end
+
+  def send(value : Nil) : self
+    raise @error
+  end
+end
+
 # Compiles spec/fixtures/http2/tls_http2_app.cr, which requires "amber/tls",
 # and runs it: it serves HTTP/2 and HTTP/1.1 on one TLS 1.3 listener and
 # reaches it with five ALPN offers: `h2, http/1.1`, the reversed
@@ -130,6 +141,7 @@ describe "HTTP/2 over TLS" do
 
     it "samples each handshake five times, each one negotiating h2 or receiving alert 120" do
       outcome = TLSHTTP2AppProbe.outcome
+      outcome.value_for("handshake_connections_at_start").should eq("0"), outcome.output
       outcome.value_for("reversed_alpn").should eq("h2"), outcome.output
       outcome.value_for("unsupported_alert").should eq("120"), outcome.output
       outcome.value_for("reversed_handshake_samples").try(&.split(',').size).should eq(5), outcome.output
@@ -158,26 +170,54 @@ describe "HTTP/2 over TLS" do
   end
 
   describe FixtureCleanup do
-    it "closes and ignores only the IO::Error a peer that left first causes" do
-      FixtureCleanup.close(FailingCloseIO.new(IO::Error.new("Broken pipe")))
-      FixtureCleanup.close(FailingCloseIO.new(Socket::Error.new("Connection reset by peer")))
-      io = IO::Memory.new
-      FixtureCleanup.close(io)
-      io.closed?.should be_true
-    end
+    describe ".close" do
+      it "closes a live IO" do
+        io = IO::Memory.new
+        FixtureCleanup.close(io)
+        io.closed?.should be_true
+      end
 
-    it "propagates any other exception from close" do
-      expect_raises(ArgumentError, "unrelated") do
-        FixtureCleanup.close(FailingCloseIO.new(ArgumentError.new("unrelated")))
+      context "at the boundary: the IO::Error a peer that left first causes" do
+        it "ignores IO::Error and its Socket::Error subclass" do
+          FixtureCleanup.close(FailingCloseIO.new(IO::Error.new("Broken pipe"))).should be_nil
+          FixtureCleanup.close(FailingCloseIO.new(Socket::Error.new("Connection reset by peer"))).should be_nil
+        end
+      end
+
+      context "just past the boundary: any other exception from close" do
+        it "propagates it" do
+          error = expect_raises(ArgumentError, "unrelated") do
+            FixtureCleanup.close(FailingCloseIO.new(ArgumentError.new("unrelated")))
+          end
+          error.message.should eq "unrelated"
+        end
       end
     end
 
-    it "signals a stop, and ignores only a channel already closed" do
-      channel = Channel(Nil).new(1)
-      FixtureCleanup.signal_stop(channel)
-      channel.receive.should be_nil
-      channel.close
-      FixtureCleanup.signal_stop(channel)
+    describe ".signal_stop" do
+      it "delivers the stop to the receiving fiber" do
+        channel = Channel(Nil).new(1)
+        FixtureCleanup.signal_stop(channel)
+        channel.receive.should be_nil
+      end
+
+      context "at the boundary: a channel the fiber already closed" do
+        it "ignores Channel::ClosedError" do
+          channel = Channel(Nil).new(1)
+          channel.close
+          FixtureCleanup.signal_stop(channel)
+          channel.closed?.should be_true
+        end
+      end
+
+      context "just past the boundary: any other exception from send" do
+        it "propagates it" do
+          error = expect_raises(ArgumentError, "unrelated") do
+            FixtureCleanup.signal_stop(FailingSendChannel.new(ArgumentError.new("unrelated")))
+          end
+          error.message.should eq "unrelated"
+        end
+      end
     end
   end
 

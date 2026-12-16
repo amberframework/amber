@@ -158,6 +158,9 @@ handshake_deadline = Time.instant + 5.seconds
 until server.http2_connection_count == 0 || Time.instant > handshake_deadline
   sleep 5.milliseconds
 end
+# Printed so a sample taken with the earlier connection still open fails the
+# allocation example instead of passing as an isolated reading.
+STDOUT.puts "handshake_connections_at_start=#{server.http2_connection_count}"
 
 # RFC 7301 §3.2. Only opposite preference orders distinguish which
 # endpoint chooses. The first client above exercises the agreed order.

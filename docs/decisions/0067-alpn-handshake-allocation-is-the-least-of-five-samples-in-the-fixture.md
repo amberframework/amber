@@ -1,13 +1,13 @@
 # 0067. An ALPN handshake's allocation is the least of five in-process samples, held to the highest reading plus 40 percent
 
-Date: 2026-12-16. Issues: #1949 (with #1946 in the same pull request).
+Date: 2026-12-16. Pull request: #2243. Issues: #1949, #1946.
 
 ## What was chosen
 `spec/fixtures/http2/tls_http2_app.cr` measures the accepted ALPN handshake (client offers `http/1.1, h2`, server picks `h2`) and the refused one (client offers `h3`, server sends alert 120) with `GC.stats.total_bytes`.
 
 - **Counter:** `GC.stats.total_bytes`, the bytes the collector handed out in the fixture process. The client and the server both run in that process, so one reading covers both sides of the handshake.
 - **What one sample covers:** connecting, the handshake on both sides, closing, and a 20 ms pause in which the server's fiber finishes with the connection.
-- **Isolation:** the samples run before any other listener of the fixture starts, after the earlier HTTP/2 client has closed and the server has dropped its connection (`http2_connection_count == 0`, waited for up to 5 s). The fixture runs on one thread. Each handshake is sampled `HANDSHAKE_SAMPLES` (5) times and the least sample is reported as `reversed_handshake_bytes` / `unsupported_handshake_bytes`, with every sample in `*_handshake_samples` for a failure report.
+- **Isolation:** the samples run before any other listener of the fixture starts, after the earlier HTTP/2 client has closed and the server has dropped its connection (`http2_connection_count == 0`, waited for up to 5 s; the fixture prints the count as `handshake_connections_at_start` and the spec requires `0`, so a sample taken with that connection still open fails). The fixture runs on one thread. Each handshake is sampled `HANDSHAKE_SAMPLES` (5) times and the least sample is reported as `reversed_handshake_bytes` / `unsupported_handshake_bytes`, with every sample in `*_handshake_samples` for a failure report.
 - **Ceilings** (`TLSHTTP2AppProbe` in `spec/amber/http2/tls_http2_spec.cr`): the highest reading measured plus 40 percent, rounded up to a KiB: accepted 307,200 bytes (300 KiB), refused 82,944 bytes (81 KiB). A reading equal to the ceiling passes; one byte more fails with `<key>=<bytes> is over its ceiling of <ceiling> bytes`; a missing reading fails with `<key> is missing: the fixture printed no measurement`.
 
 ## Why
