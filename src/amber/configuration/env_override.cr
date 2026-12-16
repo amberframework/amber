@@ -393,7 +393,7 @@ module Amber::Configuration
         config.count = RequestSlotsConfig.count_within_range(v.to_i64)
       end
       if v = ENV["AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE"]?
-        config.buffer_bytesize = v.to_i
+        config.buffer_bytesize = RequestSlotsConfig.buffer_bytesize_within_range(v.to_i64)
       end
       if v = ENV["AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS"]?
         config.trim_interval_seconds = v.to_f

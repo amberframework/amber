@@ -188,7 +188,7 @@ module Amber
       end
 
       count = request_slots.count || RequestSlotPool.count_for(max_connections)
-      pool = RequestSlotPool.new(count, request_slots.buffer_bytesize.to_u32, request_slots.poison_on_release?)
+      pool = RequestSlotPool.new(count, request_slots.buffer_bytesize, request_slots.poison_on_release?)
       pool.start_trimming(request_slots.trim_interval)
       Log.info { describe_request_slots(request_slots, pool) }
       pool
