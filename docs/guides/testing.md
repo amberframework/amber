@@ -94,9 +94,15 @@ response.server_error?   # => false (5xx)
 # Body
 response.body            # => "{"status":"ok"}"
 
-# JSON parsing (raises JSON::ParseException on invalid JSON)
-json = response.json     # => JSON::Any
-json["status"].as_s      # => "ok"
+# JSON parsing into a type the test names (raises JSON::ParseException on an
+# empty or invalid body, JSON::SerializableError on a missing or wrong-typed field)
+struct StatusReply
+  include JSON::Serializable
+  getter status : String
+end
+
+reply = response.json(StatusReply)
+reply.status             # => "ok"
 
 # Headers
 response.headers         # => HTTP::Headers
@@ -147,7 +153,7 @@ end
 | `assert_json_content_type(response)` | Content-Type is application/json |
 | `assert_html_content_type(response)` | Content-Type is text/html |
 | `assert_body_contains(response, text)` | Body contains string |
-| `assert_json_body(response)` | Body is valid JSON, returns parsed JSON::Any |
+| `assert_json_body(response, Type)` | Body parses into `Type` (a `JSON::Serializable` type, or an `Array` of one); returns it |
 | `assert_header(response, key, value)` | Header has exact value |
 
 ## ControllerHelpers
@@ -311,6 +317,13 @@ require "amber/testing"
 include Amber::Testing::RequestHelpers
 include Amber::Testing::Assertions
 
+# One user as GET /api/users lists it.
+struct UserReply
+  include JSON::Serializable
+  getter name : String
+  getter email : String
+end
+
 describe "Users API" do
   describe "GET /api/users" do
     it "returns a list of users" do
@@ -318,8 +331,8 @@ describe "Users API" do
       assert_response_success(response)
       assert_json_content_type(response)
 
-      json = assert_json_body(response)
-      json.as_a.should_not be_empty
+      users = assert_json_body(response, Array(UserReply))
+      users.should_not be_empty
     end
   end
 

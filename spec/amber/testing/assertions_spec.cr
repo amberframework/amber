@@ -4,6 +4,13 @@ require "../../../src/amber/testing"
 module AssertionsSpec
   extend Amber::Testing::Assertions
 
+  # The response shape the `#assert_json_body` examples name.
+  struct StatusReply
+    include JSON::Serializable
+
+    getter status : String
+  end
+
   describe Amber::Testing::Assertions do
     describe "#assert_response_status" do
       it "passes when the status matches" do
@@ -102,11 +109,30 @@ module AssertionsSpec
     end
 
     describe "#assert_json_body" do
-      it "returns parsed JSON from the body" do
-        body = %({"status": "ok"})
-        response = Amber::Testing::TestResponse.new(200, body, HTTP::Headers.new)
-        json = AssertionsSpec.assert_json_body(response)
-        json["status"].as_s.should eq("ok")
+      it "returns the body parsed into the named type" do
+        response = Amber::Testing::TestResponse.new(200, %({"status": "ok"}), HTTP::Headers.new)
+        AssertionsSpec.assert_json_body(response, StatusReply).status.should eq("ok")
+      end
+
+      it "refuses a body missing the required field" do
+        response = Amber::Testing::TestResponse.new(200, %({}), HTTP::Headers.new)
+        expect_raises(JSON::SerializableError, "Missing JSON attribute: status\n  parsing AssertionsSpec::StatusReply at line 1, column 1") do
+          AssertionsSpec.assert_json_body(response, StatusReply)
+        end
+      end
+
+      it "refuses a body whose field has the wrong type" do
+        response = Amber::Testing::TestResponse.new(200, %({"status": 1}), HTTP::Headers.new)
+        expect_raises(JSON::SerializableError, "Expected String but was Int at line 1, column 13\n  parsing AssertionsSpec::StatusReply#status at line 1, column 2") do
+          AssertionsSpec.assert_json_body(response, StatusReply)
+        end
+      end
+
+      it "refuses an empty body" do
+        response = Amber::Testing::TestResponse.new(200, "", HTTP::Headers.new)
+        expect_raises(JSON::ParseException, "Unexpected EOF at line 1, column 1") do
+          AssertionsSpec.assert_json_body(response, StatusReply)
+        end
       end
     end
 

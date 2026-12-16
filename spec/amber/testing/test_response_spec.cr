@@ -1,6 +1,17 @@
 require "../../spec_helper"
 require "../../../src/amber/testing"
 
+# The response shape the `#json` examples name.
+private struct TestResponseSpecPerson
+  include JSON::Serializable
+
+  getter name : String
+  getter age : UInt8
+end
+
+private TEST_RESPONSE_SPEC_AGE_OVERFLOW = "Expected UInt8 but was Int at line 1, column 26\n  parsing TestResponseSpecPerson#age at line 1, column 19"
+private TEST_RESPONSE_SPEC_AGE_AS_TEXT  = "Expected Int but was String at line 1, column 26\n  parsing TestResponseSpecPerson#age at line 1, column 19"
+
 describe Amber::Testing::TestResponse do
   describe "#successful?" do
     it "returns true for 200" do
@@ -106,26 +117,56 @@ describe Amber::Testing::TestResponse do
   end
 
   describe "#json" do
-    it "parses a valid JSON body" do
-      body = %({"name": "Alice", "age": 30})
-      response = Amber::Testing::TestResponse.new(200, body, HTTP::Headers.new)
-      json = response.json
-      json["name"].as_s.should eq("Alice")
-      json["age"].as_i.should eq(30)
+    it "parses a well-formed body into the named type" do
+      response = Amber::Testing::TestResponse.new(200, %({"name": "Alice", "age": 30}), HTTP::Headers.new)
+      person = response.json(TestResponseSpecPerson)
+      person.name.should eq("Alice")
+      person.age.should eq(30_u8)
     end
 
-    it "raises on invalid JSON body" do
-      response = Amber::Testing::TestResponse.new(200, "not json", HTTP::Headers.new)
-      expect_raises(JSON::ParseException, "Unexpected char 'o' at line 1, column 2") do
-        response.json
+    it "parses a JSON array body into an array of the named type" do
+      response = Amber::Testing::TestResponse.new(200, %([{"name": "Alice", "age": 30}, {"name": "Bo", "age": 4}]), HTTP::Headers.new)
+      response.json(Array(TestResponseSpecPerson)).map(&.name).should eq(["Alice", "Bo"])
+    end
+
+    it "accepts the largest age the type holds, 255" do
+      response = Amber::Testing::TestResponse.new(200, %({"name": "Alice", "age": 255}), HTTP::Headers.new)
+      response.json(TestResponseSpecPerson).age.should eq(255_u8)
+    end
+
+    it "refuses an age one past the largest, 256" do
+      response = Amber::Testing::TestResponse.new(200, %({"name": "Alice", "age": 256}), HTTP::Headers.new)
+      expect_raises(JSON::SerializableError, TEST_RESPONSE_SPEC_AGE_OVERFLOW) do
+        response.json(TestResponseSpecPerson)
       end
     end
 
-    it "parses a JSON array body" do
-      body = %([1, 2, 3])
-      response = Amber::Testing::TestResponse.new(200, body, HTTP::Headers.new)
-      json = response.json
-      json.as_a.size.should eq(3)
+    it "refuses a body missing a required field" do
+      response = Amber::Testing::TestResponse.new(200, %({"name": "Alice"}), HTTP::Headers.new)
+      expect_raises(JSON::SerializableError, "Missing JSON attribute: age\n  parsing TestResponseSpecPerson at line 1, column 1") do
+        response.json(TestResponseSpecPerson)
+      end
+    end
+
+    it "refuses a body with a wrong-typed field" do
+      response = Amber::Testing::TestResponse.new(200, %({"name": "Alice", "age": "thirty"}), HTTP::Headers.new)
+      expect_raises(JSON::SerializableError, TEST_RESPONSE_SPEC_AGE_AS_TEXT) do
+        response.json(TestResponseSpecPerson)
+      end
+    end
+
+    it "refuses an empty body" do
+      response = Amber::Testing::TestResponse.new(204, "", HTTP::Headers.new)
+      expect_raises(JSON::ParseException, "Unexpected EOF at line 1, column 1") do
+        response.json(TestResponseSpecPerson)
+      end
+    end
+
+    it "refuses a body that is not JSON" do
+      response = Amber::Testing::TestResponse.new(200, "not json", HTTP::Headers.new)
+      expect_raises(JSON::ParseException, "Unexpected char 'o' at line 1, column 2") do
+        response.json(TestResponseSpecPerson)
+      end
     end
   end
 
