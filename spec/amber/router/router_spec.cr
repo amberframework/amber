@@ -90,6 +90,7 @@ module Amber
               end
             end
 
+            router.match("POST", "/admin/users/login").found?.should be_true
             router.match("POST", "/admin/users/login").path.should eq "post/admin/users/login"
             router.match("POST", "/admin/users/sign-up").path.should eq "post/admin/users/sign-up"
             router.match("GET", "/admin/users/5").found?.should be_true
