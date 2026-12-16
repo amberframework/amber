@@ -1,6 +1,6 @@
 # 0066. The encryption key file is looked up under AMBER_ROOT
 
-Date: 2026-12-16. Pull request: to be opened after #2228. Issue: #2229.
+Date: 2026-12-16. Pull request: #2231. Issue: #2229.
 
 ## What was chosen
 `Amber::Support::FileEncryptor.encryption_key` called without a file returns the first key it finds, in this order:
