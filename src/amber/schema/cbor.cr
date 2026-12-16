@@ -189,6 +189,9 @@ module Amber::Schema::CBOR
       reduced = significand >> shift
       return nil unless (reduced << shift) == significand
       (sign | reduced).to_u16
+    else
+      # Below 103 the value underflows binary16; above 142 it overflows.
+      nil
     end
   end
 

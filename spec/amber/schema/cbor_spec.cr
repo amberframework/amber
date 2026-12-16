@@ -53,6 +53,26 @@ private def expect_cbor_refusal(reason : String, &) : Nil
   error.http_status.should eq(400)
 end
 
+# A definite-length map of *count* pairs (`0xb9` and a two-byte count), keys
+# "0", "1", ... each holding 0, so every key is distinct.
+private def cbor_map_with_pairs(count : UInt16) : Bytes
+  io = IO::Memory.new
+  io.write_byte(0xb9_u8)
+  io.write_bytes(count, IO::ByteFormat::BigEndian)
+  count.times do |index|
+    key = index.to_s
+    io.write_byte(0x60_u8 | key.bytesize.to_u8)
+    io << key
+    io.write_byte(0x00_u8)
+  end
+  io.to_slice
+end
+
+# *depth* maps nested under the key "a" (`a1 61 61`), the innermost holding 1.
+private def cbor_nested_maps(depth : UInt8) : Bytes
+  ("a16161" * depth + "01").hexbytes
+end
+
 describe Amber::Schema::CBOR do
   describe "#write_float" do
     it "writes 1.5 in the RFC 8949 section 4.1 preferred form" do
@@ -203,6 +223,27 @@ describe Amber::Schema::CBOR do
       expect_cbor_refusal("nesting exceeds 32") { Amber::Schema::CBOR.read_typed(reader, Int64, reader.read_initial_byte, 0) }
       expect_cbor_refusal("nesting exceeds 32") { cbor_reader(("81" * 33 + "01").hexbytes).read_json }
       expect_cbor_refusal("collection exceeds 16384 items") { cbor_reader(Bytes[0x99, 0x40, 1]).read_json }
+    end
+  end
+
+  context "at the boundary: a map of 16,384 pairs and maps nested 32 deep" do
+    it "reads every pair and the innermost value" do
+      cbor_reader(cbor_map_with_pairs(16_384_u16)).read_json.as_h.size.should eq(16_384)
+      Amber::Schema::CBOR.decode_typed(Hash(String, Int64), IO::Memory.new(cbor_map_with_pairs(16_384_u16))).size.should eq(16_384)
+      nested = cbor_reader(cbor_nested_maps(32_u8)).read_json
+      32.times { nested = nested["a"] }
+      nested.as_i64.should eq(1)
+    end
+  end
+
+  context "just past the boundary: a map of 16,385 pairs or maps nested 33 deep" do
+    it "refuses the pair count and the depth with their exact messages" do
+      expect_cbor_refusal("collection exceeds 16384 items") { cbor_reader(cbor_map_with_pairs(16_385_u16)).read_json }
+      expect_cbor_refusal("collection exceeds 16384 items") do
+        Amber::Schema::CBOR.decode_typed(Hash(String, Int64), IO::Memory.new(cbor_map_with_pairs(16_385_u16)))
+      end
+      expect_cbor_refusal("nesting exceeds 32") { cbor_reader(cbor_nested_maps(33_u8)).read_json }
+      expect_cbor_refusal("nesting exceeds 32") { Amber::Schema::CBOR.decode_object(cbor_nested_maps(33_u8)) }
     end
   end
 
