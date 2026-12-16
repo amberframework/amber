@@ -98,13 +98,13 @@ describe Contributing::CitedLinesInDocument do
 
     it "names an anchor one line past the label" do
       problems_in(%([src/amber/example.cr:2](../src/amber/example.cr#L3 "line two"))).should eq [
-        "src/amber/example.cr:2: the link's anchor #L3 names another line",
+        "src/amber/example.cr:2: the link's anchor #L3 names other lines",
       ]
     end
 
     it "names an anchor one line before the label" do
       problems_in(%([src/amber/example.cr:2](../src/amber/example.cr#L1))).should eq [
-        "src/amber/example.cr:2: the link's anchor #L1 names another line",
+        "src/amber/example.cr:2: the link's anchor #L1 names other lines",
       ]
     end
 
@@ -122,6 +122,112 @@ describe Contributing::CitedLinesInDocument do
 
     it "leaves a link with no anchor to the line check alone" do
       problems_in(%([src/amber/example.cr:2](../src/amber/example.cr))).should be_empty
+    end
+  end
+
+  context "a range label and its anchor's two ends" do
+    it "accepts an anchor naming both ends of the label's range" do
+      problems_in(%([src/amber/example.cr:2-3](../src/amber/example.cr#L2-L3 "line two"))).should be_empty
+    end
+
+    it "accepts a one-line range written as a one-line anchor" do
+      problems_in(%([src/amber/example.cr:2-2](../src/amber/example.cr#L2))).should be_empty
+    end
+
+    it "names an anchor whose range ends one line past the label's" do
+      problems_in(%([src/amber/example.cr:1-2](../src/amber/example.cr#L1-L3))).should eq [
+        "src/amber/example.cr:1-2: the link's anchor #L1-L3 names other lines",
+      ]
+    end
+
+    it "names an anchor whose range ends one line before the label's" do
+      problems_in(%([src/amber/example.cr:1-3](../src/amber/example.cr#L1-L2))).should eq [
+        "src/amber/example.cr:1-3: the link's anchor #L1-L2 names other lines",
+      ]
+    end
+
+    it "names a one-line anchor on a range label" do
+      problems_in(%([`src/amber/example.cr:2-3`](../src/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2-3: the link's anchor #L2 names other lines",
+      ]
+    end
+
+    it "names a range anchor on a one-line label" do
+      problems_in(%([src/amber/example.cr:2](../src/amber/example.cr#L2-L3))).should eq [
+        "src/amber/example.cr:2: the link's anchor #L2-L3 names other lines",
+      ]
+    end
+  end
+
+  context "the file a cite link's target names" do
+    it "accepts a relative path and a GitHub URL to the label's file, with a query before the anchor" do
+      problems_in(<<-MARKDOWN).should be_empty
+        [src/amber/example.cr:2](../src/amber/example.cr#L2)
+        [src/amber/example.cr:3](src/amber/example.cr#L3)
+        [src/amber/example.cr:1](https://github.com/amberframework/amber/blob/0123abc/src/amber/example.cr?plain=1#L1)
+        MARKDOWN
+    end
+
+    it "names a target in another file" do
+      problems_in(%([src/amber/example.cr:2](../src/amber/other.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target ../src/amber/other.cr#L2 names another file",
+      ]
+    end
+
+    it "names a target whose file name only ends like the label's" do
+      problems_in(%([src/amber/example.cr:2](../src/amber/my_example.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target ../src/amber/my_example.cr#L2 names another file",
+      ]
+    end
+
+    it "names a target with no file, an anchor in this document" do
+      problems_in(%([src/amber/example.cr:2](#L2))).should eq [
+        "src/amber/example.cr:2: the link's target #L2 names another file",
+      ]
+    end
+  end
+
+  context "a cite link the checker cannot read" do
+    unreadable_link = %(src/amber/example.cr:2: the link's target or title cannot be read (write the title in double quotes, holding no " or \\))
+
+    it "reports a title in single quotes" do
+      problems_in(%([src/amber/example.cr:2](../src/amber/example.cr#L2 'line two'))).should eq [unreadable_link]
+    end
+
+    it "reports a title in parentheses" do
+      problems_in(%([src/amber/example.cr:2](../src/amber/example.cr#L2 (line two)))).should eq [unreadable_link]
+    end
+
+    it "reports a double-quoted title that holds an escaped quote" do
+      problems_in(%q([src/amber/example.cr:2](../src/amber/example.cr#L2 "line \"two\""))).should eq [unreadable_link]
+    end
+
+    it "reports a link whose closing parenthesis is not on the label's line" do
+      problems_in(%([src/amber/example.cr:2](../src/amber/example.cr#L2\n"line two"))).should eq [unreadable_link]
+    end
+
+    it "reports a comma-list label" do
+      problems_in(%([src/amber/example.cr:1,3](../src/amber/example.cr#L1))).should eq [
+        "src/amber/example.cr:1,3: the link's label is not one line or one range, so the link cannot be read",
+      ]
+    end
+
+    it "reports a label with words after the line" do
+      problems_in(%([src/amber/example.cr:2 and 3](../src/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2 and 3: the link's label is not one line or one range, so the link cannot be read",
+      ]
+    end
+
+    it "reports a range anchor written without its second L" do
+      problems_in(%([src/amber/example.cr:2-3](../src/amber/example.cr#L2-3))).should eq [
+        "src/amber/example.cr:2-3: the link's anchor #L2-3 names no line, so the link cannot be read",
+      ]
+    end
+
+    it "checks two cite links on one line" do
+      problems_in(%([src/amber/example.cr:1](../src/amber/example.cr#L1) and [src/amber/example.cr:2](../src/amber/example.cr#L3))).should eq [
+        "src/amber/example.cr:2: the link's anchor #L3 names other lines",
+      ]
     end
   end
 end

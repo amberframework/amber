@@ -10,23 +10,40 @@ module Contributing
   # or a comma list of either (`:42,50-52`). Other `src/` paths, such as
   # `src/http/common.cr`, name Crystal's stdlib and are left alone.
   #
-  # A Markdown link whose label is a citation and whose target carries an
-  # `#L` anchor (`[spec/a_spec.cr:12](../spec/a_spec.cr#L12 "example name")`)
-  # is checked twice more: the anchor names the label's first line, and the
-  # link's title, when it has one, is on that line. A merge that moves the
-  # example otherwise leaves a label that reads right and a link that lands
-  # on other code.
+  # A Markdown link whose label is a citation
+  # (`[spec/a_spec.cr:12-14](../spec/a_spec.cr#L12-L14 "example name")`) is
+  # checked three more ways: its target names the label's file, its `#L`
+  # anchor, when it has one, names the label's line or range with both ends,
+  # and its title, when it has one, is on the label's first line. A merge that
+  # moves the example otherwise leaves a label that reads right and a link
+  # that lands on other code. A link the checker cannot read (a label that is
+  # not one line or one range, a title outside double quotes or holding
+  # `\"`, an anchor such as `#L12-14`) is reported, never skipped.
   class CitedLinesInDocument
     # The first group keeps a path from starting in the middle of a longer
     # one (`lib/x/src/a.cr`); Mica has no lookbehind, so it is matched, not asserted.
     CITATION = /(?:\A|[^\w\/.-])((?:src\/amber|spec\/|docs\/|scripts\/)[\w.\/-]*\.(?:cr|md|yml|rb|sh|c)):(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)/
 
-    # The label citation, the anchor's first line and the optional title of
-    # a link such as `[src/amber/a.cr:3-5](../src/amber/a.cr#L3-L5 "title")`.
-    LINKED_CITATION = /\[`?((?:src\/amber|spec\/|docs\/|scripts\/)[\w.\/-]*\.(?:cr|md|yml|rb|sh|c)):(\d+)(?:-\d+)?`?\]\([^)\s#]*#L(\d+)(?:-L\d+)?(?:\s+"([^"]*)")?\)/
+    # The start of a link whose label begins with a citation path, up to the
+    # target's opening parenthesis: the path, then the rest of the label
+    # (`[src/amber/a.cr:3-5](`, the label may sit in backticks).
+    CITED_LINK = /\[`?((?:src\/amber|spec\/|docs\/|scripts\/)[\w.\/-]*\.(?:cr|md|yml|rb|sh|c)):([^\]\n]*)\]\(/
+
+    # The rest of a cite link's label: one line or one range, and the closing
+    # backtick when the label opened with one.
+    LABEL_LINES = /\A(\d+)(?:-(\d+))?`?\z/
+
+    # What follows the opening parenthesis, on the same line: the target with
+    # no spaces or parentheses, an optional title in double quotes that holds
+    # no `"` or backslash, and the closing parenthesis.
+    TARGET_AND_TITLE = /\A([^\s()]*)(?:[ \t]+"([^"\\]*)")?\)/
+
+    # A GitHub line anchor: one line (`L3`) or a range (`L3-L5`).
+    LINE_ANCHOR = /\AL(\d+)(?:-L(\d+))?\z/
 
     getter list_of_problems : Array(String) = [] of String
 
+    @set_of_reported_problems = Set(String).new
     @line_count_by_path = {} of String => UInt32?
     @list_of_lines_by_path = {} of String => Array(String)?
 
@@ -39,40 +56,81 @@ module Contributing
         next unless list_of_seen_citations.add?("#{path}:#{lines}")
         check(path, lines)
       end
-      list_of_seen_links = Set(String).new
-      document.scan(LINKED_CITATION) do |match|
-        next unless list_of_seen_links.add?(match[0])
-        check_link(match[1], match[2], match[3], match[4]?)
+      document.scan(CITED_LINK) do |match|
+        link_start = match.byte_end(0)
+        line_end = document.byte_index('\n', link_start) || document.bytesize
+        check_link(match[1], match[2], document.byte_slice(link_start, line_end - link_start))
       end
     end
 
-    # Reports an anchor that names another line than the label, and a title
-    # missing from the cited line. A label line the file lacks is already
-    # reported by `check`.
-    private def check_link(path : String, label_line : String, anchor_line : String, title : String?) : Nil
-      if anchor_line != label_line
-        @list_of_problems << "#{path}:#{label_line}: the link's anchor #L#{anchor_line} names another line"
+    private def report(problem : String) : Nil
+      @list_of_problems << problem if @set_of_reported_problems.add?(problem)
+    end
+
+    # Reports a link the checker cannot read, a target that names another
+    # file, an anchor that names other lines than the label, and a title
+    # missing from the label's first line. A label line the file lacks is
+    # already reported by `check`. *rest_of_line* starts after the link's `(`.
+    private def check_link(path : String, label_rest : String, rest_of_line : String) : Nil
+      label = "#{path}:#{label_rest.rchop('`')}"
+      label_match = LABEL_LINES.match(label_rest)
+      unless label_match
+        report("#{label}: the link's label is not one line or one range, so the link cannot be read")
+        return
       end
-      return unless title
-      line_number = label_line.to_u32?
-      return unless line_number && line_number > 0
+      link_match = TARGET_AND_TITLE.match(rest_of_line)
+      unless link_match
+        report(%(#{label}: the link's target or title cannot be read (write the title in double quotes, holding no " or \\)))
+        return
+      end
+      target = link_match[1]
+      target_path, has_anchor, anchor = target.partition('#')
+      target_path = target_path.partition('?')[0]
+      unless target_path == path || target_path.ends_with?("/#{path}")
+        report("#{label}: the link's target #{target} names another file")
+      end
+      label_first = label_match[1].to_u32?
+      label_last_text = label_match[2]?
+      label_last = label_last_text ? label_last_text.to_u32? : label_first
+      # A line number past UInt32::MAX is already reported by `check`.
+      return unless label_first && label_last
+      check_anchor(label, label_first, label_last, anchor) unless has_anchor.empty?
+      check_title(path, label, label_first, link_match[2]?)
+    end
+
+    private def check_anchor(label : String, label_first : UInt32, label_last : UInt32, anchor : String) : Nil
+      anchor_match = LINE_ANCHOR.match(anchor)
+      unless anchor_match
+        report("#{label}: the link's anchor ##{anchor} names no line, so the link cannot be read")
+        return
+      end
+      anchor_first = anchor_match[1].to_u32?
+      anchor_last_text = anchor_match[2]?
+      anchor_last = anchor_last_text ? anchor_last_text.to_u32? : anchor_first
+      unless anchor_first == label_first && anchor_last == label_last
+        report("#{label}: the link's anchor ##{anchor} names other lines")
+      end
+    end
+
+    private def check_title(path : String, label : String, line_number : UInt32, title : String?) : Nil
+      return unless title && line_number > 0
       list_of_lines = list_of_lines_of(path)
       return unless list_of_lines
       cited_line = list_of_lines[line_number - 1]?
       return unless cited_line
       unless cited_line.includes?(title)
-        @list_of_problems << "#{path}:#{label_line}: the link's title \"#{title}\" is not on that line"
+        report(%(#{label}: the link's title "#{title}" is not on that line))
       end
     end
 
     private def check(path : String, lines : String) : Nil
       if path.split('/').includes?("..")
-        @list_of_problems << "#{path}:#{lines}: the path leaves the repository"
+        report("#{path}:#{lines}: the path leaves the repository")
         return
       end
       line_count = line_count_of(path)
       unless line_count
-        @list_of_problems << "#{path}:#{lines}: no such file at this commit"
+        report("#{path}:#{lines}: no such file at this commit")
         return
       end
       lines.split(',').each do |span|
@@ -80,13 +138,13 @@ module Contributing
         first = first_text.to_u32?
         last = last_text.empty? ? first : last_text.to_u32?
         if first.nil? || last.nil?
-          @list_of_problems << "#{path}:#{span}: the line number is larger than any file holds"
+          report("#{path}:#{span}: the line number is larger than any file holds")
         elsif first == 0 || last == 0
-          @list_of_problems << "#{path}:#{span}: line numbers start at 1"
+          report("#{path}:#{span}: line numbers start at 1")
         elsif last < first
-          @list_of_problems << "#{path}:#{span}: the range ends before it starts"
+          report("#{path}:#{span}: the range ends before it starts")
         elsif last > line_count
-          @list_of_problems << "#{path}:#{span}: the file has #{line_count} lines"
+          report("#{path}:#{span}: the file has #{line_count} lines")
         end
       end
     end
