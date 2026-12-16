@@ -147,7 +147,7 @@ describe Amber::Server::RequestSlotLease do
       # returns to the pool.
       it "leaves the lease word as it was" do
         lease = SpecLease.new(lease_word(5_u64, released: true))
-        expect_raises(Amber::Server::RequestSlotLease::StateError) { lease.leave(5_u64) }
+        expect_raises(Amber::Server::RequestSlotLease::StateError, "Request slot left under generation 5 in state (generation 5, released true, writers 0)") { lease.leave(5_u64) }
         lease.free?.should be_true
         lease.writer_count.should eq 0
       end
@@ -169,15 +169,15 @@ describe Amber::Server::RequestSlotLease do
       lease, generation = bound_lease(owner)
       lease.leave(generation)
       lease.release(owner, generation)
-      expect_raises(Amber::Server::RequestSlotLease::AlreadyReturnedError) { lease.release(owner, generation) }
+      expect_raises(Amber::Server::RequestSlotLease::AlreadyReturnedError, "Request slot already released") { lease.release(owner, generation) }
       lease.returned_count.should eq 1
     end
 
     it "raises on a release by another output or under a stale generation" do
       owner = SpecSlotOwner.new
       lease, generation = bound_lease(owner)
-      expect_raises(Amber::Server::RequestSlotLease::WrongOwnerError) { lease.release(SpecSlotOwner.new, generation) }
-      expect_raises(Amber::Server::RequestSlotLease::WrongOwnerError) { lease.release(owner, generation - 1) }
+      expect_raises(Amber::Server::RequestSlotLease::WrongOwnerError, "Request slot released by an output that does not own it") { lease.release(SpecSlotOwner.new, generation) }
+      expect_raises(Amber::Server::RequestSlotLease::WrongOwnerError, "Request slot released under generation #{generation - 1}, bound under #{generation}") { lease.release(owner, generation - 1) }
       lease.leave(generation)
       lease.release(owner, generation).should be_true
     end
@@ -200,7 +200,7 @@ describe Amber::Server::RequestSlotLease do
         lease.release(owner, generation).should be_false
         lease.returned_count.should eq 0
         lease.quarantined?.should be_true
-        expect_raises(IO::Error) { lease.enter(generation) }
+        expect_raises(IO::Error, "Closed stream") { lease.enter(generation) }
         lease.leave(generation)
         lease.returned_count.should eq 1
       end
@@ -272,7 +272,7 @@ describe Amber::Server::HeapRequestSlotLease do
       lease.buffer.null?.should be_true
       lease.bytesize.should eq 0
       lease.bind?(SpecSlotOwner.new).should be_nil
-      expect_raises(IO::Error) { lease.enter(1_u64) }
+      expect_raises(IO::Error, "Closed stream") { lease.enter(1_u64) }
     end
 
     it "frees nothing the second time" do

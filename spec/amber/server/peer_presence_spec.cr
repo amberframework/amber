@@ -290,7 +290,7 @@ describe Amber::Server::PeerPresence do
           handler.arrival_channel.receive
           abandon.close
         end
-        expect_raises(Amber::HTTP2::Client::AbandonedError) do
+        expect_raises(Amber::HTTP2::Client::AbandonedError, "GET /held was abandoned by its caller") do
           client.exec(HTTP::Request.new("GET", "/held"), abandon: abandon)
         end
         has_presence, waited = handler.report_channel.receive
