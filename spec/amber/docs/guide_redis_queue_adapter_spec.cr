@@ -20,10 +20,15 @@ module GuideRedisQueueAdapterExample
       @write_count_by_key = Hash(String, UInt64).new(0_u64)
       @watched_write_count_by_key : Hash(String, UInt64)? = nil
 
-      # Runs once, at the start of the next `multi`, as another client's
-      # commands landing between a read and EXEC. Its own commands see no
-      # watch.
-      property between_read_and_exec : Proc(Nil)? = nil
+      @string_values = Hash(String, String).new
+      # Set while another client's commands run, so their own `multi` calls
+      # take no turn from the list below.
+      @running_other_client = false
+
+      # Other clients' commands, one taken at the start of each `multi`
+      # (outside another client's), as writes landing between a read and
+      # EXEC. Their own commands see no watch.
+      getter list_of_other_clients = Deque(Proc(Nil)).new
 
       def watch(key : String) : String
         (@watched_write_count_by_key ||= Hash(String, UInt64).new)[key] = @write_count_by_key[key]
@@ -38,13 +43,27 @@ module GuideRedisQueueAdapterExample
       def multi(& : Client ->) : Array(String)?
         watched = @watched_write_count_by_key
         @watched_write_count_by_key = nil
-        if other_client = @between_read_and_exec
-          @between_read_and_exec = nil
-          other_client.call
+        if !@running_other_client && (other_client = @list_of_other_clients.shift?)
+          @running_other_client = true
+          begin
+            other_client.call
+          ensure
+            @running_other_client = false
+          end
         end
         return nil if watched && watched.any? { |key, count| @write_count_by_key[key] != count }
         yield self
         [] of String
+      end
+
+      def get(key : String) : String?
+        @string_values[key]?
+      end
+
+      def set(key : String, value : String) : String
+        @string_values[key] = value
+        written(key)
+        "OK"
       end
 
       def hset(key : String, field : String, value : String) : Int64
@@ -316,17 +335,6 @@ describe "The guide's RedisQueueAdapter dead records leave no id stored (#2216)"
 
         client.llen("queue:default").should eq 0
       end
-
-      it "removes its id from the queue it was requeued under, not only the worker's copy's queue (#2257)" do
-        client, adapter, taken = guide_adapter_with_taken_job
-        requeued = taken
-        requeued.queue = "mail"
-        adapter.enqueue(requeued)
-        adapter.record_dead_job(taken, "boom")
-
-        client.llen("queue:mail").should eq 0
-        client.llen("queue:default").should eq 0
-      end
     end
 
     context "just past the boundary: another job waiting in the same queue" do
@@ -422,6 +430,34 @@ private def drained_ids(adapter : GuideRedisQueueAdapterExample::RedisQueueAdapt
   list_of_ids
 end
 
+# How many attempts the guide's adapter makes before it refuses.
+private def guide_attempts : UInt8
+  GuideRedisQueueAdapterExample::RedisQueueAdapter::MAX_TRANSACTION_ATTEMPTS
+end
+
+# Queues *count* other clients, each writing the value job *id*'s stored
+# queue already has back to its key between a read and EXEC: no change, but
+# a write, so that many attempts of the next watched write abort.
+private def conflict_on_stored_queue(client : GuideRedisQueueAdapterExample::Redis::Client, id : String, count : UInt8) : Nil
+  count.times do
+    client.list_of_other_clients << -> do
+      client.set("job_queue:#{id}", client.get("job_queue:#{id}") || "default")
+      nil
+    end
+  end
+end
+
+# Queues *count* other clients, each scheduling a job far in the future
+# between promotion's read and EXEC, so that many promotion attempts abort.
+private def conflict_on_scheduled_set(client : GuideRedisQueueAdapterExample::Redis::Client, count : UInt8) : Nil
+  count.times do |attempt|
+    client.list_of_other_clients << -> do
+      client.zadd("scheduled", Float64::MAX, "far-future-#{attempt}")
+      nil
+    end
+  end
+end
+
 describe "The guide's RedisQueueAdapter promotion and requeue (#2257)" do
   describe "#promote_due_jobs" do
     it "moves a due retry into its queue once" do
@@ -436,14 +472,14 @@ describe "The guide's RedisQueueAdapter promotion and requeue (#2257)" do
       it "hands a job recorded dead and enqueued again in that window out once" do
         client, adapter, taken = guide_adapter_with_taken_job
         adapter.schedule(taken, Time.utc - 1.second)
-        client.between_read_and_exec = -> do
+        client.list_of_other_clients << -> do
           adapter.record_dead_job(taken, "boom")
           adapter.enqueue(taken)
           nil
         end
         adapter.promote_due_jobs
 
-        client.between_read_and_exec.should be_nil
+        client.list_of_other_clients.should be_empty
         drained_ids(adapter, "default").should eq [taken.id]
       end
 
@@ -451,13 +487,13 @@ describe "The guide's RedisQueueAdapter promotion and requeue (#2257)" do
         client, adapter, taken = guide_adapter_with_taken_job
         adapter.schedule(taken, Time.utc - 1.second)
         other_instance = GuideRedisQueueAdapterExample::RedisQueueAdapter.new(client)
-        client.between_read_and_exec = -> do
+        client.list_of_other_clients << -> do
           other_instance.promote_due_jobs
           nil
         end
         adapter.promote_due_jobs
 
-        client.between_read_and_exec.should be_nil
+        client.list_of_other_clients.should be_empty
         drained_ids(adapter, "default").should eq [taken.id]
       end
 
@@ -465,7 +501,7 @@ describe "The guide's RedisQueueAdapter promotion and requeue (#2257)" do
         client, adapter, taken = guide_adapter_with_taken_job
         adapter.schedule(taken, Time.utc - 2.seconds)
         later = Amber::Jobs::JobEnvelope.new(job_class: "LaterGuideJob", payload: "{}")
-        client.between_read_and_exec = -> do
+        client.list_of_other_clients << -> do
           adapter.schedule(later, Time.utc - 1.second)
           nil
         end
@@ -474,17 +510,26 @@ describe "The guide's RedisQueueAdapter promotion and requeue (#2257)" do
         scheduled_ids(client).should be_empty
         drained_ids(adapter, "default").should eq [taken.id, later.id]
       end
-    end
 
-    context "just past the boundary: a due id whose stored body is not JSON" do
-      it "raises before its transaction, so the id stays scheduled" do
+      it "commits on its last attempt after one fewer conflicts than its limit" do
         client, adapter, taken = guide_adapter_with_taken_job
         adapter.schedule(taken, Time.utc - 1.second)
-        client.hset("jobs", taken.id, "not json")
-        error = expect_raises(JSON::ParseException) { adapter.promote_due_jobs }
-        error.message.should eq "Unexpected char 'o' at line 1, column 2"
+        conflict_on_scheduled_set(client, guide_attempts - 1)
+        adapter.promote_due_jobs
 
-        scheduled_ids(client).should eq [taken.id]
+        client.list_of_other_clients.should be_empty
+        drained_ids(adapter, "default").should eq [taken.id]
+      end
+    end
+
+    context "just past the boundary: a conflict on every attempt" do
+      it "refuses with the whole message and moves nothing" do
+        client, adapter, taken = guide_adapter_with_taken_job
+        adapter.schedule(taken, Time.utc - 1.second)
+        conflict_on_scheduled_set(client, guide_attempts)
+        error = expect_raises(GuideRedisQueueAdapterExample::RedisQueueAdapter::TransactionConflictError) { adapter.promote_due_jobs }
+        error.message.should eq "promote_due_jobs gave up after 5 attempts: a watched key changed before EXEC each time"
+
         client.llen("queue:default").should eq 0
       end
     end
@@ -501,23 +546,44 @@ describe "The guide's RedisQueueAdapter promotion and requeue (#2257)" do
       drained_ids(adapter, "mail").should eq [envelope.id]
     end
 
-    context "at the boundary: requeued under the same queue name" do
-      it "keeps one id there" do
-        _client, adapter, envelope = guide_adapter_with_queued_job
+    context "at the boundary: another client requeues the job to a third queue between the read and EXEC" do
+      it "reads the stored queue again, so one live id is left" do
+        client, adapter, envelope = guide_adapter_with_queued_job
+        other_instance = GuideRedisQueueAdapterExample::RedisQueueAdapter.new(client)
+        to_third = envelope
+        to_third.queue = "third"
+        client.list_of_other_clients << -> do
+          other_instance.enqueue(to_third)
+          nil
+        end
+        to_mail = envelope
+        to_mail.queue = "mail"
+        adapter.enqueue(to_mail)
+
+        client.list_of_other_clients.should be_empty
+        drained_ids(adapter, "default").should be_empty
+        drained_ids(adapter, "third").should be_empty
+        drained_ids(adapter, "mail").should eq [envelope.id]
+      end
+
+      it "commits on its last attempt after one fewer conflicts than its limit" do
+        client, adapter, envelope = guide_adapter_with_queued_job
+        conflict_on_stored_queue(client, envelope.id, guide_attempts - 1)
         adapter.enqueue(envelope)
 
+        client.list_of_other_clients.should be_empty
         drained_ids(adapter, "default").should eq [envelope.id]
       end
     end
 
-    context "just past the boundary: the stored body is not JSON" do
-      it "raises before its transaction, so the stored id stays where it was" do
+    context "just past the boundary: a conflict on every attempt" do
+      it "refuses with the whole message and leaves the stored id where it was" do
         client, adapter, envelope = guide_adapter_with_queued_job
-        client.hset("jobs", envelope.id, "not json")
         requeued = envelope
         requeued.queue = "mail"
-        error = expect_raises(JSON::ParseException) { adapter.enqueue(requeued) }
-        error.message.should eq "Unexpected char 'o' at line 1, column 2"
+        conflict_on_stored_queue(client, envelope.id, guide_attempts)
+        error = expect_raises(GuideRedisQueueAdapterExample::RedisQueueAdapter::TransactionConflictError) { adapter.enqueue(requeued) }
+        error.message.should eq "enqueue of job #{envelope.id} gave up after 5 attempts: a watched key changed before EXEC each time"
 
         client.llen("queue:default").should eq 1
         client.llen("queue:mail").should eq 0
@@ -537,27 +603,94 @@ describe "The guide's RedisQueueAdapter promotion and requeue (#2257)" do
       drained_ids(adapter, "mail").should eq [envelope.id]
     end
 
-    context "at the boundary: scheduled under the same queue name" do
-      it "keeps one id once promoted" do
-        _client, adapter, envelope = guide_adapter_with_queued_job
-        adapter.schedule(envelope, Time.utc - 1.second)
+    context "at the boundary: another client requeues the job to a third queue between the read and EXEC" do
+      it "reads the stored queue again, so one live id is left once promoted" do
+        client, adapter, envelope = guide_adapter_with_queued_job
+        other_instance = GuideRedisQueueAdapterExample::RedisQueueAdapter.new(client)
+        to_third = envelope
+        to_third.queue = "third"
+        client.list_of_other_clients << -> do
+          other_instance.enqueue(to_third)
+          nil
+        end
+        to_mail = envelope
+        to_mail.queue = "mail"
+        adapter.schedule(to_mail, Time.utc - 1.second)
         adapter.promote_due_jobs
 
-        drained_ids(adapter, "default").should eq [envelope.id]
+        drained_ids(adapter, "third").should be_empty
+        drained_ids(adapter, "mail").should eq [envelope.id]
+      end
+
+      it "commits on its last attempt after one fewer conflicts than its limit" do
+        client, adapter, envelope = guide_adapter_with_queued_job
+        conflict_on_stored_queue(client, envelope.id, guide_attempts - 1)
+        adapter.schedule(envelope, Time.utc - 1.second)
+
+        client.list_of_other_clients.should be_empty
+        scheduled_ids(client).should eq [envelope.id]
       end
     end
 
-    context "just past the boundary: the stored body is not JSON" do
-      it "raises before its transaction, so nothing is scheduled" do
+    context "just past the boundary: a conflict on every attempt" do
+      it "refuses with the whole message and schedules nothing" do
         client, adapter, envelope = guide_adapter_with_queued_job
-        client.hset("jobs", envelope.id, "not json")
-        requeued = envelope
-        requeued.queue = "mail"
-        error = expect_raises(JSON::ParseException) { adapter.schedule(requeued, Time.utc - 1.second) }
-        error.message.should eq "Unexpected char 'o' at line 1, column 2"
+        conflict_on_stored_queue(client, envelope.id, guide_attempts)
+        error = expect_raises(GuideRedisQueueAdapterExample::RedisQueueAdapter::TransactionConflictError) { adapter.schedule(envelope, Time.utc - 1.second) }
+        error.message.should eq "schedule of job #{envelope.id} gave up after 5 attempts: a watched key changed before EXEC each time"
 
         scheduled_ids(client).should be_empty
         client.llen("queue:default").should eq 1
+      end
+    end
+  end
+
+  describe "#record_dead_job" do
+    it "removes the id from the queue the job was requeued under" do
+      client, adapter, taken = guide_adapter_with_taken_job
+      requeued = taken
+      requeued.queue = "mail"
+      adapter.enqueue(requeued)
+      adapter.record_dead_job(taken, "boom")
+
+      client.llen("queue:mail").should eq 0
+      drained_ids(adapter, "mail").should be_empty
+    end
+
+    context "at the boundary: another client requeues the job to a third queue between the read and EXEC" do
+      it "reads the stored queue again and removes the id from the third queue" do
+        client, adapter, taken = guide_adapter_with_taken_job
+        other_instance = GuideRedisQueueAdapterExample::RedisQueueAdapter.new(client)
+        to_third = taken
+        to_third.queue = "third"
+        client.list_of_other_clients << -> do
+          other_instance.enqueue(to_third)
+          nil
+        end
+        adapter.record_dead_job(taken, "boom")
+
+        client.list_of_other_clients.should be_empty
+        client.llen("queue:third").should eq 0
+      end
+
+      it "commits on its last attempt after one fewer conflicts than its limit" do
+        client, adapter, taken = guide_adapter_with_taken_job
+        conflict_on_stored_queue(client, taken.id, guide_attempts - 1)
+        adapter.record_dead_job(taken, "boom")
+
+        client.list_of_other_clients.should be_empty
+        adapter.dead_jobs.map(&.id).should eq [taken.id]
+      end
+    end
+
+    context "just past the boundary: a conflict on every attempt" do
+      it "refuses with the whole message and records nothing dead" do
+        client, adapter, taken = guide_adapter_with_taken_job
+        conflict_on_stored_queue(client, taken.id, guide_attempts)
+        error = expect_raises(GuideRedisQueueAdapterExample::RedisQueueAdapter::TransactionConflictError) { adapter.record_dead_job(taken, "boom") }
+        error.message.should eq "dead record of job #{taken.id} gave up after 5 attempts: a watched key changed before EXEC each time"
+
+        adapter.dead_jobs.should be_empty
       end
     end
   end

@@ -354,20 +354,35 @@ end
 # JSON lives in the "jobs" hash under its id, so a dead job's id can be
 # removed from every list and the set by value (LREM, ZREM). A job waits
 # at most once: storing it again removes its id first, from the queue it
-# was stored under as well as the one it goes to.
+# was stored under (kept in "job_queue:<id>") as well as the one it goes
+# to. Each write that reads before it writes WATCHes what it read, so a
+# concurrent write aborts the MULTI and the method reads again, at most
+# MAX_TRANSACTION_ATTEMPTS times.
 class RedisQueueAdapter < Amber::Jobs::QueueAdapter
+  # How many times a method reads and retries its MULTI when a watched key
+  # changed before EXEC, before it raises `TransactionConflictError`.
+  MAX_TRANSACTION_ATTEMPTS = 5_u8
+
+  # Raised when other clients kept changing a watched key on every attempt.
+  class TransactionConflictError < Exception
+  end
+
   def initialize(@redis : Redis::Client)
   end
 
   def enqueue(envelope : Amber::Jobs::JobEnvelope) : Nil
-    earlier_queue = stored_queue(envelope.id)
-    @redis.multi do |transaction|
-      transaction.hset("jobs", envelope.id, envelope.to_json)
-      transaction.hdel("dead", envelope.id)
-      transaction.zrem("scheduled", envelope.id)
-      transaction.lrem("queue:#{earlier_queue}", 0, envelope.id) if earlier_queue && earlier_queue != envelope.queue
-      transaction.lrem("queue:#{envelope.queue}", 0, envelope.id)
-      transaction.lpush("queue:#{envelope.queue}", envelope.id)
+    commit_watched("enqueue of job #{envelope.id}") do
+      @redis.watch("job_queue:#{envelope.id}")
+      earlier_queue = @redis.get("job_queue:#{envelope.id}")
+      @redis.multi do |transaction|
+        transaction.hset("jobs", envelope.id, envelope.to_json)
+        transaction.set("job_queue:#{envelope.id}", envelope.queue)
+        transaction.hdel("dead", envelope.id)
+        transaction.zrem("scheduled", envelope.id)
+        transaction.lrem("queue:#{earlier_queue}", 0, envelope.id) if earlier_queue && earlier_queue != envelope.queue
+        transaction.lrem("queue:#{envelope.queue}", 0, envelope.id)
+        transaction.lpush("queue:#{envelope.queue}", envelope.id)
+      end
     end
   end
 
@@ -385,34 +400,37 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
 
   def schedule(envelope : Amber::Jobs::JobEnvelope, at : Time) : Nil
     envelope.scheduled_at = at
-    earlier_queue = stored_queue(envelope.id)
-    @redis.multi do |transaction|
-      transaction.hset("jobs", envelope.id, envelope.to_json)
-      transaction.hdel("dead", envelope.id)
-      transaction.lrem("queue:#{earlier_queue}", 0, envelope.id) if earlier_queue && earlier_queue != envelope.queue
-      transaction.lrem("queue:#{envelope.queue}", 0, envelope.id)
-      transaction.zadd("scheduled", at.to_unix_f, envelope.id)
+    commit_watched("schedule of job #{envelope.id}") do
+      @redis.watch("job_queue:#{envelope.id}")
+      earlier_queue = @redis.get("job_queue:#{envelope.id}")
+      @redis.multi do |transaction|
+        transaction.hset("jobs", envelope.id, envelope.to_json)
+        transaction.set("job_queue:#{envelope.id}", envelope.queue)
+        transaction.hdel("dead", envelope.id)
+        transaction.lrem("queue:#{earlier_queue}", 0, envelope.id) if earlier_queue && earlier_queue != envelope.queue
+        transaction.lrem("queue:#{envelope.queue}", 0, envelope.id)
+        transaction.zadd("scheduled", at.to_unix_f, envelope.id)
+      end
     end
   end
 
   # Moves the due ids in one transaction: ZREM and LPUSH run together or
   # not at all. WATCH aborts the transaction when anything writes the
   # scheduled set between the read and EXEC (a dead record, a requeue,
-  # another instance promoting), and the loop reads the set again.
+  # another instance promoting), and the set is read again.
   def promote_due_jobs : Nil
-    loop do
+    commit_watched("promote_due_jobs") do
       @redis.watch("scheduled")
       list_of_due_ids = @redis.zrangebyscore("scheduled", "-inf", Time.utc.to_unix_f.to_s)
       if list_of_due_ids.empty?
         @redis.unwatch
-        return
+        next [] of String
       end
-      list_of_moves = list_of_due_ids.compact_map { |id| stored_queue(id).try { |queue| {id, queue} } }
-      committed = @redis.multi do |transaction|
+      list_of_moves = list_of_due_ids.compact_map { |id| @redis.get("job_queue:#{id}").try { |queue| {id, queue} } }
+      @redis.multi do |transaction|
         list_of_due_ids.each { |id| transaction.zrem("scheduled", id) }
         list_of_moves.each { |id, queue| transaction.lpush("queue:#{queue}", id) }
       end
-      return if committed
     end
   end
 
@@ -420,13 +438,16 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   # the same transaction that records it dead.
   def record_dead_job(envelope : Amber::Jobs::JobEnvelope, error : String) : Nil
     envelope.mark_as_dead(error)
-    earlier_queue = stored_queue(envelope.id)
-    @redis.multi do |transaction|
-      transaction.lrem("queue:#{earlier_queue}", 0, envelope.id) if earlier_queue && earlier_queue != envelope.queue
-      transaction.lrem("queue:#{envelope.queue}", 0, envelope.id)
-      transaction.zrem("scheduled", envelope.id)
-      transaction.hset("jobs", envelope.id, envelope.to_json)
-      transaction.hset("dead", envelope.id, error)
+    commit_watched("dead record of job #{envelope.id}") do
+      @redis.watch("job_queue:#{envelope.id}")
+      earlier_queue = @redis.get("job_queue:#{envelope.id}")
+      @redis.multi do |transaction|
+        transaction.lrem("queue:#{earlier_queue}", 0, envelope.id) if earlier_queue && earlier_queue != envelope.queue
+        transaction.lrem("queue:#{envelope.queue}", 0, envelope.id)
+        transaction.zrem("scheduled", envelope.id)
+        transaction.hset("jobs", envelope.id, envelope.to_json)
+        transaction.hset("dead", envelope.id, error)
+      end
     end
   end
 
@@ -471,9 +492,16 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
     @redis.hvals("jobs").map { |data| Amber::Jobs::JobEnvelope.from_json(data) }
   end
 
-  # The queue the job was last stored under, read from its JSON.
-  private def stored_queue(id : String) : String?
-    @redis.hget("jobs", id).try { |data| Amber::Jobs::JobEnvelope.from_json(data).queue }
+  # Runs the block (WATCH, reads, MULTI) until its MULTI runs, which the
+  # block shows by returning EXEC's replies rather than nil, at most
+  # MAX_TRANSACTION_ATTEMPTS times.
+  private def commit_watched(operation : String, & : -> Array(String)?) : Nil
+    MAX_TRANSACTION_ATTEMPTS.times do
+      return if yield
+    end
+    raise TransactionConflictError.new(
+      "#{operation} gave up after #{MAX_TRANSACTION_ATTEMPTS} attempts: a watched key changed before EXEC each time"
+    )
   end
 end
 
