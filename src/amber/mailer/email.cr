@@ -28,12 +28,10 @@ module Amber::Mailer
       @content = read_only(content.dup)
     end
 
-    # :nodoc:
-    # Takes *owned_content* without copying it. Only for bytes nobody else
-    # can write to, such as the slice of a String `Base#attach_file` just
-    # read.
-    def initialize(@filename : String, *, owned_content : Bytes, @mime_type : String)
-      @content = read_only(owned_content)
+    # Attaches the bytes of *content* without copying them: a String never
+    # changes once built, so its bytes cannot change under the attachment.
+    def initialize(@filename : String, content : String, @mime_type : String = "application/octet-stream")
+      @content = read_only(content.to_slice)
     end
 
     private def read_only(bytes : Bytes) : Bytes

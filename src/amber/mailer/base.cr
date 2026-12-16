@@ -149,10 +149,9 @@ module Amber::Mailer
     # Raises `File::NotFoundError` if the file does not exist.
     def attach_file(path : String, filename : String? = nil, mime_type : String = "application/octet-stream") : self
       resolved_filename = filename || File.basename(path)
-      # The String File.read returns is new and never written, so the
-      # attachment takes its bytes as they are instead of copying them again.
-      content = File.read(path).to_slice
-      @list_of_attachments << Attachment.new(resolved_filename, owned_content: content, mime_type: mime_type)
+      # Attachment.new takes a String's bytes as they are, so the file is
+      # copied once, by File.read.
+      @list_of_attachments << Attachment.new(resolved_filename, File.read(path), mime_type)
       self
     end
 

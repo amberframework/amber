@@ -404,6 +404,15 @@ describe Amber::Mailer::Base do
       end
     end
 
+    it "takes a String's bytes for .new and refuses a write into them" do
+      attachment = Amber::Mailer::Attachment.new("a.txt", "abc", "text/plain")
+      String.new(attachment.content).should eq "abc"
+      attachment.mime_type.should eq "text/plain"
+      expect_raises(Exception, "Can't write to read-only Slice") do
+        attachment.content[0] = 'x'.ord.to_u8
+      end
+    end
+
     it "keeps its own copy of the bytes given to .new" do
       buffer = "abc".to_slice.dup
       attachment = Amber::Mailer::Attachment.new(filename: "a.txt", content: buffer)
