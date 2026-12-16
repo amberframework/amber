@@ -453,12 +453,13 @@ jobs:
       # (decision 0042).
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(needs.changes.outputs.alpha_parts || '[{"label":"","files":"","steps":"|contract|h2spec|format|"}]') }}
+        part: ${{ fromJSON(needs.changes.outputs.alpha_parts || '[{"label":"","files":"","steps":"|contract|h2spec|format|http2-mt|"}]') }}
     name: crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04${{ matrix.part.label }}
     runs-on: ubuntu-24.04
     # About twice the measured time (decision 0042): the whole job took 31
-    # minutes with the compiler build; a part about 12, or 24 when a cache
-    # miss makes it build the compiler.
+    # minutes with the compiler build; a part about 12 (14 for the part that
+    # runs the four-worker step), or 24 when a cache miss makes it build the
+    # compiler.
     timeout-minutes: ${{ matrix.part.label == '' && 60 || 45 }}
     container:
       image: crystallang/crystal:1.22.1-build@sha256:037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2
@@ -644,6 +645,19 @@ jobs:
         if: contains(env.SPEC_STEPS, '|format|')
         working-directory: amber
         run: crystal tool format --check
+
+      - name: Exercise HTTP/2 on four workers with execution contexts
+        # The same four-worker run the 1.22.1 job has, on the compiler Amber
+        # ships against (#2120): the HTTP/2 suite uses Parallel and Isolated
+        # execution contexts, and connection_limit_spec.cr guards races that
+        # need several threads (#2098). The planner puts it in one part.
+        if: contains(env.SPEC_STEPS, '|http2-mt|')
+        working-directory: amber
+        timeout-minutes: 14
+        env:
+          CRYSTAL: crystal
+          CRYSTAL_WORKERS: "4"
+        run: crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr
 
   # One check that resolves whether the macOS jobs ran or were skipped. A pull
   # request never runs them (decision 0040), so it skips this check too and
