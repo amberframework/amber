@@ -56,7 +56,7 @@ require "../../support/slot_fuzz_records"
       (0..secret.bytesize - 8).any? { |start| haystack.includes?(secret.byte_slice(start, 8)) }
     end
 
-    def self.pool(count : Int32) : Amber::Server::RequestSlotPool
+    def self.pool(count : UInt16) : Amber::Server::RequestSlotPool
       Amber::Server::RequestSlotPool.new(count, BUFFER_BYTESIZE, poison_on_release: POISONING)
     end
 
@@ -250,7 +250,7 @@ require "../../support/slot_fuzz_records"
     getter port : Int32
     getter label : String
 
-    def initialize(@label : String, slot_count : Int32?, deadlines : Bool = false, context : Fiber::ExecutionContext? = nil)
+    def initialize(@label : String, slot_count : UInt16?, deadlines : Bool = false, context : Fiber::ExecutionContext? = nil)
       settings = Amber::Configuration::HTTP2Config.new
       @pool = pool = slot_count ? H2SlotFuzz.pool(slot_count) : nil
       buffer_bytesize = pool ? pool.buffer_bytesize : H2SlotFuzz::BUFFER_BYTESIZE
@@ -511,7 +511,7 @@ require "../../support/slot_fuzz_records"
 
   # Runs the block with a 1-slot server and a slots-off server in turn.
   private def each_h2_server(&) : Nil
-    [{"1 slot", 1}, {"slots off", nil}].each do |label, slot_count|
+    [{"1 slot", 1_u16}, {"slots off", nil}].each do |label, slot_count|
       server = H2FuzzServer.new(label, slot_count)
       begin
         yield server

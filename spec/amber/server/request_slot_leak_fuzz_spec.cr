@@ -233,7 +233,7 @@ ExampleDeadline.allow(900.seconds, __FILE__)
     getter port : Int32
     getter label : String
 
-    def initialize(@label : String, slot_count : Int32?, deadlines : Bool, context : Fiber::ExecutionContext? = nil)
+    def initialize(@label : String, slot_count : UInt16?, deadlines : Bool, context : Fiber::ExecutionContext? = nil)
       settings = Amber::Configuration::HTTP2Config.new
       settings.enabled = false
       @pool = pool = slot_count ? Amber::Server::RequestSlotPool.new(slot_count, 4096, poison_on_release: SlotFuzz::POISONING) : nil
@@ -522,7 +522,7 @@ ExampleDeadline.allow(900.seconds, __FILE__)
     end
   end
 
-  private def poisoned_pool(count : Int32) : Amber::Server::RequestSlotPool
+  private def poisoned_pool(count : UInt16) : Amber::Server::RequestSlotPool
     Amber::Server::RequestSlotPool.new(count, 4096, poison_on_release: SlotFuzz::POISONING)
   end
 

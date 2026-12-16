@@ -354,6 +354,7 @@ module Amber
     # sets `TCP_NODELAY` on each accepted connection when *tcp_nodelay* is true,
     # with a listen backlog of *listen_backlog*. Returns the address it listens
     # on.
+    # collar: none, the backlog's range (1 to 65535) is decided by `ServerConfig.listen_backlog_within_range`, collared in server_config_spec.cr; listen_backlog_spec.cr and tcp_listener_spec.cr ".bind_tcp_listener" drive the bind with a backlog
     def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool,
                                listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
       listener = TCPListener.new(host, port, backlog: listen_backlog, reuse_port: reuse_port)
@@ -483,6 +484,7 @@ module Amber
     # Binds with a process umask that leaves the socket file at
     # `UNIX_SOCKET_MODE`, then restores the umask. The umask is
     # process-wide; this runs once, at start, before requests are served.
+    # collar: none, private; the backlog's range is `ServerConfig.listen_backlog_within_range`'s, and unix_socket_listener_spec.cr ".bind_unix_socket" drives it
     private def self.bind_unix_socket_with_mode(server : HTTP::Server, socket_path : String, listen_backlog : UInt16) : Socket::UNIXAddress
       previous_umask = LibC.umask(0o777 & ~UNIX_SOCKET_MODE)
       begin

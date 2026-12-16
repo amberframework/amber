@@ -65,15 +65,11 @@ module Amber::Configuration
     # `AMBER_SERVER_REQUEST_SLOTS_COUNT` override read through it.
     def self.count_within_range(value : Int64) : UInt16
       unless value.in?(1_i64..Amber::Server::RequestSlotPool::MAX_COUNT.to_i64)
-        raise Amber::Exceptions::ConfigurationError.new(count_out_of_range_message(value))
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.request_slots.count must be between 1 and #{Amber::Server::RequestSlotPool::MAX_COUNT}, got #{value}"
+        )
       end
       value.to_u16
-    end
-
-    # The message for a `server.request_slots.count` of *value* outside 1 to
-    # `Amber::Server::RequestSlotPool::MAX_COUNT`.
-    def self.count_out_of_range_message(value : Int64) : String
-      "server.request_slots.count must be between 1 and #{Amber::Server::RequestSlotPool::MAX_COUNT}, got #{value}"
     end
 
     # Each slot's size in bytes, rounded up to whole pages.
@@ -99,8 +95,12 @@ module Amber::Configuration
 
     def validate! : Nil
       list_of_errors = [] of String
-      if (count = @count) && !count.in?(1_u16..Amber::Server::RequestSlotPool::MAX_COUNT)
-        list_of_errors << self.class.count_out_of_range_message(count.to_i64)
+      if count = @count
+        begin
+          self.class.count_within_range(count.to_i64)
+        rescue error : Amber::Exceptions::ConfigurationError
+          list_of_errors << error.message.to_s
+        end
       end
       unless @buffer_bytesize.in?(MIN_BUFFER_BYTESIZE..MAX_BUFFER_BYTESIZE)
         list_of_errors << "server.request_slots.buffer_bytesize must be between #{MIN_BUFFER_BYTESIZE} and #{MAX_BUFFER_BYTESIZE}, got #{@buffer_bytesize}"

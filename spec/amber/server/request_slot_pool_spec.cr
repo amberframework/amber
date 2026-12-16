@@ -4,7 +4,7 @@ private class SpecSlotOwner
   include Amber::Server::RequestSlotOwner
 end
 
-private def spec_pool(count : Int32 = 2, poison : Bool = false, buffer_bytesize : Int32 = 4096) : Amber::Server::RequestSlotPool
+private def spec_pool(count : UInt16 = 2_u16, poison : Bool = false, buffer_bytesize : Int32 = 4096) : Amber::Server::RequestSlotPool
   Amber::Server::RequestSlotPool.new(count, buffer_bytesize, poison_on_release: poison)
 end
 
@@ -88,6 +88,12 @@ describe Amber::Server::RequestSlotPool do
       Amber::Server::RequestSlotPool.count_for(2_147_483_647_u32).should eq 16_384
     end
 
+    it "returns a UInt16" do
+      Amber::Server::RequestSlotPool.count_for(3_000).should be_a UInt16
+      Amber::Server::RequestSlotPool::MAX_COUNT.should be_a UInt16
+      spec_pool(count: 1).count.should be_a UInt16
+    end
+
     it "gives 2,048 slots with no connection limit (0)" do
       Amber::Server::RequestSlotPool.count_for(0).should eq 2_048
       Amber::Server::RequestSlotPool.count_for(1).should eq 1_025
@@ -128,8 +134,10 @@ describe Amber::Server::RequestSlotPool do
 
     context "just past the boundary: 16,385 slots, and 0 slots" do
       it "raises ArgumentError" do
-        expect_raises(ArgumentError, "between 1 and 16384, got 16385") { spec_pool(count: 16_385) }
-        expect_raises(ArgumentError, "between 1 and 16384, got 0") { spec_pool(count: 0) }
+        error = expect_raises(ArgumentError) { spec_pool(count: 16_385) }
+        error.message.should eq "Request slot count must be between 1 and 16384, got 16385"
+        error = expect_raises(ArgumentError) { spec_pool(count: 0) }
+        error.message.should eq "Request slot count must be between 1 and 16384, got 0"
       end
     end
 
