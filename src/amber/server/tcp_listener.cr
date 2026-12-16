@@ -22,9 +22,37 @@ module Amber
       # `net.core.somaxconn` (Linux).
       getter listen_backlog : UInt16
 
-      def initialize(host : String, port : Int, backlog : UInt16 = SOMAXCONN.to_u16, dns_timeout = nil, reuse_port : Bool = false)
+      # Binds *host* and *port* (0 picks a free port) with a listen queue of
+      # *backlog*, which `listen(2)` gets as an `int`.
+      def initialize(host : String, port : UInt16, backlog : UInt16 = SOMAXCONN.to_u16, dns_timeout : Time::Span? = nil, reuse_port : Bool = false)
         @listen_backlog = backlog
         super(host, port, backlog.to_i32, dns_timeout, reuse_port)
+      end
+
+      # Binds *port* on every interface (`::`). Replaces `TCPServer.new(port)`,
+      # whose `SOMAXCONN` default is an `Int32`. *port* keeps the stdlib's
+      # `Int` restriction so this overload replaces the inherited one; a port
+      # above 65535 raises `OverflowError` before anything binds.
+      def self.new(port : Int, backlog : UInt16 = SOMAXCONN.to_u16, reuse_port : Bool = false) : self
+        new("::", port.to_u16, backlog, reuse_port: reuse_port)
+      end
+
+      # Binds *host* and *port*, yields the listener and closes it when the
+      # block returns. Returns the block's value. Replaces `TCPServer.open`,
+      # whose `SOMAXCONN` default is an `Int32`.
+      def self.open(host : String, port : Int, backlog : UInt16 = SOMAXCONN.to_u16, reuse_port : Bool = false, & : self -> T) : T forall T
+        listener = new(host, port.to_u16, backlog, reuse_port: reuse_port)
+        begin
+          yield listener
+        ensure
+          listener.close
+        end
+      end
+
+      # Binds *port* on every interface (`::`), yields the listener and closes
+      # it when the block returns. Returns the block's value.
+      def self.open(port : Int, backlog : UInt16 = SOMAXCONN.to_u16, reuse_port : Bool = false, & : self -> T) : T forall T
+        open("::", port, backlog, reuse_port) { |listener| yield listener }
       end
 
       def accept? : TCPSocket?

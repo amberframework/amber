@@ -357,7 +357,7 @@ module Amber
     # collar: none, the backlog's range (1 to 65535) is decided by `ServerConfig.listen_backlog_within_range`, collared in server_config_spec.cr; listen_backlog_spec.cr and tcp_listener_spec.cr ".bind_tcp_listener" drive the bind with a backlog
     def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool,
                                listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
-      listener = TCPListener.new(host, port, backlog: listen_backlog, reuse_port: reuse_port)
+      listener = TCPListener.new(host, port.to_u16, backlog: listen_backlog, reuse_port: reuse_port)
       listener.tcp_nodelay = tcp_nodelay
       begin
         server.bind(listener)

@@ -39,7 +39,7 @@ end
 
 # The slot count a pool asked for *requested_count* holds in a
 # `-Damber_slot_guards` build.
-private def guarded_pool_count(requested_count : Int32) : String
+private def guarded_pool_count(requested_count : UInt16) : String
   output = IO::Memory.new
   error = IO::Memory.new
   status = Process.run(slot_guard_probe, ["cap", requested_count.to_s], output: output, error: error)
