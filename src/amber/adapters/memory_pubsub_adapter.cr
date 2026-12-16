@@ -119,9 +119,9 @@ module Amber::Adapters
     #
     # @param topic The topic to check
     # @return Number of active subscribers for the topic
-    def subscriber_count(topic : String) : Int32
+    def subscriber_count(topic : String) : UInt32
       @mutex.synchronize do
-        @subscriptions[topic]?.try(&.size) || 0
+        @subscriptions[topic]?.try(&.size.to_u32) || 0_u32
       end
     end
 

@@ -145,3 +145,53 @@ describe Amber::Assets do
     end
   end
 end
+
+# Writes the fixture manifest with `javascript/app.js`'s `bytes` set to
+# *bytes* (written as is), and returns its path.
+private def manifest_with_asset_bytes(bytes : String) : String
+  fixture = File.read(File.expand_path("../support/assets/manifest.json", __DIR__))
+  path = File.tempname("asset_bytes_manifest", ".json")
+  File.write(path, fixture.sub(%("bytes": 64), %("bytes": #{bytes})))
+  path
+end
+
+describe Amber::Assets::Manifest do
+  describe "#validate!" do
+    it "passes an asset's bytes, read as a UInt64, when the manifest loads" do
+      path = manifest_with_asset_bytes("64")
+      Amber::Assets::Manifest.load(path).entry("javascript/app.js").bytes.should eq 64_u64
+    ensure
+      File.delete(path) if path
+    end
+
+    context "at the boundary: 0 and 9223372036854775807 bytes (Int64::MAX, the largest file size)" do
+      it "reads both" do
+        {0_u64, 9_223_372_036_854_775_807_u64}.each do |bytes|
+          path = manifest_with_asset_bytes(bytes.to_s)
+          Amber::Assets::Manifest.load(path).entry("javascript/app.js").bytes.should eq bytes
+          File.delete(path)
+        end
+        Amber::Assets::Entry::LARGEST_BYTES.should eq Int64::MAX.to_u64
+      end
+    end
+
+    context "just past the boundary: 9223372036854775808 and -1 bytes, and 18446744073709551616, which no UInt64 holds" do
+      it "raises InvalidManifest for each" do
+        path = manifest_with_asset_bytes("9223372036854775808")
+        expect_raises(Amber::Assets::InvalidManifest, %(Asset manifest at #{path.inspect} is invalid: "javascript/app.js" has invalid response metadata)) do
+          Amber::Assets::Manifest.load(path)
+        end
+        File.delete(path)
+        {"-1", "18446744073709551616"}.each do |written|
+          path = manifest_with_asset_bytes(written)
+          expect_raises(Amber::Assets::InvalidManifest, /\AAsset manifest at #{Regex.escape(path.inspect)} is invalid: Can't read UInt64/) do
+            Amber::Assets::Manifest.load(path)
+          end
+          File.delete(path)
+        end
+      ensure
+        File.delete(path) if path && File.exists?(path)
+      end
+    end
+  end
+end
