@@ -83,12 +83,8 @@ describe Amber::Server::TCPListener do
     context "just past the boundary: the block raises" do
       it "closes the listener and lets the error through" do
         opened = nil
-        error = expect_raises(Exception) do
-          Amber::Server::TCPListener.open("127.0.0.1", 0) do |listener|
-            opened = listener
-            raise "from the block"
-          end
-        end
+        open_and_raise = -> { Amber::Server::TCPListener.open("127.0.0.1", 0) { |listener| opened = listener; raise ArgumentError.new("from the block") } }
+        error = expect_raises(ArgumentError) { open_and_raise.call }
         error.message.should eq "from the block"
         opened.should_not be_nil
         opened.try(&.closed?).should be_true
@@ -121,8 +117,8 @@ describe Amber::Server::TCPListener do
     context "just past the boundary: port 65536" do
       it "raises OverflowError before binding" do
         error = expect_raises(OverflowError) { Amber::Server::TCPListener.new(65_536) }
-        error.message.should_not be_nil
         error.message.should eq "Arithmetic overflow"
+        error.message.should_not be_nil
       end
     end
   end
