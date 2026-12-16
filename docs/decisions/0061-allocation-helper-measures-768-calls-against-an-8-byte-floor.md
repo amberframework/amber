@@ -1,14 +1,14 @@
-# 0061. expect_allocation_under measures 768 calls per sample by default, and a one-object regression is caught at an 8-byte ceiling, not 16
+# 0061. expect_allocation_under measures enough calls per sample that one 16-byte object per call fails an 8-byte ceiling even a refill short, not a 16-byte one
 
-Date: 2026-12-16. Pull request: #2205. Issue: #2199.
+Date: 2026-12-16. Pull request: #2205. Issue: #2199. Amended 2026-12-16: pull request PRNUM, issue #2258 (768 calls became 1,536, derived from the refill size).
 
 ## What was chosen
-`AllocationHelper::DEFAULT_CALLS` is 768: `expect_allocation_under` measures 768 calls per sample when its caller names none (each reading is the least of `MEASUREMENT_SAMPLES` = 5 samples). The helper's own spec proves the default catches one new 16-byte object per call by failing an **8-byte** ceiling (`allocation_helper_spec.cr`, "fails an 8-byte ceiling for one 16-byte object per call"), not a 16-byte one.
+`AllocationHelper::DEFAULT_CALLS` is 1,536, computed as `3 * LARGEST_REFILL_BYTESIZE // SMALLEST_CAUGHT_OBJECT_BYTESIZE` (3 × 8,192 / 16): `expect_allocation_under` measures 1,536 calls per sample when its caller names none (each reading is the least of `MEASUREMENT_SAMPLES` = 5 samples). It was 768 until #2258. The helper's own spec proves the default catches one new 16-byte object per call by failing an **8-byte** ceiling (`allocation_helper_spec.cr`, "fails an 8-byte ceiling for one 16-byte object per call"), not a 16-byte one.
 
 ## Why
 #2189 raised the default from 64 to 1000 so a sample always shows a small allocation; that took the 19 caller files from about 3.3 s to about 37 s per spec job. #2199 asked for the smallest count that still catches one 16-byte object per call, with a 16-byte ceiling.
 
-The collector counts small objects by the memory it refills them from, not one by one, so one 16-byte object per call does not read a steady 16 bytes per call: a reading depends on how many refills a sample crosses. The probes below show it differs by compiler. crystal-alpha reads 0 at 384 calls and below and first reads above 0 at 512 (8192 / 16). Crystal 1.22.1 and 1.20.0 already read 10 at 384. From 512 calls on, every reading on all three is at least 10 bytes per call except crystal-alpha's 9 at 896 and 8 at 1000. No count reads 16 in every reading, so a 16-byte ceiling (`measured < 16`) would let that regression through in some runs at any default, 1000 included. An 8-byte ceiling (half the object) is exceeded by every reading at 512 and 768 on all three compilers. 768 calls allocate 12,288 bytes per sample, more than one 8 KiB refill, so each reading is at least 10 bytes per call; it is 1.5 times crystal-alpha's 512 threshold, and costs about three quarters of the run time of 1000.
+The collector counts small objects by the memory it refills them from, not one by one, so one 16-byte object per call does not read a steady 16 bytes per call: a reading depends on how many refills a sample crosses. The probes below show it differs by compiler. crystal-alpha reads 0 at 384 calls and below and first reads above 0 at 512 (8192 / 16). Crystal 1.22.1 and 1.20.0 already read 10 at 384. From 512 calls on, every reading on all three is at least 10 bytes per call except crystal-alpha's 9 at 896 and 8 at 1000. No count reads 16 in every reading, so a 16-byte ceiling (`measured < 16`) would let that regression through in some runs at any default, 1000 included. An 8-byte ceiling (half the object) is exceeded by every reading at 512 and 768 on all three compilers. #2205 chose 768 because 12,288 bytes per sample is more than one 8 KiB refill, so each reading was taken to be at least 10 bytes per call; that held in the probes but not in the whole suite, where a sample can start a refill short (the amendment below).
 
 ## Evidence
 Probe (`bytes_allocated_per_call`'s method: one warm-up call, the least of 5 samples, divided by calls; a block allocating one 16-byte object per call; 20 readings per count, run twice plain and twice with `-Dpreview_mt -Dexecution_context`; unverified: ran on m4-mini-01 and m4-mini-02, macOS, both Macs alike). Full table: issuecomment-7763178490 on #2199.
@@ -28,5 +28,14 @@ Run time of the 19 caller files (crystal-alpha, one build each, 3 runs each on m
 - A 16-byte ceiling in the spec: not reachable at any count; it would pass a real regression in some runs.
 - A default of 64 with `calls: 768` only on tight-ceiling callers: every caller on the default would again read 0 for small objects, and choosing "tight" callers is a judgment each new caller would need.
 
+### Amendment (#2258): a sample can start a refill short
+768 assumed every sample starts with nothing counted, so 12,288 bytes always read at least one refill. The collector counts a refill when it fills its free list, so a sample can begin with up to one refill (8,192 bytes) counted before it, and read as little as `calls * 16 - 8_192` bytes. At 768 calls that is 4,096 bytes, or 5 bytes per call, under the 8-byte ceiling.
+
+In a fresh process, refills are whole 8 KiB blocks, so the probes above only ever read 8,192 or 16,384 per sample. In the whole suite's grown heap (373 MB, 23 MB free), refills also come from partly used blocks, so a sample can land anywhere between. In 100 samples at 768 calls taken inside a `crystal-alpha spec` whole-suite run, 49 read 8,192, 49 read 16,384, one read 12,848, and one read 6,400 (8.3 bytes per call). `allocation_helper_spec.cr:90` failed in 2 of 12 whole-suite runs on m4-mini-01 (unverified: ran on a cluster Mac).
+
+The helper fails a reading `>= ceiling`, so one 16-byte object per call is caught when `(calls * 16 - 8_192) // calls >= 8`, that is when calls is 1,024 or more. 1,024 reads exactly 8 with nothing to spare. 1,536, three refills' worth of 16-byte objects, reads at least 10, the same 10 the probes read at 768 in a fresh process. `AllocationHelper.worst_case_bytes_per_call` holds this arithmetic, and its spec checks 1,024 (8), 1,023 (7) and the default (10). More calls only lower the worst over-read, object size + 8,192 / calls (10.7 bytes at 768, 5.3 at 1,536), so no ceiling that passed at 768 can fail at 1,536.
+
+Run time: RUNTIME
+
 ## What would change it
-A collector whose small-object refill is not 8 KiB (then the 512 threshold moves), a reading at 768 calls at or below 8 bytes per call on any supported compiler, or a regression smaller than 16 bytes per call that must be caught.
+A collector whose largest small-object refill is not 8 KiB (`LARGEST_REFILL_BYTESIZE` then changes, and `DEFAULT_CALLS` with it), a reading below 10 bytes per call for one 16-byte object per call at the default on any supported compiler, or a regression smaller than 16 bytes per call that must be caught.
