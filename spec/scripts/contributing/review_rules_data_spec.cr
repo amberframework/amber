@@ -51,6 +51,8 @@ private def list_of_rule_data_problems(rule_data : String, catalog : String) : A
     rule_version = rule["rules_version"]?.try(&.as_i?)
     if rule_version.nil?
       list_of_problems << "#{id}: no rules_version"
+    elsif rule_version < 1
+      list_of_problems << "#{id}: rules_version #{rule_version} is below 1"
     elsif rule_version > top_version
       list_of_problems << "#{id}: rules_version #{rule_version} is above the file's #{top_version}"
     end
@@ -170,6 +172,26 @@ describe "docs/contributing/review_rules.yml" do
   context "just past the boundary: rule fields" do
     it "names a rule listed twice" do
       list_of_rule_data_problems(rule_data(rule_text, rule_text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: listed twice"]
+    end
+
+    it "gives no problem for a rule at rules_version 1, the lowest a rule can carry" do
+      text = rule_text.sub("rules_version: 9", "rules_version: 1")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should be_empty
+    end
+
+    it "names a rule whose rules_version is 0, one below the lowest" do
+      text = rule_text.sub("rules_version: 9", "rules_version: 0")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: rules_version 0 is below 1"]
+    end
+
+    it "names a rule whose rules_version is negative" do
+      text = rule_text.sub("rules_version: 9", "rules_version: -1")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: rules_version -1 is below 1"]
+    end
+
+    it "names a rule with no rules_version" do
+      text = rule_text.sub("    rules_version: 9\n", "")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: no rules_version"]
     end
 
     it "names a rule whose rules_version is one above the file's" do
