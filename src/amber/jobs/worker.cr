@@ -88,9 +88,10 @@ module Amber::Jobs
     # Starts the worker in a background fiber.
     #
     # The worker polls all configured queues in order and runs ready jobs
-    # back to back: it waits `polling_interval` only when a poll found no
-    # job (or the poll raised), so ready jobs are never held one per
-    # interval. Between two jobs it yields, so other fibers run. This is a
+    # back to back: it waits `polling_interval` only after a poll that ran
+    # no job, which includes a poll that raised (an adapter error, or a
+    # `JobLostError` when a failed job could be neither retried nor recorded
+    # dead). Between two jobs it yields, so other fibers run. This is a
     # no-op if the worker is already running.
     def start : Nil
       return if @is_running
