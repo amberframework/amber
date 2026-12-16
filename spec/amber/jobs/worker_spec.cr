@@ -55,7 +55,27 @@ class FailingTestJob < Amber::Jobs::Job
   end
 end
 
+# Test job that waits inside `perform` until the spec releases it, so a
+# spec can act while a job runs.
+class GatedWorkerTestJob < Amber::Jobs::Job
+  include JSON::Serializable
+
+  property value : String
+
+  class_getter entered : Channel(Nil) = Channel(Nil).new(1)
+  class_getter release : Channel(Nil) = Channel(Nil).new(1)
+
+  def initialize(@value : String)
+  end
+
+  def perform
+    @@entered.send(nil)
+    @@release.receive
+  end
+end
+
 Amber::Jobs.register(WorkerTestJob)
+Amber::Jobs.register(GatedWorkerTestJob)
 Amber::Jobs.register(FailingTestJob)
 
 # Waits up to five seconds for a WorkerTestJob with *value* to run.
@@ -375,6 +395,35 @@ describe Amber::Jobs::Worker do
           wait_for_dequeue_count(adapter, 1_u32).should be_true
           sleep 50.milliseconds
           adapter.dequeue_count.should eq 1_u32
+        ensure
+          worker.stop
+        end
+      end
+    end
+
+    context "after a stop while a job runs (#1598)" do
+      it "waits its first interval in full when started again" do
+        adapter = DequeueCountingMemoryAdapter.new
+        Amber::Jobs.adapter = adapter
+        GatedWorkerTestJob.new(value: "gated").enqueue(queue: "gated_queue")
+        worker = Amber::Jobs::Worker.new(adapter: adapter, list_of_queues: ["gated_queue"], polling_interval: 1.day)
+        worker.start
+        begin
+          select
+          when GatedWorkerTestJob.entered.receive
+          when timeout(5.seconds)
+            fail "The gated job never started"
+          end
+          worker.stop
+          GatedWorkerTestJob.release.send(nil)
+          wait_for_dequeue_count(adapter, 1_u32).should be_true
+          sleep 50.milliseconds
+          adapter.dequeue_count.should eq 1_u32
+
+          worker.start
+          wait_for_dequeue_count(adapter, 2_u32).should be_true
+          sleep 50.milliseconds
+          adapter.dequeue_count.should eq 2_u32
         ensure
           worker.stop
         end

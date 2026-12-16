@@ -116,6 +116,7 @@ module Amber::Jobs
           end
         end
 
+        discard_unread_stop_signal
         Log.info { "Job worker stopped (queues: #{@list_of_queues.join(", ")})" }
       end
     end
@@ -129,6 +130,15 @@ module Amber::Jobs
       @is_running = false
       select
       when @stop_signal.send(nil)
+      else
+      end
+    end
+
+    # Takes the wakeup a `stop` left while a job ran, if any, so a later
+    # `start` waits its first interval in full.
+    private def discard_unread_stop_signal : Nil
+      select
+      when @stop_signal.receive
       else
       end
     end
