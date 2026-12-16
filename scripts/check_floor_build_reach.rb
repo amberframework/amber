@@ -277,9 +277,10 @@ module FloorBuildReach
 
   # Every plant for one file's text, in line order: the first body line of
   # each `def` below 1.22, each constant and each `record`, `alias` or `enum`
-  # defined there, and the first line of each region with none of these. Other code in a region that has a `def` or a
-  # constant (a `module` or `class` line) runs at the top level, which every
-  # build reaches; a constant's value is type-checked only where it is used.
+  # defined there, and the first line of each region with none of these.
+  # Other code in a region that has a `def` or a constant (a `module` or
+  # `class` line) runs at the top level, which every build reaches; a
+  # constant's value is type-checked only where it is used.
   def self.targets_in(path, text)
     lines = text.lines
     marks = below_lines(lines)
@@ -289,13 +290,21 @@ module FloorBuildReach
     enum_start = nil
     marks.each do |index, mark|
       if enum_end
-        enum_end = nil if enum_end.match?(lines[index]) && mark.region == marks[enum_start].region
+        if enum_end.match?(lines[index]) && mark.region == marks[enum_start].region
+          enum_end = nil
+          next
+        end
+        # A method in an enum is type-checked only when called, so it gets
+        # its own plant; the enum's members do not.
+        next unless DEF_LINE.match?(lines[index])
+
+        targets << Target.new(path, body_start(lines, index) + 1, lines[index].strip, mark.alternative_group)
         next
       end
       type_line = TYPE_LINE.match(code_only(lines[index]))
       if type_line
         # An enum's members (`B = 1`) are not constants to plant; its plant
-        # covers them, so its body is passed over up to its `end`.
+        # covers them, so its body is read only for `def`s up to its `end`.
         if type_line[1] == "enum" && !code_only(lines[index]).match?(/\bend\s*\z/)
           enum_end = /\A#{lines[index][/\A[ \t]*/]}end\b/
           enum_start = index

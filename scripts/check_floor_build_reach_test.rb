@@ -361,6 +361,23 @@ class FloorBuildReachTest < Minitest::Test
                  refusal(unended)
   end
 
+  def test_a_method_in_an_enum_gets_its_own_plant_and_its_members_none
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        enum Mode
+          Fast = 1
+          Slow
+
+          def fast? : Bool
+            self == Fast
+          end
+        end
+        MAX = 3
+      {% end %}
+    CRYSTAL
+    assert_equal [[2, "enum Mode", nil], [7, "def fast? : Bool", nil], [10, "constant MAX", nil]], plants(text)
+  end
+
   def test_a_type_plant_renames_the_type_and_is_reached_only_by_a_use
     text = "  record Point, x : Int32\n  Point.new(1)\n"
     assert_equal "  record Point_AMBER_FLOOR_PROBE_2, x : Int32\n  Point.new(1)\n",
