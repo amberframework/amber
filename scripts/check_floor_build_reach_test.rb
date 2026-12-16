@@ -439,6 +439,7 @@ class FloorBuildReachTest < Minitest::Test
   def test_a_slash_inside_a_string_a_char_or_a_comment_and_a_slash_alone_are_read
     assert_equal [[2, "constant Y", nil]], plants(in_region(%(  x = "a/b"; Y = 1)))
     assert_equal [[2, "constant Y", nil]], plants(in_region(%(  x = '/'; Y = 1)))
+    assert_equal [[2, "constant Y", nil]], plants(in_region(%(  x = "a\\"/"; Y = 1)))
     assert_equal [[2, "code: # a/b; c", nil]], plants(in_region(%(  # a/b; c)))
     assert_equal [[2, "constant MAX", nil]], plants(in_region(%(  MAX = size / 2 # LIMIT = 3)))
     assert_equal [[2, "constant LIMIT", nil]], plants(in_region(%(  LIMIT = 3; half = size / 2)))
@@ -531,6 +532,8 @@ class FloorBuildReachTest < Minitest::Test
     renamed = planted.lines.each_index.select { |index| planted.lines[index] != text.lines[index] }.map { |index| index + 1 }
     assert_equal [2, 3, 4, 7], renamed
     assert_includes planted, "include Comparable(Store_AMBER_FLOOR_PROBE_7)"
+    assert_equal "class Store_AMBER_FLOOR_PROBE_7\n  getter set : StoreSet?\nend\n",
+                 FloorBuildReach.planted("class Store\n  getter set : StoreSet?\nend\n", 1, 7, "Store", "class", 1..3)
     assert_includes planted, "\nStore.new\nStoreSet.new\n"
     planted = FloorBuildReach.planted(text, point.line_number, 8, point.constant, point.type_keyword, point.region_lines)
     assert_includes planted, "  record HTTP::Point_AMBER_FLOOR_PROBE_8, x : Int32\n"
