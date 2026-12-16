@@ -128,11 +128,11 @@ describe "A cookie forged with a blank secret" do
     LIST_OF_BLANK_SECRETS.each do |blank_secret|
       signed = ForgedCookie.signed("1", blank_secret)
       verifier.verified(signed).should be_nil
-      # MessageVerifier raises InvalidSignature without a message.
+      # The digest matches no secret: a blank previous secret is never tried.
       refused = expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify(signed) }
-      refused.message.should be_nil
+      refused.message.should eq "Signed message refused: its digest does not match its data under the current or any previous secret"
       refused_raw = expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(signed) }
-      refused_raw.message.should be_nil
+      refused_raw.message.should eq "Signed message refused: its digest does not match its data under the current or any previous secret"
 
       sealed = ForgedCookie.encrypted_version_2("1", blank_secret)
       expect_raises(Exception, "Decryption failed") { encryptor.verify_and_decrypt(sealed) }

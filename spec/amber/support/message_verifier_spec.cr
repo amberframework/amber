@@ -26,6 +26,20 @@ module Amber::Support
       end
     end
 
+    describe "#verify and #verify_raw with an ArgumentError" do
+      it "raise InvalidSignature naming the Base64 check when the message mentions invalid base64" do
+        verifier = RaisingMessageVerifier.new("Unexpected byte: invalid base64")
+        expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify("data--digest") }.message.should eq "Signed message refused: its data is not valid Base64"
+        expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw("data--digest") }.message.should eq "Signed message refused: its data is not valid Base64"
+      end
+
+      it "raise any other ArgumentError unchanged" do
+        verifier = RaisingMessageVerifier.new("something else")
+        expect_raises(ArgumentError) { verifier.verify("data--digest") }.message.should eq "something else"
+        expect_raises(ArgumentError) { verifier.verify_raw("data--digest") }.message.should eq "something else"
+      end
+    end
+
     describe "basic signing and verification" do
       it "generates and verifies a signed message" do
         secret = Random::Secure.urlsafe_base64(32)
@@ -57,7 +71,7 @@ module Amber::Support
         failure = expect_raises(Amber::Exceptions::InvalidSignature) do
           verifier.verify(tampered)
         end
-        failure.message.should be_nil
+        failure.message.should eq "Signed message refused: its digest does not match its data under the current or any previous secret"
       end
     end
 
@@ -170,7 +184,7 @@ module Amber::Support
         failure = expect_raises(Amber::Exceptions::InvalidSignature) do
           verifier2.verify(signed)
         end
-        failure.message.should be_nil
+        failure.message.should eq "Signed message refused: its digest does not match its data under the current or any previous secret"
       end
 
       it "verify_raw works with key rotation" do
