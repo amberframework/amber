@@ -18,59 +18,66 @@ private def with_directory(& : String ->) : Nil
   end
 end
 
-describe "Amber::Environment.config_directory (#2129)" do
-  it "is the working directory's config/environments when AMBER_ROOT is unset" do
-    Amber::Environment.config_directory(nil).should eq("./config/environments/")
-  end
-
-  it "is <AMBER_ROOT>/config/environments for a readable directory" do
-    with_directory do |directory|
-      Amber::Environment.config_directory(directory).should eq(File.join(File.expand_path(directory), "config", "environments"))
-    end
-  end
-
-  it "expands a relative AMBER_ROOT against the working directory" do
-    Amber::Environment.config_directory(".").should eq(File.join(Dir.current, "config", "environments"))
-  end
-
-  it "refuses an empty AMBER_ROOT" do
-    expect_raises(Amber::Exceptions::AmberRootNotReadable, not_readable_message("")) do
-      Amber::Environment.config_directory("")
-    end
-  end
-
-  it "refuses an AMBER_ROOT that does not exist" do
-    with_directory do |directory|
-      missing = File.join(directory, "missing")
-      expect_raises(Amber::Exceptions::AmberRootNotReadable, not_readable_message(missing)) do
-        Amber::Environment.config_directory(missing)
+describe Amber::Environment do
+  describe ".config_directory" do
+    it "is <AMBER_ROOT>/config/environments for a readable directory (#2129)" do
+      with_directory do |directory|
+        Amber::Environment.config_directory(directory).should eq(File.join(File.expand_path(directory), "config", "environments"))
       end
     end
-  end
 
-  it "refuses an AMBER_ROOT that is a regular file" do
-    with_directory do |directory|
-      file = File.join(directory, "file")
-      File.write(file, "")
-      expect_raises(Amber::Exceptions::AmberRootNotReadable, not_readable_message(file)) do
-        Amber::Environment.config_directory(file)
+    context "at the boundary: AMBER_ROOT unset or a readable directory (#2129)" do
+      it "is the working directory's config/environments when AMBER_ROOT is unset" do
+        Amber::Environment.config_directory(nil).should eq("./config/environments/")
+      end
+
+      it "expands a relative AMBER_ROOT against the working directory" do
+        Amber::Environment.config_directory(".").should eq(File.join(Dir.current, "config", "environments"))
       end
     end
-  end
 
-  it "refuses an AMBER_ROOT directory without read permission" do
-    with_directory do |directory|
-      File.chmod(directory, 0o000)
-      pending!("running as a user that can read mode 000 directories") if File::Info.readable?(directory)
-      expect_raises(Amber::Exceptions::AmberRootNotReadable, not_readable_message(directory)) do
-        Amber::Environment.config_directory(directory)
+    context "just past the boundary: AMBER_ROOT set but not a readable directory (#2129)" do
+      it "refuses an empty AMBER_ROOT" do
+        expect_raises(Amber::Exceptions::AmberRootNotReadable, not_readable_message("")) do
+          Amber::Environment.config_directory("")
+        end
+      end
+
+      it "refuses an AMBER_ROOT that does not exist" do
+        with_directory do |directory|
+          missing = File.join(directory, "missing")
+          expect_raises(Amber::Exceptions::AmberRootNotReadable, not_readable_message(missing)) do
+            Amber::Environment.config_directory(missing)
+          end
+        end
+      end
+
+      it "refuses an AMBER_ROOT that is a regular file" do
+        with_directory do |directory|
+          file = File.join(directory, "file")
+          File.write(file, "")
+          expect_raises(Amber::Exceptions::AmberRootNotReadable, not_readable_message(file)) do
+            Amber::Environment.config_directory(file)
+          end
+        end
+      end
+
+      it "refuses an AMBER_ROOT directory without read permission" do
+        with_directory do |directory|
+          File.chmod(directory, 0o000)
+          pending!("running as a user that can read mode 000 directories") if File::Info.readable?(directory)
+          expect_raises(Amber::Exceptions::AmberRootNotReadable, not_readable_message(directory)) do
+            Amber::Environment.config_directory(directory)
+          end
+        end
+      end
+
+      it "raises a ConfigurationError, so a caller rescuing configuration errors sees it" do
+        error = expect_raises(Amber::Exceptions::ConfigurationError, not_readable_message("")) do
+          Amber::Environment.config_directory("")
+        end
+        error.list_of_errors.should eq([not_readable_message("")])
       end
     end
-  end
-
-  it "is a ConfigurationError, so a caller rescuing configuration errors sees it" do
-    error = Amber::Exceptions::AmberRootNotReadable.new("")
-    error.is_a?(Amber::Exceptions::ConfigurationError).should be_true
-    error.list_of_errors.should eq([not_readable_message("")])
   end
 end

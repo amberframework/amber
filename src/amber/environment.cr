@@ -61,14 +61,16 @@ module Amber::Environment
     # Switches to *env* and loads its settings, with the same rule for a
     # missing environment file as the first `settings` lookup. When loading
     # raises, the environment and the settings stay as they were.
-    def self.env=(env : EnvType)
+    def self.env=(env : EnvType) : Amber::Environment::Settings
       environment_name = env.to_s.downcase
       loaded_settings = load_settings(environment_name)
       @@env = Env.new(environment_name)
       @@settings = loaded_settings
     end
 
-    def self.env
+    # The current environment, read from `AMBER_ENV` on first use
+    # (`development` when it is unset).
+    def self.env : Amber::Environment::Env
       @@env ||= Env.new
     end
 
