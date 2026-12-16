@@ -126,8 +126,11 @@ describe Contributing::CheckRecordedResultsBelongToRun do
 
   it "refuses a key the record does not have" do
     text = recorded_text.rchop("}") + %(,"target_url":"https://example.com"})
+    # The parser reports the column where the unknown key's string starts.
+    key_column = text.index!(%("target_url")) + 1
     refusal_of(text).should eq "Refused the recorded results of run 7: the recorded results are not the expected JSON: " \
-                               "Unknown JSON attribute: target_url\n  parsing Contributing::RecordedGateResults at line 1, column 1"
+                               "Unknown JSON attribute: target_url\n  parsing Contributing::RecordedGateResults#target_url " \
+                               "at line 1, column #{key_column}."
   end
 
   it "refuses an empty record, as when the artifact holds no results.json" do
@@ -136,7 +139,7 @@ describe Contributing::CheckRecordedResultsBelongToRun do
 
   it "refuses text that is not JSON" do
     refusal_of("not json").should eq "Refused the recorded results of run 7: the recorded results are not the expected JSON: " \
-                                     "Unexpected char 'o' at line 1, column 2"
+                                     "Unexpected char 'o' at line 1, column 2."
   end
 
   it "accepts pull request number 1 and refuses 0" do
