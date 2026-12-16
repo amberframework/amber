@@ -90,11 +90,20 @@ end
 # seconds. With *ends_input*, the client stops writing after the body.
 private def post_chunked(port : Int32, chunked_body : String, after_body : String = NEXT_REQUEST,
                          *, ends_input : Bool = false, content_encoding : String? = nil) : {String, Bool}
+  post_chunked(port, chunked_body.to_slice, after_body, ends_input: ends_input, content_encoding: content_encoding)
+end
+
+# The same with *chunked_body* sent as raw bytes, so a byte above 0x7F goes
+# out as itself, not re-encoded as UTF-8.
+private def post_chunked(port : Int32, chunked_body : Bytes, after_body : String = NEXT_REQUEST,
+                         *, ends_input : Bool = false, content_encoding : String? = nil) : {String, Bool}
   socket = TCPSocket.new("127.0.0.1", port)
   socket.read_timeout = 2.seconds
   socket << "POST /read-failure/body HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n" \
             "#{content_encoding ? "Content-Encoding: #{content_encoding}\r\n" : ""}" \
-            "Transfer-Encoding: chunked\r\n\r\n#{chunked_body}#{after_body}"
+            "Transfer-Encoding: chunked\r\n\r\n"
+  socket.write(chunked_body)
+  socket << after_body
   socket.flush
   socket.close_write if ends_input
   received = IO::Memory.new
@@ -314,6 +323,50 @@ describe "a request body whose read fails" do
               received.scan("HTTP/1.1 ").size.should eq 1
               has_server_closed.should be_true
               NEXT_REQUEST_RUNS.get.should eq 0
+            end
+          end
+        end
+      end
+
+      # RFC 9112 §7.1: a chunk-size line holds 1*HEXDIG, an optional
+      # chunk-ext and CRLF, so a control byte, DEL or a byte above 0x7F in
+      # it is refused wherever it sits (#2114). Each line goes out as bytes.
+      {Bytes[0x00] => "NUL alone", Bytes[0x33, 0x00] => "NUL after a digit",
+       Bytes[0x01] => "SOH, the C0 control after NUL", Bytes[0x33, 0x1F] => "US, the last C0 control, after a digit",
+       Bytes[0x7F] => "DEL alone", Bytes[0x33, 0x7F] => "DEL after a digit",
+       Bytes[0x33, 0xFF] => "the last obs-text byte after a digit", Bytes[0x33, 0x80] => "the first obs-text byte after a digit",
+       "3;e=1 ".to_slice => "whitespace after the last chunk extension", "3 ".to_slice => "whitespace with no chunk extension after it"}.each do |size, reason|
+        describe "just past the boundary: #{reason} (#{size.inspect})" do
+          it "raises IO::Error \"Invalid HTTP chunked content: invalid chunk line\" before any chunk data, again on the next read, and closes the connection" do
+            NEXT_REQUEST_RUNS.set(0)
+            with_server(read_failure_pipeline, timeouts) do |port|
+              chunked_body = IO::Memory.new
+              chunked_body.write(size)
+              chunked_body << "\r\nabc\r\n0\r\n\r\n"
+              received, has_server_closed = post_chunked(port, chunked_body.to_slice)
+              first_error, second_error = recorded_read_failure
+              first_error.class.should eq IO::Error
+              first_error.message.should eq "Invalid HTTP chunked content: invalid chunk line"
+              second_error.should be(first_error)
+              received.scan("HTTP/1.1 ").size.should eq 1
+              has_server_closed.should be_true
+              NEXT_REQUEST_RUNS.get.should eq 0
+            end
+          end
+        end
+      end
+
+      # RFC 9112 §7.1.1: chunk-ext = *( BWS ";" BWS chunk-ext-name
+      # [ BWS "=" BWS chunk-ext-val ] ), so SP or HTAB may sit before ";".
+      {"3 ;e=1", "3\t;e=1"}.each do |size|
+        describe "at the boundary: BWS before a chunk extension (#{size.inspect})" do
+          it "reads abc and serves the next request on the same connection" do
+            NEXT_REQUEST_RUNS.set(0)
+            with_server(read_failure_pipeline, timeouts) do |port|
+              received, _ = post_chunked(port, "#{size}\r\nabc\r\n0\r\n\r\n".to_slice)
+              received.should contain("read:abc")
+              received.scan("HTTP/1.1 200 ").size.should eq 2
+              NEXT_REQUEST_RUNS.get.should eq 1
             end
           end
         end
