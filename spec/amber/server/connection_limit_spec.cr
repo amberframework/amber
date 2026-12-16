@@ -300,20 +300,35 @@ describe Amber::Server::ConnectionLimit do
   end
 
   describe ".new" do
-    {1_u32, 2_147_483_647_u32}.each do |max_connections|
-      context "at the boundary: #{max_connections}" do
-        it "keeps the limit" do
-          Amber::Server::ConnectionLimit.new(max_connections).max_connections.should eq max_connections
-        end
+    it "keeps a limit of 3,000 as a UInt32" do
+      limit = Amber::Server::ConnectionLimit.new(3_000)
+      limit.max_connections.should eq 3_000_u32
+      limit.max_connections.should be_a UInt32
+    end
+
+    context "at the boundary: 1, the smallest limit" do
+      it "keeps the limit" do
+        Amber::Server::ConnectionLimit.new(1).max_connections.should eq 1_u32
       end
     end
 
-    {0_u32, 2_147_483_648_u32}.each do |max_connections|
-      context "just past the boundary: #{max_connections}" do
-        it "raises with the whole message" do
-          error = expect_raises(ArgumentError) { Amber::Server::ConnectionLimit.new(max_connections) }
-          error.message.should eq "max_connections must be between 1 and 2147483647, got #{max_connections}"
-        end
+    context "at the boundary: 2147483647, the largest limit" do
+      it "keeps the limit" do
+        Amber::Server::ConnectionLimit.new(2_147_483_647_u32).max_connections.should eq 2_147_483_647_u32
+      end
+    end
+
+    context "just past the boundary: 0" do
+      it "raises with the whole message" do
+        error = expect_raises(ArgumentError) { Amber::Server::ConnectionLimit.new(0) }
+        error.message.should eq "max_connections must be between 1 and 2147483647, got 0"
+      end
+    end
+
+    context "just past the boundary: 2147483648" do
+      it "raises with the whole message" do
+        error = expect_raises(ArgumentError) { Amber::Server::ConnectionLimit.new(2_147_483_648_u32) }
+        error.message.should eq "max_connections must be between 1 and 2147483647, got 2147483648"
       end
     end
   end
@@ -1715,8 +1730,11 @@ describe Amber::Server do
   describe "#effective_max_connections" do
     it "is 0 when there is no limit" do
       Amber::Server.instance.effective_max_connections(0).should eq 0
+      Amber::Server.instance.effective_max_connections(0).should be_a UInt32
     end
+  end
 
+  describe ".connections_fitting" do
     it "keeps the limit when the open file limit has room for it" do
       Amber::Server.connections_fitting(3_000, 524_288_i64).should eq 3_000
       Amber::Server.connections_fitting(3_000, 3_256_i64).should eq 3_000
@@ -1737,9 +1755,57 @@ describe Amber::Server do
       end
     end
 
+    context "at the boundary: the smallest limit, 1, in the smallest open file limit, 1" do
+      it "keeps the one connection" do
+        Amber::Server.connections_fitting(1, 1_i64).should eq 1_u32
+      end
+    end
+
+    context "at the boundary: room for all 3,000 connections and the 256 other files" do
+      it "keeps the limit" do
+        Amber::Server.connections_fitting(3_000, 3_256_i64).should eq 3_000_u32
+      end
+    end
+
+    context "just past the boundary: one open file less" do
+      it "lowers the limit by one" do
+        fitting = Amber::Server.connections_fitting(3_000, 3_255_i64)
+        fitting.should_not eq 3_000_u32
+        fitting.should eq 2_999_u32
+      end
+    end
+
     it "returns a UInt32" do
       Amber::Server.connections_fitting(3_000, 1_024_i64).should be_a UInt32
-      Amber::Server.instance.effective_max_connections(0).should be_a UInt32
+    end
+  end
+
+  describe ".describe_connection_settings" do
+    it "names the limit and the listen backlog" do
+      line = Amber::Server.describe_connection_settings(3_000, 4_096, Amber::Server::ConnectionTimeouts.new(request_head: 1.second))
+      line.should start_with "Connections: limit 3000, listen backlog 4096, "
+    end
+
+    context "at the boundary: 0, no limit" do
+      it "says none" do
+        line = Amber::Server.describe_connection_settings(0, 4_096, Amber::Server::ConnectionTimeouts.new(request_head: 1.second))
+        line.should start_with "Connections: limit none, "
+      end
+    end
+
+    context "just past the boundary: 1, the smallest limit" do
+      it "names the limit, not none" do
+        line = Amber::Server.describe_connection_settings(1, 4_096, Amber::Server::ConnectionTimeouts.new(request_head: 1.second))
+        line.should_not start_with "Connections: limit none"
+        line.should start_with "Connections: limit 1, "
+      end
+    end
+
+    context "at the boundary: 2147483647, the largest limit" do
+      it "names the limit" do
+        line = Amber::Server.describe_connection_settings(2_147_483_647_u32, 4_096, Amber::Server::ConnectionTimeouts.new(request_head: 1.second))
+        line.should start_with "Connections: limit 2147483647, "
+      end
     end
   end
 

@@ -580,6 +580,64 @@ module Amber::Configuration
       end
     end
 
+    describe ".max_connections_within_range" do
+      it "returns 3,000 as a UInt32" do
+        ServerConfig.max_connections_within_range(3_000_i64).should eq 3_000_u32
+      end
+
+      context "at the boundary: 0 and 2147483647" do
+        it "returns each" do
+          ServerConfig.max_connections_within_range(0_i64).should eq 0_u32
+          ServerConfig.max_connections_within_range(2_147_483_647_i64).should eq 2_147_483_647_u32
+        end
+      end
+
+      context "just past the boundary: -1" do
+        it "raises with the whole message" do
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.max_connections_within_range(-1_i64) }
+          error.message.should eq "server.max_connections must be between 0 (no limit) and 2147483647, got -1"
+        end
+      end
+
+      context "just past the boundary: 2147483648" do
+        it "raises with the whole message" do
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.max_connections_within_range(2_147_483_648_i64) }
+          error.message.should eq "server.max_connections must be between 0 (no limit) and 2147483647, got 2147483648"
+        end
+      end
+    end
+
+    describe ServerConfig::MaxConnectionsConverter do
+      describe ".to_yaml" do
+        it "writes the limit as a plain YAML integer" do
+          config = ServerConfig.new
+          config.max_connections = 3_000_u32
+          config.to_yaml.should contain "\nmax_connections: 3000\n"
+        end
+
+        context "at the boundary: 0 and 2147483647" do
+          it "reads back what it wrote" do
+            {0_u32, 2_147_483_647_u32}.each do |max_connections|
+              config = ServerConfig.new
+              config.max_connections = max_connections
+              ServerConfig.from_yaml(config.to_yaml).max_connections.should eq max_connections
+            end
+          end
+        end
+
+        context "just past the boundary: 2147483648 set in code" do
+          it "writes it, and reading it back raises with the whole message" do
+            config = ServerConfig.new
+            config.max_connections = 2_147_483_648_u32
+            yaml = config.to_yaml
+            yaml.should contain "max_connections: 2147483648"
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.from_yaml(yaml) }
+            error.message.should eq "server.max_connections must be between 0 (no limit) and 2147483647, got 2147483648"
+          end
+        end
+      end
+    end
+
     describe "#check_connection_settings!" do
       it "passes for default connection, TLS, and request slot settings" do
         ServerConfig.new.check_connection_settings!.should be_nil

@@ -180,6 +180,7 @@ module Amber
     # on, sized from *max_connections* unless `count` is set, and starts its
     # trim fiber. Returns `nil` with request slots off. Each process (every
     # cluster worker included) maps its own.
+    # collar: none, the instance `#build_request_slot_pool` passes through to it; request_slot_pool_spec.cr "#build_request_slot_pool" drives it, and ".count_for" holds the sizing edges
     def self.build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : UInt32) : RequestSlotPool?
       unless request_slots.enabled?
         Log.info { describe_request_slots(request_slots, nil) }
