@@ -38,6 +38,9 @@ module FloorBuildReach
   # Any 1.22 version check, however it is written: the exact form above is
   # read, every other one is refused.
   ANY_VERSION_CHECK = /compare_versions\s*\(.*"1\.22\./.freeze
+  # A condition that reads the compiler's version. One written without
+  # `compare_versions` (`Crystal::VERSION.starts_with?("1.21")`) is refused.
+  VERSION_READ = /Crystal::VERSION/.freeze
   DEF_LINE = /\A\s*(?:(?:private|protected)\s+)?def\s/.freeze
   # A line that starts like a constant definition: any Crystal constant name
   # (an uppercase letter, then word characters), maybe namespaced and
@@ -48,6 +51,9 @@ module FloorBuildReach
   CAPITALIZED_ASSIGNMENT = /([A-Z]\w*(?:::[A-Z]\w*)*)\s*=(?![=~>])/.freeze
   # What may come before the one definition the check reads.
   DEFINITION_START = /(?:\A|;)\s*(?:private\s+)?\z/.freeze
+  # A type defined on one line below 1.22: `record Name`, `alias Name = ...`
+  # or `enum Name`, maybe `private` and namespaced. Its plant renames it.
+  TYPE_LINE = /\A\s*(?:private\s+)?(record|alias|enum)\s+([A-Z]\w*(?:::[A-Z]\w*)*)/.freeze
 
   # One plant: the line it goes before (a call) or renames (a constant),
   # what it stands for in the report, and, for the `{% elsif %}` and
@@ -55,7 +61,9 @@ module FloorBuildReach
   # them compiles on a given Crystal, so one reached plant covers the group).
   # *constant* is the defined name for a constant plant (`MAP`,
   # `HTTP::MAP`), nil for a call.
-  Target = Struct.new(:path, :line_number, :description, :alternative_group, :constant)
+  # *type_keyword* is `record`, `alias` or `enum` when *constant* names a
+  # type that keyword defines, nil otherwise.
+  Target = Struct.new(:path, :line_number, :description, :alternative_group, :constant, :type_keyword)
 
   # One open macro tag and the branch it is in. A branch is `:below` when it
   # compiles only below 1.22, `:above` when only on 1.22 and later, and
@@ -91,6 +99,7 @@ module FloorBuildReach
       end
       unescaped = line.gsub("\\{%", "")
       if unescaped.include?("{%") && !unescaped.include?("%}")
+        refuse_split_version_tag(lines, index)
         in_macro_statement = true
         next
       end
@@ -133,13 +142,29 @@ module FloorBuildReach
     marks
   end
 
+  # A `{% ... %}` statement that starts on line *index* and runs over
+  # several lines is skipped, so a version check split over its lines would
+  # leave its branch unread and its `{% end %}` unmatched; it is refused.
+  def self.refuse_split_version_tag(lines, index)
+    last = (index...lines.size).find { |current| current > index && lines[current].include?("%}") } || (lines.size - 1)
+    statement = lines[index..last].join
+    return unless ANY_VERSION_CHECK.match?(statement) || VERSION_READ.match?(statement)
+
+    raise ArgumentError, "line #{index + 1}: write a 1.22 check on one line, as " \
+                         "{% if compare_versions(Crystal::VERSION, \"1.22.N\") < 0 %} or >= 0; " \
+                         "got a tag that runs to line #{last + 1}"
+  end
+
   # A 1.22 version check the region finder cannot read (`unless`, `elsif`,
   # `<=`, `>`, or one joined with `&&`) would leave its code without a
   # plant, so it is refused rather than passed over.
   # Reversed arguments and a check written without its spaces are refused
   # the same way.
+  # A condition that reads `Crystal::VERSION` without `compare_versions`
+  # is refused with the same message.
   def self.refuse_unread_version_condition(keyword, condition, index)
-    return unless ANY_VERSION_CHECK.match?(condition)
+    unread_version_read = VERSION_READ.match?(condition) && !condition.include?("compare_versions")
+    return unless ANY_VERSION_CHECK.match?(condition) || unread_version_read
     return if keyword == "if" && VERSION_CONDITION.match?(condition.strip)
 
     raise ArgumentError, "line #{index + 1}: write a 1.22 check as {% if compare_versions(Crystal::VERSION, \"1.22.N\") < 0 %} " \
@@ -198,7 +223,8 @@ module FloorBuildReach
   # parameter's default after its type and is not a definition.
   def self.definition_on(line, index)
     found = []
-    line.scan(CAPITALIZED_ASSIGNMENT) do
+    code = code_only(line)
+    code.scan(CAPITALIZED_ASSIGNMENT) do
       assignment = Regexp.last_match
       before = assignment.pre_match
       next if before.match?(/[\w:]\z/) || %w[: |].include?(before.rstrip[-1])
@@ -216,24 +242,78 @@ module FloorBuildReach
                            "as NAME = value or Ns::NAME = value; #{got}"
     end
     last_segment = name.split("::").last
-    if line.match?(/\b(?:module|class|struct|enum|lib)\s+(?:[A-Z]\w*::)*#{last_segment}\b/)
+    if code.match?(/\b(?:module|class|struct|enum|lib)\s+(?:[A-Z]\w*::)*#{last_segment}\b/)
       raise ArgumentError, "line #{index + 1}: a module or class on this line has the constant's name #{last_segment}; " \
                            "define the constant on its own line; #{got}"
     end
     name
   end
 
+  # *line* without its comment and the contents of its string and char
+  # literals, which keep their quotes, so `# MAX = 3` and `raise "MAX = 3"`
+  # define nothing. A string still open at the end of the line is cut there.
+  def self.code_only(line)
+    code = +""
+    position = 0
+    while position < line.size
+      character = line[position]
+      if character == "#"
+        break
+      elsif character == "'" && (char_literal = line[position..-1][/\A'(?:\\.[^']*|[^'\\])'/])
+        code << "''"
+        position += char_literal.size
+      elsif character == '"'
+        closing = position + 1
+        closing += (line[closing] == "\\" ? 2 : 1) while closing < line.size && line[closing] != '"'
+        code << '""'
+        position = closing + 1
+      else
+        code << character
+        position += 1
+      end
+    end
+    code
+  end
+
   # Every plant for one file's text, in line order: the first body line of
-  # each `def` below 1.22, each constant defined there, and the first line of
-  # each region with neither. Other code in a region that has a `def` or a
-  # constant (a `module` or `class` line) runs at the top level, which every
-  # build reaches; a constant's value is type-checked only where it is used.
+  # each `def` below 1.22, each constant and each `record`, `alias` or `enum`
+  # defined there, and the first line of each region with none of these.
+  # Other code in a region that has a `def` or a constant (a `module` or
+  # `class` line) runs at the top level, which every build reaches; a
+  # constant's value is type-checked only where it is used.
   def self.targets_in(path, text)
     lines = text.lines
     marks = below_lines(lines)
     targets = []
     regions_with_a_def = {}
+    enum_end = nil
+    enum_start = nil
     marks.each do |index, mark|
+      if enum_end
+        if enum_end.match?(lines[index]) && mark.region == marks[enum_start].region
+          enum_end = nil
+          next
+        end
+        # A method in an enum is type-checked only when called, so it gets
+        # its own plant; the enum's members do not.
+        next unless DEF_LINE.match?(lines[index])
+
+        targets << Target.new(path, body_start(lines, index) + 1, lines[index].strip, mark.alternative_group)
+        next
+      end
+      type_line = TYPE_LINE.match(code_only(lines[index]))
+      if type_line
+        # An enum's members (`B = 1`) are not constants to plant; its plant
+        # covers them, so its body is read only for `def`s up to its `end`.
+        if type_line[1] == "enum" && !code_only(lines[index]).match?(/\bend\s*\z/)
+          enum_end = /\A#{lines[index][/\A[ \t]*/]}end\b/
+          enum_start = index
+        end
+        regions_with_a_def[mark.region] = true
+        targets << Target.new(path, index + 1, "#{type_line[1]} #{type_line[2]}", mark.alternative_group,
+                              type_line[2], type_line[1])
+        next
+      end
       constant = definition_on(lines[index], index)
       if constant
         regions_with_a_def[mark.region] = true
@@ -244,6 +324,10 @@ module FloorBuildReach
 
       regions_with_a_def[mark.region] = true
       targets << Target.new(path, body_start(lines, index) + 1, lines[index].strip, mark.alternative_group)
+    end
+    if enum_end
+      raise ArgumentError, "line #{enum_start + 1}: no `end` at the enum's indentation in its region; " \
+                           "indent the enum's `end` like its `enum` line"
     end
     first_mark_of_region = {}
     marks.each { |index, mark| first_mark_of_region[mark.region] ||= [index, mark] }
@@ -258,7 +342,7 @@ module FloorBuildReach
   def self.targets(root = ROOT)
     Dir.glob("src/**/*.cr", base: root).sort.flat_map do |path|
       text = File.read(File.join(root, path))
-      next [] unless ANY_VERSION_CHECK.match?(text)
+      next [] unless ANY_VERSION_CHECK.match?(text) || VERSION_READ.match?(text)
 
       targets_in(path, text)
     end
@@ -266,9 +350,15 @@ module FloorBuildReach
 
   # *text* with the call `amber_floor_probe_<id>` on its own line before
   # *line_number*, indented like that line; for a constant target, with the
-  # constant's definition renamed so that any use of it fails.
-  def self.planted(text, line_number, id, constant = nil)
+  # constant's definition renamed so that any use of it fails; for a type
+  # target, with the name after its `record`, `alias` or `enum` renamed.
+  def self.planted(text, line_number, id, constant = nil, type_keyword = nil)
     lines = text.lines
+    if type_keyword
+      definition = /\b(#{type_keyword}\s+)#{Regexp.escape(constant)}\b/
+      lines[line_number - 1] = lines.fetch(line_number - 1).sub(definition, "\\1#{constant}_AMBER_FLOOR_PROBE_#{id}")
+      return lines.join
+    end
     if constant
       definition = /(?<![\w:])#{Regexp.escape(constant)}(?=\s*=(?![=~>]))/
       lines[line_number - 1] = lines.fetch(line_number - 1).sub(definition, "#{constant}_AMBER_FLOOR_PROBE_#{id}")
@@ -335,7 +425,7 @@ module FloorBuildReach
       results = list_of_targets.each_with_index.map do |target, id|
         file = File.join(tree, target.path)
         original = File.read(file)
-        File.write(file, planted(original, target.line_number, id, target.constant))
+        File.write(file, planted(original, target.line_number, id, target.constant, target.type_keyword))
         output, status = build(compiler, tree, cache, entry)
         File.write(file, original)
         reason = status.success? ? "the build passed" : "another error: #{output.lines.last.to_s.strip}"

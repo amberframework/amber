@@ -64,30 +64,37 @@ module Amber::Configuration
       end
     end
 
+    # Raises `Amber::Exceptions::ConfigurationError` listing every `session`
+    # setting it refuses, so one boot reports them all; a single refusal
+    # keeps its own message.
     def validate! : Nil
+      list_of_refusals = [] of Amber::Exceptions::ConfigurationError
+
       unless LIST_OF_VALID_STORES.includes?(@store)
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "session.store must be one of #{LIST_OF_VALID_STORES.join(", ")}, got '#{@store}'"
         )
       end
 
       unless @expires.in?(0..MAX_LIFETIME_SECONDS)
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "session.expires must be between 0 and #{MAX_LIFETIME_SECONDS} seconds, got #{@expires}"
         )
       end
 
       unless @max_age_seconds.in?(1..MAX_LIFETIME_SECONDS)
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "session.max_age_seconds must be between 1 and #{MAX_LIFETIME_SECONDS} seconds, got #{@max_age_seconds}"
         )
       end
 
       if @max_memory_sessions < 1
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "session.max_memory_sessions must be at least 1, got #{@max_memory_sessions}"
         )
       end
+
+      Amber::Exceptions::ConfigurationError.raise_collected(list_of_refusals)
     end
   end
 end
