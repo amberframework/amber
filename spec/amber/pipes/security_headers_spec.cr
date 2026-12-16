@@ -584,7 +584,7 @@ module Amber
           response = HTTP::Server::Response.new(io)
           context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/securityheaders-streaming"), response)
 
-          expect_raises(Amber::Exceptions::Forbidden) { pipeline.call(context) }
+          expect_raises(Amber::Exceptions::Forbidden, "stopped after the response started") { pipeline.call(context) }
           io.to_s.scan("HTTP/1.1 ").size.should eq 1
           io.to_s.should start_with "HTTP/1.1 200"
         end
@@ -605,7 +605,7 @@ module Amber
           response = HTTP::Server::Response.new(io)
           context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/securityheaders-streaming-error"), response)
 
-          expect_raises(Amber::Exceptions::Forbidden) { pipeline.call(context) }
+          expect_raises(Amber::Exceptions::Forbidden, "stopped after the response started") { pipeline.call(context) }
           io.to_s.scan("HTTP/1.1 ").size.should eq 1
         end
       end

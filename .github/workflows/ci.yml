@@ -183,7 +183,7 @@ jobs:
         run: |
           set -euo pipefail
           work="$(mktemp -d)"
-          crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2
+          crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr
           crystal build -Dpreview_mt -Dexecution_context spec/fixtures/http2/orphaned_read_controls.cr -o "$work/controls"
           run_control() {
             local variant="$1" status=0
@@ -238,7 +238,9 @@ jobs:
         run: crystal tool format --check
 
       - name: Exercise HTTP/2 on four workers with execution contexts
-        # The HTTP/2 suite uses Parallel and Isolated execution contexts.
+        # The HTTP/2 suite uses Parallel and Isolated execution contexts;
+        # connection_limit_spec.cr guards races that need several threads
+        # (#2098).
         # Every job that shares these test steps runs it once: here, or as
         # the first command of the orphaned-read step on Linux 1.22.1.
         if: contains(env.SPEC_STEPS, '|http2-mt|')
@@ -246,7 +248,7 @@ jobs:
         env:
           CRYSTAL: crystal
           CRYSTAL_WORKERS: "4"
-        run: crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2
+        run: crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr
 
   # macOS jobs run at release time only: tags, release/** branches and manual
   # runs (decision 0040). Every other event skips them, even when the selector
