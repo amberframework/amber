@@ -188,10 +188,10 @@ describe Amber::Support::FileEncryptor do
           File.write(empty_key_path, "")
 
           with_temporary_encryptor_env(nil) do
-            expect_raises(Amber::Exceptions::EncryptionKeyMissing, "Encryption key not found. Please set it via '#{missing_key_path}' or 'ENV[AMBER_ENCRYPTION_KEY]'.") do
+            expect_raises(Amber::Exceptions::EncryptionKeyMissing, "Encryption key not found. Please set it via '#{missing_key_path}' or 'ENV[AMBER_ENCRYPTION_KEY]'.\n\n") do
               Amber::Support::FileEncryptor.encryption_key(missing_key_path)
             end
-            expect_raises(Amber::Exceptions::EncryptionKeyMissing, "Encryption key not found. Please set it via '#{empty_key_path}' or 'ENV[AMBER_ENCRYPTION_KEY]'.") do
+            expect_raises(Amber::Exceptions::EncryptionKeyMissing, "Encryption key not found. Please set it via '#{empty_key_path}' or 'ENV[AMBER_ENCRYPTION_KEY]'.\n\n") do
               Amber::Support::FileEncryptor.encryption_key(empty_key_path)
             end
           end
