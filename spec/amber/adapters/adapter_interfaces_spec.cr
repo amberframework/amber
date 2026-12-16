@@ -46,10 +46,10 @@ class TestSessionAdapter < Amber::Adapters::SessionAdapter
 end
 
 class TestPubSubAdapter < Amber::Adapters::PubSubAdapter
-  def publish(topic : String, sender_id : String, message : JSON::Any) : Nil
+  def publish(topic : String, sender_id : String, message : Amber::WebSockets::Message) : Nil
   end
 
-  def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+  def subscribe(topic : String, &block : (String, Amber::WebSockets::Message) -> Nil) : Nil
   end
 
   def unsubscribe(topic : String) : Nil
@@ -97,7 +97,7 @@ describe "Adapter Interfaces" do
       adapter = TestPubSubAdapter.new
 
       # Test that all methods are callable with correct signatures
-      message = JSON.parse(%({"test": "message"}))
+      message = Amber::WebSockets::Message.new("message", "test_topic", {"test" => "message"})
 
       adapter.healthy?.should be_true
       adapter.subscriber_count.should eq(0)

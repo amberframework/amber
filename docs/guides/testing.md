@@ -251,7 +251,7 @@ include Amber::Testing::WebSocketHelpers
 
 class ChatChannel < Amber::WebSockets::Channel
   def handle_message(client_socket, msg)
-    rebroadcast!(msg["payload"], topic: msg["topic"].as_s)
+    rebroadcast!(msg.payload, topic: msg.topic)
   end
 end
 

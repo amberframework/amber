@@ -29,7 +29,8 @@ module Amber
     #     # called when an error occurs during message handling, optional
     #   end
     #
-    #   # functionality when a socket sends a message to a channel, required
+    #   # functionality when a socket sends a message to a channel, required;
+    #   # msg is an Amber::WebSockets::Message
     #   def handle_message(client_socket, msg)
     #     rebroadcast!(msg)
     #   end
@@ -56,9 +57,8 @@ module Amber
       @joined_topic : String?
       @joined_presence : Hash(String, String)?
 
-      # The message this instance was created to handle.
-      @received_message : Hash(String, JSON::Any)?
-
+      # Handles *msg*, the `Message` a socket sent on this channel's topic.
+      # Read its payload with `msg.payload_as(T)`.
       abstract def handle_message(client_socket, msg)
 
       # Authorization happens here: raise `Amber::WebSockets::JoinRefused`
@@ -67,6 +67,8 @@ module Amber
       # `join_refused` event for the topic, and the error goes to `on_error`
       # and to the socket's `handle_error`. The value this method returns
       # decides nothing: only raising refuses.
+      #
+      # *message* is the join `Message` the socket sent.
       #
       # ```
       # def handle_joined(client_socket, message)
@@ -147,18 +149,11 @@ module Amber
 
       # Called from proc when message is returned from the pubsub service
       # This is a class method that handles message dispatch to instances
-      def self.on_message(topic_path : String, client_socket_id : String, message : JSON::Any)
+      def self.on_message(topic_path : String, client_socket_id : String, message : Message) : Nil
         if client_socket = ClientSockets.client_sockets[client_socket_id]?
           # Create a temporary channel instance to handle the message
           channel = new(topic_path)
-          # Until the adapter supplies a valid topic, no application binding
-          # owns the failure. End only this delivery and keep the listener.
-          begin
-            channel.remember_received_message(message)
-          rescue error : Decoders::DecoderError | KeyError | TypeCastError
-            Log.warn { "Rejected WebSocket adapter message: #{error.class}: #{error.message}" }
-            return
-          end
+          channel.remember_received_message(message)
           return unless channel.joined_by?(client_socket)
           # Only the application callback belongs to these hooks. Both
           # receive its original exception, even when on_error raises.
@@ -290,7 +285,7 @@ module Amber
               binding.on_message(path, sender_id, message) if registration.active?
             end
           else
-            listener = Proc(String, JSON::Any, Nil).new do |sender_id, message|
+            listener = Proc(String, Message, Nil).new do |sender_id, message|
               binding.on_message(path, sender_id, message) if registration.active?
             end
             publisher.on_message(path, listener)
@@ -300,82 +295,65 @@ module Amber
         publisher
       end
 
-      # Sends *message* to the subscribers of a topic; the same as
+      # Sends *message* to the subscribers of its topic; the same as
       # `#rebroadcast!`.
-      def broadcast!(message, topic = nil)
-        rebroadcast!(message, topic)
+      def broadcast!(message : Message) : Nil
+        rebroadcast!(message)
       end
 
-      # Sends *message* to the topic the channel names in *topic*, or, without
-      # one, to the topic the sender joined (`"chat:lobby"`).
+      # Sends *payload* as a `"message"` event; the same as `#rebroadcast!`.
+      def broadcast!(payload : T, topic : String? = nil) : Nil forall T
+        rebroadcast!(payload, topic)
+      end
+
+      # Sends *message*, a `Message`, as it is to the subscribers of its
+      # topic (`message.topic`, such as `"chat:lobby"`). Given the message
+      # `handle_message` received, that is the topic the sender joined.
       #
-      # Given the message `handle_message` received and no *topic*, it sends
-      # that message as it is. Any other JSON value becomes the `payload` of a
-      # `"message"` event.
+      # ```
+      # def handle_message(client_socket, message)
+      #   rebroadcast!(message)
+      # end
+      # ```
+      def rebroadcast!(message : Message) : Nil
+        send_to_subscribers(message.topic, message.to_json)
+      end
+
+      # Sends *payload*, any value with `to_json` (a `JSON::Serializable`
+      # struct, a `Hash`, the payload of a received `Message`), as the
+      # `payload` of a `"message"` event to *topic*, or, without one, to the
+      # topic the sender joined (`"chat:lobby"`).
       #
       # Outside a join or a message, as in `ChatChannel.new("chat")`, there is
       # no sender, so pass the topic.
       #
       # ```
       # def handle_message(client_socket, message)
-      #   rebroadcast!(message)
-      #   rebroadcast!(message["payload"], "chat:archive")
+      #   rebroadcast!(message.payload, "chat:archive")
+      #   rebroadcast!(ChatNotice.new("archived"))
       # end
       # ```
-      def rebroadcast!(message, topic = nil)
+      def rebroadcast!(payload : T, topic : String? = nil) : Nil forall T
         destination = topic || @joined_topic || @topic_path
-        if topic.nil? && received_message?(message)
-          send_to_subscribers(destination, message.to_json)
-        elsif topic.nil? && message.is_a?(Hash) && !message.is_a?(Hash(String, JSON::Any))
-          internal_rebroadcast!(message)
-        else
-          formatted_message = {
-            "event"   => "message",
-            "topic"   => destination,
-            "payload" => message,
-          }
-          internal_rebroadcast!(formatted_message)
-        end
+        send_to_subscribers(destination, OutgoingMessage.new("message", destination, payload).to_json)
       end
 
-      # Keeps the message a socket sent and the topic it sent it on.
+      # A `"message"` event carrying a typed payload, as it is sent.
+      private record OutgoingMessage(T), event : String, topic : String, payload : T do
+        include JSON::Serializable
+      end
+
+      # Keeps the topic a received message was sent on.
       # `SubscriptionManager` dispatches a message only on a topic the socket
       # has joined.
       # collar: none, Channel.on_message uses this for the custom token and queued delivery cases in reliability_spec.cr
-      protected def remember_received_message(message : JSON::Any) : Nil
-        topic = ChannelDelivery.published_topic(message.to_json)
-        received_message = message.as_h?
-        return unless received_message
-
-        @received_message = received_message
-        @joined_topic = topic
-      end
-
-      # Whether *message* is the very message this instance received, as
-      # `JSON::Any` or as its Hash.
-      private def received_message?(message) : Bool
-        received_message = @received_message
-        return false unless received_message
-
-        if message.is_a?(JSON::Any)
-          message_hash = message.as_h?
-          !message_hash.nil? && received_message.same?(message_hash)
-        elsif message.is_a?(Hash(String, JSON::Any))
-          received_message.same?(message)
-        else
-          false
-        end
+      protected def remember_received_message(message : Message) : Nil
+        @joined_topic = message.topic
       end
 
       # Publishes a decoded delivery through this channel's declared binding.
       protected def dispatch(sender : ClientSocket, delivery : ChannelDelivery) : Nil
         delivery.publish_to(adapter, @topic_path, sender)
-      end
-
-      # Rebroadcast this message to all subscribers of the channel
-      # example message: {"event" => "message", "topic" => "rooms:123", "subject" => "msg:new", "payload" => {"message" => "hello"}}
-      protected def internal_rebroadcast!(message)
-        send_to_subscribers(message["topic"], message.to_json)
       end
 
       # Tracks a client socket's presence in this channel and sends a

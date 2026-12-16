@@ -4,7 +4,7 @@ module Amber
   describe WebSockets::Channel do
     describe "#on_message" do
       it "should call `handle_message`" do
-        message = JSON.parse({"event" => "message", "topic" => "user_room:123", "subject" => "msg:new", "payload" => {"message" => "hey guys"}}.to_json)
+        message = Amber::WebSockets::Message.parse({"event" => "message", "topic" => "user_room:123", "subject" => "msg:new", "payload" => {"message" => "hey guys"}}.to_json)
         _, client_socket = create_user_socket
         Amber::WebSockets::ClientSockets.add_client_socket(client_socket)
 
@@ -67,7 +67,7 @@ module Amber
 
     describe "#handle_message" do
       it "should process the message" do
-        message = JSON.parse({"event" => "message", "topic" => "user_room:123", "subject" => "msg:new", "payload" => {"message" => "hey guys"}}.to_json)
+        message = Amber::WebSockets::Message.parse({"event" => "message", "topic" => "user_room:123", "subject" => "msg:new", "payload" => {"message" => "hey guys"}}.to_json)
         _, client_socket = create_user_socket
         channel = client_socket.get_channel("user_room").not_nil!
 
@@ -296,7 +296,7 @@ module Amber
         join_and_wait(alice, "chat_room:quiet", 1)
         drain(alice_inbox)
 
-        ChatRoomChannel.new("chat_room").rebroadcast!(JSON::Any.new("no topic"))
+        ChatRoomChannel.new("chat_room").rebroadcast!("no topic")
 
         receive_within(alice_inbox, 200.milliseconds).should be_nil
       ensure

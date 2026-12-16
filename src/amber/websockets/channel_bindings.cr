@@ -159,7 +159,7 @@ abstract class Amber::Adapters::PubSubAdapter
   # Installs one application channel callback. Custom adapters must make
   # subscribe atomic or undo a partial installation before raising.
   # :nodoc:
-  def install_channel_listener(path : String, registration : Amber::WebSockets::ChannelBindings::Registration, &listener : String, JSON::Any -> Nil) : Nil
+  def install_channel_listener(path : String, registration : Amber::WebSockets::ChannelBindings::Registration, &listener : String, Amber::WebSockets::Message -> Nil) : Nil
     registration.require_atomic_installation(path)
     subscribe(path, &listener)
   end

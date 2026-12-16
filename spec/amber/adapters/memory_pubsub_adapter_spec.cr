@@ -7,8 +7,8 @@ describe Amber::Adapters::MemoryPubSubAdapter do
       adapter = Amber::Adapters::MemoryPubSubAdapter.new
       topic = "test_topic"
       sender_id = "sender_123"
-      message = JSON.parse("{\"text\":\"Hello World\",\"timestamp\":123456}")
-      received_messages = [] of {String, JSON::Any}
+      message = Amber::WebSockets::Message.parse(%({"event":"message","topic":"test_topic","payload":{"text":"Hello World","timestamp":123456}}))
+      received_messages = [] of {String, Amber::WebSockets::Message}
 
       # Subscribe to the topic
       adapter.subscribe(topic) do |sid, msg|
@@ -30,9 +30,9 @@ describe Amber::Adapters::MemoryPubSubAdapter do
       adapter = Amber::Adapters::MemoryPubSubAdapter.new
       topic = "test_topic"
       sender_id = "sender_123"
-      message = JSON.parse("{\"text\":\"Hello World\",\"timestamp\":123456}")
-      received_messages_1 = [] of {String, JSON::Any}
-      received_messages_2 = [] of {String, JSON::Any}
+      message = Amber::WebSockets::Message.parse(%({"event":"message","topic":"test_topic","payload":{"text":"Hello World","timestamp":123456}}))
+      received_messages_1 = [] of {String, Amber::WebSockets::Message}
+      received_messages_2 = [] of {String, Amber::WebSockets::Message}
 
       # Multiple subscribers
       adapter.subscribe(topic) do |sid, msg|
@@ -57,7 +57,7 @@ describe Amber::Adapters::MemoryPubSubAdapter do
     it "handles publishing to topics with no subscribers" do
       adapter = Amber::Adapters::MemoryPubSubAdapter.new
       sender_id = "sender_123"
-      message = JSON.parse("{\"text\":\"Hello World\",\"timestamp\":123456}")
+      message = Amber::WebSockets::Message.parse(%({"event":"message","topic":"test_topic","payload":{"text":"Hello World","timestamp":123456}}))
 
       # Should not raise an error
       adapter.publish("empty_topic", sender_id, message)
@@ -66,9 +66,9 @@ describe Amber::Adapters::MemoryPubSubAdapter do
     it "isolates messages between different topics" do
       adapter = Amber::Adapters::MemoryPubSubAdapter.new
       sender_id = "sender_123"
-      message = JSON.parse("{\"text\":\"Hello World\",\"timestamp\":123456}")
-      topic1_messages = [] of {String, JSON::Any}
-      topic2_messages = [] of {String, JSON::Any}
+      message = Amber::WebSockets::Message.parse(%({"event":"message","topic":"test_topic","payload":{"text":"Hello World","timestamp":123456}}))
+      topic1_messages = [] of {String, Amber::WebSockets::Message}
+      topic2_messages = [] of {String, Amber::WebSockets::Message}
 
       # Subscribe to different topics
       adapter.subscribe("topic1") do |sid, msg|
@@ -203,8 +203,8 @@ describe Amber::Adapters::MemoryPubSubAdapter do
       adapter = Amber::Adapters::MemoryPubSubAdapter.new
       topic = "test_topic"
       sender_id = "sender_123"
-      message = JSON.parse("{\"text\":\"Hello World\",\"timestamp\":123456}")
-      received_messages = [] of {String, JSON::Any}
+      message = Amber::WebSockets::Message.parse(%({"event":"message","topic":"test_topic","payload":{"text":"Hello World","timestamp":123456}}))
+      received_messages = [] of {String, Amber::WebSockets::Message}
 
       # Subscribe and verify it works
       adapter.subscribe(topic) do |sid, msg|
@@ -393,7 +393,7 @@ describe Amber::Adapters::MemoryPubSubAdapter do
       adapter = Amber::Adapters::MemoryPubSubAdapter.new
       topic = "test_topic"
       sender_id = "sender_123"
-      message = JSON.parse("{\"text\":\"Hello World\",\"timestamp\":123456}")
+      message = Amber::WebSockets::Message.parse(%({"event":"message","topic":"test_topic","payload":{"text":"Hello World","timestamp":123456}}))
       successful_deliveries = 0
       failed_deliveries = 0
 

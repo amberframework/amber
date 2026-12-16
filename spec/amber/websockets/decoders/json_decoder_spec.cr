@@ -1,43 +1,67 @@
 require "../../../spec_helper"
 
+# The payload the decoder examples read back typed.
+private struct JsonDecoderSpecChat
+  include JSON::Serializable
+
+  getter text : String
+end
+
 module Amber
   describe WebSockets::Decoders::JsonDecoder do
     describe "#decode" do
-      it "decodes a valid JSON string" do
+      it "decodes a well-formed message into a Message" do
         decoder = WebSockets::Decoders::JsonDecoder.new
         raw = %|{"event":"message","topic":"room:1","payload":{"text":"hello"}}|
         result = decoder.decode(raw)
 
-        result["event"].as_s.should eq "message"
-        result["topic"].as_s.should eq "room:1"
-        result["payload"]["text"].as_s.should eq "hello"
+        result.event.should eq "message"
+        result.topic.should eq "room:1"
+        result.payload_as(JsonDecoderSpecChat).text.should eq "hello"
       end
 
-      it "decodes a simple JSON object" do
+      it "keeps fields other than event, topic and payload, and sends them on" do
         decoder = WebSockets::Decoders::JsonDecoder.new
-        raw = %|{"key":"value"}|
+        raw = %|{"event":"message","topic":"room:1","subject":"msg:new","ref":7}|
         result = decoder.decode(raw)
 
-        result["key"].as_s.should eq "value"
+        result.json_unmapped.should eq({"subject" => JSON::Any.new("msg:new"), "ref" => JSON::Any.new(7_i64)})
+        result.to_json.should eq raw
       end
 
-      it "raises DecoderError for invalid JSON" do
-        decoder = WebSockets::Decoders::JsonDecoder.new
-
-        expect_raises(WebSockets::Decoders::DecoderError, /Failed to decode JSON/) do
-          decoder.decode("not valid json {{{")
+      context "at the boundary: the smallest message" do
+        it "accepts an empty event and topic and no payload" do
+          result = WebSockets::Decoders::JsonDecoder.new.decode(%|{"event":"","topic":""}|)
+          result.event.should eq ""
+          result.topic.should eq ""
+          result.payload.raw.should be_nil
+          result.to_json.should eq %|{"event":"","topic":""}|
         end
       end
 
-      it "preserves the raw message in the error" do
-        decoder = WebSockets::Decoders::JsonDecoder.new
-        raw = "broken json"
+      context "just past the boundary: a message the decoder refuses" do
+        {
+          ""                                   => "empty input",
+          "[]"                                 => "expected an object",
+          %|{"topic":"room:1"}|                => %(missing "event"),
+          %|{"event":"message"}|               => %(missing "topic"),
+          %|{"event":7,"topic":"room:1"}|      => %("event" must be a string),
+          %|{"event":"message","topic":null}|  => %("topic" must be a string),
+          %|{"event":"message","topic":["a"]}| => %("topic" must be a string),
+        }.each do |raw, reason|
+          it "refuses #{raw.inspect} with DecoderError naming the reason" do
+            error = expect_raises(WebSockets::Decoders::DecoderError, "Failed to decode JSON message: #{reason}") do
+              WebSockets::Decoders::JsonDecoder.new.decode(raw)
+            end
+            error.raw_message.should eq raw
+          end
+        end
 
-        begin
-          decoder.decode(raw)
-          fail "Expected DecoderError"
-        rescue ex : WebSockets::Decoders::DecoderError
-          ex.raw_message.should eq raw
+        it "refuses text that is not JSON, keeping the raw message in the error" do
+          error = expect_raises(WebSockets::Decoders::DecoderError, "Failed to decode JSON message: Unexpected char 'b' at line 1, column 1") do
+            WebSockets::Decoders::JsonDecoder.new.decode("broken json")
+          end
+          error.raw_message.should eq "broken json"
         end
       end
     end
@@ -45,20 +69,13 @@ module Amber
     describe "#encode" do
       it "encodes a Hash to JSON string" do
         decoder = WebSockets::Decoders::JsonDecoder.new
-        result = decoder.encode({"event" => "message", "topic" => "room:1"})
-        parsed = JSON.parse(result)
-
-        parsed["event"].as_s.should eq "message"
-        parsed["topic"].as_s.should eq "room:1"
+        decoder.encode({"event" => "message", "topic" => "room:1"}).should eq %|{"event":"message","topic":"room:1"}|
       end
 
-      it "encodes a JSON::Any to JSON string" do
+      it "encodes a Message to the JSON it was decoded from" do
         decoder = WebSockets::Decoders::JsonDecoder.new
-        payload = JSON.parse(%|{"key":"value"}|)
-        result = decoder.encode(payload)
-        parsed = JSON.parse(result)
-
-        parsed["key"].as_s.should eq "value"
+        message = WebSockets::Message.new("message", "room:1", {"text" => "hello"})
+        decoder.encode(message).should eq %|{"event":"message","topic":"room:1","payload":{"text":"hello"}}|
       end
     end
 

@@ -7,43 +7,57 @@ module Amber
         decoder = WebSockets::Decoders::BinaryDecoder.new
         original = {"event" => "message", "topic" => "room:1", "payload" => "hello"}
 
-        encoded = decoder.encode(original)
-        decoded = decoder.decode(encoded)
+        decoded = decoder.decode(decoder.encode(original))
 
-        decoded["event"].as_s.should eq "message"
-        decoded["topic"].as_s.should eq "room:1"
-        decoded["payload"].as_s.should eq "hello"
+        decoded.event.should eq "message"
+        decoded.topic.should eq "room:1"
+        decoded.payload_as(String).should eq "hello"
       end
 
-      it "handles empty values" do
+      it "keeps other fields as strings and leaves the payload null without one" do
         decoder = WebSockets::Decoders::BinaryDecoder.new
-        original = {"key" => "", "other" => "value"}
+        decoded = decoder.decode(decoder.encode({"event" => "message", "topic" => "room:1", "key" => "", "greeting" => "hello world"}))
 
-        encoded = decoder.encode(original)
-        decoded = decoder.decode(encoded)
-
-        decoded["key"].as_s.should eq ""
-        decoded["other"].as_s.should eq "value"
+        decoded.payload.raw.should be_nil
+        decoded.json_unmapped.should eq({"key" => JSON::Any.new(""), "greeting" => JSON::Any.new("hello world")})
       end
 
-      it "handles unicode characters" do
+      it "round-trips a Message through encode and decode" do
         decoder = WebSockets::Decoders::BinaryDecoder.new
-        original = {"greeting" => "hello world"}
+        message = WebSockets::Message.parse(%|{"event":"message","topic":"room:1","payload":"hello","ref":"7"}|)
 
-        encoded = decoder.encode(original)
-        decoded = decoder.decode(encoded)
+        decoder.decode(decoder.encode(message)).to_json.should eq message.to_json
+      end
+    end
 
-        decoded["greeting"].as_s.should eq "hello world"
+    describe "#decode: event and topic" do
+      context "at the boundary: the smallest message" do
+        it "accepts an empty event and topic" do
+          decoded = WebSockets::Decoders::BinaryDecoder.new.decode(WebSockets::Decoders::BinaryDecoder.new.encode({"event" => "", "topic" => ""}))
+          decoded.event.should eq ""
+          decoded.topic.should eq ""
+        end
       end
 
-      it "handles a single field" do
-        decoder = WebSockets::Decoders::BinaryDecoder.new
-        original = {"only_key" => "only_value"}
+      context "just past the boundary: a frame without event or topic" do
+        {"event", "topic"}.each do |field|
+          it "refuses a frame without #{field} with DecoderError" do
+            decoder = WebSockets::Decoders::BinaryDecoder.new
+            fields = {"event" => "message", "topic" => "room:1"}
+            fields.delete(field)
+            raw = decoder.encode(fields)
+            error = expect_raises(WebSockets::Decoders::DecoderError, %(Failed to decode binary message: missing "#{field}")) do
+              decoder.decode(raw)
+            end
+            error.raw_message.should eq raw
+          end
+        end
 
-        encoded = decoder.encode(original)
-        decoded = decoder.decode(encoded)
-
-        decoded["only_key"].as_s.should eq "only_value"
+        it "refuses an empty frame with DecoderError" do
+          expect_raises(WebSockets::Decoders::DecoderError, "Failed to decode binary message: End of file reached") do
+            WebSockets::Decoders::BinaryDecoder.new.decode("")
+          end
+        end
       end
     end
 
@@ -116,11 +130,13 @@ module Amber
       end
 
       it "checks the decoded frame size exactly" do
-        frame = Base64.strict_encode(Bytes[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])
+        # Two fields, "event" and "topic", with empty values: 30 bytes.
+        frame = WebSockets::Decoders::BinaryDecoder.new.encode({"event" => "", "topic" => ""})
+        Base64.decode(frame).size.should eq 30
 
-        WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 12).decode(frame)[""].as_s.should eq ""
-        expect_raises(WebSockets::Decoders::DecoderError, /frame exceeds 11 bytes/) do
-          WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 11).decode(frame)
+        WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 30).decode(frame).event.should eq ""
+        expect_raises(WebSockets::Decoders::DecoderError, /frame exceeds 29 bytes/) do
+          WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 29).decode(frame)
         end
       end
 
@@ -134,18 +150,17 @@ module Amber
       end
     end
 
-    describe "#encode with JSON::Any" do
-      it "encodes a JSON::Any object" do
+    describe "#encode with a Message" do
+      it "writes event, topic, payload and the other fields as strings" do
         decoder = WebSockets::Decoders::BinaryDecoder.new
-        payload = JSON.parse(%|{"event":"test","data":"value"}|)
+        message = WebSockets::Message.parse(%|{"event":"test","topic":"room:1","payload":"value","data":"x"}|)
 
-        encoded = decoder.encode(payload)
-        decoded = decoder.decode(encoded)
+        decoder.encode(message).should eq decoder.encode({"event" => "test", "topic" => "room:1", "payload" => "value", "data" => "x"})
+      end
 
-        # JSON::Any#to_s produces the JSON representation of the value,
-        # so string values include surrounding quotes
-        decoded.as_h.has_key?("event").should be_true
-        decoded.as_h.has_key?("data").should be_true
+      it "leaves out a null payload" do
+        decoder = WebSockets::Decoders::BinaryDecoder.new
+        decoder.encode(WebSockets::Message.new("test", "room:1")).should eq decoder.encode({"event" => "test", "topic" => "room:1"})
       end
     end
 

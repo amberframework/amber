@@ -127,16 +127,14 @@ module Amber
       # UserSocket.broadcast("message", "chats_room:1", "msg:new", {"message" => "test"})
       # ```
       def self.broadcast(event : String, topic : String, subject : String, payload : Hash)
-        if channel_class = get_topic_channel(WebSockets.topic_path(topic))
-          # Create a temporary instance for broadcasting
-          channel = channel_class.class.new(WebSockets.topic_path(topic))
-          channel.rebroadcast!({
-            "event"   => event,
-            "topic"   => topic,
-            "subject" => subject,
-            "payload" => payload,
-          })
+        if get_topic_channel(WebSockets.topic_path(topic))
+          Channel.send_to_subscribers(topic, SubjectMessage.new(event, topic, subject, payload).to_json)
         end
+      end
+
+      # A broadcast with a subject, as it is sent.
+      private record SubjectMessage(T), event : String, topic : String, subject : String, payload : T do
+        include JSON::Serializable
       end
 
       def initialize(@socket, @context)

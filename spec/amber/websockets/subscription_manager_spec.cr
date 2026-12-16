@@ -5,6 +5,13 @@ require "../../spec_helper"
 # sockets. A join past either limit is refused with a `join_refused` reply
 # that names the limit, and the socket stays open and usable.
 
+# The payload the limit room's clients send: `{"text":"..."}`.
+private struct LimitText
+  include JSON::Serializable
+
+  getter text : String
+end
+
 private class LimitChannel < Amber::WebSockets::Channel
   class_property list_of_messages = [] of String
   class_property? refuse_next_join = false
@@ -22,7 +29,7 @@ private class LimitChannel < Amber::WebSockets::Channel
   end
 
   def handle_message(client_socket, msg)
-    @@list_of_messages << msg["payload"]["text"].as_s
+    @@list_of_messages << msg.payload_as(LimitText).text
   end
 end
 

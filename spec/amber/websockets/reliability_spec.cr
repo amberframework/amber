@@ -40,7 +40,7 @@ module Amber::WebSockets
     getter attempts = 0_u8
 
     # Matches the pub/sub adapter callback contract.
-    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+    def subscribe(topic : String, &block : (String, Message) -> Nil) : Nil
       if topic == "ws_retry"
         @attempts += 1_u8
         raise IO::Error.new("listener registration failed") if @attempts == 1_u8
@@ -52,7 +52,7 @@ module Amber::WebSockets
   # Keeps the controlled adapter's registration separate from other bindings.
   class RetryChannel < ReliabilityChannel
     # Records the original application payload separately from messages.
-    def handle_joined(client_socket : ClientSocket, message : JSON::Any) : Nil
+    def handle_joined(client_socket : ClientSocket, message : Message) : Nil
       if client_socket.is_a?(ReliabilitySocket)
         client_socket.list_of_joins << message.to_json
       end
@@ -69,7 +69,7 @@ module Amber::WebSockets
   # Delivers before publish returns so each assertion sees all callbacks.
   class InlineDeliveryAdapter < Amber::Adapters::MemoryPubSubAdapter
     # Uses the inherited listener registry and the public adapter signature.
-    def publish(topic : String, sender_id : String, message : JSON::Any) : Nil
+    def publish(topic : String, sender_id : String, message : Message) : Nil
       get_subscribers(topic).each do |subscription|
         subscription.listener.call(sender_id, message)
       end
@@ -81,7 +81,7 @@ module Amber::WebSockets
     getter attempts = 0_u8
 
     # Checks the in-progress key while the outside installer owns the lock.
-    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+    def subscribe(topic : String, &block : (String, Message) -> Nil) : Nil
       @attempts += 1_u8
       if attempts == 1_u8
         register_channel_once(ReliabilityChannel, topic) do
@@ -98,12 +98,12 @@ module Amber::WebSockets
     getter storage = InlineDeliveryAdapter.new
 
     # Delivers the application value unchanged.
-    def publish(topic : String, sender_id : String, message : JSON::Any) : Nil
+    def publish(topic : String, sender_id : String, message : Message) : Nil
       storage.publish(topic, sender_id, message)
     end
 
     # Installs a listener using the existing public contract.
-    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+    def subscribe(topic : String, &block : (String, Message) -> Nil) : Nil
       storage.subscribe(topic, &block)
     end
 
@@ -128,7 +128,7 @@ module Amber::WebSockets
     getter attempts = 0_u8
 
     # Every call reaches the backing store, including any stale candidate.
-    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+    def subscribe(topic : String, &block : (String, Message) -> Nil) : Nil
       @attempts += 1_u8
       super(topic, &block)
     end
@@ -141,7 +141,7 @@ module Amber::WebSockets
     getter attempts = 0_u8
 
     # A refused removal propagates before this backend stores a listener.
-    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+    def subscribe(topic : String, &block : (String, Message) -> Nil) : Nil
       @attempts += 1_u8
       if attempts == 1_u8
         clears_all? ? remove_all_channel_listeners : remove_channel_listeners(topic)
@@ -155,7 +155,7 @@ module Amber::WebSockets
     @first = true
 
     # Delegates physical subscription and its undo to the backing store.
-    def install_channel_listener(path : String, registration : ChannelBindings::Registration, &listener : String, JSON::Any -> Nil) : Nil
+    def install_channel_listener(path : String, registration : ChannelBindings::Registration, &listener : String, Message -> Nil) : Nil
       storage.install_channel_listener(path, registration, &listener)
       return unless @first
       @first = false
@@ -176,7 +176,7 @@ module Amber::WebSockets
     getter undos = 0_u8
 
     # A retry uses the ordinary atomic installation path.
-    def install_channel_listener(path : String, registration : ChannelBindings::Registration, &listener : String, JSON::Any -> Nil) : Nil
+    def install_channel_listener(path : String, registration : ChannelBindings::Registration, &listener : String, Message -> Nil) : Nil
       return super(path, registration, &listener) unless undos == 0_u8
       registration.on_rollback do
         @undos += 1_u8
@@ -212,12 +212,12 @@ module Amber::WebSockets
     getter list_of_removed_paths = [] of String?
 
     # Delivers the application value unchanged.
-    def publish(topic : String, sender_id : String, message : JSON::Any) : Nil
+    def publish(topic : String, sender_id : String, message : Message) : Nil
       storage.publish(topic, sender_id, message)
     end
 
     # Installs a listener using the existing public contract.
-    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+    def subscribe(topic : String, &block : (String, Message) -> Nil) : Nil
       storage.subscribe(topic, &block)
     end
 
@@ -246,7 +246,7 @@ module Amber::WebSockets
     @retired = false
 
     # Allows a replacement subscription to finish before the original returns.
-    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+    def subscribe(topic : String, &block : (String, Message) -> Nil) : Nil
       if topic == "ws_chat" && !@retired
         @retired = true
         remove_channel_listeners(topic)
@@ -265,7 +265,7 @@ module Amber::WebSockets
     @release : Proc(Nil) = -> { nil }
 
     # Captures the listeners in the same order as the memory adapter.
-    def publish(topic : String, sender_id : String, message : JSON::Any) : Nil
+    def publish(topic : String, sender_id : String, message : Message) : Nil
       listeners = get_subscribers(topic)
       @release = -> {
         listeners.each(&.listener.call(sender_id, message))
@@ -287,7 +287,7 @@ module Amber::WebSockets
     getter failure = IO::Error.new("failed after installing listener")
 
     # Retries use the same adapter and a fresh callback.
-    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+    def subscribe(topic : String, &block : (String, Message) -> Nil) : Nil
       super(topic, &block)
       return unless interrupting?
       @attempts += 1_u8
@@ -334,9 +334,13 @@ module Amber::WebSockets
     property during_error : Proc(Nil) = -> { nil }
     property during_leave : Proc(Nil) = -> { nil }
 
-    # Uses a custom decoder through the same socket entry point as an app.
+    # Routes with Amber's default decoder instead of the custom one.
+    class_property? uses_default_decoder : Bool = false
+
+    # Uses a custom decoder through the same socket entry point as an app,
+    # or the default one while `uses_default_decoder?`.
     def self.decoder : Decoders::Decoder
-      TokenDecoder.new
+      uses_default_decoder? ? Decoders::JsonDecoder.new : TokenDecoder.new
     end
 
     # Records which part of message delivery failed.
@@ -1260,11 +1264,12 @@ module Amber
         end
 
         {"join", "message", "leave"}.each do |operation|
-          it "leaves membership intact when #{operation} omits the topic" do
+          it "leaves membership intact when #{operation} omits the topic (default decoder)" do
             server = Amber::Server.instance
             previous = server.adapter_based_pubsub
             socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
             WebSockets::ClientSockets.add_client_socket(socket)
+            Amber::WebSockets::ReliabilitySocket.uses_default_decoder = true
             begin
               server.adapter_based_pubsub = Amber::WebSockets::InlineDeliveryAdapter.new
               socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
@@ -1278,6 +1283,28 @@ module Amber
               socket.list_of_events.should eq [%(channel_#{operation} KeyError Missing hash key: "topic"), "ws_chat"]
               socket.list_of_hook_errors.size.should eq 1_u8
             ensure
+              Amber::WebSockets::ReliabilitySocket.uses_default_decoder = false
+              server.adapter_based_pubsub = previous
+              socket.disconnect!
+            end
+          end
+
+          it "refuses a custom decoder's #{operation} without a topic at decoding and leaves membership intact" do
+            server = Amber::Server.instance
+            previous = server.adapter_based_pubsub
+            socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+            WebSockets::ClientSockets.add_client_socket(socket)
+            begin
+              server.adapter_based_pubsub = Amber::WebSockets::InlineDeliveryAdapter.new
+              socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
+              socket.on_text_bytes(%({"event":"#{operation}"}).to_slice)
+              refusal = %(message_decoding Amber::WebSockets::Decoders::DecoderError Failed to decode JSON message: missing "topic")
+              socket.list_of_events.should eq [refusal]
+              socket.list_of_hook_errors.first.as(WebSockets::Decoders::DecoderError).raw_message.should eq %({"event":"#{operation}"})
+              socket.subscribed_to_topic?("ws_chat:1").should be_true
+              socket.on_text_bytes(%({"event":"message","topic":"ws_chat:1"}).to_slice)
+              socket.list_of_events.should eq [refusal, "ws_chat"]
+            ensure
               server.adapter_based_pubsub = previous
               socket.disconnect!
             end
@@ -1285,9 +1312,10 @@ module Amber
         end
 
         {"null", "17", "[]", "{}"}.each do |value|
-          it "distinguishes #{value} from omitted routing fields in every operation" do
+          it "distinguishes #{value} from omitted routing fields in every operation (default decoder)" do
             socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
             WebSockets::ClientSockets.add_client_socket(socket)
+            Amber::WebSockets::ReliabilitySocket.uses_default_decoder = true
             begin
               socket.on_text_bytes(%({"event":#{value}}).to_slice)
               {"join", "message", "leave"}.each do |event|
@@ -1297,13 +1325,31 @@ module Amber
               socket.list_of_hook_errors.size.should eq 4_u8
               socket.list_of_hook_errors.each(&.should(be_a(TypeCastError)))
             ensure
+              Amber::WebSockets::ReliabilitySocket.uses_default_decoder = false
+              socket.disconnect!
+            end
+          end
+
+          it "refuses #{value} as a custom decoder's event or topic at decoding" do
+            socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+            WebSockets::ClientSockets.add_client_socket(socket)
+            begin
+              socket.on_text_bytes(%({"event":#{value},"topic":"ws_chat:1"}).to_slice)
+              socket.on_text_bytes(%({"event":"join","topic":#{value}}).to_slice)
+              socket.list_of_events.should eq [
+                %(message_decoding Amber::WebSockets::Decoders::DecoderError Failed to decode JSON message: "event" must be a string),
+                %(message_decoding Amber::WebSockets::Decoders::DecoderError Failed to decode JSON message: "topic" must be a string),
+              ]
+            ensure
               socket.disconnect!
             end
           end
         end
-        it "ignores an absent event and reports a missing message topic exactly once" do
+
+        it "ignores an absent event and reports a missing message topic exactly once (default decoder)" do
           socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
           Amber::WebSockets::ClientSockets.add_client_socket(socket)
+          Amber::WebSockets::ReliabilitySocket.uses_default_decoder = true
           begin
             socket.on_text_bytes(%({"topic":"ws_chat:1"}).to_slice)
             socket.list_of_events.should be_empty
@@ -1311,6 +1357,18 @@ module Amber
             socket.list_of_events.should eq [%(channel_message KeyError Missing hash key: "topic")]
             socket.list_of_hook_errors.size.should eq 1_u8
             socket.list_of_hook_errors.first.should be_a(KeyError)
+          ensure
+            Amber::WebSockets::ReliabilitySocket.uses_default_decoder = false
+            socket.disconnect!
+          end
+        end
+
+        it "refuses a custom decoder's message without an event at decoding" do
+          socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          Amber::WebSockets::ClientSockets.add_client_socket(socket)
+          begin
+            socket.on_text_bytes(%({"topic":"ws_chat:1"}).to_slice)
+            socket.list_of_events.should eq [%(message_decoding Amber::WebSockets::Decoders::DecoderError Failed to decode JSON message: missing "event")]
           ensure
             socket.disconnect!
           end
@@ -1430,17 +1488,18 @@ module Amber
       end
     end
 
-    context "just past the boundary: the adapter returns an invalid topic" do
-      wrong_type = "TypeCastError: WebSocket topic must be a string"
+    context "just past the boundary: an adapter's text is not a whole message" do
       {
-        { %({"event":"message"}), %(KeyError: Missing hash key: "topic") },
-        { %({"topic":null}), wrong_type },
-        { %({"topic":17}), wrong_type },
-        { %({"topic":["ws_chat:1"]}), wrong_type },
-        { %({"topic":{"nested":"ws_chat:1"}}), wrong_type },
-        {"[]", "Amber::WebSockets::Decoders::DecoderError: Failed to decode JSON message: expected an object"},
+        { %({"event":"message"}), %(missing "topic") },
+        { %({"topic":"ws_chat:1"}), %(missing "event") },
+        { %({"event":"message","topic":null}), %("topic" must be a string) },
+        { %({"event":"message","topic":17}), %("topic" must be a string) },
+        { %({"event":"message","topic":["ws_chat:1"]}), %("topic" must be a string) },
+        { %({"event":"message","topic":{"nested":"ws_chat:1"}}), %("topic" must be a string) },
+        {"[]", "expected an object"},
+        {"", "empty input"},
       }.each do |input, reason|
-        it "refuses #{input} once and delivers the next publication on the same listener" do
+        it "refuses #{input.inspect} at Message.parse, before any listener, and delivers the next publication" do
           server = Amber::Server.instance
           previous = server.adapter_based_pubsub
           adapter = WebSockets::InlineDeliveryAdapter.new
@@ -1452,21 +1511,17 @@ module Amber
             message = %({"event":"message","topic":"ws_chat:1"})
             socket.on_text_bytes(message.to_slice)
             socket.list_of_events.should eq ["ws_chat"]
-            adapter.subscriber_count("ws_chat").should eq 1_u8
 
-            # Publish directly so socket ingress cannot reject the fixture first.
-            decoder = WebSockets::Decoders::JsonDecoder.new
-            ::Log.capture("*", :warn) do |logs|
-              adapter.publish("ws_chat", socket.id, decoder.decode(input))
-              logs.next(:warn, "Rejected WebSocket adapter message: #{reason}")
-              logs.empty
+            # A backend that carries text parses each message back with Message.parse.
+            error = expect_raises(WebSockets::Decoders::DecoderError, "Failed to decode JSON message: #{reason}") do
+              WebSockets::Message.parse(input)
             end
+            error.raw_message.should eq input
             socket.list_of_events.should eq ["ws_chat"]
             socket.list_of_hook_errors.should be_empty
-            socket.subscribed_to_topic?("ws_chat:1").should be_true
             adapter.subscriber_count("ws_chat").should eq 1_u8
 
-            adapter.publish("ws_chat", socket.id, decoder.decode(message))
+            adapter.publish("ws_chat", socket.id, WebSockets::Message.parse(message))
             socket.list_of_events.should eq ["ws_chat", "ws_chat"]
             socket.list_of_hook_errors.should be_empty
             adapter.subscriber_count("ws_chat").should eq 1_u8
