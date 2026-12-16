@@ -382,10 +382,19 @@ describe Amber::HTTP2::Client do
       port = server.local_address.port
       server.close
       client = h2c_client(port)
-      # The cause after "failed: " is Crystal's and differs between versions
-      # (1.20 reports a setsockopt error for the closed port), so the
-      # pattern anchors the client's own text.
-      expect_raises(Amber::HTTP2::Client::ConnectionFailedError, /\AConnecting to 127\.0\.0\.1:#{port} failed: /) { client.get("/") }
+      refusal = "Error connecting to '127.0.0.1:#{port}': Connection refused"
+      {% if compare_versions(Crystal::VERSION, "1.21.1") >= 0 %}
+        expect_raises(Amber::HTTP2::Client::ConnectionFailedError, "Connecting to 127.0.0.1:#{port} failed: #{refusal}") { client.get("/") }
+      {% else %}
+        # Before Crystal 1.21.1, `TCPSocket.new` can return an unconnected
+        # socket for a refused connection on macOS (see
+        # `ClosedPortHelper#expect_nothing_listening_on`), and the client's
+        # `tcp_nodelay=` then fails with EINVAL. The refusal itself still
+        # comes through when `connect(2)` reports it at once.
+        error = expect_raises(Amber::HTTP2::Client::ConnectionFailedError) { client.get("/") }
+        ["Connecting to 127.0.0.1:#{port} failed: #{refusal}",
+         "Connecting to 127.0.0.1:#{port} failed: setsockopt 1: Invalid argument"].should contain(error.message)
+      {% end %}
     end
   end
 end
