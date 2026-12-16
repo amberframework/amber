@@ -288,9 +288,11 @@ module Amber::Schema::CBOR
   # Decodes one CBOR document from *io* into *type*. With
   # *max_document_body_bytes*, a longer body raises
   # `Amber::Exceptions::ParameterLimitExceeded`.
-  # A fault in the client's bytes, or an `IO::Error` while reading them,
-  # raises `DecodeError`; any other error, such as one from the type's
-  # `after_initialize`, is raised as it is. `HTTP::Server::ClientError` goes through untouched (see
+  # A fault in the client's bytes, or any `IO::Error` raised during the
+  # decode, raises `DecodeError`; that includes an `IO::Error` from the
+  # type's own `after_initialize`, which runs inside the decode. Any other
+  # error, such as an `ArgumentError` from `after_initialize`, is raised as
+  # it is. `HTTP::Server::ClientError` goes through untouched (see
   # `Amber::Pipe::Error#call`).
   def decode_typed(type : T.class, io : IO, max_document_body_bytes : Int32? = nil) : T forall T
     reader = Reader.new(io, document_limit: max_document_body_bytes)

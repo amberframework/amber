@@ -8,7 +8,7 @@ Date: 2026-12-15. Pull request: #2104. Issue: #2008 (with #2007 and #2009).
 - the stdlib classes Amber treats as a defect in the parser: `NilAssertionError`, `IndexError`, `KeyError`, `TypeCastError`, `OverflowError`, `DivisionByZeroError` and `NotImplementedError`. Code can raise `KeyError` or `IndexError` for a field the client left out (`hash["name"]`), so a parser that finds a field missing or malformed raises its own error for it, which stays a 400;
 - `COSE::KeyProviderError`, which COSE decryption raises when the app's `KeyProvider#resolve` fails (a key service that is down), with the provider's error as its cause.
 
-Every `IO::Error` from reading the body stays a 400. `RequestParseError` and `HTTP::Server::ClientError` still pass through untouched, and `Amber::Exceptions::BadRequest` (a limit) still becomes its 400.
+Every `IO::Error` from reading the body stays a 400, and so does an `IO::Error` from I/O a registered parser does on its own (a lookup in a service it calls) or from a CBOR type's `after_initialize`: by class it cannot be told apart from a body read. `RequestParseError` and `HTTP::Server::ClientError` still pass through untouched, and `Amber::Exceptions::BadRequest` (a limit) still becomes its 400.
 
 `ParserRegistry.parse_request_once`, which wraps every other error as `SchemaDefinitionError` (answered as a 400 by the controller), raises the same two kinds as they are (`server_fault?`). That covers the JSON, form and query paths and the fallback reader too: none of them calls code that raises those classes for a client's body.
 

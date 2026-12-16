@@ -411,3 +411,24 @@ describe Amber::Schema::Parser::ParserRegistry do
     end
   end
 end
+
+struct ServerFaultSpecFieldsThatReadAfterDecoding
+  include Amber::Schema::CBOR::Serializable
+
+  getter name : String
+
+  def after_initialize
+    raise IO::Error.new("after_initialize read failed")
+  end
+end
+
+describe Amber::Schema::CBOR do
+  describe "#decode_typed" do
+    it "answers an IO::Error from the type's after_initialize with its decode error, like any IO::Error during the decode" do
+      bytes = Amber::Schema::CBOR.encode({"name" => JSON::Any.new("Amber")})
+      expect_raises(Amber::Schema::CBOR::DecodeError, "after_initialize read failed") do
+        Amber::Schema::CBOR.decode_typed(ServerFaultSpecFieldsThatReadAfterDecoding, IO::Memory.new(bytes))
+      end
+    end
+  end
+end
