@@ -11,13 +11,17 @@ require "../../spec_helper"
 # crystal-alpha 1.22.3 and on Crystal 1.22.1, plus 25 to 40 percent,
 # rounded up
 # (docs/decisions/0004-allocation-ceilings-are-measured-plus-a-quarter.md).
+# Each head is followed by 64 KiB (a body, or more header fields), so a
+# reader that takes in all it can see before it checks the limit allocates
+# for those bytes too and fails its ceiling.
 #
 # A status line one byte longer is not refused today: the read stops at
-# 4,096 bytes and the rest of the line is taken for the header section, so
-# the client returns a response with no header fields. The example below
-# holds the read to its ceiling with 64 KiB of header fields after that
-# line, so a reader that takes in the whole head before it checks the limit
-# fails it; the refusal itself is the pending example.
+# 4,096 bytes, on the line's CR, and the LF left behind is taken for the end
+# of the header section, so the client returns a response with no header
+# fields whose body starts with the real header section. The example just
+# past the boundary holds that read to its ceiling; the refusal itself is
+# the pending example, left for a follow-up because this change adds specs
+# only.
 
 # Measured ranges: crystal-alpha 1.22.3 first, Crystal 1.22.1 second.
 private STATUS_LINE_LIMIT_CEILING = 1_073_741_824_u64 # TBD
@@ -31,6 +35,9 @@ private STATUS_LINE_OPENING = "HTTP/1.1 200 "
 
 # 64 KiB of header fields after a status line one byte past the limit.
 private PADDING_FIELDS = "Y: #{"b" * 1_019}\r\n" * 64
+
+# A 64 KiB body after a status line at the limit, left unread.
+private BODY = "b" * 65_536
 
 # Exposes the production reader to these specs; it is private to
 # `send_request`.
@@ -70,11 +77,11 @@ describe "HTTP/1.1 client status line allocation ceilings" do
   context "at the boundary: a status line of 4,096 bytes, CRLF included" do
     it "is read within its ceiling" do
       with_http1_session do |session|
-        raw = status_line_of(STATUS_LINE_LIMIT) + "Content-Length: 2\r\n\r\nok"
+        raw = status_line_of(STATUS_LINE_LIMIT) + "Content-Length: #{BODY.bytesize}\r\n\r\n" + BODY
         response = read_head(session, raw).should_not be_nil
         response.status_code.should eq 200
         response.status_message.should eq "r" * (STATUS_LINE_LIMIT - STATUS_LINE_OPENING.bytesize - "\r\n".bytesize)
-        response.headers["Content-Length"].should eq "2"
+        response.headers["Content-Length"].should eq BODY.bytesize.to_s
 
         expect_allocation_under(STATUS_LINE_LIMIT_CEILING, "HTTP/1.1 status line, #{STATUS_LINE_LIMIT} bytes") do
           read_head(session, raw)

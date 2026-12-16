@@ -8,7 +8,9 @@ require "../../spec_helper"
 # each line with `IO#gets` bounded by `REPLY_LINE_MAX_BYTES` (4,096 bytes,
 # CRLF included) and refuses a reply of more than `REPLY_MAX_LINES` (256)
 # lines. It keeps every line of the reply, so a reply at both limits costs
-# about a mebibyte. Each ceiling is the highest value measured over 50 runs
+# about a mebibyte. Every reply here is followed by 64 KiB of the next
+# reply, so a reader that takes in all it can see before it checks a limit
+# allocates for those bytes too and fails its ceiling. Each ceiling is the highest value measured over 50 runs
 # on 2026-12-15 on crystal-alpha 1.22.3 and on Crystal 1.22.1, plus 25 to 40
 # percent, rounded up
 # (docs/decisions/0004-allocation-ceilings-are-measured-plus-a-quarter.md).
@@ -21,6 +23,9 @@ private SMTP_LINES_REFUSED_CEILING = 1_073_741_824_u64 # TBD
 
 private LINE_REFUSAL  = "SMTP reply line is longer than 4096 bytes"
 private LINES_REFUSAL = "SMTP reply has more than 256 lines"
+
+# The next reply waiting on the connection after the one being read: 64 KiB.
+private NEXT_REPLY = ("250-#{"n" * 1_018}\r\n" * 63) + "250 #{"n" * 1_018}\r\n"
 
 # Exposes the production reader to these specs; it is private to delivery.
 class Amber::Mailer::SMTPAdapter
@@ -40,14 +45,21 @@ private def reply_of(line_count : UInt16, line_bytesize : Int32) : String
   reply_line_of(line_bytesize, '-') * (line_count - 1_u16) + reply_line_of(line_bytesize, ' ')
 end
 
-# Reads *reply* as the mailer reads a 250 reply from the server.
-private def read_reply(adapter : Amber::Mailer::SMTPAdapter, reply : String) : String
-  adapter.read_response_for_spec(IO::Memory.new(reply), 250_u16)
+# *reply* as it arrives: followed by `NEXT_REPLY`.
+private def wire_of(reply : String) : String
+  reply + NEXT_REPLY
 end
 
-# Reads *reply*, expecting `SMTPError` with exactly *message*.
-private def expect_reply_refusal(adapter : Amber::Mailer::SMTPAdapter, reply : String, message : String) : Nil
-  error = expect_raises(Amber::Mailer::SMTPError, message) { read_reply(adapter, reply) }
+# Reads the first reply on *wire* as the mailer reads a 250 reply from the
+# server.
+private def read_reply(adapter : Amber::Mailer::SMTPAdapter, wire : String) : String
+  adapter.read_response_for_spec(IO::Memory.new(wire), 250_u16)
+end
+
+# Reads the first reply on *wire*, expecting `SMTPError` with exactly
+# *message*.
+private def expect_reply_refusal(adapter : Amber::Mailer::SMTPAdapter, wire : String, message : String) : Nil
+  error = expect_raises(Amber::Mailer::SMTPError, message) { read_reply(adapter, wire) }
   error.class.should eq Amber::Mailer::SMTPError
   error.message.should eq message
 end
@@ -68,21 +80,22 @@ describe "SMTP reply allocation ceilings" do
       it "is read within its ceiling" do
         reply = reply_of(1_u16, line_limit)
         reply.bytesize.should eq line_limit
-        read_reply(adapter, reply).should eq reply.chomp + "\n"
+        wire = wire_of(reply)
+        read_reply(adapter, wire).should eq reply.chomp + "\n"
 
         expect_allocation_under(SMTP_LINE_LIMIT_CEILING, "SMTP reply, one #{line_limit}-byte line") do
-          read_reply(adapter, reply)
+          read_reply(adapter, wire)
         end
       end
     end
 
     context "just past the boundary: one byte longer" do
       it "is refused within its ceiling" do
-        reply = reply_of(1_u16, line_limit + 1)
-        expect_reply_refusal(adapter, reply, LINE_REFUSAL)
+        wire = wire_of(reply_of(1_u16, line_limit + 1))
+        expect_reply_refusal(adapter, wire, LINE_REFUSAL)
 
         expect_allocation_under(SMTP_LINE_REFUSED_CEILING, "SMTP reply, one #{line_limit + 1}-byte line refused") do
-          expect_raises(Amber::Mailer::SMTPError, LINE_REFUSAL) { read_reply(adapter, reply) }
+          expect_raises(Amber::Mailer::SMTPError, LINE_REFUSAL) { read_reply(adapter, wire) }
         end
       end
     end
@@ -91,22 +104,22 @@ describe "SMTP reply allocation ceilings" do
   describe "reply lines" do
     context "at the boundary: REPLY_MAX_LINES lines, each REPLY_LINE_MAX_BYTES bytes" do
       it "is read within its ceiling" do
-        reply = reply_of(lines_limit, line_limit)
-        read_reply(adapter, reply).count('\n').should eq lines_limit
+        wire = wire_of(reply_of(lines_limit, line_limit))
+        read_reply(adapter, wire).count('\n').should eq lines_limit
 
         expect_allocation_under(SMTP_LINES_LIMIT_CEILING, "SMTP reply, #{lines_limit} lines of #{line_limit} bytes") do
-          read_reply(adapter, reply)
+          read_reply(adapter, wire)
         end
       end
     end
 
     context "just past the boundary: one line more" do
       it "is refused within its ceiling" do
-        reply = reply_of(lines_limit + 1_u16, line_limit)
-        expect_reply_refusal(adapter, reply, LINES_REFUSAL)
+        wire = wire_of(reply_of(lines_limit + 1_u16, line_limit))
+        expect_reply_refusal(adapter, wire, LINES_REFUSAL)
 
         expect_allocation_under(SMTP_LINES_REFUSED_CEILING, "SMTP reply, #{lines_limit + 1_u16} lines of #{line_limit} bytes refused") do
-          expect_raises(Amber::Mailer::SMTPError, LINES_REFUSAL) { read_reply(adapter, reply) }
+          expect_raises(Amber::Mailer::SMTPError, LINES_REFUSAL) { read_reply(adapter, wire) }
         end
       end
     end
