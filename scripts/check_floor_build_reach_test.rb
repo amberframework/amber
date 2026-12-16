@@ -292,6 +292,84 @@ class FloorBuildReachTest < Minitest::Test
                  plants(in_region("  def read(size : Int32 = 1, mode : Symbol | Nil = nil)\n    size\n  end"))
   end
 
+  def test_a_1_22_check_split_over_two_lines_is_refused_where_it_starts
+    text = <<~CRYSTAL
+      {% if compare_versions(
+              Crystal::VERSION, "1.22.0") < 0 %}
+        def old_reader : Int32
+          1
+        end
+      {% end %}
+    CRYSTAL
+    assert_equal %(line 1: write a 1.22 check on one line, as {% if compare_versions(Crystal::VERSION, "1.22.N") < 0 %} or >= 0; ) +
+                 "got a tag that runs to line 2", refusal(text)
+    split_read = "{%\n  if Crystal::VERSION.starts_with?(\"1.21\") %}\nx\n{% end %}\n"
+    assert_match(/\Aline 1: write a 1\.22 check on one line/, refusal(split_read))
+  end
+
+  def test_a_version_read_without_compare_versions_is_refused_with_the_expected_form
+    expected_start = %(line 1: write a 1.22 check as {% if compare_versions(Crystal::VERSION, "1.22.N") < 0 %} or >= 0, alone in its tag; got )
+    assert_equal expected_start + %({% if Crystal::VERSION.starts_with?("1.21") %}),
+                 refusal(%({% if Crystal::VERSION.starts_with?("1.21") %}\nx\n{% end %}\n))
+    assert_equal expected_start + %({% unless Crystal::VERSION == "1.20.0" %}),
+                 refusal(%({% unless Crystal::VERSION == "1.20.0" %}\nx\n{% end %}\n))
+  end
+
+  def test_a_version_read_outside_a_condition_and_another_compare_versions_check_are_left_alone
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.21.0") >= 0 %}
+        raise "needs Crystal 1.22, got \#{Crystal::VERSION}"
+        \{% raise "Crystal \#{Crystal::VERSION} changed it" %}
+        VERSION_TEXT = {{ Crystal::VERSION }}
+      {% end %}
+    CRYSTAL
+    assert_empty plants(text)
+  end
+
+  def test_a_record_an_alias_and_an_enum_get_type_plants_and_no_first_line_plant
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        module HTTP
+          record Point, x : Int32 = 0
+          private alias Slots = Array(Point)
+          enum Mode
+            Fast = 1
+            Slow
+          end
+        end
+      {% end %}
+    CRYSTAL
+    assert_equal [[3, "record Point", nil], [4, "alias Slots", nil], [5, "enum Mode", nil]], plants(text)
+    targets = FloorBuildReach.targets_in("src/a.cr", text)
+    assert_equal [%w[Point record], %w[Slots alias], %w[Mode enum]], targets.map { |target| [target.constant, target.type_keyword] }
+  end
+
+  def test_a_type_plant_renames_the_type_and_is_reached_only_by_a_use
+    text = "  record Point, x : Int32\n  Point.new(1)\n"
+    assert_equal "  record Point_AMBER_FLOOR_PROBE_2, x : Int32\n  Point.new(1)\n",
+                 FloorBuildReach.planted(text, 1, 2, "Point", "record")
+    assert_equal "alias Slots_AMBER_FLOOR_PROBE_2 = Array(Slots)\n",
+                 FloorBuildReach.planted("alias Slots = Array(Slots)\n", 1, 2, "Slots", "alias")
+    assert_equal "private enum Mode_AMBER_FLOOR_PROBE_2\n", FloorBuildReach.planted("private enum Mode\n", 1, 2, "Mode", "enum")
+    target = FloorBuildReach::Target.new("src/a.cr", 1, "record Point", nil, "Point", "record")
+    assert FloorBuildReach.reached?("Error: undefined constant Point", target, 2)
+    refute FloorBuildReach.reached?("Error: undefined constant PointSet", target, 2)
+    refute FloorBuildReach.reached?("", target, 2)
+  end
+
+  def test_a_capitalized_assignment_in_a_comment_or_a_string_defines_nothing
+    [
+      "  # MAX = 3",
+      "  raise \"MAX = 3\"",
+      "  raise \"a \\\" MAX = 3\"",
+      "  separator = '='; label = \"MAX = \#{3}\"",
+      "  count = 1 # MAX = 3"
+    ].each do |line|
+      assert_equal [[2, "code: #{line.strip}", nil]], plants(in_region(line)), line
+    end
+    assert_equal [[2, "constant MAX", nil]], plants(in_region("  MAX = \"LIMIT = 3\" # OTHER = 4"))
+  end
+
   def test_a_capitalized_assignment_the_check_cannot_plant_is_refused
     {
       "  A = 1; B = 2" => "line 2: write one constant definition per line; got A = 1; B = 2",

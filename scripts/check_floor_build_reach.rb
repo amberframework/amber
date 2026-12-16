@@ -285,9 +285,17 @@ module FloorBuildReach
     marks = below_lines(lines)
     targets = []
     regions_with_a_def = {}
+    enum_end = nil
     marks.each do |index, mark|
+      if enum_end
+        enum_end = nil if enum_end.match?(lines[index])
+        next
+      end
       type_line = TYPE_LINE.match(code_only(lines[index]))
       if type_line
+        # An enum's members (`B = 1`) are not constants to plant; its plant
+        # covers them, so its body is passed over up to its `end`.
+        enum_end = /\A#{lines[index][/\A[ \t]*/]}end\b/ if type_line[1] == "enum"
         regions_with_a_def[mark.region] = true
         targets << Target.new(path, index + 1, "#{type_line[1]} #{type_line[2]}", mark.alternative_group,
                               type_line[2], type_line[1])
