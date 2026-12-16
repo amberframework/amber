@@ -562,7 +562,8 @@ require "log/spec"
         end
         raised_at_write.should be_false
         calls.should eq 1_u8
-        bytes.should eq HEAD_OF_THREE + "abc"
+        # Held like "abcd" above, so the loop's commit closes the connection too.
+        bytes.should eq HEAD_OF_THREE_CLOSING + "abc"
       end
     end
   end
