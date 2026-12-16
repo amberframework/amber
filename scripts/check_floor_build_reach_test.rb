@@ -422,6 +422,16 @@ class FloorBuildReachTest < Minitest::Test
     assert_equal [[4, "def size : Int32", nil]], plants(text)
   end
 
+  def test_a_bang_or_question_mark_after_a_name_divides_and_each_keyword_starts_a_regex
+    assert_equal [[2, "constant LIMIT", nil]], plants(in_region(%(  half = size.not_nil! / 2; LIMIT = 3)))
+    assert_equal [[2, "constant LIMIT", nil]], plants(in_region(%(  half = ready? / 2; LIMIT = 3)))
+    assert_equal %(ok = !//.matches?(x)), FloorBuildReach.code_only(%(ok = !/"#/.matches?(x)))
+    assert_equal %(ok = x ? // : y), FloorBuildReach.code_only(%(ok = x ? /"#/ : y))
+    %w[when return if elsif unless then while until and or not].each do |keyword|
+      assert_equal %(#{keyword} //.matches?(x)), FloorBuildReach.code_only(%(#{keyword} /"#/.matches?(x))), keyword
+    end
+  end
+
   def test_a_regex_literal_hides_nothing_after_it_and_a_division_is_no_regex
     assert_equal "line 2: write one constant definition per line; got R = /\"/; MAP = 1", refusal(in_region(%(  R = /"/; MAP = 1)))
     assert_equal [[2, "constant X", nil]], plants(in_region(%(  X = /"#/)))
@@ -437,10 +447,54 @@ class FloorBuildReachTest < Minitest::Test
     assert_equal "alias Slots_AMBER_FLOOR_PROBE_2 = Array(Slots)\n",
                  FloorBuildReach.planted("alias Slots = Array(Slots)\n", 1, 2, "Slots", "alias")
     assert_equal "private enum Mode_AMBER_FLOOR_PROBE_2\n", FloorBuildReach.planted("private enum Mode\n", 1, 2, "Mode", "enum")
-    target = FloorBuildReach::Target.new("src/a.cr", 1, "record Point", nil, "Point", "record")
-    assert FloorBuildReach.reached?("Error: undefined constant Point", target, 2)
-    refute FloorBuildReach.reached?("Error: undefined constant PointSet", target, 2)
+    target = FloorBuildReach::Target.new("src/a.cr", 1, "record Point", nil, "Point", "record", 1..1)
+    assert FloorBuildReach.reached?("In src/b.cr:3:1\n\nError: undefined constant Point", target, 2)
+    refute FloorBuildReach.reached?("In src/b.cr:3:1\n\nError: undefined constant PointSet", target, 2)
+    refute FloorBuildReach.reached?("Error: undefined constant Point", target, 2)
     refute FloorBuildReach.reached?("", target, 2)
+  end
+
+  # The compiler's last frame, as `crystal build --no-codegen` prints it.
+  def undefined_constant_at(path, line, name)
+    "Showing last frame. Use --error-trace for full trace.\n\nIn #{path}:#{line}:5\n\n" \
+      " #{line} | x\n     ^\nError: undefined constant #{name}\n"
+  end
+
+  def test_a_type_plant_counts_only_a_use_outside_its_region
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        class Store
+          getter parent : Store?
+          include Comparable(Store)
+        end
+        class Sibling
+          getter store : Store?
+        end
+      {% end %}
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        record Point, x : Int32, next_point : Point? = nil
+        class Holder
+          getter point : Point?
+        end
+      {% end %}
+      def use_it
+        Store.new
+      end
+    CRYSTAL
+    targets = FloorBuildReach.targets_in("src/a.cr", text)
+    assert_equal %w[Store Sibling Point], targets.map(&:constant)
+    store = targets.find { |target| target.constant == "Store" }
+    point = targets.find { |target| target.constant == "Point" }
+    assert_equal 2..8, store.region_lines
+    assert_equal 11..14, point.region_lines
+    [[store, "Store", [3, 4, 7]], [point, "Point", [11, 13]]].each do |target, name, inside|
+      inside.each do |line|
+        refute FloorBuildReach.reached?(undefined_constant_at("src/a.cr", line, name), target, 1), "#{name} at #{line}"
+      end
+      assert FloorBuildReach.reached?(undefined_constant_at("src/a.cr", 17, name), target, 1)
+      assert FloorBuildReach.reached?(undefined_constant_at("/tmp/tree/src/a.cr", 17, name), target, 1)
+      assert FloorBuildReach.reached?(undefined_constant_at("src/b.cr", 4, name), target, 1)
+    end
   end
 
   def test_a_capitalized_assignment_in_a_comment_or_a_string_defines_nothing

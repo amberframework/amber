@@ -62,7 +62,12 @@ module FloorBuildReach
   CONDITION_TAG = /\{%-?\s*(?:if|unless|elsif)\b/.freeze
   # Characters after which a `/` starts a regex literal rather than a
   # division: nothing, an operator, an opening bracket or a separator.
-  REGEX_START_AFTER = /(?:\A|[=(\[{,;|&!~:?+*%<>-]|\b(?:when|return|if|unless|and|or|not))\s*\z/.freeze
+  # A `!` or `?` ends a method name when it follows a word character
+  # (`not_nil! / 2`, `valid? / 2`), so there it is no operator.
+  REGEX_START_AFTER = /(?:\A|[=(\[{,;|&~:+*%<>-]|(?<!\w)[!?]|\b(?:when|return|if|elsif|unless|then|while|until|and|or|not))\s*\z/.freeze
+  # Where the compiler places an error when it shows only the last frame:
+  # `In src/amber/a.cr:12:5`.
+  ERROR_LOCATION = /^In (\S+):(\d+):\d+$/.freeze
 
   # One plant: the line it goes before (a call) or renames (a constant),
   # what it stands for in the report, and, for the `{% elsif %}` and
@@ -72,7 +77,11 @@ module FloorBuildReach
   # `HTTP::MAP`), nil for a call.
   # *type_keyword* is `record`, `alias`, `enum`, `class` or `struct` when
   # *constant* names a type that keyword defines, nil otherwise.
-  Target = Struct.new(:path, :line_number, :description, :alternative_group, :constant, :type_keyword)
+  # *region_lines* is the range of code lines of a type target's region: a
+  # use of the renamed type there (`getter parent : Store?`) does not show
+  # that reached code uses it.
+  Target = Struct.new(:path, :line_number, :description, :alternative_group, :constant, :type_keyword,
+                      :region_lines)
 
   # One open macro tag and the branch it is in. A branch is `:below` when it
   # compiles only below 1.22, `:above` when only on 1.22 and later, and
@@ -300,6 +309,12 @@ module FloorBuildReach
   def self.targets_in(path, text)
     lines = text.lines
     marks = below_lines(lines)
+    region_lines = {}
+    marks.each do |index, mark|
+      first, last = region_lines[mark.region]
+      region_lines[mark.region] = [[first, index + 1].compact.min, [last, index + 1].compact.max]
+    end
+    lines_of_region = ->(region) { region_lines[region][0]..region_lines[region][1] }
     targets = []
     regions_with_a_def = {}
     class_targets_by_region = Hash.new { |hash, region| hash[region] = [] }
@@ -328,7 +343,7 @@ module FloorBuildReach
         end
         regions_with_a_def[mark.region] = true
         targets << Target.new(path, index + 1, "#{type_line[1]} #{type_line[2]}", mark.alternative_group,
-                              type_line[2], type_line[1])
+                              type_line[2], type_line[1], lines_of_region.call(mark.region))
         next
       end
       constant = definition_on(lines[index], index)
@@ -340,7 +355,8 @@ module FloorBuildReach
       class_line = CLASS_LINE.match(code_only(lines[index]))
       if class_line
         class_targets_by_region[mark.region] << Target.new(path, index + 1, "#{class_line[1]} #{class_line[2]}",
-                                                           mark.alternative_group, class_line[2], class_line[1])
+                                                           mark.alternative_group, class_line[2], class_line[1],
+                                                           lines_of_region.call(mark.region))
         next
       end
       next unless DEF_LINE.match?(lines[index])
@@ -401,11 +417,21 @@ module FloorBuildReach
 
   # A call plant is reached when the compiler names it; a constant plant
   # when the compiler cannot find the constant a use names, with or without
-  # its namespace.
+  # its namespace. A type plant counts only when that use lies outside the
+  # type's own region: a type that names itself or a sibling there fails
+  # the build whether or not reached code uses it. An error with no
+  # location does not count.
   def self.reached?(output, target, id)
     return output.include?("#{PROBE_PREFIX}#{id}") unless target.constant
+    return false unless output.match?(/undefined constant (?:[\w:]*::)?#{target.constant.split("::").last}(?![\w])/)
+    return true unless target.type_keyword
 
-    output.match?(/undefined constant (?:[\w:]*::)?#{target.constant.split("::").last}(?![\w])/)
+    location = output.scan(ERROR_LOCATION).last
+    return false unless location
+
+    path, line = location
+    same_file = path == target.path || path.end_with?("/#{target.path}")
+    !(same_file && target.region_lines.cover?(line.to_i))
   end
 
   def self.build(compiler, tree, cache, entry)
