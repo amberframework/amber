@@ -37,7 +37,7 @@ module Amber::Configuration
     # `Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT`.
     module RetainedJobsConverter
       def self.from_yaml(context : YAML::ParseContext, node : YAML::Nodes::Node) : UInt16
-        JobsConfig.max_retained_jobs_from_text(Int64.new(context, node))
+        JobsConfig.check_written_max_retained_jobs!(Int64.new(context, node))
       end
 
       def self.to_yaml(value : UInt16, yaml : YAML::Nodes::Builder) : Nil
@@ -53,7 +53,7 @@ module Amber::Configuration
     # *written* is an `Int64` because it holds the number as written, before
     # the range check: it may be negative or larger than a `UInt16`, and the
     # refusal must name it rather than fail to parse.
-    def self.max_retained_jobs_from_text(written : Int64) : UInt16
+    def self.check_written_max_retained_jobs!(written : Int64) : UInt16
       limit = Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT
       unless 1 <= written <= limit
         raise Amber::Exceptions::ConfigurationError.new(max_retained_jobs_error(written))
