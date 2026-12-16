@@ -39,9 +39,11 @@ module Contributing
     # its target and title (`[rfc-9112]: ../spec/a_spec.cr#L12 "title"`).
     LINK_DEFINITION = /\A {0,3}\[([^\]]+)\]:[ \t]*(.*)\z/
 
-    # A fenced code block's opening or closing line: up to three spaces and
-    # three or more backticks or tildes. A definition inside one is code.
-    CODE_FENCE = /\A {0,3}(`{3,}|~{3,})/
+    # A fenced code block's opening or closing line: up to three spaces,
+    # three or more backticks or tildes, then an info string (`crystal`),
+    # which only an opening line may carry. Links and definitions inside a
+    # fence are code.
+    CODE_FENCE = /\A {0,3}(`{3,}|~{3,})(.*)\z/
 
     # The reference of a full reference link, after its opening bracket and
     # up to the closing one (`[src/amber/a.cr:3][rfc-9112]`). Empty for a
@@ -55,6 +57,10 @@ module Contributing
     # The start of an absolute target: a URL scheme (`https:`, `ftp:`,
     # `mailto:`) or a scheme-relative `//`.
     ABSOLUTE_TARGET = /\A(?:[A-Za-z][A-Za-z0-9+.\-]*:|\/\/)/
+
+    # Browsers read a backslash in a URL as a slash, so `\\github.com/...`
+    # and `/\github.com/...` are scheme-relative too: targets are compared
+    # with every backslash turned into a slash.
 
     # An absolute target's scheme (when it has one), host, owner, repository
     # and the rest of its path (`https://github.com/amberframework/amber/blob/...`).
@@ -95,13 +101,15 @@ module Contributing
         next unless list_of_seen_citations.add?("#{path}:#{lines}")
         check(path, lines)
       end
-      link_definition_by_reference = link_definitions_in(document)
+      list_of_fenced_ranges = fenced_ranges_in(document)
+      link_definition_by_reference = link_definitions_in(document, list_of_fenced_ranges)
       link_definition_by_reference.each_value do |definition|
         cited_label = CITED_LABEL.match(definition.label)
         next unless cited_label
         check_link(cited_label[1], cited_label[2], DEFINITION_TARGET_AND_TITLE.match(definition.target_and_title), UNREADABLE_TARGET_OR_TITLE)
       end
       document.scan(CITED_LINK) do |match|
+        next if list_of_fenced_ranges.any?(&.includes?(match.byte_begin(0)))
         link_start = match.byte_end(0)
         line_end = document.byte_index('\n', link_start) || document.bytesize
         rest_of_line = document.byte_slice(link_start, line_end - link_start)
@@ -115,26 +123,45 @@ module Contributing
 
     UNREADABLE_TARGET_OR_TITLE = %(the link's target or title cannot be read (write the title in double quotes, holding no " or \\))
 
-    # Every link reference definition in *document* outside fenced code
-    # blocks, by its reference:
-    # the label with case and runs of white space folded, as CommonMark
-    # matches them. The first definition of a reference wins.
-    private def link_definitions_in(document : String) : Hash(String, LinkDefinition)
-      link_definition_by_reference = {} of String => LinkDefinition
-      fence : String? = nil
-      document.each_line do |line|
-        fence_match = CODE_FENCE.match(line)
-        if fence_match
-          opened_fence = fence
-          if opened_fence.nil?
-            fence = fence_match[1]
-          elsif fence_match[1].starts_with?(opened_fence)
-            fence = nil
+    # The byte ranges of *document*'s fenced code blocks, fence lines
+    # included. A fence opens on a backtick or tilde fence line, which may
+    # carry an info string, and closes on a bare fence line of the same
+    # character at least as long; an unclosed fence runs to the end.
+    private def fenced_ranges_in(document : String) : Array(Range(Int32, Int32))
+      list_of_fenced_ranges = [] of Range(Int32, Int32)
+      opened_fence : String? = nil
+      opened_at = 0
+      line_start = 0
+      document.each_line(chomp: false) do |line|
+        fence_match = CODE_FENCE.match(line.chomp)
+        open_fence = opened_fence
+        if open_fence.nil?
+          if fence_match
+            opened_fence = fence_match[1]
+            opened_at = line_start
           end
-          next
+        elsif fence_match && fence_match[2].strip.empty? && fence_match[1].starts_with?(open_fence)
+          list_of_fenced_ranges << (opened_at...line_start + line.bytesize)
+          opened_fence = nil
         end
-        next if fence
-        definition = LINK_DEFINITION.match(line)
+        line_start += line.bytesize
+      end
+      list_of_fenced_ranges << (opened_at...line_start) if opened_fence
+      list_of_fenced_ranges
+    end
+
+    # Every link reference definition in *document* outside fenced code
+    # blocks, by its reference: the label with case and runs of white space
+    # folded, as CommonMark matches them. The first definition of a
+    # reference wins.
+    private def link_definitions_in(document : String, list_of_fenced_ranges : Array(Range(Int32, Int32))) : Hash(String, LinkDefinition)
+      link_definition_by_reference = {} of String => LinkDefinition
+      line_start = 0
+      document.each_line(chomp: false) do |line|
+        inside_fence = list_of_fenced_ranges.any?(&.includes?(line_start))
+        line_start += line.bytesize
+        next if inside_fence
+        definition = LINK_DEFINITION.match(line.chomp)
         next unless definition
         link_definition_by_reference.put_if_absent(reference_of(definition[1])) do
           LinkDefinition.new(definition[1], definition[2])
@@ -206,7 +233,8 @@ module Contributing
     # `http` or none, host and names in any letter case) whose path after
     # `blob/` and one ref segment is exactly the label's; any other scheme,
     # host or repository is another repository.
-    private def check_target_path(label : String, path : String, target : String, target_path : String) : Nil
+    private def check_target_path(label : String, path : String, target : String, written_path : String) : Nil
+      target_path = written_path.gsub('\\', '/')
       if ABSOLUTE_TARGET.matches?(target_path)
         url_parts = URL_PARTS.match(target_path)
         unless url_parts && this_repository?(url_parts)
