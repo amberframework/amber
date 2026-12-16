@@ -368,7 +368,7 @@ module Amber::Router
             end
             failure.status_code.should eq 400
             expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.read_document_body }.should be(failure)
-            expect_raises(Amber::Exceptions::BadRequest) { request.params["ids"]? }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params["ids"]? }.should be(failure)
           end
         end
 
