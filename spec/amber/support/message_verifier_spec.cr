@@ -26,17 +26,26 @@ module Amber::Support
       end
     end
 
-    describe "#verify and #verify_raw with an ArgumentError" do
-      it "raise InvalidSignature naming the Base64 check when the message mentions invalid base64" do
-        verifier = RaisingMessageVerifier.new("Unexpected byte: invalid base64")
-        expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify("data--digest") }.message.should eq "Signed message refused: its data is not valid Base64"
-        expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw("data--digest") }.message.should eq "Signed message refused: its data is not valid Base64"
+    describe "#verify_raw with an ArgumentError" do
+      it "returns the bytes of a token it signed when no ArgumentError is raised" do
+        verifier = MessageVerifier.new("secret")
+        verifier.verify_raw(verifier.generate("data")).should eq "data".to_slice
       end
 
-      it "raise any other ArgumentError unchanged" do
-        verifier = RaisingMessageVerifier.new("something else")
-        expect_raises(ArgumentError) { verifier.verify("data--digest") }.message.should eq "something else"
-        expect_raises(ArgumentError) { verifier.verify_raw("data--digest") }.message.should eq "something else"
+      context "at the boundary: an ArgumentError that mentions invalid base64" do
+        it "raises InvalidSignature naming the Base64 check when the message mentions invalid base64" do
+          verifier = RaisingMessageVerifier.new("Unexpected byte: invalid base64")
+          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify("data--digest") }.message.should eq "Signed message refused: its data is not valid Base64"
+          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw("data--digest") }.message.should eq "Signed message refused: its data is not valid Base64"
+        end
+      end
+
+      context "just past the boundary: any other ArgumentError" do
+        it "raises any other ArgumentError unchanged" do
+          verifier = RaisingMessageVerifier.new("something else")
+          expect_raises(ArgumentError) { verifier.verify("data--digest") }.message.should eq "something else"
+          expect_raises(ArgumentError) { verifier.verify_raw("data--digest") }.message.should eq "something else"
+        end
       end
     end
 

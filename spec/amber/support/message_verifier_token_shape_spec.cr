@@ -129,71 +129,80 @@ module Amber::Support
       end
     end
 
-    describe "the message of each refusal" do
-      it "names the blank check for an empty token and for whitespace alone" do
+    describe "#verify" do
+      it "returns the text of a token it signed" do
         verifier = MessageVerifier.new(secret)
-        ["", " ", "\t\n "].each do |token|
-          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify(token) }.message.should eq "Signed message refused: it is blank"
-          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(token) }.message.should eq "Signed message refused: it is blank"
+        verifier.verify(verifier.generate("user_id=42")).should eq "user_id=42"
+      end
+
+      context "at the boundary: the smallest token" do
+        it "accepts the smallest token, and names the shape check one character short of it" do
+          verifier = MessageVerifier.new(secret)
+          smallest = verifier.generate("")
+          verifier.verify(smallest).should eq ""
+          data, _, digest = smallest.partition("--")
+
+          {
+            "#{data}-#{digest}" => "Signed message refused: it has no -- separator between its data and its digest",
+            "-#{digest}"        => "Signed message refused: it has no -- separator between its data and its digest",
+            "--#{digest}"       => "Signed message refused: it has no data before its -- separator",
+            "#{data}--"         => "Signed message refused: it has no digest after its -- separator",
+          }.each do |token, message|
+            expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify(token) }.message.should eq message
+            expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(token) }.message.should eq message
+          end
         end
       end
 
-      it "accepts the smallest token, and names the shape check one character short of it" do
-        verifier = MessageVerifier.new(secret)
-        smallest = verifier.generate("")
-        verifier.verify(smallest).should eq ""
-        data, _, digest = smallest.partition("--")
-
-        {
-          "#{data}-#{digest}" => "Signed message refused: it has no -- separator between its data and its digest",
-          "-#{digest}"        => "Signed message refused: it has no -- separator between its data and its digest",
-          "--#{digest}"       => "Signed message refused: it has no data before its -- separator",
-          "#{data}--"         => "Signed message refused: it has no digest after its -- separator",
-        }.each do |token, message|
-          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify(token) }.message.should eq message
-          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(token) }.message.should eq message
+      context "just past the boundary: each refusal names its check" do
+        it "names the blank check for an empty token and for whitespace alone" do
+          verifier = MessageVerifier.new(secret)
+          ["", " ", "\t\n "].each do |token|
+            expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify(token) }.message.should eq "Signed message refused: it is blank"
+            expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(token) }.message.should eq "Signed message refused: it is blank"
+          end
         end
-      end
 
-      it "names the digest check for a digest one character off and for another secret" do
-        verifier = MessageVerifier.new(secret)
-        signed = verifier.generate("user_id=42")
-        last = signed[-2] == 'A' ? 'B' : 'A'
-        one_off = "#{signed[0...-2]}#{last}="
-        other_secret = MessageVerifier.new("another secret, long enough to sign with").generate("user_id=42")
+        it "names the digest check for a digest one character off and for another secret" do
+          verifier = MessageVerifier.new(secret)
+          signed = verifier.generate("user_id=42")
+          last = signed[-2] == 'A' ? 'B' : 'A'
+          one_off = "#{signed[0...-2]}#{last}="
+          other_secret = MessageVerifier.new("another secret, long enough to sign with").generate("user_id=42")
 
-        [one_off, other_secret].each do |token|
-          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify(token) }.message.should eq SPEC_DIGEST_MISMATCH_MESSAGE
-          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(token) }.message.should eq SPEC_DIGEST_MISMATCH_MESSAGE
+          [one_off, other_secret].each do |token|
+            expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify(token) }.message.should eq SPEC_DIGEST_MISMATCH_MESSAGE
+            expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(token) }.message.should eq SPEC_DIGEST_MISMATCH_MESSAGE
+          end
         end
-      end
 
-      it "names the Base64 check for data signed with the secret that is not Base64" do
-        verifier = MessageVerifier.new(secret)
-        tag = Base64.strict_encode(MessageAuthentication.authentication_tag(:sha256, secret, "!!!!"))
-        token = "!!!!--#{tag}"
+        it "names the Base64 check for data signed with the secret that is not Base64" do
+          verifier = MessageVerifier.new(secret)
+          tag = Base64.strict_encode(MessageAuthentication.authentication_tag(:sha256, secret, "!!!!"))
+          token = "!!!!--#{tag}"
 
-        expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify(token) }.message.should eq "Signed message refused: its data is not valid Base64"
-        expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(token) }.message.should eq "Signed message refused: its data is not valid Base64"
-      end
+          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify(token) }.message.should eq "Signed message refused: its data is not valid Base64"
+          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(token) }.message.should eq "Signed message refused: its data is not valid Base64"
+        end
 
-      it "never quotes the secret, the digest or the token" do
-        rotated = "an older secret, long enough to use"
-        verifier = MessageVerifier.new(secret, previous_secrets: [rotated])
-        signed = verifier.generate("user_id=42")
-        data, _, digest = signed.partition("--")
+        it "never quotes the secret, the digest or the token" do
+          rotated = "an older secret, long enough to use"
+          verifier = MessageVerifier.new(secret, previous_secrets: [rotated])
+          signed = verifier.generate("user_id=42")
+          data, _, digest = signed.partition("--")
 
-        {
-          ""                           => "Signed message refused: it is blank",
-          "user_id=42"                 => "Signed message refused: it has no -- separator between its data and its digest",
-          "--#{digest}"                => "Signed message refused: it has no data before its -- separator",
-          "#{data}--"                  => "Signed message refused: it has no digest after its -- separator",
-          "#{signed}x"                 => SPEC_DIGEST_MISMATCH_MESSAGE,
-          "#{data}--#{digest.reverse}" => SPEC_DIGEST_MISMATCH_MESSAGE,
-        }.each do |token, expected_message|
-          message = expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(token) }.message.to_s
-          message.should eq expected_message
-          [secret, rotated, digest, data, "user_id"].each { |hidden| message.should_not contain hidden }
+          {
+            ""                           => "Signed message refused: it is blank",
+            "user_id=42"                 => "Signed message refused: it has no -- separator between its data and its digest",
+            "--#{digest}"                => "Signed message refused: it has no data before its -- separator",
+            "#{data}--"                  => "Signed message refused: it has no digest after its -- separator",
+            "#{signed}x"                 => SPEC_DIGEST_MISMATCH_MESSAGE,
+            "#{data}--#{digest.reverse}" => SPEC_DIGEST_MISMATCH_MESSAGE,
+          }.each do |token, expected_message|
+            message = expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(token) }.message.to_s
+            message.should eq expected_message
+            [secret, rotated, digest, data, "user_id"].each { |hidden| message.should_not contain hidden }
+          end
         end
       end
     end
