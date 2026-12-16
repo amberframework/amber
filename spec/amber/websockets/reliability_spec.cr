@@ -563,7 +563,7 @@ module Amber
             adapter = Amber::WebSockets::CountingDirectAdapter.new
             calls = [] of String
             binding = WebSockets::ReliabilityChannel
-            payload = WebSockets::Decoders::JsonDecoder.new.decode(%({"topic":"room:1"}))
+            payload = WebSockets::Message.new("message", "room:1")
             adapter.storage.subscribe("other") { |_, _| calls << "other" }
             failure = expect_raises(IO::Error, "WebSocket listener installation retired for room") do
               adapter.register_channel_once(binding, "room") do |pending|
@@ -623,7 +623,7 @@ module Amber
               adapter.install_channel_listener("room", registration) { |_, _| calls << "retry" }
             end
             adapter.storage.subscriber_count("room").should eq 1_u8
-            payload = WebSockets::Decoders::JsonDecoder.new.decode(%({"topic":"room:1"}))
+            payload = WebSockets::Message.new("message", "room:1")
             adapter.publish("room", "id", payload)
             adapter.publish("other", "id", payload)
             calls.should eq ["retry", "other"]
@@ -703,7 +703,7 @@ module Amber
             adapter = Amber::WebSockets::RetiringAdapter.new
             adapter.replaces = replaces
             adapter.subscribe("other") { |sender, _| adapter.list_of_calls << "other #{sender}" }
-            payload = Amber::WebSockets::Decoders::JsonDecoder.new.decode(%({"topic":"ws_chat:1"}))
+            payload = Amber::WebSockets::Message.new("message", "ws_chat:1")
             adapter.subscriber_count("ws_chat").should eq 0_u8
             failure = expect_raises(IO::Error) do
               adapter.register_channel_once(WebSockets::ReliabilityChannel, "ws_chat") do |pending|
@@ -849,7 +849,7 @@ module Amber
           adapter.interrupting = false
           list_of_calls = [] of String
           adapter.subscribe("room") { |sender, _| list_of_calls << "original #{sender}" }
-          message = Amber::WebSockets::Decoders::JsonDecoder.new.decode(%({"topic":"room:1"}))
+          message = Amber::WebSockets::Message.new("message", "room:1")
           adapter.subscriber_count("room").should eq 1_u8
           adapter.publish("room", "before", message)
           list_of_calls.should eq ["original before"]

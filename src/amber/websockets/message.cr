@@ -29,8 +29,9 @@ module Amber::WebSockets
     getter event : String
     getter topic : String
 
-    # The application's payload, `null` when the message carries none.
-    @[JSON::Field(emit_null: false)]
+    # The application's payload, JSON `null` when the message carries none.
+    # A `null` payload is left out when the message is written.
+    @[JSON::Field(ignore_serialize: payload.raw.nil?)]
     getter payload : JSON::Any = JSON::Any.new(nil) # JSON::Any: the application's payload, which Amber passes on unread
 
     # A message with no payload.
