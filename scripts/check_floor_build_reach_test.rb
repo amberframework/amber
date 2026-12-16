@@ -142,6 +142,25 @@ class FloorBuildReachTest < Minitest::Test
     assert_equal "line 1: {% else %} with no open tag", error.message
   end
 
+  def test_a_1_22_check_the_finder_cannot_read_is_refused
+    {
+      %({% unless compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}\nx\n{% end %}\n) =>
+        %(line 1: write a 1.22 check as {% if compare_versions(Crystal::VERSION, "1.22.N") < 0 %} or >= 0, alone in its tag; ) +
+        %(got {% unless compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}),
+      %({% if compare_versions(Crystal::VERSION, "1.22.0") <= 0 %}\nx\n{% end %}\n) =>
+        %(line 1: write a 1.22 check as {% if compare_versions(Crystal::VERSION, "1.22.N") < 0 %} or >= 0, alone in its tag; ) +
+        %(got {% if compare_versions(Crystal::VERSION, "1.22.0") <= 0 %}),
+      %({% if flag?(:darwin) %}\nx\n{% elsif compare_versions(Crystal::VERSION, "1.22.0") < 0 %}\ny\n{% end %}\n) =>
+        %(line 3: write a 1.22 check as {% if compare_versions(Crystal::VERSION, "1.22.N") < 0 %} or >= 0, alone in its tag; ) +
+        %(got {% elsif compare_versions(Crystal::VERSION, "1.22.0") < 0 %})
+    }.each do |text, message|
+      error = assert_raises(ArgumentError) { plants(text) }
+      assert_equal message, error.message
+    end
+    # A value, not a branch: `{{ }}` decides no region.
+    assert_empty plants(%(DEFLATE = {{ compare_versions(Crystal::VERSION, "1.22.0") >= 0 }}\n))
+  end
+
   def test_a_plant_goes_on_its_own_line_with_the_line_indentation
     text = "def a\n    body\nend\n"
     assert_equal "def a\n    amber_floor_probe_7\n    body\nend\n", FloorBuildReach.planted(text, 2, 7)

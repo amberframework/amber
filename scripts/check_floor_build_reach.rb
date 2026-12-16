@@ -89,11 +89,13 @@ module FloorBuildReach
       tags.each do |keyword, rest|
         case keyword
         when "if", "unless", "for", "begin"
+          refuse_unread_version_condition(keyword, rest, index)
           version = keyword == "if" ? VERSION_CONDITION.match(rest.strip) : nil
           operator = version && version[1]
           next_id += 1
           stack.push(Frame.new(operator, branch_for(operator, true), next_id, next_id, false))
         when "elsif", "else"
+          refuse_unread_version_condition(keyword, rest, index)
           frame = stack.last
           raise ArgumentError, "line #{index + 1}: {% #{keyword} %} with no open tag" unless frame
 
@@ -111,6 +113,17 @@ module FloorBuildReach
     marks
   end
 
+  # A 1.22 version check the region finder cannot read (`unless`, `elsif`,
+  # `<=`, `>`, or one joined with `&&`) would leave its code without a
+  # plant, so it is refused rather than passed over.
+  def self.refuse_unread_version_condition(keyword, condition, index)
+    return unless condition.include?('compare_versions(Crystal::VERSION, "1.22.')
+    return if keyword == "if" && VERSION_CONDITION.match?(condition.strip)
+
+    raise ArgumentError, "line #{index + 1}: write a 1.22 check as {% if compare_versions(Crystal::VERSION, \"1.22.N\") < 0 %} " \
+                         "or >= 0, alone in its tag; got {% #{keyword}#{condition.rstrip} %}"
+  end
+
   # The 0-based index of the first body line of the `def` at *index*, whose
   # signature may run over several lines until its parentheses close.
   def self.body_start(lines, index)
@@ -124,6 +137,8 @@ module FloorBuildReach
 
   # Every plant for one file's text, in line order: the first body line of
   # each `def` below 1.22, and the first line of each region with no `def`.
+  # Other code in a region that has a `def` (a `module` or `class` line)
+  # runs at the top level, which every build reaches.
   def self.targets_in(path, text)
     lines = text.lines
     marks = below_lines(lines)
@@ -191,6 +206,10 @@ module FloorBuildReach
 
   def self.run(compiler, entry = ENTRY, out = $stdout)
     list_of_targets = targets
+    if list_of_targets.empty?
+      out.puts "no code below Crystal 1.22 found in src/; the region finder needs checking"
+      return 1
+    end
     Dir.mktmpdir("floor-build-reach") do |scratch|
       tree = File.join(scratch, "tree")
       FileUtils.mkdir_p(File.join(tree, "scripts"))
