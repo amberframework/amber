@@ -29,11 +29,11 @@ describe ClosedPortHelper do
         server = TCPServer.new("127.0.0.1", 0)
         port = server.local_address.port
         begin
-          {% if compare_versions(Crystal::VERSION, "1.21.1") >= 0 %}
-            expected_message = "Expected Socket::ConnectError but nothing was raised"
-          {% else %}
-            expected_message = "a socket still listens on 127.0.0.1:#{port}: Could not bind to '127.0.0.1:#{port}': Address already in use"
-          {% end %}
+          expected_message = {% if compare_versions(Crystal::VERSION, "1.21.1") >= 0 %}
+                               "Expected Socket::ConnectError but nothing was raised"
+                             {% else %}
+                               "a socket still listens on 127.0.0.1:#{port}: Could not bind to '127.0.0.1:#{port}': Address already in use"
+                             {% end %}
           failure = expect_raises(Spec::AssertionFailed) { expect_nothing_listening_on(port.to_u16) }
           failure.message.should eq expected_message
         ensure
