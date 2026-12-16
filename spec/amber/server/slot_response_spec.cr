@@ -10,32 +10,34 @@ require "../../spec_helper"
   # The response buffer size the framing examples below ask for. A request
   # slot pool rounds it up to whole pages (`RequestSlotPool.round_to_pages`),
   # so each example reads the size the loop really buffers.
-  private FRAMING_BUFFER_BYTESIZE = 4096
+  private FRAMING_BUFFER_BYTESIZE = 4_096_u32
 
   # Serves *first* (a keep-alive request) and then a second request on one
   # connection, with response buffers from a request slot pool (*slots*) or
   # from the connection's own heap lease. The first request's handler prints
   # `x` bytes, one print for each size in *list_of_write_sizes*, in order.
-  # Returns the wire bytes and how many requests the loop dispatched: 2
-  # means the connection was reused.
-  private def serve_body_of(first : String, list_of_write_sizes : Array(Int32), *, slots : Bool) : {String, UInt8}
+  # The buffers are *buffer_bytesize* bytes (rounded up to whole pages with
+  # slots on). Returns the wire bytes and how many requests the loop
+  # dispatched: 2 means the connection was reused.
+  private def serve_body_of(first : String, list_of_write_sizes : Array(Int32), *, slots : Bool,
+                            buffer_bytesize : UInt32 = FRAMING_BUFFER_BYTESIZE) : {String, UInt8}
     output = IO::Memory.new
     calls = 0_u8
-    pool = slots ? Amber::Server::RequestSlotPool.new(1, FRAMING_BUFFER_BYTESIZE.to_u32) : nil
-    processor = Amber::Server::RequestLoop.new(pool, FRAMING_BUFFER_BYTESIZE) do |context|
+    pool = slots ? Amber::Server::RequestSlotPool.new(1, buffer_bytesize) : nil
+    processor = Amber::Server::RequestLoop.new(pool, buffer_bytesize) do |context|
       calls += 1_u8
       if calls == 1_u8
         list_of_write_sizes.each { |size| context.response.print("x" * size) }
       end
     end
-    processor.buffer_bytesize.should eq framing_edge(slots)
+    processor.buffer_bytesize.should eq(slots ? Amber::Server::RequestSlotPool.round_to_pages(buffer_bytesize) : buffer_bytesize)
     processor.process(IO::Memory.new(first + "GET /next HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"), output)
     {output.to_s, calls}
   end
 
   # The buffer size a loop built by `serve_body_of` buffers responses in.
   private def framing_edge(slots : Bool) : Int32
-    slots ? Amber::Server::RequestSlotPool.round_to_pages(FRAMING_BUFFER_BYTESIZE) : FRAMING_BUFFER_BYTESIZE
+    (slots ? Amber::Server::RequestSlotPool.round_to_pages(FRAMING_BUFFER_BYTESIZE) : FRAMING_BUFFER_BYTESIZE).to_i32
   end
 
   # The first response's head (up to and including its blank line) and the rest of the wire.
@@ -348,6 +350,37 @@ require "../../spec_helper"
               head.should eq "HTTP/1.0 200 OK\r\nConnection: close\r\n\r\n"
               rest.should eq "x" * (edge + 1)
               calls.should eq 1_u8
+            end
+          end
+        end
+      end
+    end
+
+    # The largest buffer `server.request_slots.buffer_bytesize` accepts frames
+    # a body the same way: a full buffer gets `Content-Length` (#2143).
+    describe "body framing at the largest response buffer, 1,048,576 bytes" do
+      {true, false}.each do |slots|
+        context "with request slots #{slots ? "on" : "off"}" do
+          context "at the boundary: exactly 1,048,576 bytes in one write" do
+            it "sends Content-Length: 1048576 and keeps the connection" do
+              wire, calls = serve_body_of("GET / HTTP/1.1\r\nHost: x\r\n\r\n", [1_048_576], slots: slots,
+                buffer_bytesize: Amber::Configuration::RequestSlotsConfig::MAX_BUFFER_BYTESIZE)
+              head, rest = split_first_head(wire)
+              head.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 1048576\r\n\r\n"
+              rest.should start_with("x" * 1_048_576 + "HTTP/1.1 200 OK\r\n")
+              calls.should eq 2_u8
+            end
+          end
+
+          context "just past the boundary: 1,048,577 bytes in one write" do
+            it "sends Transfer-Encoding: chunked and every byte" do
+              wire, calls = serve_body_of("GET / HTTP/1.1\r\nHost: x\r\n\r\n", [1_048_577], slots: slots,
+                buffer_bytesize: Amber::Configuration::RequestSlotsConfig::MAX_BUFFER_BYTESIZE)
+              head, rest = split_first_head(wire)
+              head.should_not contain "Content-Length"
+              head.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n"
+              HTTP::ChunkedContent.new(IO::Memory.new(rest)).gets_to_end.should eq "x" * 1_048_577
+              calls.should eq 2_u8
             end
           end
         end

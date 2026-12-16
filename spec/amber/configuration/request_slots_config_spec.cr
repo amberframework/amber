@@ -148,6 +148,37 @@ module Amber::Configuration
           end
         end
       end
+
+      describe "AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE" do
+        {"4096" => 4_096_u32, "1048576" => 1_048_576_u32}.each do |value, buffer_bytesize|
+          context "at the boundary: #{value}" do
+            it "sets server.request_slots.buffer_bytesize" do
+              with_request_slots_env({"AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE" => value}) do
+                EnvOverride.apply_all(AppConfig.new).server.request_slots.buffer_bytesize.should eq buffer_bytesize
+              end
+            end
+          end
+        end
+
+        {"4095", "-1", "1048577"}.each do |value|
+          context "just past the boundary: #{value}" do
+            it "raises with the whole message" do
+              with_request_slots_env({"AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE" => value}) do
+                error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+                error.message.should eq "server.request_slots.buffer_bytesize must be between 4096 and 1048576, got #{value}"
+              end
+            end
+          end
+        end
+
+        context "missing" do
+          it "keeps the default, 32768" do
+            with_request_slots_env({} of String => String) do
+              EnvOverride.apply_all(AppConfig.new).server.request_slots.buffer_bytesize.should eq 32_768_u32
+            end
+          end
+        end
+      end
     end
 
     describe "count" do
@@ -236,6 +267,97 @@ module Amber::Configuration
             yaml.should contain "count: 16385"
             error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.from_yaml(yaml) }
             error.message.should eq "server.request_slots.count must be between 1 and 16384, got 16385"
+          end
+        end
+      end
+    end
+
+    describe "buffer_bytesize" do
+      it "is a UInt32" do
+        ServerConfig.from_yaml("request_slots:\n  buffer_bytesize: 8192").request_slots.buffer_bytesize.should be_a UInt32
+      end
+
+      context "missing from YAML" do
+        it "is 32768" do
+          ServerConfig.from_yaml("request_slots:\n  enabled: true").request_slots.buffer_bytesize.should eq 32_768_u32
+        end
+      end
+
+      {4_096_u32, 1_048_576_u32}.each do |buffer_bytesize|
+        context "at the boundary: #{buffer_bytesize} in YAML" do
+          it "reads it and validates" do
+            config = ServerConfig.from_yaml("request_slots:\n  buffer_bytesize: #{buffer_bytesize}").request_slots
+            config.validate!
+            config.buffer_bytesize.should eq buffer_bytesize
+          end
+        end
+      end
+
+      {"4095", "-1", "1048577"}.each do |buffer_bytesize|
+        context "just past the boundary: #{buffer_bytesize} in YAML" do
+          it "raises with the whole message" do
+            error = expect_raises(Amber::Exceptions::ConfigurationError) do
+              ServerConfig.from_yaml("request_slots:\n  buffer_bytesize: #{buffer_bytesize}")
+            end
+            error.message.should eq "server.request_slots.buffer_bytesize must be between 4096 and 1048576, got #{buffer_bytesize}"
+          end
+        end
+      end
+    end
+
+    describe ".buffer_bytesize_within_range" do
+      it "returns 32,768 as a UInt32" do
+        RequestSlotsConfig.buffer_bytesize_within_range(32_768_i64).should eq 32_768_u32
+      end
+
+      context "at the boundary: 4096 and 1048576" do
+        it "returns each" do
+          RequestSlotsConfig.buffer_bytesize_within_range(4_096_i64).should eq 4_096_u32
+          RequestSlotsConfig.buffer_bytesize_within_range(1_048_576_i64).should eq 1_048_576_u32
+        end
+      end
+
+      context "just past the boundary: 4095" do
+        it "raises with the whole message" do
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { RequestSlotsConfig.buffer_bytesize_within_range(4_095_i64) }
+          error.message.should eq "server.request_slots.buffer_bytesize must be between 4096 and 1048576, got 4095"
+        end
+      end
+
+      context "just past the boundary: 1048577" do
+        it "raises with the whole message" do
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { RequestSlotsConfig.buffer_bytesize_within_range(1_048_577_i64) }
+          error.message.should eq "server.request_slots.buffer_bytesize must be between 4096 and 1048576, got 1048577"
+        end
+      end
+    end
+
+    describe RequestSlotsConfig::BufferBytesizeConverter do
+      describe ".to_yaml" do
+        it "writes the size as a plain YAML integer" do
+          config = ServerConfig.new
+          config.request_slots.buffer_bytesize = 8_192_u32
+          config.to_yaml.should contain "buffer_bytesize: 8192\n"
+        end
+
+        context "at the boundary: 4096 and 1048576" do
+          it "reads back what it wrote" do
+            {4_096_u32, 1_048_576_u32}.each do |buffer_bytesize|
+              config = ServerConfig.new
+              config.request_slots.buffer_bytesize = buffer_bytesize
+              ServerConfig.from_yaml(config.to_yaml).request_slots.buffer_bytesize.should eq buffer_bytesize
+            end
+          end
+        end
+
+        context "just past the boundary: 1048577 set in code" do
+          it "writes it, and reading it back raises with the whole message" do
+            config = ServerConfig.new
+            config.request_slots.buffer_bytesize = 1_048_577_u32
+            yaml = config.to_yaml
+            yaml.should contain "buffer_bytesize: 1048577"
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.from_yaml(yaml) }
+            error.message.should eq "server.request_slots.buffer_bytesize must be between 4096 and 1048576, got 1048577"
           end
         end
       end

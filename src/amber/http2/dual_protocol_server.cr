@@ -92,7 +92,7 @@ module Amber::HTTP2
     # *reaper_interval*.
     def initialize(handler : ::HTTP::Handler, @config : Amber::Configuration::HTTP2Config,
                    @request_slot_pool : Amber::Server::RequestSlotPool? = nil,
-                   buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE,
+                   buffer_bytesize : UInt32 = Amber::Server::RequestSlotPool::DEFAULT_BUFFER_BYTESIZE,
                    *, @connection_limit : Amber::Server::ConnectionLimit? = nil,
                    @timeouts : Amber::Server::ConnectionTimeouts = Amber::Server::ConnectionTimeouts.framework_default,
                    reaper_interval : Time::Span = Amber::Server::ConnectionReaper::DEFAULT_INTERVAL)

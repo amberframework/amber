@@ -572,7 +572,7 @@ module Amber::Configuration
 
       context "just past the boundary: server.request_slots one byte outside its buffer range" do
         it "raises ConfigurationError naming server.request_slots.buffer_bytesize" do
-          {4_095, 1_048_577}.each do |buffer_bytesize|
+          {4_095_u32, 1_048_577_u32}.each do |buffer_bytesize|
             config = ServerConfig.new
             config.request_slots.buffer_bytesize = buffer_bytesize
             expect_raises(Amber::Exceptions::ConfigurationError, /server\.request_slots\.buffer_bytesize/) do
@@ -716,7 +716,7 @@ module Amber::Configuration
 
       context "just past the boundary: invalid request_slots buffer_bytesize or count" do
         it "raises ConfigurationError for buffer_bytesize 0 or 4,095 and count 0" do
-          {0, RequestSlotsConfig::MIN_BUFFER_BYTESIZE - 1}.each do |buffer_bytesize|
+          {0_u32, RequestSlotsConfig::MIN_BUFFER_BYTESIZE - 1}.each do |buffer_bytesize|
             config = ServerConfig.new
             config.request_slots.buffer_bytesize = buffer_bytesize
             expect_raises(Amber::Exceptions::ConfigurationError, /server\.request_slots\.buffer_bytesize/) do

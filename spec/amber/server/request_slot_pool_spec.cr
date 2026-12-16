@@ -61,6 +61,7 @@ describe Amber::Server::RequestSlotPool do
     it "rounds a byte count up to a whole page" do
       page = Amber::Server::RequestSlotPool.page_size
       Amber::Server::RequestSlotPool.round_to_pages(1).should eq page
+      Amber::Server::RequestSlotPool.round_to_pages(1).should be_a UInt32
       spec_pool.buffer_bytesize.should eq Amber::Server::RequestSlotPool.round_to_pages(4096)
     end
 
@@ -138,6 +139,39 @@ describe Amber::Server::RequestSlotPool do
         error.message.should eq "Request slot count must be between 1 and 16384, got 16385"
         error = expect_raises(ArgumentError) { spec_pool(count: 0) }
         error.message.should eq "Request slot count must be between 1 and 16384, got 0"
+      end
+    end
+
+    context "at the boundary: the largest buffer, server.request_slots' 1,048,576 bytes" do
+      it "lends a slot of 1,048,576 bytes, every byte of it writable" do
+        pool = spec_pool(count: 1, buffer_bytesize: Amber::Configuration::RequestSlotsConfig::MAX_BUFFER_BYTESIZE)
+        pool.buffer_bytesize.should eq 1_048_576_u32
+        slot = pool.try_take.should_not be_nil
+        slot.bytesize.should eq 1_048_576_u32
+        bytes = Slice.new(slot.buffer, slot.bytesize)
+        bytes.fill(7_u8)
+        bytes[1_048_575].should eq 7_u8
+      end
+    end
+
+    context "just past the boundary: one byte over the largest buffer, 1,048,577 bytes" do
+      it "rounds the slot up to the next whole page" do
+        pool = spec_pool(count: 1, buffer_bytesize: Amber::Configuration::RequestSlotsConfig::MAX_BUFFER_BYTESIZE + 1)
+        pool.buffer_bytesize.should_not eq 1_048_577_u32
+        pool.buffer_bytesize.should eq 1_048_576_u32 + Amber::Server::RequestSlotPool.page_size
+      end
+    end
+
+    context "with poison_on_release" do
+      it "fills a returned slot with a marker naming its index and generation" do
+        pool = spec_pool(count: 1, poison: true)
+        owner = SpecSlotOwner.new
+        slot = pool.try_take.should_not be_nil
+        generation = slot.bind?(owner).should_not be_nil
+        slot.leave(generation)
+        slot.release(owner, generation).should be_true
+        marker = "<#{Amber::Server::POISON_MARKER}:0:#{generation}>"
+        String.new(Slice.new(slot.buffer, marker.bytesize)).should eq marker
       end
     end
 
@@ -375,7 +409,7 @@ describe Amber::Server::RequestSlotPool do
   describe "#resident_pages" do
     it "counts every page of a slot that was written end to end" do
       page = Amber::Server::RequestSlotPool.page_size
-      pool = spec_pool(count: 1, buffer_bytesize: (page * 2).to_u32)
+      pool = spec_pool(count: 1, buffer_bytesize: page * 2)
       slot = pool.list_of_slots.first
       Slice.new(slot.buffer, pool.buffer_bytesize).fill(1_u8)
       pool.resident_pages(slot).should eq({{ flag?(:unix) ? 2 : nil }})
@@ -384,7 +418,7 @@ describe Amber::Server::RequestSlotPool do
     context "at the boundary: only the slot's last byte written" do
       it "counts its last page alone" do
         page = Amber::Server::RequestSlotPool.page_size
-        pool = spec_pool(count: 1, buffer_bytesize: (page * 2).to_u32)
+        pool = spec_pool(count: 1, buffer_bytesize: page * 2)
         slot = pool.list_of_slots.first
         (slot.buffer + (pool.buffer_bytesize - 1)).value = 1_u8
         pool.resident_pages(slot).should eq({{ flag?(:unix) ? 1 : nil }})
@@ -394,7 +428,7 @@ describe Amber::Server::RequestSlotPool do
     context "just past the boundary: nothing written" do
       it "counts no page" do
         page = Amber::Server::RequestSlotPool.page_size
-        pool = spec_pool(count: 1, buffer_bytesize: (page * 2).to_u32)
+        pool = spec_pool(count: 1, buffer_bytesize: page * 2)
         resident_count = pool.resident_pages(pool.list_of_slots.first)
         resident_count.should_not eq 1
         resident_count.should eq({{ flag?(:unix) ? 0 : nil }})

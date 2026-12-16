@@ -14,7 +14,7 @@ require "../../support/slot_fuzz_records"
   private module H2SlotFuzz
     SECRET_ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
     POISONING       = {{ !flag?(:release) }}
-    BUFFER_BYTESIZE = 4096
+    BUFFER_BYTESIZE = 4_096_u32
     # Streams one client connection carries before the run opens a new one,
     # so the client's record of finished streams stays small.
     STREAMS_PER_CONNECTION = 200
@@ -57,7 +57,7 @@ require "../../support/slot_fuzz_records"
     end
 
     def self.pool(count : UInt16) : Amber::Server::RequestSlotPool
-      Amber::Server::RequestSlotPool.new(count, BUFFER_BYTESIZE.to_u32, poison_on_release: POISONING)
+      Amber::Server::RequestSlotPool.new(count, BUFFER_BYTESIZE, poison_on_release: POISONING)
     end
 
     # Waits until the block returns true; raises `Failure` with *message*

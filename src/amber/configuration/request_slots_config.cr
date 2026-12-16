@@ -23,10 +23,10 @@ module Amber::Configuration
   class RequestSlotsConfig
     include YAML::Serializable
 
-    MIN_BUFFER_BYTESIZE = 4_096
+    MIN_BUFFER_BYTESIZE = 4_096_u32
     # The longest trim interval: `MAX_INTERVAL_SECONDS`, one day.
     MAX_TRIM_INTERVAL_SECONDS = MAX_INTERVAL_SECONDS
-    MAX_BUFFER_BYTESIZE       = 1_048_576
+    MAX_BUFFER_BYTESIZE       = 1_048_576_u32
 
     # Whether responses take their buffers from the slot pool.
     @[YAML::Field(key: "enabled")]
@@ -72,8 +72,44 @@ module Amber::Configuration
       value.to_u16
     end
 
-    # Each slot's size in bytes, rounded up to whole pages.
-    property buffer_bytesize : Int32 = 32_768
+    # Each slot's size in bytes, rounded up to whole pages. From
+    # `MIN_BUFFER_BYTESIZE` to `MAX_BUFFER_BYTESIZE`.
+    @[YAML::Field(converter: Amber::Configuration::RequestSlotsConfig::BufferBytesizeConverter)]
+    property buffer_bytesize : UInt32 = Amber::Server::RequestSlotPool::DEFAULT_BUFFER_BYTESIZE
+
+    # Reads `server.request_slots.buffer_bytesize` from YAML as a whole
+    # number from `MIN_BUFFER_BYTESIZE` to `MAX_BUFFER_BYTESIZE`, so a value
+    # outside that is refused with the setting's own message instead of a
+    # YAML type error. See decision 0057.
+    module BufferBytesizeConverter
+      # Reads *node* as an `Int64` (an integer, YAML digit separators, or an
+      # alias of an `Int64`) and returns it through
+      # `RequestSlotsConfig.buffer_bytesize_within_range`, which raises
+      # `Amber::Exceptions::ConfigurationError` outside the range. A
+      # non-integer raises `YAML::ParseException`.
+      def self.from_yaml(context : YAML::ParseContext, node : YAML::Nodes::Node) : UInt32
+        RequestSlotsConfig.buffer_bytesize_within_range(Int64.new(context, node))
+      end
+
+      # Writes *value* as a plain YAML integer.
+      def self.to_yaml(value : UInt32, yaml : YAML::Nodes::Builder) : Nil
+        value.to_yaml(yaml)
+      end
+    end
+
+    # Returns *value* as a `server.request_slots.buffer_bytesize`, or raises
+    # `Amber::Exceptions::ConfigurationError` when it is below
+    # `MIN_BUFFER_BYTESIZE` or above `MAX_BUFFER_BYTESIZE`. The YAML
+    # converter, the `AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE` override
+    # and `#validate!` read through it.
+    def self.buffer_bytesize_within_range(value : Int64) : UInt32
+      unless value.in?(MIN_BUFFER_BYTESIZE.to_i64..MAX_BUFFER_BYTESIZE.to_i64)
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.request_slots.buffer_bytesize must be between #{MIN_BUFFER_BYTESIZE} and #{MAX_BUFFER_BYTESIZE}, got #{value}"
+        )
+      end
+      value.to_u32
+    end
 
     # How often slots no request took since the previous trim hand their
     # pages back to the kernel.
@@ -102,8 +138,10 @@ module Amber::Configuration
           list_of_errors << error.message.to_s
         end
       end
-      unless @buffer_bytesize.in?(MIN_BUFFER_BYTESIZE..MAX_BUFFER_BYTESIZE)
-        list_of_errors << "server.request_slots.buffer_bytesize must be between #{MIN_BUFFER_BYTESIZE} and #{MAX_BUFFER_BYTESIZE}, got #{@buffer_bytesize}"
+      begin
+        self.class.buffer_bytesize_within_range(@buffer_bytesize.to_i64)
+      rescue error : Amber::Exceptions::ConfigurationError
+        list_of_errors << error.message.to_s
       end
       unless @trim_interval_seconds.finite? && @trim_interval_seconds > 0 && @trim_interval_seconds <= MAX_TRIM_INTERVAL_SECONDS
         list_of_errors << "server.request_slots.trim_interval_seconds must be a number above 0 and at most #{MAX_TRIM_INTERVAL_SECONDS.to_i} (one day), got #{@trim_interval_seconds}"

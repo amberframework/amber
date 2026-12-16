@@ -65,12 +65,12 @@ module Amber
         # request slots off.
         getter request_slot_pool : RequestSlotPool?
         # Each response buffer's size.
-        getter buffer_bytesize : Int32
+        getter buffer_bytesize : UInt32
 
         # Shares *readers* with the server when a deadline processor owns this loop.
         def initialize(handler : HTTP::Handler | HTTP::Handler::HandlerProc,
                        @request_slot_pool : RequestSlotPool? = nil,
-                       buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE,
+                       buffer_bytesize : UInt32 = RequestSlotPool::DEFAULT_BUFFER_BYTESIZE,
                        *, @readers : HTTP1RequestReaders = HTTP1RequestReaders.new)
           super(handler)
           @buffer_bytesize = (pool = @request_slot_pool) ? pool.buffer_bytesize : buffer_bytesize
@@ -78,7 +78,7 @@ module Amber
 
         # Creates a standalone request loop for the given handler block.
         def initialize(request_slot_pool : RequestSlotPool? = nil,
-                       buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE,
+                       buffer_bytesize : UInt32 = RequestSlotPool::DEFAULT_BUFFER_BYTESIZE,
                        &handler : HTTP::Handler::HandlerProc)
           initialize(handler, request_slot_pool, buffer_bytesize)
         end

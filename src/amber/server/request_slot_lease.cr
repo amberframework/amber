@@ -77,12 +77,12 @@ module Amber
       # is null from then on.
       getter buffer : UInt8*
       # The buffer's size in bytes.
-      getter bytesize : Int32
+      getter bytesize : UInt32
 
       @word : Atomic(UInt64) = Atomic(UInt64).new(RELEASED_BIT)
       @owner : RequestSlotOwner? = nil
 
-      def initialize(@buffer : UInt8*, @bytesize : Int32)
+      def initialize(@buffer : UInt8*, @bytesize : UInt32)
       end
 
       # Binds this free lease for *owner*, counting the binder as its first
@@ -208,15 +208,15 @@ module Amber
         "(generation #{generation_of(word)}, released #{word & RELEASED_BIT != 0}, writers #{word & WRITER_MASK})"
       end
 
-      # Fills *bytesize* bytes at *buffer* with a marker naming *index* and
-      # *generation*, so a stale-tail bug shows up as a recognizable marker
+      # Fills *bytesize* bytes at *buffer* with a marker naming the slot
+      # *index* (`heap` for a heap lease, which has none) and *generation*, so a stale-tail bug shows up as a recognizable marker
       # in another request's bytes (design S7).
       # collar: none, called only by RequestSlotLease#leave and #release, whose collared specs drive it (request_slot_lease_spec.cr)
-      protected def self.poison(buffer : UInt8*, bytesize : Int32, index : Int32, generation : UInt64) : Nil
-        marker = "<#{POISON_MARKER}:#{index}:#{generation}>".to_slice
-        offset = 0
+      protected def self.poison(buffer : UInt8*, bytesize : UInt32, index : UInt16?, generation : UInt64) : Nil
+        marker = "<#{POISON_MARKER}:#{index || "heap"}:#{generation}>".to_slice
+        offset = 0_u32
         while offset < bytesize
-          count = {marker.size, bytesize - offset}.min
+          count = {marker.size.to_u32, bytesize - offset}.min
           marker.to_unsafe.copy_to(buffer + offset, count)
           offset += count
         end
@@ -233,13 +233,13 @@ module Amber
     class HeapRequestSlotLease < RequestSlotLease
       getter? poison_on_release : Bool
 
-      def initialize(bytesize : Int32, @poison_on_release : Bool = false)
-        super(GC.malloc_atomic(bytesize.to_u32).as(UInt8*), bytesize)
+      def initialize(bytesize : UInt32, @poison_on_release : Bool = false)
+        super(GC.malloc_atomic(bytesize).as(UInt8*), bytesize)
       end
 
       # collar: none, called only by RequestSlotLease#leave and #release, whose collared specs drive it (request_slot_lease_spec.cr)
       protected def returned : Nil
-        RequestSlotLease.poison(buffer, bytesize, -1, generation) if @poison_on_release
+        RequestSlotLease.poison(buffer, bytesize, nil, generation) if @poison_on_release
       end
 
       # Frees the buffer at once when the lease is free, and leaves the lease
@@ -268,7 +268,7 @@ module Amber
 
         freed_buffer = @buffer
         @buffer = Pointer(UInt8).null
-        @bytesize = 0
+        @bytesize = 0_u32
         GC.free(freed_buffer.as(Void*))
         true
       end
@@ -295,7 +295,7 @@ module Amber
     # long as the process, so the raw pointer is sound.
     class RequestSlot < RequestSlotLease
       # The slot's position in its pool.
-      getter index : Int32
+      getter index : UInt16
       # Set when the slot is taken, cleared by each trim; a free slot found
       # clear at a trim is cold. Changed only under the pool's lock.
       property? taken_since_trim : Bool = false
@@ -303,7 +303,7 @@ module Amber
       # Changed only under the pool's lock or while the trim holds the slot.
       property? trimmed : Bool = false
 
-      def initialize(@pool : RequestSlotPool, @index : Int32, buffer : UInt8*, bytesize : Int32)
+      def initialize(@pool : RequestSlotPool, @index : UInt16, buffer : UInt8*, bytesize : UInt32)
         super(buffer, bytesize)
       end
 

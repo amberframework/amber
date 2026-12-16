@@ -28,7 +28,7 @@ module Amber
 
       def initialize(@app_handler : HTTP::Handler, @reaper : ConnectionReaper,
                      @request_slot_pool : RequestSlotPool? = nil,
-                     @buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE)
+                     @buffer_bytesize : UInt32 = RequestSlotPool::DEFAULT_BUFFER_BYTESIZE)
         super(@app_handler)
       end
 
