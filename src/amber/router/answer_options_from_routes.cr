@@ -1,3 +1,5 @@
+require "../support/accept_header"
+
 module Amber::Router
   # Answers an `OPTIONS` request that reached the OPTIONS route a `get`,
   # `post`, `put`, `patch` or `delete` line draws beside its own route.
@@ -14,12 +16,16 @@ module Amber::Router
     def initialize(@router : Router, @context : HTTP::Server::Context)
     end
 
-    # Writes `204 No Content`, the `Allow` header and an empty body to the
-    # context's response.
+    # Writes `204 No Content` and an empty body. Varies by `Accept` when
+    # a route constraint uses that field to determine `Allow`.
     def perform : Nil
       response = @context.response
       response.status_code = HTTP::Status::NO_CONTENT.code
       response.headers["Allow"] = @router.allowed_methods_at(@context.request.path, @context.request).join(", ")
+      # A sibling method can be the first route to consult Accept.
+      if @context.request.negotiated_by_accept?
+        Amber::Support::AcceptHeader.vary_by_accept(response.headers)
+      end
       @context.content = ""
     end
   end

@@ -31,7 +31,7 @@ module Amber::Support
 
         encrypted = encryptor1.encrypt("secret data", sign: true)
 
-        expect_raises(Exception) do
+        expect_raises(Exception, "Decryption failed with all available secrets") do
           encryptor2.verify_and_decrypt(encrypted)
         end
       end

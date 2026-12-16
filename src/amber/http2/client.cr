@@ -10,6 +10,7 @@ require "../server/ssl"
 # The strict chunked reader of Crystal 1.22.3 for the compilers before it, so
 # an HTTP/1.1 response body is held to the same framing as a request body.
 require "../server/chunked_content_trailer"
+require "../support/field_list"
 require "./request_line_method"
 
 module Amber::HTTP2
@@ -107,6 +108,9 @@ module Amber::HTTP2
     # of its body (the last two unless `response_head_timeout` or
     # `body_read_timeout` is set).
     DEFAULT_READ_TIMEOUT = 60.seconds
+    # Keeps each wait within a signed millisecond count and leaves room
+    # to add it to the monotonic clock when opening a transport or stream.
+    MAX_READ_TIMEOUT = Int32::MAX.milliseconds
     # How long an HTTP/2 connection with no open request stays open (Go's
     # `net/http` keeps idle connections as long).
     DEFAULT_IDLE_TIMEOUT = 90.seconds
@@ -150,7 +154,16 @@ module Amber::HTTP2
     # of its body. `response_head_timeout` and `body_read_timeout`, when
     # set, take the place of this bound for the head and for the body. Set
     # before the first request.
-    property read_timeout : Time::Span
+    getter read_timeout : Time::Span = DEFAULT_READ_TIMEOUT
+
+    # Sets the timeout for each read before the first request. Valid values
+    # range from one nanosecond through 2,147,483,647 milliseconds.
+    def read_timeout=(value : Time::Span) : Nil
+      raise ArgumentError.new("read_timeout must be positive") unless value > Time::Span.zero
+      raise ArgumentError.new("read_timeout must be at most 2147483647 milliseconds") if value > MAX_READ_TIMEOUT
+      @read_timeout = value
+    end
+
     # How long the wait for a response's head may take, counted from when
     # the request was sent, for the whole head: the HTTP/2 header block, or
     # the HTTP/1.1 status line and header fields however many reads they
@@ -176,13 +189,38 @@ module Amber::HTTP2
     # before the open requests fail with `TimeoutError`. Set before the
     # first request.
     property ping_timeout : Time::Span
+
     # How many times a refused request is sent again before
     # `StreamRefusedError` is raised. Set before the first request.
-    property max_retries : Int32
+    def max_retries : UInt32
+      @max_retries
+    end
+
+    @max_retries = 0_u32
+
+    # Sets the retry count. The signed API accepts zero and rejects
+    # negative input before changing the stored limit.
+    def max_retries=(value : Int32) : Nil
+      raise ArgumentError.new("max_retries must be nonnegative") if value < 0
+      @max_retries = value.to_u32
+    end
+
     # The largest response body, after decoding, that `exec` and the verbs
     # without a block read into memory; a larger one raises
     # `ResponseTooLargeError`. Set before the first request.
-    property max_response_body_bytesize : Int64
+    def max_response_body_bytesize : UInt64
+      @max_response_body_bytesize
+    end
+
+    @max_response_body_bytesize = 0_u64
+
+    # Sets the response body limit in bytes. The signed API accepts zero and rejects
+    # negative input before changing the stored limit.
+    def max_response_body_bytesize=(value : Int64) : Nil
+      raise ArgumentError.new("max_response_body_bytesize must be nonnegative") if value < 0
+      @max_response_body_bytesize = value.to_u64
+    end
+
     # How many HTTP/1.1 connections, busy and idle, the client keeps at
     # once. A request that finds them all busy waits for one, as long as its
     # clock allows (`read_timeout`, and `request_timeout` when set). Set
@@ -231,18 +269,21 @@ module Amber::HTTP2
     # store (both need `require "amber/tls"`).
     def initialize(@host : String, port : Int32? = nil, tls : Bool = false, *, h2c : Bool = false,
                    @limits : H2::ConnectionLimits = H2::ConnectionLimits::CLIENT,
-                   @connect_timeout : Time::Span = DEFAULT_CONNECT_TIMEOUT, @read_timeout : Time::Span = DEFAULT_READ_TIMEOUT,
+                   @connect_timeout : Time::Span = DEFAULT_CONNECT_TIMEOUT, read_timeout : Time::Span = DEFAULT_READ_TIMEOUT,
                    @request_timeout : Time::Span? = nil,
                    @response_head_timeout : Time::Span? = nil, @body_read_timeout : Time::Span? = nil,
                    @idle_timeout : Time::Span = DEFAULT_IDLE_TIMEOUT, @ping_timeout : Time::Span = DEFAULT_PING_TIMEOUT,
-                   @max_retries : Int32 = DEFAULT_MAX_RETRIES,
-                   @max_response_body_bytesize : Int64 = DEFAULT_MAX_RESPONSE_BODY_BYTESIZE,
+                   max_retries : Int32 = DEFAULT_MAX_RETRIES,
+                   max_response_body_bytesize : Int64 = DEFAULT_MAX_RESPONSE_BODY_BYTESIZE,
                    @max_http1_connections : Int32 = DEFAULT_MAX_HTTP1_CONNECTIONS,
                    @deflate_decode_limits : DeflateLimits = DeflateLimits::HTTP_CLIENT_RESPONSE,
                    @brotli_decode_limits : BrotliLimits = BrotliLimits::HTTP_CLIENT_RESPONSE)
       @uses_tls = tls
       @uses_h2c = h2c
       @port = port || (tls ? 443 : 80)
+      self.read_timeout = read_timeout
+      self.max_retries = max_retries
+      self.max_response_body_bytesize = max_response_body_bytesize
     end
 
     # Creates a client for the origin of *uri*: TLS for `https`, plaintext
@@ -287,7 +328,7 @@ module Amber::HTTP2
       settings = take_settings
       exec_with(request, settings, abandon) do |response|
         body_io = response.body_io?
-        body = body_io ? read_whole_body(body_io, settings.max_response_body_bytesize) : nil
+        body = body_io ? read_whole_body(body_io, settings.max_response_body_bytesize.to_i64) : nil
         Response.new(response.status, body, response.headers, response.status_message, response.version,
           was_retried: response.was_retried?)
       end
@@ -404,10 +445,12 @@ module Amber::HTTP2
     # session.receive # => "hello" from an echo socket
     # session.close
     # ```
+    # The WebSocket message limit uses max_response_body_bytesize, which
+    # refuses a negative value when it is assigned.
     def open_websocket(path : String, headers : ::HTTP::Headers? = nil) : WebSocketSession
       settings = take_settings
       clock = RequestClock.new(settings.read_timeout, settings.request_timeout)
-      attempt = 0
+      attempt = 0_u32
       loop do
         begin
           transport = take_transport(settings, clock)
@@ -417,11 +460,17 @@ module Amber::HTTP2
           end
           return open_websocket_on(transport, path, headers, settings, clock)
         rescue error : StreamRefusedError | UnusableConnectionError
-          attempt += 1
-          raise error if attempt > settings.max_retries
+          attempt = next_retry(attempt, settings.max_retries) || raise error
           Log.debug { "HTTP/2 client opens the WebSocket #{path} again (#{attempt}): #{error.message}" }
         end
       end
+    end
+
+    # Only an unprocessed request may consume another retry. Check the
+    # snapshot before incrementing, including at the largest legal limit.
+    private def next_retry(attempt : UInt32, limit : UInt32) : UInt32?
+      return if attempt >= limit
+      attempt + 1_u32
     end
 
     # Reads the client's settings for one request, under the connection
@@ -431,7 +480,7 @@ module Amber::HTTP2
         SettingsSnapshot.new(limits: @limits, connect_timeout: @connect_timeout, read_timeout: @read_timeout,
           request_timeout: @request_timeout, response_head_timeout: @response_head_timeout,
           body_read_timeout: @body_read_timeout, idle_timeout: @idle_timeout, ping_timeout: @ping_timeout,
-          max_retries: @max_retries, decompresses: @decompress, max_response_body_bytesize: @max_response_body_bytesize,
+          max_retries: max_retries, decompresses: @decompress, max_response_body_bytesize: max_response_body_bytesize,
           deflate_decode_limits: @deflate_decode_limits, brotli_decode_limits: @brotli_decode_limits,
           max_http1_connections: @max_http1_connections, http1_idle_timeout: @http1_idle_timeout,
           replays_rewindable_bodies: @should_replay_rewindable_bodies_after_stale_reuse,
@@ -475,7 +524,7 @@ module Amber::HTTP2
       body_start = body.is_a?(IO::Memory) || body.is_a?(File) ? body.pos : 0
       body_bytes = replayable_body_bytes(request)
       can_send_body_again = body.nil? || (settings.replays_rewindable_bodies? && (body.is_a?(IO::Memory) || body.is_a?(File)))
-      attempt = 0
+      attempt = 0_u32
       requires_new_connection = false
       loop do
         begin
@@ -489,8 +538,7 @@ module Amber::HTTP2
         rescue error : StreamRefusedError | UnusableConnectionError
           # An abandoned request is never sent again.
           raise error if abandonment && abandonment.abandoned?
-          attempt += 1
-          raise error if attempt > settings.max_retries
+          attempt = next_retry(attempt, settings.max_retries) || raise error
           raise error if error.is_a?(StreamRefusedError) && body && body_bytes.nil?
           requires_new_connection = error.is_a?(UnusableConnectionError)
           Log.debug { "HTTP/2 client sends #{request.request_line_method} #{request.resource} again (#{attempt}): #{error.message}" }
@@ -966,20 +1014,23 @@ module Amber::HTTP2
 
     # Returns the HTTP/2 header block of *request*: the pseudo-header
     # fields, then its fields with lowercase names, less the ones HTTP/2
-    # leaves out (`te` only as `trailers`).
+    # leaves out: the connection-specific ones, every field named in
+    # `Connection`, and `te` except as `trailers`.
     private def request_fields(request : ::HTTP::Request, body_bytes : Bytes?) : Array(HPACK::Header)
       headers = request.headers
       authority = headers["Host"]? || origin_authority
       path = request.resource.presence || "/"
       list_of_fields = [HPACK::Header.new(":method", request.request_line_method), HPACK::Header.new(":scheme", uses_tls? ? "https" : "http"),
                         HPACK::Header.new(":authority", authority), HPACK::Header.new(":path", path)]
-      request.cookies.add_request_headers(headers).each do |name, values|
+      list_of_headers = request.cookies.add_request_headers(headers)
+      connection = list_of_headers["Connection"]?
+      list_of_headers.each do |name, values|
         field_name = name.downcase
         next if LIST_OF_DROPPED_FIELD_NAMES.includes?(field_name)
-        values.each do |value|
-          next if field_name == "te" && value != "trailers"
-          list_of_fields << HPACK::Header.new(field_name, value)
-        end
+        # `te` is the one field RFC 9110 §10.1.4 asks a sender to name in
+        # `Connection`; RFC 9113 §8.2.2 lets it through as `trailers`.
+        next if connection && field_name != "te" && Amber::Support::FieldList.lists?(connection, field_name)
+        add_request_field(list_of_fields, field_name, values)
       end
       unless headers.has_key?("Content-Length")
         if body_bytes
@@ -1006,7 +1057,7 @@ module Amber::HTTP2
         response_headers = ::HTTP::Headers.new
         Client.add_fields(response_headers, list_of_response_headers)
         WebSocketSession.new(StreamTunnel.new(connection, stream, settings.read_timeout), response_headers,
-          settings.max_response_body_bytesize)
+          settings.max_response_body_bytesize.to_i64)
       rescue error
         connection.release(stream)
         raise error
@@ -1016,21 +1067,39 @@ module Amber::HTTP2
     # Returns the header block of a WebSocket's extended CONNECT (RFC 8441
     # section 5): the five pseudo-header fields, `sec-websocket-version`,
     # then *headers* with lowercase names, less the ones HTTP/2 leaves out
-    # and the HTTP/1.1 handshake's `sec-websocket-key`.
+    # (as for a request: every field named in `Connection`, and `te` except
+    # as `trailers`) and the HTTP/1.1 handshake's `sec-websocket-key`.
     private def websocket_fields(path : String, headers : ::HTTP::Headers?) : Array(HPACK::Header)
       authority = headers.try(&.["Host"]?) || origin_authority
       list_of_fields = [HPACK::Header.new(":method", "CONNECT"), HPACK::Header.new(":protocol", "websocket"),
                         HPACK::Header.new(":scheme", uses_tls? ? "https" : "http"),
                         HPACK::Header.new(":authority", authority), HPACK::Header.new(":path", path.presence || "/")]
       has_version = false
+      connection = headers ? headers["Connection"]? : nil
       headers.try &.each do |name, values|
         field_name = name.downcase
         next if LIST_OF_DROPPED_FIELD_NAMES.includes?(field_name) || field_name == "sec-websocket-key"
+        # `te` is the one field RFC 9110 §10.1.4 asks a sender to name in
+        # `Connection`; RFC 9113 §8.2.2 lets it through as `trailers`.
+        next if connection && field_name != "te" && Amber::Support::FieldList.lists?(connection, field_name)
         has_version = true if field_name == "sec-websocket-version"
-        values.each { |value| list_of_fields << HPACK::Header.new(field_name, value) }
+        add_request_field(list_of_fields, field_name, values)
       end
       list_of_fields << HPACK::Header.new("sec-websocket-version", ::HTTP::WebSocket::Protocol::VERSION) unless has_version
       list_of_fields
+    end
+
+    # Appends each of *values* as a *field_name* field to *list_of_fields*,
+    # except `te`: RFC 9113 §8.2.2 lets `te` carry only `trailers`, so it
+    # goes out once, as `trailers`, when one of its values lists
+    # `trailers`, and not at all otherwise.
+    # collar: none, private; hostile_server_spec.cr drives it through requests ("a TE list that names trailers" contexts) and the extended CONNECT ("the TE of an extended CONNECT" contexts)
+    private def add_request_field(list_of_fields : Array(HPACK::Header), field_name : String, values : Array(String)) : Nil
+      if field_name == "te"
+        list_of_fields << HPACK::Header.new("te", "trailers") if values.any? { |value| Amber::Support::FieldList.lists?(value, "trailers") }
+        return
+      end
+      values.each { |value| list_of_fields << HPACK::Header.new(field_name, value) }
     end
 
     # Sends *body* on *stream*: *body_bytes* when the body is buffered,
@@ -1070,7 +1139,7 @@ module Amber::HTTP2
       return raw_body unless decoder
       headers.delete("Content-Encoding")
       headers.delete("Content-Length")
-      DecodedBody.new(decoder, raw_body, closes_raw_body, settings.max_response_body_bytesize)
+      DecodedBody.new(decoder, raw_body, closes_raw_body, settings.max_response_body_bytesize.to_i64)
     rescue error : MicaError
       raise DecodingError.new("The response body could not be decoded: #{error.message}", cause: error)
     end

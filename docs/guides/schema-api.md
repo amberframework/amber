@@ -220,6 +220,8 @@ fields the schema validates. If it raises, the request is answered with
 
 The built-in field types are `String`, `Int32`, `Int64`, `Float32`, `Float64`, `Bool`, `Time`, `UUID`, typed `Array(T)`, and `Hash(String, T)`. An unknown type is rejected unless the application registers an explicit coercion for it.
 
+A `UUID` field accepts three spellings of the same value (RFC 9562 section 4): the 36-character hyphenated form (`550e8400-e29b-41d4-a716-446655440000`), the same 32 hex digits without hyphens (`550e8400e29b41d4a716446655440000`), and the 45-character URN with a lowercase `urn:uuid:` prefix (`urn:uuid:550e8400-e29b-41d4-a716-446655440000`). Hex digits may be upper or lower case. Each spelling is converted to the lowercase hyphenated form; any other text fails the field.
+
 ```crystal
 field :email, String, required: true, format: "email"
 field :role, String, default: "member", enum: ["member", "admin"]

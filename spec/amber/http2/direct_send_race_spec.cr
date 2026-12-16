@@ -12,12 +12,15 @@ require "../../support/http2_test_client"
 # The release is safe by a store-then-load handshake on two sequentially
 # consistent atomics (see `ServeConnection#take_right_to_write`). The gated
 # example below proves a frame queued while a direct sender holds the right
-# is written by that sender's release. The parallel examples run the
-# connection on four threads to exercise delivery and teardown across
-# threads. They do not guard the release's ordering: no spec can force the
-# one interleaving in which reversing its two operations loses a wakeup
-# (0 of 200 runs caught that reversal). The ordering comments at both
-# atomic sites are what guard it.
+# is written by that sender's release. Each race first lets the tunnel's
+# sender send one message on an idle connection, which goes out directly,
+# and starts the other senders once the client has read it, so every race
+# takes the direct path at least once however the fibers are scheduled.
+# The parallel examples run the connection on four threads to exercise
+# delivery and teardown across threads. They do not guard the release's
+# ordering: no spec can force the one interleaving in which reversing its
+# two operations loses a wakeup (0 of 200 runs caught that reversal). The
+# ordering comments at both atomic sites are what guard it.
 #
 # Nothing here reopens `ServeConnection`: the server's socket is wrapped,
 # and a direct send is recognized by its first socket write, the DATA
@@ -43,6 +46,15 @@ module DirectSendRaceSpec
   class_getter later_send_allowed = Channel(Nil).new(1)
   # Lets the handler of "/hold" finish.
   class_getter held_request_release = Channel(Nil).new(1)
+  # Lets a "/race" tunnel's sender send its first message.
+  class_getter race_sender_release = Channel(Nil).new(1)
+  # Where the "/race" handler reports how it ended: "finished", or what went
+  # wrong (its sender raised, or never finished within 10 s of the client's
+  # end). Each race example installs its own channel before it opens its
+  # tunnel, and the handler takes the one installed when its request
+  # arrives, so a late report from an earlier example's handler goes to
+  # that example's channel.
+  class_property race_handler_outcomes = Channel(String).new(1)
 
   # Four threads for the parallel examples, made once. Execution contexts
   # arrived in Crystal 1.22; on the lowest Crystal shard.yml declares, the
@@ -62,8 +74,8 @@ module DirectSendRaceSpec
 
   # Serves:
   # - "/race": a tunnel that sends `TUNNEL_MESSAGE_COUNT` numbered binary
-  #   messages from a fiber of its own while its handler reads what the
-  #   client sends;
+  #   messages from a fiber of its own, once `race_sender_release` signals,
+  #   while its handler reads what the client sends;
   # - "/answer": a tunnel that answers each client message with one binary
   #   message of `ANSWER_BYTESIZE` bytes, sent from a fiber of its own;
   # - "/hold": a GET whose handler waits for `held_request_release`;
@@ -88,10 +100,16 @@ module DirectSendRaceSpec
     end
 
     private def send_numbered_messages(context : HTTP::Server::Context) : Nil
+      outcomes = DirectSendRaceSpec.race_handler_outcomes
       context.response.upgrade do |io|
         protocol = Amber::WebSockets::BoundedProtocol.new(io, 1_048_576, sync_close: false)
         sender_done = Channel(Exception?).new(1)
         spawn(name: "direct send race sender") do
+          select
+          when DirectSendRaceSpec.race_sender_release.receive
+          when timeout(10.seconds)
+            raise "the spec never released the tunnel's sender"
+          end
           TUNNEL_MESSAGE_COUNT.times do |index|
             message = Bytes.new(DirectSendRaceSpec.tunnel_message_bytesize(index), 'm'.ord.to_u8)
             IO::ByteFormat::BigEndian.encode(index.to_u32, message)
@@ -107,9 +125,14 @@ module DirectSendRaceSpec
         rescue IO::EOFError
           # The client ended its side.
         end
-        if error = sender_done.receive
-          raise error
+        error = select
+        when sent = sender_done.receive
+          sent
+        when timeout(10.seconds)
+          Exception.new("timed out waiting for the tunnel's sender to finish its messages")
         end
+        outcomes.send(error ? "#{error.class}: #{error.message}" : "finished")
+        raise error if error
       end
     end
 
@@ -154,6 +177,7 @@ module DirectSendRaceSpec
   # comes in the next write. Subclasses change how a write behaves.
   class ObservedSocket < IO
     @direct_send_count = Atomic(Int32).new(0)
+    @first_direct_send_bytesize = Atomic(Int32).new(0)
 
     def initialize(@socket : TCPSocket)
     end
@@ -162,12 +186,21 @@ module DirectSendRaceSpec
       @direct_send_count.get
     end
 
+    # The DATA frame payload size the first direct send declared (the
+    # WebSocket frame's header and payload); 0 before any direct send.
+    def first_direct_send_bytesize : Int32
+      @first_direct_send_bytesize.get
+    end
+
     def read(slice : Bytes) : Int32
       @socket.read(slice)
     end
 
     def write(slice : Bytes) : Nil
-      @direct_send_count.add(1) if DirectSendRaceSpec.starts_direct_send?(slice)
+      if DirectSendRaceSpec.starts_direct_send?(slice)
+        @first_direct_send_bytesize.compare_and_set(0, DirectSendRaceSpec.declared_data_bytesize(slice))
+        @direct_send_count.add(1)
+      end
       @socket.write(slice)
     end
 
@@ -222,8 +255,12 @@ module DirectSendRaceSpec
   def self.starts_direct_send?(slice : Bytes) : Bool
     return false unless slice.size.in?(11, 13, 19)
     return false unless slice[3] == H2::FrameType::Data.value && slice[9] == 0x82_u8
-    declared_bytesize = (slice[0].to_i << 16) | (slice[1].to_i << 8) | slice[2].to_i
-    declared_bytesize > slice.size - H2::FRAME_HEADER_SIZE
+    declared_data_bytesize(slice) > slice.size - H2::FRAME_HEADER_SIZE
+  end
+
+  # The payload size the frame header at the start of *slice* declares.
+  def self.declared_data_bytesize(slice : Bytes) : Int32
+    (slice[0].to_i << 16) | (slice[1].to_i << 8) | slice[2].to_i
   end
 
   # Serves each connection to a loopback port with a bare `ServeConnection`
@@ -266,7 +303,7 @@ module DirectSendRaceSpec
       rescue error
         finished.send(error)
       end
-      if error = finished.receive
+      if error = SpecSignal.receive_or_fail(finished, "the example's block in the parallel context to return", 150.seconds)
         raise error
       end
     end
@@ -327,12 +364,35 @@ module DirectSendRaceSpec
     tunnel_id
   end
 
-  # Opens a "/race" tunnel and, while the server sends its messages, sends
-  # GETs, PINGs and tunnel messages of its own; checks every frame arrived,
-  # the tunnel's messages in order.
-  def self.race_and_check_every_frame(port : Int32) : Nil
+  # Returns whether *connection* is idle: one stream, no fiber holding the
+  # right to write, and nothing queued in the core, so the next tunnel
+  # message goes out directly.
+  def self.idle?(connection : Amber::HTTP2::ServeConnection) : Bool
+    connection.@lock.synchronize do
+      connection.@streams.size == 1 && !connection.@is_writing.get && connection.@core.outbound_bytes == 0
+    end
+  end
+
+  # Opens a "/race" tunnel, lets its sender send the first message on the
+  # idle connection, which goes out directly, and, once the client has
+  # read it, sends GETs, PINGs and tunnel messages of its own while the
+  # server sends the rest; checks every frame arrived, the tunnel's
+  # messages in order, and that a direct send happened.
+  def self.race_and_check_every_frame(port : Int32, accepted : Channel({ObservedSocket, Amber::HTTP2::ServeConnection})) : Nil
+    # This example's own channel for its handler's outcome.
+    outcomes = Channel(String).new(1)
+    self.race_handler_outcomes = outcomes
     client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port))
+    observed_socket, connection = SpecSignal.receive_or_fail(accepted, "the server to accept the connection")
     tunnel_id = open_tunnel(client, "/race")
+    wait_until { idle?(connection) } || fail "the connection never went idle before the race"
+    race_sender_release.send(nil)
+    first_frame_bytesize = 2 + tunnel_message_bytesize(0)
+    wait_until { client.received_data_bytesize.get >= first_frame_bytesize } || fail "the client never read message 0"
+    # The arranged direct send: message 0 found the connection idle and
+    # was the first message to go out directly.
+    observed_socket.direct_send_count.should be > 0
+    observed_socket.first_direct_send_bytesize.should eq first_frame_bytesize
 
     list_of_done = Channel(Nil).new(3)
     list_of_get_ids = [] of Int32
@@ -368,9 +428,13 @@ module DirectSendRaceSpec
     result = client.response(tunnel_id, 60.seconds)
     result.has_ended?.should be_true
     list_of_message_numbers(result.body.to_slice).should eq (0...TUNNEL_MESSAGE_COUNT).to_a
+    # The handler ended the tunnel after its sender finished, not after
+    # giving up on it.
+    SpecSignal.receive_or_fail(outcomes, "the race handler's outcome").should eq "finished"
 
     wait_until(10.seconds) { client.ping_acknowledgment_count.get >= PING_COUNT }
     client.ping_acknowledgment_count.get.should eq PING_COUNT
+    observed_socket.direct_send_count.should be > 0
     client.close
   end
 
@@ -384,7 +448,7 @@ module DirectSendRaceSpec
       client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port))
       # No WINDOW_UPDATE for the answer: no later frame wakes a writer.
       client.opens_windows = false
-      observed_socket, connection = accepted.receive
+      observed_socket, connection = SpecSignal.receive_or_fail(accepted, "the server to accept the connection")
       gated_socket = observed_socket.as?(GatedSocket) || fail("the socket is not gated")
       tunnel_id = open_tunnel(client, "/answer")
       gated_socket.hold_next_write
@@ -406,16 +470,14 @@ describe Amber::HTTP2::ServeConnection do
   describe "#send_frame_directly" do
     it "delivers every tunnel message in order while other streams, WINDOW_UPDATEs and PING acknowledgments queue frames" do
       DirectSendRaceSpec.serving(->(socket : TCPSocket) { DirectSendRaceSpec::ObservedSocket.new(socket) }) do |port, accepted|
-        DirectSendRaceSpec.race_and_check_every_frame(port)
-        accepted.receive[0].direct_send_count.should be > 0
+        DirectSendRaceSpec.race_and_check_every_frame(port, accepted)
       end
     end
 
     it "delivers every tunnel message in order when each socket write lets other fibers queue frames first" do
       wrap = ->(socket : TCPSocket) { DirectSendRaceSpec::YieldingSocket.new(socket).as(DirectSendRaceSpec::ObservedSocket) }
       DirectSendRaceSpec.serving(wrap) do |port, accepted|
-        DirectSendRaceSpec.race_and_check_every_frame(port)
-        accepted.receive[0].direct_send_count.should be > 0
+        DirectSendRaceSpec.race_and_check_every_frame(port, accepted)
       end
     end
 
@@ -423,8 +485,7 @@ describe Amber::HTTP2::ServeConnection do
       it "delivers every tunnel message in order with the connection on four threads" do
         DirectSendRaceSpec.in_parallel_context do
           DirectSendRaceSpec.serving(->(socket : TCPSocket) { DirectSendRaceSpec::ObservedSocket.new(socket) }) do |port, accepted|
-            DirectSendRaceSpec.race_and_check_every_frame(port)
-            accepted.receive[0].direct_send_count.should be > 0
+            DirectSendRaceSpec.race_and_check_every_frame(port, accepted)
           end
         end
       end
@@ -436,9 +497,16 @@ describe Amber::HTTP2::ServeConnection do
             client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port), initial_window_size: Int32::MAX)
             client.send_window_update(0, Int32::MAX - 65_535)
             client.opens_windows = false
-            observed_socket, _connection = accepted.receive
+            observed_socket, connection = SpecSignal.receive_or_fail(accepted, "the server to accept the connection")
             tunnel_id = DirectSendRaceSpec.open_tunnel(client, "/answer")
             message = DirectSendRaceSpec.client_message(1)
+            answer_frame_bytesize = DirectSendRaceSpec::ANSWER_BYTESIZE + 2
+            # The answer to a message with no PING beside it, on the idle
+            # connection, goes out directly, however the rounds below go.
+            DirectSendRaceSpec.wait_until { DirectSendRaceSpec.idle?(connection) } || fail "the connection never went idle before the rounds"
+            client.send_body(tunnel_id, message, ends_stream: false)
+            DirectSendRaceSpec.wait_until { client.received_data_bytesize.get == answer_frame_bytesize } || fail "the client never read the lone answer"
+            observed_socket.direct_send_count.should eq 1
             DirectSendRaceSpec::PARALLEL_ROUND_COUNT.times do |round|
               # The answer goes out directly while the reader queues the
               # PING's acknowledgment and wants a writer.
@@ -446,7 +514,7 @@ describe Amber::HTTP2::ServeConnection do
               client.write_frame(H2::PingFrame.new(round.to_u64, ack: false))
               has_arrived = DirectSendRaceSpec.wait_until(2.seconds) do
                 client.ping_acknowledgment_count.get == round + 1 &&
-                  client.received_data_bytesize.get == (round + 1) * (DirectSendRaceSpec::ANSWER_BYTESIZE + 2)
+                  client.received_data_bytesize.get == (round + 2) * answer_frame_bytesize
               end
               fail "round #{round}: #{client.ping_acknowledgment_count.get} acknowledgments, " \
                    "#{client.received_data_bytesize.get} answer bytes" unless has_arrived
@@ -508,14 +576,14 @@ describe Amber::HTTP2::ServeConnection do
       end
       DirectSendRaceSpec.with_held_direct_send(performed) do |client, gated_socket, connection|
         gated_socket.release_held_write(fails: true)
-        first_error = DirectSendRaceSpec.answer_errors.receive
+        first_error = SpecSignal.receive_or_fail(DirectSendRaceSpec.answer_errors, "the error of the held direct write")
         first_error.should be_a(IO::Error)
         first_error.message.should eq "the held write failed"
         DirectSendRaceSpec.wait_until { connection.over? }.should be_true
         # The connection is over: the next send finds the tunnel (or its
         # stream) closed and raises at once, writing nothing.
         DirectSendRaceSpec.later_send_allowed.send(nil)
-        later_error = DirectSendRaceSpec.answer_errors.receive
+        later_error = SpecSignal.receive_or_fail(DirectSendRaceSpec.answer_errors, "the error of the send after the connection ended")
         later_error.should be_a(IO::Error)
         later_error.message.should_not eq "the held write failed"
         client.wait_until_closed.should be_true
@@ -532,7 +600,7 @@ describe Amber::HTTP2::ServeConnection do
       wrap = ->(socket : TCPSocket) { DirectSendRaceSpec::ObservedSocket.new(socket) }
       DirectSendRaceSpec.serving(wrap) do |port, accepted|
         client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port))
-        observed_socket, _connection = accepted.receive
+        observed_socket, _connection = SpecSignal.receive_or_fail(accepted, "the server to accept the connection")
         tunnel_id = DirectSendRaceSpec.open_tunnel(client, "/answer")
         answer_frame_bytesize = DirectSendRaceSpec::ANSWER_BYTESIZE + 2
 

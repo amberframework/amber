@@ -143,7 +143,7 @@ module Amber::Configuration
       end
 
       it "raises CredentialsDirectoryNotFound when the path is a file" do
-        expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound) do
+        expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound, "Credentials directory not found: #{File.join(FIXTURE_CREDENTIALS_DIRECTORY, "secret_key_base")}") do
           CredentialsDirectory.new(File.join(FIXTURE_CREDENTIALS_DIRECTORY, "secret_key_base")).read
         end
       end
@@ -166,7 +166,7 @@ module Amber::Configuration
           File.write(File.join(outside, "stolen"), "outside-value")
           File.symlink("../outside/stolen", File.join(credentials, "api_key"))
 
-          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory) do
+          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory, %(Credential "api_key" in #{credentials} is a symlink whose target is not directly inside the directory)) do
             CredentialsDirectory.new(credentials).read
           end
         end
@@ -214,8 +214,8 @@ module Amber::Configuration
           File.write(File.join(credentials, "large_key"), "c" * 5000)
 
           reader = CredentialsDirectory.new(credentials, maximum_file_size: 10_000_i64, maximum_total_size: 100_i64)
-          expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge) { reader.read }
-          expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge) { reader.read_credential("large_key") }
+          expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge, "Credentials in #{credentials} are larger than the 100-byte total cap") { reader.read }
+          expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge, "Credentials in #{credentials} are larger than the 100-byte total cap") { reader.read_credential("large_key") }
         end
       end
 
@@ -231,7 +231,7 @@ module Amber::Configuration
         with_scratch_directories do |credentials, outside|
           File.symlink(File.join(outside, "never_written"), File.join(credentials, "api_key"))
 
-          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory) do
+          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory, %(Credential "api_key" in #{credentials} is a symlink whose target is not directly inside the directory)) do
             CredentialsDirectory.new(credentials).read_credential("api_key")
           end
         end
@@ -241,7 +241,7 @@ module Amber::Configuration
         with_scratch_directories do |credentials, _outside|
           File.symlink("..", File.join(credentials, "api_key"))
 
-          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory) do
+          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory, %(Credential "api_key" in #{credentials} is a symlink whose target is not directly inside the directory)) do
             CredentialsDirectory.new(credentials).read_credential("api_key")
           end
         end
@@ -253,7 +253,7 @@ module Amber::Configuration
           climbing_target = File.join("..", File.basename(credentials), "real_key")
           File.symlink(climbing_target, File.join(credentials, "api_key"))
 
-          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory) do
+          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory, %(Credential "api_key" in #{credentials} is a symlink whose target is not directly inside the directory)) do
             CredentialsDirectory.new(credentials).read_credential("api_key")
           end
         end
@@ -339,7 +339,7 @@ module Amber::Configuration
                 CredentialsDirectory.new(credentials).read
               end
 
-              expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound) do
+              expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound, "Credentials directory not found: #{sock_path}") do
                 CredentialsDirectory.new(sock_path).read
               end
             ensure
@@ -361,7 +361,7 @@ module Amber::Configuration
       it "raises CredentialPathTraversal for names that leave the directory" do
         directory = CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY)
         ["../app_service/secret_key_base", "..", ".", "", "nested/key", "/etc/passwd", "key\0", "k" * 256].each do |name|
-          expect_raises(Amber::Exceptions::CredentialPathTraversal) do
+          expect_raises(Amber::Exceptions::CredentialPathTraversal, "Credential name #{name.inspect} is not a plain file name inside #{FIXTURE_CREDENTIALS_DIRECTORY}") do
             directory.read_credential(name)
           end
         end
@@ -381,7 +381,7 @@ module Amber::Configuration
         with_scratch_directories do |credentials, _outside|
           File.symlink(File.join(credentials, "gone"), File.join(credentials, "dangling_key"))
 
-          expect_raises(Amber::Exceptions::CredentialNotFound) do
+          expect_raises(Amber::Exceptions::CredentialNotFound, %(Credential "dangling_key" not found in #{credentials})) do
             CredentialsDirectory.new(credentials).read_credential("dangling_key")
           end
         end
@@ -411,7 +411,7 @@ module Amber::Configuration
               expect_raises(Amber::Exceptions::CredentialNotARegularFile, /sock_link/) do
                 CredentialsDirectory.new(credentials).read_credential("sock_link")
               end
-              expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound) do
+              expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound, "Credentials directory not found: #{sock_path}") do
                 CredentialsDirectory.new(sock_path).read_credential("any")
               end
             ensure
@@ -431,7 +431,7 @@ module Amber::Configuration
             directory.read_credential("api_key")
           end
           error.message.to_s.should_not contain "k" * 20
-          expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge) do
+          expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge, "Credentials in #{credentials} are larger than the 16-byte total cap") do
             directory.read_credential?("api_key")
           end
         end
@@ -554,7 +554,7 @@ module Amber::Configuration
               expect_raises(Amber::Exceptions::CredentialNotARegularFile, /sock_key/) do
                 CredentialsDirectory.new(credentials).read_credential?("sock_key")
               end
-              expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound) do
+              expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound, "Credentials directory not found: #{sock_path}") do
                 CredentialsDirectory.new(sock_path).read_credential?("any")
               end
             ensure

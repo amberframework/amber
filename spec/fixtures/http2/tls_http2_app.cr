@@ -1,12 +1,20 @@
 # Compiled and run by spec/amber/http2/tls_http2_spec.cr. It serves a
 # handler with `Amber::HTTP2::DualProtocolServer` on Amber's TLS 1.3
-# listener (Beryl), offering `h2` and `http/1.1` in ALPN, then reaches it as
-# three clients: one that picks h2 and sends a GET and a POST as HTTP/2
-# frames, one that offers only http/1.1, and one that offers no ALPN.
-# A fourth picks h2, asks for a large body and stops reading; the time the
-# server takes to close that connection is printed. A fifth reads a 1 MiB
+# listener (Beryl), offering `h2` and `http/1.1` in ALPN, then tests ALPN
+# selection with several clients: one that offers `h2, http/1.1` and sends a
+# GET and a POST as HTTP/2 frames, one that offers `http/1.1, h2` (the
+# reversed order), one that offers only `h3` and must receive alert 120,
+# then, after that refusal, one that offers only http/1.1 and one that
+# offers no ALPN.
+# Another picks h2, asks for a large body and stops reading; the time the
+# server takes to close that connection is printed. One reads a 1 MiB
 # body slowly during a drain while it keeps sending PINGs; what it received
 # is printed.
+# Last, it binds three HTTP/1.1-only TLS listeners: a plain `HTTP::Server`,
+# a `DualProtocolServer` with HTTP/2 disabled, and one whose ALPN list is
+# restricted to http/1.1. On each it prints the bytes binding allocated, the
+# alert an h2-only offer receives, and the ALPN result and response for a
+# request with no ALPN and for a mixed `h2, http/1.1` offer.
 #
 # Only the files these need are required, so the build stays small. Each
 # result is printed as `key=value`.
@@ -127,9 +135,30 @@ end
 STDOUT.puts "h2_late_body=#{client.response(late_stream_id).body_text}"
 client.close
 
+# RFC 7301 §3.2. Only opposite preference orders distinguish which
+# endpoint chooses. The first client above exercises the agreed order.
+reversed_socket = tls_client(address.port, ca_file, ["http/1.1", "h2"])
+STDOUT.puts "reversed_alpn=#{reversed_socket.alpn_protocol}"
+reversed_socket.close
+
+# Read the alert received by the client. An unrelated handshake failure
+# must fail the fixture, as must a successful handshake followed by EOF.
+h3_was_refused = false
+begin
+  unsupported_socket = tls_client(address.port, ca_file, ["h3"])
+  STDOUT.puts "unsupported_alpn=#{unsupported_socket.alpn_protocol}"
+  unsupported_socket.close
+rescue h3_alert : BerylTLS::PeerAlert
+  h3_was_refused = true
+  STDOUT.puts "unsupported_alert=#{h3_alert.alert_description.value}"
+  STDOUT.puts "unsupported_message=#{h3_alert.message}"
+end
+
 # HTTP/1.1 on the same listener, chosen through ALPN, then with no ALPN.
+# Both connect after the h3 refusal, so they show the listener still serves.
 {"http1" => ["http/1.1"], "no_alpn" => [] of String}.each do |label, list_of_protocols|
   socket = tls_client(address.port, ca_file, list_of_protocols)
+  STDOUT.puts "#{label}_after_h3_refusal=#{h3_was_refused}"
   STDOUT.puts "#{label}_alpn=#{socket.alpn_protocol || "none"}"
   socket << "GET /plain HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
   socket.flush
@@ -138,6 +167,46 @@ client.close
   STDOUT.puts "#{label}_version=#{response.version}"
   STDOUT.puts "#{label}_status=#{response.status_code}"
   STDOUT.puts "#{label}_body=#{response.body}"
+end
+
+# RFC 7301 §3.2. Exercise each HTTP/1.1-only listener after a rejected
+# handshake, first without ALPN and then with a mixed offer.
+disabled_config = Amber::Configuration::HTTP2Config.new
+disabled_config.enabled = false
+plain_server = HTTP::Server.new(TLSSpecHandler.new)
+disabled_server = Amber::HTTP2::DualProtocolServer.new(TLSSpecHandler.new, disabled_config)
+restricted_server = Amber::HTTP2::DualProtocolServer.new(TLSSpecHandler.new, Amber::Configuration::HTTP2Config.new)
+
+{"plain" => plain_server, "disabled" => disabled_server, "restricted" => restricted_server}.each do |label, listener|
+  before_binding = GC.stats.total_bytes
+  endpoint = if listener.same?(restricted_server)
+               Amber::TLS::Backend.bind_listener(listener, "127.0.0.1", 0, key_file, chain_file, false,
+                 list_of_alpn_protocols: ["http/1.1"])
+             else
+               Amber::TLS::Backend.bind_listener(listener, "127.0.0.1", 0, key_file, chain_file, false)
+             end
+  binding_bytes = GC.stats.total_bytes - before_binding
+  STDOUT.puts "#{label}_binding_bytes=#{binding_bytes}"
+  spawn(name: "tls #{label} server") { listener.listen }
+  begin
+    h2_only = tls_client(endpoint.port, ca_file, ["h2"])
+    STDOUT.puts "#{label}_unexpected_alpn=#{h2_only.alpn_protocol}"
+    h2_only.close
+  rescue error : BerylTLS::PeerAlert
+    STDOUT.puts "#{label}_alert=#{error.alert_description.value}"
+    STDOUT.puts "#{label}_message=#{error.message}"
+  end
+
+  {"omitted" => [] of String, "listener" => ["h2", "http/1.1"]}.each do |offer, protocols|
+    socket = tls_client(endpoint.port, ca_file, protocols)
+    STDOUT.puts "#{label}_#{offer}_alpn=#{socket.alpn_protocol || "none"}"
+    socket << "GET /listener HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    socket.flush
+    response = HTTP::Client::Response.from_io(socket)
+    STDOUT.puts "#{label}_#{offer}_response=#{response.version} #{response.status_code} #{response.body}"
+    socket.close
+  end
+  listener.close
 end
 
 # A client that picks h2, opens its windows to the maximum, asks for 64 MiB

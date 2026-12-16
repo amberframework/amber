@@ -28,6 +28,8 @@ module Amber::Mailer
     private ENCODED_WORD_PREFIX     = "=?UTF-8?B?"
     private ENCODED_WORD_SUFFIX     = "?="
     private ENCODED_WORD_MAX_LENGTH = 75
+    # RFC 2047 section 2 counts the field name and continuation whitespace too.
+    private ENCODED_LINE_MAX_LENGTH = 76_u8
     # The bytes of text one encoded word has room for.
     private ENCODED_WORD_TEXT_BYTES = (ENCODED_WORD_MAX_LENGTH - ENCODED_WORD_PREFIX.size - ENCODED_WORD_SUFFIX.size) // 4 * 3
 
@@ -35,11 +37,12 @@ module Amber::Mailer
     private HEADER_NAME            = /\A[\x21-\x39\x3B-\x7E]+\z/
     private HEADER_NAME_MAX_LENGTH = 64
 
-    # RFC 2045, section 5.1: `type/subtype`, each a token.
-    private MEDIA_TYPE = /\A[A-Za-z0-9!#$&^_.+\-]+\/[A-Za-z0-9!#$&^_.+\-]+\z/
+    # RFC 2045, section 5.1: `type/subtype`, each a token of printable
+    # US-ASCII other than the tspecials `()<>@,;:\"/[]?=`.
+    private MEDIA_TYPE = /\A[!#$%&'*+\-.0-9A-Z^_`a-z{|}~]+\/[!#$%&'*+\-.0-9A-Z^_`a-z{|}~]+\z/
 
     # RFC 5321, section 4.1.2: a domain, or an address literal in brackets.
-    private HELO_DOMAIN = /\A(?:[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)*|\[[A-Za-z0-9:.\-]+\])\z/
+    private HELO_DOMAIN = /\A(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*|\[[A-Za-z0-9:.\-]+\])\z/
 
     # Raises `InvalidEmailError` unless *value* can sit on one header line.
     def self.require_single_line(value : String, described_as : String) : String
@@ -64,7 +67,8 @@ module Amber::Mailer
       name
     end
 
-    # Raises `InvalidEmailError` unless *media_type* is `type/subtype`.
+    # Raises `InvalidEmailError` unless *media_type* is `type/subtype` with
+    # each part an RFC 2045 section 5.1 token.
     def self.require_media_type(media_type : String) : String
       return media_type if MEDIA_TYPE.matches?(media_type)
       raise InvalidEmailError.new("Attachment media type #{media_type.inspect} is not a valid media type")
@@ -72,29 +76,65 @@ module Amber::Mailer
 
     # Raises `InvalidEmailError` unless *domain* can follow `EHLO`.
     def self.require_helo_domain(domain : String) : String
-      return domain if HELO_DOMAIN.matches?(domain)
+      return domain if domain.bytesize <= Mailbox::DOMAIN_MAX_BYTES && HELO_DOMAIN.matches?(domain)
       raise InvalidEmailError.new("HELO domain #{domain.inspect} is not a domain name or an address literal")
     end
 
     # One header line, `Name: value`, for a text value (Subject, a custom
     # header), ending in CRLF.
     #
+    # Raises `InvalidEmailError` when the value holds a control character
+    # other than HTAB: C0, DEL and the C1 controls U+0080 to U+009F, since
+    # some readers take U+0085 (NEL) as a line break.
+    #
     # An ASCII value is written as it is and folded at spaces so that lines
     # stay within 78 characters where the words allow it. A value outside
     # ASCII, or one holding a word too long for a line of 998 characters, is
-    # written as RFC 2047 encoded words.
+    # written as RFC 2047 encoded words, folded so that every line holding
+    # one stays within 76 characters, the field name, the colon and the
+    # folding space included (RFC 2047, section 2).
     def self.text_line(name : String, value : String, described_as : String) : String
       require_single_line(value, described_as)
-      if value.ascii_only? && value.split(' ').all? { |word| word.size <= LINE_MAX_LENGTH - name.size - 2 }
-        return folded_line(name, value.split(' '), " ")
+      value.each_char do |char|
+        if char.control? && char != '\t'
+          raise InvalidEmailError.new("#{described_as} holds a control character")
+        end
       end
-      folded_line(name, list_of_encoded_words(value), " ")
+      if value.ascii_only? && value.split(' ').all? { |word| word.size <= LINE_MAX_LENGTH - name.size - 2 }
+        return folded_line(name, value.split(' '))
+      end
+      folded_line(name, list_of_encoded_words(value), encoded: true)
     end
 
     # One header line, `Name: mailbox, mailbox`, ending in CRLF and folded
-    # between mailboxes.
+    # between mailboxes and between encoded words in display names.
+    #
+    # Raises `InvalidEmailError` when a written line would exceed
+    # `LINE_MAX_LENGTH` (998) characters.
     def self.address_line(name : String, list_of_mailboxes : Array(Mailbox)) : String
-      folded_line(name, list_of_mailboxes.map(&.to_header), ", ")
+      list_of_parts = [] of String
+      has_encoded_words = false
+      list_of_mailboxes.each_with_index do |mailbox, index|
+        part = mailbox.to_header
+        part = "#{part}," if index + 1 < list_of_mailboxes.size
+        display_name = mailbox.display_name
+        if display_name && !display_name.ascii_only?
+          # Only generated encoded words have safe spaces inside the phrase.
+          has_encoded_words = true
+          part.split(' ') { |word| list_of_parts << word }
+        else
+          list_of_parts << part
+        end
+      end
+      field = folded_line(name, list_of_parts, encoded: has_encoded_words)
+      # Check the written form because folding can leave a comma on the
+      # preceding line and encoded display names can expand on the wire.
+      field.each_line do |line|
+        if line.bytesize > LINE_MAX_LENGTH
+          raise InvalidEmailError.new("The #{name} header exceeds #{LINE_MAX_LENGTH} characters on one line")
+        end
+      end
+      field
     end
 
     # A display name as RFC 5322 writes it before `<address>`: plain words as
@@ -106,37 +146,46 @@ module Amber::Mailer
       %("#{display_name.gsub('\\', "\\\\").gsub('"', "\\\"")}")
     end
 
-    # A file name as the value of a `name` or `filename` parameter:
-    # `name="report.pdf"` for ASCII, and the RFC 2231 form
-    # `name*=UTF-8''r%C3%A9sum%C3%A9.pdf` otherwise.
+    private DISPOSITION_PREFIX = "Content-Disposition: attachment; "
+    private FILE_NAME_TOO_LONG = "Attachment file name exceeds the 998-character Content-Disposition line limit"
+
+    # Formats *file_name* as a quoted parameter or an RFC 2231 UTF-8 value.
+    # Raises `InvalidEmailError` for an empty name or one that needs parameter
+    # continuations to fit the RFC 5322 section 2.1.1 line limit.
     def self.file_name_parameter(parameter : String, file_name : String) : String
       require_single_line(file_name, "Attachment file name")
-      if file_name.ascii_only? && file_name.each_char.none?(&.control?)
-        escaped = file_name.gsub('\\', "\\\\").gsub('"', "\\\"")
-        return %(#{parameter}="#{escaped}")
+      raise InvalidEmailError.new("Attachment file name must not be empty") if file_name.empty?
+
+      # Bound the input before escaping can expand it. Count the final wire
+      # representation because a quote or a UTF-8 byte can take several bytes.
+      raise InvalidEmailError.new(FILE_NAME_TOO_LONG) if file_name.bytesize > LINE_MAX_LENGTH
+      formatted = if file_name.ascii_only? && file_name.each_char.none?(&.control?)
+                    escaped = file_name.gsub('\\', "\\\\").gsub('"', "\\\"")
+                    %(#{parameter}="#{escaped}")
+                  else
+                    "#{parameter}*=UTF-8''#{URI.encode_path_segment(file_name)}"
+                  end
+      if parameter == "filename" && formatted.bytesize > LINE_MAX_LENGTH - DISPOSITION_PREFIX.bytesize
+        raise InvalidEmailError.new(FILE_NAME_TOO_LONG)
       end
-      "#{parameter}*=UTF-8''#{URI.encode_path_segment(file_name)}"
+      formatted
     end
 
-    # `Name: part<separator>part...` with a line break and a space put in
-    # after a separator wherever the next part would take the line past 78
-    # characters.
-    private def self.folded_line(name : String, list_of_parts : Array(String), separator : String) : String
+    # Folds at a space, including the one after the colon when an encoded
+    # word would otherwise overrun the first physical line.
+    private def self.folded_line(name : String, list_of_parts : Array(String), *, encoded : Bool = false) : String
       String.build do |io|
         io << name << ':'
-        line_length = name.size + 1
+        limit = encoded ? ENCODED_LINE_MAX_LENGTH : LINE_PREFERRED_LENGTH.to_u8
+        line_length = name.bytesize.to_u32 + 1_u32
         list_of_parts.each_with_index do |part, index|
-          is_first = index == 0
-          joiner = is_first ? " " : separator
-          if !is_first && line_length + joiner.size + part.size > LINE_PREFERRED_LENGTH
-            io << separator.rstrip << CRLF << ' '
-            line_length = 1
-          else
-            io << joiner
-            line_length += joiner.size
+          width = part.bytesize.to_u32 + 1_u32
+          if (encoded || index > 0) && line_length + width > limit
+            io << CRLF
+            line_length = 0_u32
           end
-          io << part
-          line_length += part.size
+          io << ' ' << part
+          line_length += width
         end
         io << CRLF
       end

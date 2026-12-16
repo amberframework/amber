@@ -1,12 +1,9 @@
 require "yaml"
+require "./interval_limit"
 
 module Amber::Configuration
   class JobsConfig
     include YAML::Serializable
-
-    # A `Time::Span` counts whole seconds in an Int64, so an interval is below
-    # 2**63 seconds. Infinity is not.
-    private INTERVAL_SECONDS_LIMIT = 2.0 ** 63
 
     property adapter : String = "memory"
     property queues : Array(String) = ["default"]
@@ -14,14 +11,14 @@ module Amber::Configuration
     property work_stealing : Bool = false
 
     # Seconds between queue polls, written as an integer (`2`) or a decimal
-    # (`0.5`).
+    # (`0.5`), at most `MAX_INTERVAL_SECONDS` (one day).
     @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
-    property polling_interval_seconds : Float64 = 1.0
+    getter polling_interval_seconds : Float64 = 1.0
 
     # Seconds between scheduler ticks, written as an integer (`5`) or a
-    # decimal (`2.5`).
+    # decimal (`2.5`), at most `MAX_INTERVAL_SECONDS` (one day).
     @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
-    property scheduler_interval_seconds : Float64 = 5.0
+    getter scheduler_interval_seconds : Float64 = 5.0
 
     property auto_start : Bool = false
 
@@ -36,6 +33,20 @@ module Amber::Configuration
       when "memory" then :memory
       else               :memory
       end
+    end
+
+    # Sets the seconds between queue polls. Raises
+    # `Amber::Exceptions::ConfigurationError` above `MAX_INTERVAL_SECONDS`;
+    # `validate!` refuses 0 and below.
+    def polling_interval_seconds=(seconds : Float64) : Float64
+      @polling_interval_seconds = IntervalLimit.check!("jobs.polling_interval_seconds", seconds)
+    end
+
+    # Sets the seconds between scheduler ticks. Raises
+    # `Amber::Exceptions::ConfigurationError` above `MAX_INTERVAL_SECONDS`;
+    # `validate!` refuses 0 and below.
+    def scheduler_interval_seconds=(seconds : Float64) : Float64
+      @scheduler_interval_seconds = IntervalLimit.check!("jobs.scheduler_interval_seconds", seconds)
     end
 
     def polling_interval : Time::Span
@@ -53,17 +64,17 @@ module Amber::Configuration
         )
       end
 
-      unless 0 < @polling_interval_seconds < INTERVAL_SECONDS_LIMIT
-        raise Amber::Exceptions::ConfigurationError.new(
-          "jobs.polling_interval_seconds must be a positive number of seconds that fits a Time::Span, got #{@polling_interval_seconds}"
-        )
-      end
+      check_interval!("jobs.polling_interval_seconds", @polling_interval_seconds)
+      check_interval!("jobs.scheduler_interval_seconds", @scheduler_interval_seconds)
+    end
 
-      unless 0 < @scheduler_interval_seconds < INTERVAL_SECONDS_LIMIT
+    private def check_interval!(setting : String, seconds : Float64) : Nil
+      unless seconds > 0
         raise Amber::Exceptions::ConfigurationError.new(
-          "jobs.scheduler_interval_seconds must be a positive number of seconds that fits a Time::Span, got #{@scheduler_interval_seconds}"
+          "#{setting} must be a positive number of seconds, got #{seconds}"
         )
       end
+      IntervalLimit.check!(setting, seconds)
     end
   end
 end

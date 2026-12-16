@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
-# Port of amberframework/beryl at a39c79e5. See decision 0014.
+# Port of amberframework/beryl at a39c79e5. See docs/decisions/0014-select-ci-checks-from-both-diffs.md.
 # ruby scripts/ci_changes.rb paths docs/rfc-map.md spec/amber/amber_spec.cr
 # ruby scripts/ci_changes.rb github-output
 require "open3"
 
 class CiChanges
-  GROUPS = %w[spec linkage regex lock].freeze
+  GROUPS = %w[spec linkage regex lock macos].freeze
   MAX_CHANGED_PATHS = 10_000
   COMMIT_SHA = /\A[0-9a-f]{40}\z/
   class InputError < ArgumentError; end
@@ -21,7 +21,12 @@ class CiChanges
     scripts/check_beta_contract.sh scripts/install_pinned_iproute2.sh
   ].freeze
 
+  # macOS is chosen by the event alone (decision 0040), never by a path.
   def self.groups_for_path(path)
+    groups_by_name(path) - %w[macos]
+  end
+
+  def self.groups_by_name(path)
     return %w[spec] if SPEC_INPUTS.include?(path)
     return [] if path == "CHANGELOG.md" || path.match?(%r{\Adocs/.+\.md\z})
     return [] if path.match?(%r{\Adocs/brand/[^/]+\.(?:svg|png)\z})
@@ -69,7 +74,32 @@ class CiChanges
     end.uniq
   end
 
+  # The current tip of the base branch, fetched by the workflow. The event's
+  # pull_request.base.sha keeps the base of the last push on a reopen or a
+  # rerun, so diffing from it would count base-branch changes as the PR's.
+  def self.base_tip(root, base_ref)
+    output, _, status = Open3.capture3("git", "-C", root, "rev-parse", "--verify", "--quiet",
+                                       "refs/remotes/origin/#{base_ref}^{commit}")
+    sha = output.strip
+    raise InputError, "base branch tip unavailable: origin/#{base_ref}" unless status.success? && COMMIT_SHA.match?(sha)
+
+    sha
+  end
+
+  # macOS runs at release time only: a tag push, a push to a release/**
+  # branch, or a manual run (decision 0040). Every pull request and every
+  # other push skips it.
+  def self.release_event?(env)
+    return true if env["EVENT_NAME"] == "workflow_dispatch"
+
+    env["EVENT_NAME"] == "push" && env["REF"].to_s.start_with?("refs/tags/", "refs/heads/release/")
+  end
+
   def self.select_for_event(env, root)
+    select_by_paths(env, root).merge("macos" => release_event?(env))
+  end
+
+  def self.select_by_paths(env, root)
     all = GROUPS.to_h { |group| [group, true] }
     return all unless env["EVENT_NAME"] == "pull_request" && env["BASE_REF"] == "v2-dev"
     return all if env["BASE_REPO"].to_s.strip.empty? || env["HEAD_REPO"] != env["BASE_REPO"]
@@ -78,10 +108,10 @@ class CiChanges
     return all if head.strip.empty? || head.start_with?("release/", "release-") ||
                   %w[release main master v2-dev].include?(head)
 
-    paths = changed_paths_from_git(root, env["BASE_SHA"], env["HEAD_SHA"], env["MERGE_SHA"])
-    select_for_paths(paths)
+    base = base_tip(root, env["BASE_REF"])
+    select_for_paths(changed_paths_from_git(root, base, env["HEAD_SHA"], env["MERGE_SHA"]))
   rescue InputError, SystemCallError => error
-    warn "ci_changes.rb: falling back to all groups (#{error.message})"
+    warn "ci_changes.rb: falling back to every path group (#{error.message})"
     all
   end
 

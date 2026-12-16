@@ -100,6 +100,136 @@ module Amber::Configuration
       end
     end
 
+    describe "#preface_timeout_seconds=" do
+      it "keeps 2.5 seconds" do
+        config = HTTP2Config.new
+        config.preface_timeout_seconds = 2.5
+        config.preface_timeout_seconds.should eq 2.5
+      end
+
+      context "at the boundary: one day" do
+        it "accepts 86400 seconds" do
+          config = HTTP2Config.new
+          config.preface_timeout_seconds = 86_400.0
+          config.validate!
+          config.preface_timeout_seconds.should eq 86_400.0
+        end
+      end
+
+      context "just past the boundary: one step past one day" do
+        it "raises ConfigurationError naming the setting and the limit, and keeps the value" do
+          config = HTTP2Config.new
+          error = expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.preface_timeout_seconds must be at most 86400 seconds (one day), got 86400.00000000001") { config.preface_timeout_seconds = 86_400.0.next_float }
+          error.message.should eq "server.http2.preface_timeout_seconds must be at most 86400 seconds (one day), got 86400.00000000001"
+          config.preface_timeout_seconds.should eq 10.0
+        end
+      end
+    end
+
+    describe "#idle_timeout_seconds=" do
+      it "keeps 2.5 seconds" do
+        config = HTTP2Config.new
+        config.idle_timeout_seconds = 2.5
+        config.idle_timeout_seconds.should eq 2.5
+      end
+
+      context "at the boundary: one day" do
+        it "accepts 86400 seconds" do
+          config = HTTP2Config.new
+          config.idle_timeout_seconds = 86_400.0
+          config.validate!
+          config.idle_timeout_seconds.should eq 86_400.0
+        end
+      end
+
+      context "just past the boundary: one step past one day" do
+        it "raises ConfigurationError naming the setting and the limit, and keeps the value" do
+          config = HTTP2Config.new
+          error = expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.idle_timeout_seconds must be at most 86400 seconds (one day), got 86400.00000000001") { config.idle_timeout_seconds = 86_400.0.next_float }
+          error.message.should eq "server.http2.idle_timeout_seconds must be at most 86400 seconds (one day), got 86400.00000000001"
+          config.idle_timeout_seconds.should eq 300.0
+        end
+      end
+    end
+
+    describe "#header_timeout_seconds=" do
+      it "keeps 2.5 seconds" do
+        config = HTTP2Config.new
+        config.header_timeout_seconds = 2.5
+        config.header_timeout_seconds.should eq 2.5
+      end
+
+      context "at the boundary: one day" do
+        it "accepts 86400 seconds" do
+          config = HTTP2Config.new
+          config.header_timeout_seconds = 86_400.0
+          config.validate!
+          config.header_timeout_seconds.should eq 86_400.0
+        end
+      end
+
+      context "just past the boundary: one step past one day" do
+        it "raises ConfigurationError naming the setting and the limit, and keeps the value" do
+          config = HTTP2Config.new
+          error = expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.header_timeout_seconds must be at most 86400 seconds (one day), got 86400.00000000001") { config.header_timeout_seconds = 86_400.0.next_float }
+          error.message.should eq "server.http2.header_timeout_seconds must be at most 86400 seconds (one day), got 86400.00000000001"
+          config.header_timeout_seconds.should eq 10.0
+        end
+      end
+    end
+
+    describe "#ping_timeout_seconds=" do
+      it "keeps 2.5 seconds" do
+        config = HTTP2Config.new
+        config.ping_timeout_seconds = 2.5
+        config.ping_timeout_seconds.should eq 2.5
+      end
+
+      context "at the boundary: one day" do
+        it "accepts 86400 seconds" do
+          config = HTTP2Config.new
+          config.ping_timeout_seconds = 86_400.0
+          config.validate!
+          config.ping_timeout_seconds.should eq 86_400.0
+        end
+      end
+
+      context "just past the boundary: one step past one day" do
+        it "raises ConfigurationError naming the setting and the limit, and keeps the value" do
+          config = HTTP2Config.new
+          error = expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.ping_timeout_seconds must be at most 86400 seconds (one day), got 86400.00000000001") { config.ping_timeout_seconds = 86_400.0.next_float }
+          error.message.should eq "server.http2.ping_timeout_seconds must be at most 86400 seconds (one day), got 86400.00000000001"
+          config.ping_timeout_seconds.should eq 20.0
+        end
+      end
+    end
+
+    describe "#drain_timeout_seconds=" do
+      it "keeps 2.5 seconds" do
+        config = HTTP2Config.new
+        config.drain_timeout_seconds = 2.5
+        config.drain_timeout_seconds.should eq 2.5
+      end
+
+      context "at the boundary: one day" do
+        it "accepts 86400 seconds" do
+          config = HTTP2Config.new
+          config.drain_timeout_seconds = 86_400.0
+          config.validate!
+          config.drain_timeout_seconds.should eq 86_400.0
+        end
+      end
+
+      context "just past the boundary: one step past one day" do
+        it "raises ConfigurationError naming the setting and the limit, and keeps the value" do
+          config = HTTP2Config.new
+          error = expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.drain_timeout_seconds must be at most 86400 seconds (one day), got 86400.00000000001") { config.drain_timeout_seconds = 86_400.0.next_float }
+          error.message.should eq "server.http2.drain_timeout_seconds must be at most 86400 seconds (one day), got 86400.00000000001"
+          config.drain_timeout_seconds.should eq 30.0
+        end
+      end
+    end
+
     describe "#validate!" do
       it "accepts the defaults" do
         HTTP2Config.new.validate!
@@ -115,6 +245,44 @@ module Amber::Configuration
         error.message.to_s.should contain "server.http2.limits"
         error.message.to_s.should contain "server.http2.max_concurrent_streams"
         error.message.to_s.should contain "server.http2.idle_timeout_seconds"
+      end
+
+      context "at the boundary: one day" do
+        it "accepts 86400 seconds for every timeout from the YAML" do
+          config = HTTP2Config.from_yaml(<<-YAML)
+            preface_timeout_seconds: 86400
+            idle_timeout_seconds: 86400
+            header_timeout_seconds: 86400
+            ping_timeout_seconds: 86400
+            drain_timeout_seconds: 86400
+            YAML
+          config.validate!
+          policy = Amber::HTTP2::ConnectionPolicy.new(config)
+          [policy.preface_timeout, policy.idle_timeout, policy.header_timeout, policy.ping_timeout, policy.drain_timeout].should eq [1.day] * 5
+        end
+      end
+
+      context "just past the boundary: one step past one day" do
+        it "raises ConfigurationError naming the setting and the limit for every timeout from the YAML" do
+          ["preface_timeout_seconds", "idle_timeout_seconds", "header_timeout_seconds", "ping_timeout_seconds", "drain_timeout_seconds"].each do |setting|
+            error = expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.#{setting} must be at most 86400 seconds (one day), got 86400.00000000001") do
+              HTTP2Config.from_yaml("#{setting}: 86400.00000000001\n").validate!
+            end
+            error.list_of_errors.should eq ["server.http2.#{setting} must be at most 86400 seconds (one day), got 86400.00000000001"]
+          end
+        end
+
+        it "raises ConfigurationError for 1e300, which crashed startup with OverflowError" do
+          error = expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.idle_timeout_seconds must be at most 86400 seconds (one day), got 1.0e+300") { HTTP2Config.from_yaml("idle_timeout_seconds: 1e300\n").validate! }
+          error.list_of_errors.should eq ["server.http2.idle_timeout_seconds must be at most 86400 seconds (one day), got 1.0e+300"]
+        end
+      end
+
+      it "refuses 0 for every timeout with the positive message, as before the one-day limit" do
+        ["preface_timeout_seconds", "idle_timeout_seconds", "header_timeout_seconds", "ping_timeout_seconds", "drain_timeout_seconds"].each do |setting|
+          error = expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.#{setting} must be positive, got 0.0") { HTTP2Config.from_yaml("#{setting}: 0\n").validate! }
+          error.list_of_errors.should eq ["server.http2.#{setting} must be positive, got 0.0"]
+        end
       end
     end
 
@@ -142,6 +310,19 @@ module Amber::Configuration
           config.idle_timeout.should eq 12.5.seconds
           config.drain_timeout.should eq 3.seconds
         end
+      end
+    end
+  end
+end
+
+module Amber::Configuration
+  describe "RFC 9113 §§6.5.2 and 6.9.1 window sizes from YAML" do
+    {"initial_window_size", "connection_window_size"}.each do |setting|
+      it "refuses #{setting} at one past the 31-bit window" do
+        error = expect_raises(YAML::ParseException) do
+          HTTP2Config.from_yaml("#{setting}: 2147483648")
+        end
+        error.message.should eq "Couldn't parse (Int32 | Nil) at line 1, column #{setting.bytesize + 3}"
       end
     end
   end

@@ -94,7 +94,7 @@ module Amber::Configuration
         config.server.secret_key_base = "short"
         config.logging.severity = "invalid"
 
-        expect_raises(Amber::Exceptions::ConfigurationError) do
+        expect_raises(Amber::Exceptions::ConfigurationError, "Configuration errors:\n  - server.port must be between 1 and 65535, got 0\n  - logging.severity must be one of trace, debug, info, notice, warn, error, fatal, none, got 'invalid'") do
           config.validate!
         end
       end

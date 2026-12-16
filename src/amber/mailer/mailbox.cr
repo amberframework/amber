@@ -34,7 +34,7 @@ module Amber::Mailer
 
     private ATOM_TEXT    = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~\\-]+"
     private LOCAL_PART   = /\A#{ATOM_TEXT}(?:\.#{ATOM_TEXT})*\z/
-    private DOMAIN_LABEL = "[A-Za-z0-9](?:[A-Za-z0-9\\-]*[A-Za-z0-9])?"
+    private DOMAIN_LABEL = "[A-Za-z0-9](?:[A-Za-z0-9\\-]{0,61}[A-Za-z0-9])?"
     private DOMAIN       = /\A(?:#{DOMAIN_LABEL}(?:\.#{DOMAIN_LABEL})*|\[[A-Za-z0-9:.\-]+\])\z/
     # A display name that can be written without quotes: atoms and spaces.
     private PLAIN_PHRASE = /\A[A-Za-z0-9!#$%&'*+\/=?^_`{|}~\- ]+\z/

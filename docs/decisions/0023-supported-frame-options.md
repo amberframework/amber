@@ -1,6 +1,8 @@
-# 0014. Amber accepts DENY and SAMEORIGIN as framing policies
+# 0023. Amber accepts DENY and SAMEORIGIN as framing policies
 
 Date 2026-12-13. Pull request #1891. Issue #1772.
+
+Numbered 0014 until it was renumbered for #2020, since other records shared that number. Its old file name was `0014-supported-frame-options.md`.
 
 ## What was chosen
 

@@ -116,7 +116,7 @@ describe Amber::WebSockets::Connection do
     it "refuses to send on a closed connection" do
       connection = server_connection(IO::Memory.new)
       connection.close
-      expect_raises(IO::Error) { connection.send_text("late".to_slice) }
+      expect_raises(IO::Error, "Closed socket") { connection.send_text("late".to_slice) }
     end
   end
 end

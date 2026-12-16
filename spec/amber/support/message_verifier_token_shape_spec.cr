@@ -92,8 +92,8 @@ module Amber::Support
 
         ["#{signed}--tampered", "#{signed}--", "#{signed}--#{signed}", "#{signed}-", "#{signed}x"].each do |token|
           verifier.verified(token).should be_nil
-          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify(token) }
-          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(token) }
+          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify(token) }.message.should be_nil
+          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(token) }.message.should be_nil
         end
       end
 
@@ -103,8 +103,8 @@ module Amber::Support
 
         ["not-a-signed-message", "", "--", "#{data}--", "--#{digest}", data, digest].each do |token|
           verifier.verified(token).should be_nil
-          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify(token) }
-          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(token) }
+          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify(token) }.message.should be_nil
+          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(token) }.message.should be_nil
         end
       end
 
@@ -115,7 +115,7 @@ module Amber::Support
 
         verifier.verify(signed).should eq "user_id=42"
         verifier.verified("#{signed}--tampered").should be_nil
-        expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw("#{signed}--tampered") }
+        expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw("#{signed}--tampered") }.message.should be_nil
       end
     end
 

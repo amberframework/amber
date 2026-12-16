@@ -312,13 +312,18 @@ describe "a request whose body framing Crystal may misread" do
     {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}.each do |method|
       it "gets one refusal and a close for #{method}, with connection deadlines #{state}" do
         as_one_chunk = "#{HELD_REQUEST.bytesize.to_s(16)}\r\n#{HELD_REQUEST}\r\n0\r\n\r\n"
-        list_of_framings = {
-          "Transfer-Encoding: Chunked", "Transfer-Encoding: chunked, chunked", "Transfer-Encoding: gzip",
+        list_of_framings = [
+          "Transfer-Encoding: chunked, chunked", "Transfer-Encoding: gzip",
           "Transfer-Encoding: gzip, chunked", "Transfer-Encoding: identity", "Transfer-Encoding:",
           "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked", "Transfer-Encoding : chunked",
           "Content-Length : #{HELD_REQUEST.bytesize}", "Content-Length\t: #{HELD_REQUEST.bytesize}",
           " Content-Length: #{HELD_REQUEST.bytesize}",
-        }
+        ]
+        # From Crystal 1.22 Amber reads `Chunked` as chunked (decision 0044,
+        # spec/amber/server/rfc_9112_spec.cr); before that it is refused.
+        {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+          list_of_framings << "Transfer-Encoding: Chunked"
+        {% end %}
         with_server(unread_body_pipeline, timeouts) do |port|
           list_of_framings.each do |framing|
             {"", "Upgrade: websocket\r\n"}.each do |extra_header|
@@ -346,6 +351,24 @@ describe "a chunked body that the action reads to its end" do
         end
       end
     end
+
+    # From Crystal 1.22 a chunked coding named in any letter case frames the
+    # body (decision 0044): the action reads it and the connection serves
+    # the request after it.
+    {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+      {"Chunked", "CHUNKED"}.each do |coding|
+        it "reads a #{coding} body to its end and keeps the connection, with connection deadlines #{state}" do
+          with_server(unread_body_pipeline, timeouts) do |port|
+            HELD_REQUEST_RUNS.set(0)
+            received, _ = exchange(port, "POST /unread-body/read HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n" \
+                                         "Transfer-Encoding: #{coding}\r\n\r\n3\r\na=1\r\n0\r\n\r\n" + HELD_REQUEST.sub("keep-alive", "close"))
+            received.scan("HTTP/1.1 200 ").size.should eq 2
+            received.should contain "read"
+            HELD_REQUEST_RUNS.get.should eq 1
+          end
+        end
+      end
+    {% end %}
 
     it "keeps the connection after a valid trailer, with connection deadlines #{state}" do
       with_server(unread_body_pipeline, timeouts) do |port|

@@ -1,3 +1,5 @@
+require "./accept_header"
+
 module Amber
   module Support
     module MimeTypes
@@ -656,24 +658,17 @@ module Amber
       end
 
       # Returns the request's format: the path extension's when it names a known
-      # type, else the format of the first Accept media range when that names
-      # a known type, else "html". A wildcard such as `*/*` or a type with no
-      # known extension answers "html".
-      def self.get_request_format(request) : String
+      # type, else the format of the Accept media range with the highest weight
+      # above 0 that names a known type (the earlier one on a tie; see
+      # `AcceptHeader.preferred`), else "html". A wildcard such as `*/*` or a
+      # type with no known extension names no format.
+      def self.get_request_format(request : HTTP::Request) : String
         path_ext = path_extension_format(request.path)
         return path_ext if path_ext
 
-        accept = request.headers[FORMAT_HEADER]?
-        if accept && !accept.empty?
-          # RFC 7231: split on "," first to get the highest-priority media-range,
-          # then strip quality/extension params (";<params>") from that segment.
-          first_type = accept.split(',').first?.try do |segment|
-            segment.split(";").first.strip
-          end
-          if first_type && !first_type.empty?
-            first_type_format = format(first_type)
-            return first_type_format if first_type_format
-          end
+        if accept = request.headers[FORMAT_HEADER]?
+          accepted_format = AcceptHeader.preferred(accept) { |media_type| format(media_type) }
+          return accepted_format if accepted_format
         end
 
         "html"

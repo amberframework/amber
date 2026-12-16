@@ -73,8 +73,15 @@ module Amber::Pipe
       end
     end
 
-    it "still passes a GET, HEAD, OPTIONS, TRACE or CONNECT request line without a token" do
-      %w(GET HEAD OPTIONS TRACE CONNECT).each do |method|
+    it "requires a token on an actual CONNECT request line (RFC 9110 section 9.2.1)" do
+      failure = expect_raises(Amber::Exceptions::Forbidden, "CSRF check failed.") do
+        make_router_call(CSRF.new, HTTP::Request.new("CONNECT", "/"))
+      end
+      failure.status_code.should eq 403
+    end
+
+    it "passes only GET, HEAD, OPTIONS and TRACE request lines without a token" do
+      %w(GET HEAD OPTIONS TRACE).each do |method|
         make_router_call(CSRF.new, HTTP::Request.new(method, "/")).should be_nil
       end
     end
@@ -118,7 +125,7 @@ module Amber::Pipe
       override_pipeline
       ["GE\u{0166}", "\u{212A}GET", "GET ", ""].each do |method|
         {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
-          expect_raises(ArgumentError) { HTTP::Request.new(method, "/csrf_override/account") }
+          expect_raises(ArgumentError, "Invalid HTTP method") { HTTP::Request.new(method, "/csrf_override/account") }
         {% else %}
           request = HTTP::Request.new(method, "/csrf_override/account")
           Amber::Server.router.match_by_request(request).found?.should be_false

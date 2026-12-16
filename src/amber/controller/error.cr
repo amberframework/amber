@@ -25,19 +25,18 @@ module Amber::Controller
         response_format
       end
 
-      # The response's media type: JSON or HTML when the first entry of the
-      # request's `Accept` header names one (parameters and letter case
-      # aside), and plain text otherwise. It is chosen from these three, so
-      # the client's header is never echoed back.
+      # The response's media type: JSON or HTML, whichever of the two the
+      # request's `Accept` header weights highest above 0 (parameters and
+      # letter case aside; the earlier range on a tie), and plain text when
+      # it names neither. It is chosen from these three, so the client's
+      # header is never echoed back.
+      # collar: none, private; reached through the error page (error_spec.cr "the error page's media type from Accept weights" contexts)
       private def content_type
-        accept = context.request.headers["Accept"]?
-        return "text/plain" unless accept
-
-        case accept.split(",").first.split(";").first.strip.downcase
-        when "application/json" then "application/json"
-        when "text/html"        then "text/html"
-        else                         "text/plain"
+        accept = context.request.headers["Accept"]? || return "text/plain"
+        preferred = Amber::Support::AcceptHeader.preferred(accept) do |media_type|
+          media_type if media_type == "application/json" || media_type == "text/html"
         end
+        preferred || "text/plain"
       end
 
       private def response_format

@@ -9,7 +9,7 @@ require "../../spec_helper"
 # so the carriage return is counted and the line feed is not. The RFC sets
 # no allocation figure, so each ceiling is the highest value measured
 # over 50 runs on 2026-12-10, plus 25 to 40 percent, rounded up
-# (docs/decisions/0004).
+# (docs/decisions/0004-allocation-ceilings-are-measured-plus-a-quarter.md).
 
 private ROUTER_MATCH_CEILING      =    256_u64 # measured 187 to 199
 private ROUTER_AT_LIMIT_CEILING   = 22_528_u64 # measured 16,984 to 17,541

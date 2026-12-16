@@ -86,21 +86,22 @@ module Amber::Router::Cookies
       name = URI.encode_www_form(name)
       value = URI.encode_www_form(value)
 
-      if @cookies[name]? != value || expires
-        @cookies[name] = value
-        cookie = HTTP::Cookie.new(name, value, path, expires, domain, secure, http_only, extension)
-        cookie.samesite = samesite
-        @set_cookies[name] = cookie
-        @delete_cookies.delete(name) if @delete_cookies.has_key?(name)
-      end
+      # Validate even when this value was already present on the request.
+      cookie = HTTP::Cookie.new(name, value, path, expires, domain, secure, http_only,
+        samesite: samesite, extension: extension)
+      validate_response_cookie(cookie)
+      queue_cookie(name, cookie) if @cookies[name]? != value || expires || @set_cookies.has_key?(name)
     end
 
-    def delete(name : String, path = "/", domain : String? = nil)
+    # Queues an expiration only after validating its response attributes.
+    def delete(name : String, path : String = "/", domain : String? = nil) : String?
       return unless @cookies.has_key?(name)
 
+      expiration = HTTP::Cookie.new(name, "", path, ::Time.unix(0), domain)
+      validate_response_cookie(expiration)
       value = @cookies.delete(name)
       @set_cookies.delete(name)
-      @delete_cookies[name] = HTTP::Cookie.new(name, "", path, ::Time.unix(0), domain)
+      @delete_cookies[name] = expiration
       value
     end
 
@@ -112,7 +113,54 @@ module Amber::Router::Cookies
       set(name, value)
     end
 
-    def []=(name, cookie : HTTP::Cookie)
+    # Queues a fully encoded cookie after checking the same limits as #set.
+    # The store keeps its own copy, so a later change to the caller's cookie
+    # cannot bypass those checks before #write. *name* must equal the
+    # cookie's own name, byte for byte (cookie names are case-sensitive), so
+    # the store answers for the cookie the browser receives; otherwise this
+    # raises `ArgumentError` and queues nothing.
+    def []=(name : String, cookie : HTTP::Cookie) : Nil
+      unless cookie.name == name
+        raise ArgumentError.new("Cookie name #{cookie.name.inspect} does not match its store key #{name.inspect}")
+      end
+      checked_cookie = cookie.dup
+      validate_response_cookie(checked_cookie)
+      queue_cookie(name, checked_cookie)
+    end
+
+    # RFC 6265 section 6.1 describes browser capacity. Amber measures the
+    # value as it will be sent, including any encoding or signature.
+    private def validate_response_cookie(cookie : HTTP::Cookie) : Nil
+      # RFC 6265bis-22 section 4.1.3: attributes set after construction
+      # must still meet the __Secure- and __Host- prefix requirements.
+      cookie.validate!
+      if cookie.value.bytesize > MAX_COOKIE_SIZE
+        raise Exceptions::CookieOverflow.new("Encoded cookie value exceeds #{MAX_COOKIE_SIZE} bytes")
+      end
+
+      # draft-ietf-httpbis-rfc6265bis-22 sections 5.6 and 5.7.
+      if cookie.samesite == HTTP::Cookie::SameSite::None && !cookie.secure
+        raise ArgumentError.new("SameSite=None requires Secure")
+      end
+      validate_attribute("Path", cookie.path)
+      validate_attribute("Domain", cookie.domain)
+      if extension = cookie.extension
+        # Section 5.6 measures the value after the first equals sign.
+        # A bare flag has an empty value. Keep the original wire spelling.
+        extension.split(';') do |attribute|
+          value = attribute.partition('=')[2]
+          validate_attribute("Extension", value.strip(" \t"))
+        end
+      end
+    end
+
+    private def validate_attribute(attribute : String, value : String?) : Nil
+      if value && value.bytesize > 1024_u16
+        raise ArgumentError.new("#{attribute} exceeds 1024 bytes")
+      end
+    end
+
+    private def queue_cookie(name : String, cookie : HTTP::Cookie) : Nil
       @cookies[name] = cookie.value
       @set_cookies[name] = cookie
       @delete_cookies.delete(name)
@@ -135,6 +183,8 @@ module Amber::Router::Cookies
     # expired, once: a cookie written here is no longer waiting, so a second
     # call adds nothing for it.
     def write(headers)
+      return unless has_cookies_to_write?
+
       cookies = [] of String
       @set_cookies.each { |_, cookie| cookies << cookie.to_set_cookie_header if write_cookie?(cookie) }
       @delete_cookies.each { |_, cookie| cookies << cookie.to_set_cookie_header }

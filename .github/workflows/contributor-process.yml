@@ -10,7 +10,7 @@ name: Contributor process
 # pull_request_target in public repositories by default since 2026-12-02:
 # contributor-process-pull-request.yml judges each push read-only and
 # records the results; when it finishes, the workflow_run job here checks
-# that record and sets the statuses. Why: docs/decisions/0005-contributor-process-runs-in-two-steps.md.
+# that record and sets the statuses. Why: docs/decisions/0020-contributor-process-runs-in-two-steps.md.
 #
 # Safety, because these jobs react to text from people outside the project:
 # - Jobs build Amber from v2-dev or the pinned reusable workflow commit.
@@ -108,13 +108,20 @@ jobs:
       (contains(github.event.comment.body, '/claim') || contains(github.event.comment.body, '/release'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # One queue per issue, never canceled: every /claim and /release gets
+    # its answer, two claims on one issue run in order, and a claim waits
+    # only for earlier claims on its own issue. After a claim, the job sets
+    # the statuses again on the holder's open pull requests that close the
+    # issue, so it reads pull requests and writes statuses (decision 0053).
     concurrency:
-      group: contributor-process-claims
+      group: contributor-process-claims-${{ github.event.issue.number }}
       queue: max
       cancel-in-progress: false
     permissions:
       contents: read
       issues: write
+      pull-requests: read
+      statuses: write
     steps:
       - name: Check out the trusted contributor program
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,8 +136,11 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" respond-to-comment'
 
-  # A comment and a recorded run can both write to the
-  # same head. Serialize the live reads and writes in one repository queue.
+  # A comment and a recorded run can both write to the same head, so they
+  # run one at a time per pull request, in order, and none is canceled (only
+  # the run recorded for `opened` greets a first-time contributor). Each pull
+  # request has its own group, so pull requests do not wait on each other.
+  # Why: docs/decisions/0043-contributor-process-statuses-run-per-pull-request.md.
   check-gates:
     outputs:
       statuses_checked: ${{ steps.judge.outputs.statuses_checked }}
@@ -149,7 +159,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: contributor-process-statuses
+      group: contributor-process-statuses-${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number || format('{0}:{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) }}
       queue: max
       cancel-in-progress: false
     permissions:
@@ -184,7 +194,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: contributor-process-statuses
+      group: contributor-process-statuses-${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number || format('{0}:{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) }}
       queue: max
       cancel-in-progress: false
     permissions:
@@ -231,8 +241,12 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Its own queue: a sweep never runs beside another sweep, but it can run
+    # beside a /claim or /release on the same issue. It reads that issue's
+    # timeline again just before it releases a claim, so only a comment
+    # posted in that moment can be missed (decision 0053).
     concurrency:
-      group: contributor-process-claims
+      group: contributor-process-claims-sweep
       queue: max
       cancel-in-progress: false
     permissions:

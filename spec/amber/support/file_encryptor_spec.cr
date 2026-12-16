@@ -45,6 +45,66 @@ describe Amber::Support::FileEncryptor do
   secret_key = ENV[Amber::Support::ENCRYPT_ENV]
 
   describe ".encryption_key" do
+    context "at the boundary: the 32-byte minimum for a file key" do
+      it "counts UTF-8 bytes and reads exactly the first line even for a longer key" do
+        key_path = File.tempname("amber-key-size")
+        begin
+          with_temporary_encryptor_env do
+            {"é" * 16, "a" * 33}.each do |key|
+              File.write(key_path, "#{key}\nignored\n")
+              actual = Amber::Support::FileEncryptor.encryption_key(key_path)
+              actual.bytesize.should eq(key.bytesize)
+              actual.should eq(key)
+            end
+          end
+        ensure
+          File.delete?(key_path)
+        end
+      end
+    end
+
+    context "just past the boundary: the first line supplies 31 bytes or no key" do
+      it "names the file and byte count and reads the replacement on the next call" do
+        key_path = File.tempname("amber-short-key")
+        begin
+          with_temporary_encryptor_env do
+            File.write(key_path, "#{"é" * 15}a\nignored\n")
+            error = expect_raises(Amber::Exceptions::ConfigurationError) do
+              Amber::Support::FileEncryptor.encryption_key(key_path)
+            end
+            error.message.should eq("#{key_path} must hold an encryption key of at least 32 bytes, got 31")
+            replacement = "é" * 16
+            File.write(key_path, "#{replacement}\n")
+            reread = Amber::Support::FileEncryptor.encryption_key(key_path)
+            reread.should eq(replacement)
+            reread.bytesize.should eq(32)
+          end
+        ensure
+          File.delete?(key_path)
+        end
+      end
+
+      it "reports the exact source for a missing file and a blank first line" do
+        key_path = File.tempname("amber-missing-key")
+        begin
+          with_temporary_encryptor_env do
+            expected = "Encryption key not found. Please set it via '#{key_path}' or 'ENV[AMBER_ENCRYPTION_KEY]'.\n\n"
+            missing = expect_raises(Amber::Exceptions::EncryptionKeyMissing) do
+              Amber::Support::FileEncryptor.encryption_key(key_path)
+            end
+            missing.message.should eq(expected)
+            File.write(key_path, "\n#{"a" * 32}\n")
+            blank = expect_raises(Amber::Exceptions::EncryptionKeyMissing) do
+              Amber::Support::FileEncryptor.encryption_key(key_path)
+            end
+            blank.message.should eq(expected)
+          end
+        ensure
+          File.delete?(key_path)
+        end
+      end
+    end
+
     it "drops the trailing newline when it reads the key from a file" do
       key_path = File.tempname("amber-file-encryptor-key")
       begin
@@ -128,10 +188,10 @@ describe Amber::Support::FileEncryptor do
           File.write(empty_key_path, "")
 
           with_temporary_encryptor_env(nil) do
-            expect_raises(Amber::Exceptions::EncryptionKeyMissing) do
+            expect_raises(Amber::Exceptions::EncryptionKeyMissing, "Encryption key not found. Please set it via '#{missing_key_path}' or 'ENV[AMBER_ENCRYPTION_KEY]'.\n\n") do
               Amber::Support::FileEncryptor.encryption_key(missing_key_path)
             end
-            expect_raises(Amber::Exceptions::EncryptionKeyMissing) do
+            expect_raises(Amber::Exceptions::EncryptionKeyMissing, "Encryption key not found. Please set it via '#{empty_key_path}' or 'ENV[AMBER_ENCRYPTION_KEY]'.\n\n") do
               Amber::Support::FileEncryptor.encryption_key(empty_key_path)
             end
           end
@@ -186,7 +246,7 @@ describe Amber::Support::FileEncryptor do
             GC.disable
             begin
               5.times do
-                expect_raises(Exception) do
+                expect_raises(Exception, "Decryption failed with all available secrets") do
                   Amber::Support::FileEncryptor.read_as_string(invalid_path, secret_key)
                 end
               end

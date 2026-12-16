@@ -15,7 +15,338 @@ private def restore_limited(request : HTTP::Request, limit : Int64) : HTTP::Requ
   request
 end
 
+private def disposition_request(disposition : String) : HTTP::Request
+  headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=field"}
+  body = "--field\r\nContent-Disposition: #{disposition}\r\n\r\npayload\r\n--field--\r\n"
+  HTTP::Request.new("POST", "/", headers, body)
+end
+
 module Amber::Router::Parsers
+  # RFC 7578 section 4.2 and RFC 9110 section 5.6.4.
+  describe Multipart do
+    describe ".each_part" do
+      it "retains the case and semicolon in a field name" do
+        request = disposition_request(%q(Form-Data; NAME="A;B"))
+        request.params.multipart_form_params["A;B"]?.should eq "payload"
+      ensure
+        request.try(&.delete_uploaded_files)
+      end
+
+      context "at the boundary: 16 decoded field-name bytes" do
+        it "counts the decoded name after a quoted pair and semicolon" do
+          limits = Amber::Configuration::ParamsConfig.new
+          limits.max_key_bytes = 16
+          request = disposition_request(%q(Form-Data; NaMe="Abcdefghijkl\";xy"))
+          request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+          key = %q(Abcdefghijkl";xy)
+          key.bytesize.should eq 16
+          request.params.multipart_form_params[key]?.should eq "payload"
+          request.params.files.should be_empty
+        ensure
+          request.try(&.delete_uploaded_files)
+        end
+      end
+
+      context "just past the boundary: 17 decoded field-name bytes" do
+        it "reports the exact parameter limit after decoding the same prefix" do
+          limits = Amber::Configuration::ParamsConfig.new
+          limits.max_key_bytes = 16
+          request = disposition_request(%q(Form-Data; NaMe="Abcdefghijkl\";xyz"))
+          request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+          failure = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { request.params.multipart_form_params }
+          failure.status_code.should eq 400
+          failure.limit_name.should eq "max_key_bytes"
+          failure.message.should eq "Request parameters exceed the max_key_bytes limit of 16."
+        ensure
+          request.try(&.delete_uploaded_files)
+        end
+      end
+
+      context "at the boundary: a filename selects a file part" do
+        it "keeps the payload in the text fields for missing and empty filenames" do
+          ["form-data; name=doc", %q(form-data; name=doc; FILENAME="")].each do |value|
+            request = disposition_request(value)
+            begin
+              request.params.multipart_form_params["doc"]?.should eq "payload"
+              request.params.files.should be_empty
+            ensure
+              request.params.delete_uploaded_files
+            end
+          end
+        end
+
+        it "transfers three independent dates and the original bytes to a one-character upload" do
+          value = %q(form-data; name=doc; FILENAME=x; Creation-Date="Sun, 06 Nov 1994 08:49:37 GMT"; MODIFICATION-DATE="Sun, 06 Nov 1994 08:49:38 GMT"; Read-Date="Sun, 06 Nov 1994 08:49:39 GMT")
+          request = disposition_request(value)
+          begin
+            request.params.multipart_form_params.should be_empty
+            upload = request.params.files["doc"]
+            upload.filename.should eq "x"
+            upload.creation_time.should eq Time.utc(1994, 11, 6, 8, 49, 37)
+            upload.modification_time.should eq Time.utc(1994, 11, 6, 8, 49, 38)
+            upload.read_time.should eq Time.utc(1994, 11, 6, 8, 49, 39)
+            ::File.read(upload.path).should eq "payload"
+          ensure
+            request.params.delete_uploaded_files
+          end
+        end
+
+        it "keeps an uppercase filename parameter out of text fields" do
+          request = disposition_request(%q(form-data; name=doc; FILENAME="report.txt"))
+          begin
+            request.params.multipart_form_params["doc"]?.should be_nil
+            upload = request.params.files["doc"]
+            upload.filename.should eq "report.txt"
+            ::File.read(upload.path).should eq "payload"
+          ensure
+            request.params.delete_uploaded_files
+          end
+        end
+
+        it "preserves a quoted semicolon and an escaped quote in the filename" do
+          request = disposition_request(%q(form-data; name=doc; filename="a\";b.txt"))
+          begin
+            upload = request.params.files["doc"]
+            upload.filename.should eq %q(a";b.txt)
+            ::File.read(upload.path).should eq "payload"
+          ensure
+            request.params.delete_uploaded_files
+          end
+        end
+      end
+
+      context "at the boundary: a quoted filename fills the part header" do
+        it "preserves the decoded filename and the complete payload at 128 bytes" do
+          limits = Amber::Configuration::ParamsConfig.new
+          limits.max_part_header_bytes = 128
+          prefix = %q(form-data; name=doc; FILENAME="a;\"b)
+          envelope = "--field\r\nContent-Disposition: #{prefix}\"\r\n\r\n"
+          padding = "x" * (128_u8 - envelope.bytesize.to_u8)
+          value = "#{prefix}#{padding}\""
+          "--field\r\nContent-Disposition: #{value}\r\n\r\n".bytesize.should eq 128
+          request = disposition_request(value)
+          request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+          upload = request.params.files["doc"]
+          upload.filename.should eq "a;\"b#{padding}"
+          ::File.read(upload.path).should eq "payload"
+          request.params.multipart_form_params.should be_empty
+        ensure
+          request.try(&.delete_uploaded_files)
+        end
+      end
+
+      context "just past the boundary: a quoted filename exceeds the part header" do
+        it "rejects one extra filename byte at the configured header limit" do
+          limits = Amber::Configuration::ParamsConfig.new
+          limits.max_part_header_bytes = 128
+          prefix = %q(form-data; name=doc; FILENAME="a;\"b)
+          envelope = "--field\r\nContent-Disposition: #{prefix}\"\r\n\r\n"
+          padding = "x" * (129_u8 - envelope.bytesize.to_u8)
+          value = "#{prefix}#{padding}\""
+          "--field\r\nContent-Disposition: #{value}\r\n\r\n".bytesize.should eq 129
+          request = disposition_request(value)
+          request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+          failure = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { request.params.files }
+          failure.status_code.should eq 400
+          failure.limit_name.should eq "max_part_header_bytes"
+          failure.message.should eq "Request parameters exceed the max_part_header_bytes limit of 128."
+        ensure
+          request.try(&.delete_uploaded_files)
+        end
+      end
+
+      context "just past the boundary: missing or malformed parameters" do
+        it "reports HTTP 400 when the name is missing" do
+          request = disposition_request("form-data; filename=a")
+          error = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
+          error.status_code.should eq 400
+          error.message.should eq "The multipart body is malformed: Invalid Content-Disposition: no name field"
+        end
+
+        it "reports the exact public refusal for an escaped control byte" do
+          ["\x08", "\x1f", "\x7f"].each do |octet|
+            request = disposition_request("form-data; name=\"a\\#{octet}\"; filename=z")
+            failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
+            failure.status_code.should eq 400
+            failure.message.should eq "The multipart body is malformed: Header content contains invalid character #{octet[0].inspect}"
+          end
+        end
+
+        it "reports HTTP 400 when a quoted value is incomplete" do
+          request = disposition_request(%q(form-data; name="a))
+          error = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
+          error.status_code.should eq 400
+          error.message.should eq "The multipart body is malformed: Invalid Content-Disposition: malformed parameter"
+        end
+      end
+
+      context "an error the caller's block raises (#2009)" do
+        it "raises an ArgumentError from the block as it is, not as a malformed body" do
+          request = disposition_request("form-data; name=a")
+          error = expect_raises(ArgumentError, "collector failed") do
+            Multipart.each_part(request, Amber::Configuration::ParamsConfig.new) do |_part|
+              raise ArgumentError.new("collector failed")
+            end
+          end
+          error.should_not be_a(Amber::Exceptions::BadRequest)
+        end
+
+        it "still answers a body that ends inside a part with 400" do
+          headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=field"}
+          request = HTTP::Request.new("POST", "/", headers, "--field\r\nContent-Disposition: form-data; name=a\r\n\r\npay")
+          expect_raises(Amber::Exceptions::BadRequest, "The multipart body is malformed: Failed to parse multipart message: EOF reading delimiter") do
+            request.params.multipart_form_params
+          end
+        end
+      end
+
+      context "at the boundary: a size of 18446744073709551615 (UInt64::MAX)" do
+        it "reads the declared size" do
+          request = disposition_request("form-data; name=a; filename=f; size=#{UInt64::MAX}")
+          sizes = [] of UInt64?
+          Multipart.each_part(request, Amber::Configuration::ParamsConfig.new) do |part|
+            sizes << part.size
+            part.body.skip_to_end
+          end
+          sizes.should eq [UInt64::MAX]
+        end
+      end
+
+      context "just past the boundary: a size of 18446744073709551616, or outside the grammar" do
+        it "answers 400 with the header reader's message" do
+          {"18446744073709551616", "bogus"}.each do |size|
+            request = disposition_request("form-data; name=a; filename=f; size=#{size}")
+            expect_raises(Amber::Exceptions::BadRequest, %(The multipart body is malformed: Invalid UInt64: "#{size}")) do
+              request.params.multipart_form_params
+            end
+          end
+        end
+      end
+
+      it "traces text, a quoted filename and the next field in order with their original headers" do
+        first = %q(FORM-DATA; NAME="a;b")
+        second = %q(form-data; FILENAME="r\";s.txt"; NAME=doc; size=1)
+        third = %q(form-data; name="")
+        body = "--field\r\nContent-Disposition: #{first}\r\n\r\nx\r\n" \
+               "--field\r\nContent-Disposition: #{second}\r\n\r\ny\r\n" \
+               "--field\r\nContent-Disposition: #{third}\r\n\r\nz\r\n--field--\r\n"
+        headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=field"}
+        request = HTTP::Request.new("POST", "/", headers, body)
+        trace = [] of Tuple(String, String?, String, String)
+        trace.should be_empty
+        Multipart.each_part(request, Amber::Configuration::ParamsConfig.new) do |part|
+          trace << {part.name, part.filename, part.body.gets_to_end, part.headers["Content-Disposition"]}
+          if part.filename
+            part.size.should eq 1_u64
+            trace.should eq [{"a;b", nil, "x", first}, {"doc", %q(r";s.txt), "y", second}]
+          end
+        end
+        trace.should eq [{"a;b", nil, "x", first}, {"doc", %q(r";s.txt), "y", second}, {"", nil, "z", third}]
+      end
+
+      it "keeps a quoted field below the existing three-field allocation ceiling" do
+        expect_allocation_under(9_216_u64, "multipart disposition with a quoted delimiter") do
+          request = disposition_request(%q(Form-Data; NAME="A;B"))
+          Multipart.parse_parts(request, request.param_budget)
+        end
+      end
+
+      context "just past the boundary: illegal disposition or malformed attribute" do
+        it "rejects a missing header with the exact HTTP 400 error" do
+          headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=field"}
+          request = HTTP::Request.new("POST", "/", headers, "--field\r\n\r\nx\r\n--field--\r\n")
+          failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
+          failure.status_code.should eq 400
+          failure.message.should eq "The multipart body is malformed: Failed to parse form-data: Content-Disposition not found"
+        end
+
+        it "rejects other disposition types" do
+          request = disposition_request("attachment; name=doc")
+          failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
+          failure.status_code.should eq 400
+          failure.message.should eq "The multipart body is malformed: Invalid Content-Disposition: not form-data"
+        end
+
+        it "rejects an empty token, broken assignment, dangling escape and text after a quote" do
+          ["name=", "name", "name=\"a\\", "name=\"a\"b", "name=a b", "name=x; =value"].each do |attribute|
+            request = disposition_request("form-data; #{attribute}")
+            failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
+            failure.status_code.should eq 400
+            failure.message.should eq "The multipart body is malformed: Invalid Content-Disposition: malformed parameter"
+          end
+        end
+      end
+
+      context "at the boundary: quoted numeric time zones (RFC 2183 section 2)" do
+        it "preserves each upload instant across midnight and half-hour offsets" do
+          value = %q(form-data; name=doc; FILENAME=x; Creation-Date="Sun, 06 Nov 1994 00:15:37 +0530"; MODIFICATION-DATE="Sat, 05 Nov 1994 23:30:38 -0330"; Read-Date="Sun, 06 Nov 1994 08:49:39 +0000")
+          request = disposition_request(value)
+          begin
+            request.params.multipart_form_params.should be_empty
+            upload = request.params.files["doc"]
+            upload.creation_time.should eq Time.utc(1994, 11, 5, 18, 45, 37)
+            upload.modification_time.should eq Time.utc(1994, 11, 6, 3, 0, 38)
+            upload.read_time.should eq Time.utc(1994, 11, 6, 8, 49, 39)
+            ::File.read(upload.path).should eq "payload"
+          ensure
+            request.params.delete_uploaded_files
+          end
+        end
+      end
+
+      context "just past the boundary: a date with zone offset +2600" do
+        it "drops only that date and keeps the other times and the upload bytes" do
+          value = %q(form-data; name=doc; filename=x; creation-date="Sun, 06 Nov 1994 08:49:37 +2600"; modification-date="Sun, 06 Nov 1994 08:49:38 +0000"; read-date="Sun, 06 Nov 1994 08:49:39 +0000")
+          request = disposition_request(value)
+          begin
+            request.params.multipart_form_params.should be_empty
+            upload = request.params.files["doc"]
+            upload.creation_time.should be_nil
+            upload.modification_time.should eq Time.utc(1994, 11, 6, 8, 49, 38)
+            upload.read_time.should eq Time.utc(1994, 11, 6, 8, 49, 39)
+            ::File.read(upload.path).should eq "payload"
+          ensure
+            request.params.delete_uploaded_files
+          end
+        end
+      end
+
+      context "just past the boundary: a stray character between date and time" do
+        it "drops only that date and keeps the other times and the upload bytes" do
+          value = %q(form-data; name=doc; filename=x; creation-date="Sun, 06 Nov 1994X08:49:37 GMT"; modification-date="Sun, 06 Nov 1994 08:49:38 +0000"; read-date="Sun, 06 Nov 1994 08:49:39 +0000")
+          request = disposition_request(value)
+          begin
+            request.params.multipart_form_params.should be_empty
+            upload = request.params.files["doc"]
+            upload.creation_time.should be_nil
+            upload.modification_time.should eq Time.utc(1994, 11, 6, 8, 49, 38)
+            upload.read_time.should eq Time.utc(1994, 11, 6, 8, 49, 39)
+            ::File.read(upload.path).should eq "payload"
+          ensure
+            request.params.delete_uploaded_files
+          end
+        end
+      end
+
+      context "just past the boundary: one malformed and one missing date" do
+        it "drops only the bad date and keeps the other time and the upload bytes" do
+          value = %q(form-data; name=doc; filename=x; creation-date="Sun, 06 Nov 1994 25:15:37 +0530"; read-date="Sun, 06 Nov 1994 08:49:39 +0000")
+          request = disposition_request(value)
+          begin
+            request.params.multipart_form_params.should be_empty
+            upload = request.params.files["doc"]
+            upload.creation_time.should be_nil
+            upload.modification_time.should be_nil
+            upload.read_time.should eq Time.utc(1994, 11, 6, 8, 49, 39)
+            ::File.read(upload.path).should eq "payload"
+          ensure
+            request.params.delete_uploaded_files
+          end
+        end
+      end
+    end
+  end
+
   describe Multipart do
     describe ".parse" do
       it "leaves the request body readable when it is within the restore limit" do
@@ -172,6 +503,26 @@ end
 module Amber::Router
   describe Params do
     describe "#delete_uploaded_files" do
+      context "at the boundary: cleanup after one file" do
+        it "releases the complete file view" do
+          request = build_multipart_request
+          files = request.params.files
+          files.get_all("picture").size.should eq 1
+          request.params.delete_uploaded_files
+          files.get_all("picture").should be_empty
+        end
+      end
+
+      context "just past the boundary: cleanup has already run" do
+        it "leaves no stale file on a second call" do
+          request = build_multipart_request
+          files = request.params.files
+          request.params.delete_uploaded_files
+          request.params.delete_uploaded_files
+          expect_raises(KeyError) { files["picture"] }
+        end
+      end
+
       it "deletes the uploaded file tempfiles and the body copy" do
         request = build_multipart_request
         upload_path = request.params.files["picture"].path

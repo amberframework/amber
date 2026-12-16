@@ -25,9 +25,8 @@ module Amber::Router::Cookies
             secure : Bool = false, http_only : Bool = false,
             extension : String? = nil,
             samesite : HTTP::Cookie::SameSite? = nil)
-      cookie = HTTP::Cookie.new(name, @verifier.generate(value, purpose: name), path, expires, domain, secure, http_only, extension)
-      cookie.samesite = samesite
-      raise Exceptions::CookieOverflow.new if cookie.value.bytesize > MAX_COOKIE_SIZE
+      cookie = HTTP::Cookie.new(name, @verifier.generate(value, purpose: name), path, expires, domain, secure, http_only,
+        samesite: samesite, extension: extension)
       @store[name] = cookie
     end
 

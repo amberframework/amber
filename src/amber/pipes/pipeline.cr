@@ -19,7 +19,8 @@ module Amber
         @drain = {} of Symbol => (HTTP::Handler | (HTTP::Server::Context ->))
       end
 
-      def call(context : HTTP::Server::Context)
+      # Dispatches a request and releases its resources on every exit.
+      def call(context : HTTP::Server::Context) : Nil
         websocket = context.websocket?
         track_pending_request = !websocket
         Amber::Jobs::Worker.begin_request if track_pending_request
@@ -53,31 +54,7 @@ module Amber
           context.response.headers["Connection"] = "close"
         end
 
-        raise Amber::Exceptions::RouteNotFound.new(context.request) unless context.valid_route?
-
-        http_route = context.request.matched_route.payload?
-
-        if websocket
-          # A socket declared in a `constraint` block is held to that block,
-          # through the socket route lookup. A socket declared outside any is
-          # held to the constraint of an HTTP route on the same path.
-          socket_handler = context.request.process_websocket
-          if Amber::Server.router.socket_route_constraint(socket_handler).nil?
-            check_request_constraint!(context, http_route)
-          end
-
-          # The handshake goes straight to the socket handler, past every
-          # pipeline's pipes, whether or not an HTTP route also matches its path.
-          write_application_security_headers(context)
-          context.process_websocket_request(socket_handler)
-        elsif http_route.nil?
-          # A plain HTTP request to a path that only has a socket route.
-          raise Amber::Exceptions::RouteNotFound.new(context.request)
-        else
-          check_request_constraint!(context, http_route)
-          @drain[context.valve].call(context)
-          context.finalize_response!
-        end
+        dispatch_route(context, websocket)
       rescue e : Amber::Exceptions::BadRequest
         # Answer directly: routing raises a rejected form body again, so the
         # Error pipe would hit the same error while re-resolving the route.
@@ -108,6 +85,39 @@ module Amber
           context.response.headers["Connection"] = "close"
         end
         Amber::Jobs::Worker.end_request if track_pending_request
+      end
+
+      # Select the route once so checking a fallback never repeats a constraint.
+      private def dispatch_route(context : HTTP::Server::Context, websocket : Bool) : Nil
+        unless context.valid_route?
+          return if answer_disallowed_method(context)
+          raise Amber::Exceptions::RouteNotFound.new(context.request)
+        end
+
+        http_route = context.request.matched_route.payload?
+
+        if websocket
+          # A socket declared in a `constraint` block is held to that block,
+          # through the socket route lookup. A socket declared outside any is
+          # held to the constraint of an HTTP route on the same path.
+          socket_handler = context.request.process_websocket
+          if Amber::Server.router.socket_route_constraint(socket_handler).nil?
+            check_request_constraint!(context, http_route)
+          end
+
+          # The handshake goes straight to the socket handler, past every
+          # pipeline's pipes, whether or not an HTTP route also matches its path.
+          write_application_security_headers(context)
+          context.process_websocket_request(socket_handler)
+        elsif http_route.nil?
+          # A socket can share its path with an HTTP resource.
+          return if answer_disallowed_method(context)
+          raise Amber::Exceptions::RouteNotFound.new(context.request)
+        else
+          check_request_constraint!(context, http_route)
+          @drain[context.valve].call(context)
+          context.finalize_response!
+        end
       end
 
       # Returns `true` when *request* carries a compressed body, in either of the
@@ -207,6 +217,37 @@ module Amber
         response.print("#{status.code} #{status.description}\n")
       end
 
+      # RFC 9110 sections 9.1 and 15.5.6 distinguish a method the server
+      # recognizes from a missing resource. Honor the same request constraints
+      # as the OPTIONS companion when constructing Allow.
+      private def answer_disallowed_method(context : HTTP::Server::Context) : Bool
+        request = context.request
+        router = Amber::Server.router
+        return false unless router.names_a_routable_method?(request.method)
+        unless router.recognizes_method?(request.method)
+          write_application_security_headers(context)
+          context.response.status_code = 501
+          context.response.print "501 Not Implemented\n"
+          return true
+        end
+        # A route for this verb can already have been rejected by its
+        # constraint. Preserve its 404 and never evaluate it a second time.
+        if request.negotiated_by_accept?
+          Amber::Support::AcceptHeader.vary_by_accept(context.response.headers)
+        end
+        return false if router.match(request.method, request.path).found?
+        allowed = router.allowed_methods_at(request.path, request)
+        if request.negotiated_by_accept?
+          Amber::Support::AcceptHeader.vary_by_accept(context.response.headers)
+        end
+        return false if allowed.empty?
+        write_application_security_headers(context)
+        context.response.status_code = 405
+        context.response.headers["Allow"] = allowed.join(", ")
+        context.response.print "405 Method Not Allowed\n"
+        true
+      end
+
       # A socket-only route has no HTTP route payload, so only an HTTP
       # route's request constraint is checked. A check the router already
       # made for the matched route is not repeated: an acceptance lets the
@@ -215,14 +256,20 @@ module Amber
         return unless http_route
         constraint = http_route.request_constraint
         return unless constraint
-
         request = context.request
         matched_route = request.matched_route
         return if request.request_constraint_accepted?(matched_route)
         raise Amber::Exceptions::RouteNotFound.new(request) if request.request_constraint_rejected?(matched_route)
-        return if constraint.matches?(request)
+        if constraint.matches?(request)
+          request.request_constraint_accepted!(matched_route)
+          return
+        end
 
         raise Amber::Exceptions::RouteNotFound.new(request)
+      ensure
+        if context.request.negotiated_by_accept?
+          Amber::Support::AcceptHeader.vary_by_accept(context.response.headers)
+        end
       end
 
       # Routing failed before any pipeline was chosen, so the application-wide

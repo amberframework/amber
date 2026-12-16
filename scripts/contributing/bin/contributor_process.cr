@@ -4,7 +4,7 @@
 # comments reach it only as data in the event file and API answers.
 #
 #   contributor_process greet                 # an issue, or a first-time pull request
-#   contributor_process respond-to-comment    # /claim and /release on an issue
+#   contributor_process respond-to-comment    # /claim and /release on an issue; a claim judges the holder's pull requests that close it again
 #   contributor_process check-gates           # the five pull request statuses
 #   contributor_process set-statuses-from-run # on workflow_run: check a recorded result, then judge again
 #   contributor_process sweep-claims          # ask quiet holders, release lapsed claims
@@ -25,6 +25,7 @@ require "../greet_first_time_pull_request"
 require "../greet_new_issue"
 require "../listed_maintainers"
 require "../recorded_gate_results"
+require "../rejudge_pull_requests_closing_issue"
 require "../remind_or_release_stale_claims"
 require "../respond_to_issue_comment"
 require "../set_statuses_from_recorded_run"
@@ -105,6 +106,14 @@ when "respond-to-comment"
     response.perform_and_record(output_path)
   else
     response.perform
+  end
+  if response.claim_held?
+    summary = IO::Memory.new
+    build_gates_after_claim = ->(number : UInt32, pull_request : Contributing::Github::PullRequest) do
+      Contributing::CheckPullRequestGates.from_policy(policy, directory, number, nil, repository, connection, run_url, summary)
+    end
+    Contributing::RejudgePullRequestsClosingIssue.new(issue.number, comment.user.login, repository, connection, build_gates_after_claim, summary, policy).perform
+    write_summary(summary)
   end
 when "check-gates"
   pull_request_number = pull_request_number_option

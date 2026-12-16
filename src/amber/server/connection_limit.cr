@@ -33,6 +33,9 @@ module Amber
       @stopped = Channel(Nil).new
       @taken_slot_count = Atomic(Int32).new(0)
       @waiting_listener_count = Atomic(Int32).new(0)
+      @accepted_connection_count = Atomic(UInt64).new(0_u64)
+      @given_back_slot_count = Atomic(UInt64).new(0_u64)
+      @waiting_take_slot_count = Atomic(UInt32).new(0_u32)
 
       def initialize(@max_connections : Int32)
         raise ArgumentError.new("max_connections must be at least 1, got #{@max_connections}") unless @max_connections >= 1
@@ -40,14 +43,28 @@ module Amber
       end
 
       # Takes a slot for a new connection, waiting while every slot is taken.
-      # Returns `false`, without a slot, once `stop` has been called.
+      # Returns `false`, without a slot, once `stop` has been called: at once
+      # when `stop` came first, even with a slot free, and as soon as `stop`
+      # is called for a call already waiting.
+      #
+      # The `select` alone decides between `stop` and a free slot: it locks
+      # both channels, then tries its branches in written order, so a `stop`
+      # that returned before the call reached the `select` (from any thread)
+      # wins over a free slot. A separate `closed?` check ahead of it would
+      # leave a window in which another thread's `stop` lands unseen.
+      # collar: none, called by each ListenerWithConnectionLimit before it accepts; connection_limit_spec.cr "#take_slot" contexts drive it on both sides of stop, with a slot free and with every slot taken
       def take_slot : Bool
-        select
-        when @list_of_slots.send(nil)
-          @taken_slot_count.add(1)
-          true
-        when @stopped.receive?
-          false
+        @waiting_take_slot_count.add(1_u32)
+        begin
+          select
+          when @stopped.receive?
+            false
+          when @list_of_slots.send(nil)
+            @taken_slot_count.add(1)
+            true
+          end
+        ensure
+          @waiting_take_slot_count.sub(1_u32)
         end
       end
 
@@ -55,6 +72,7 @@ module Amber
       def give_back_slot : Nil
         @list_of_slots.receive
         @taken_slot_count.sub(1)
+        @given_back_slot_count.add(1_u64)
         nil
       end
 
@@ -86,6 +104,48 @@ module Amber
       def waiting_listener_count : Int32
         @waiting_listener_count.get
       end
+
+      # :nodoc:
+      #
+      # Internal, for Amber's own specs; not for applications. Counts a
+      # connection a `ListenerWithConnectionLimit` has accepted under this
+      # limit, after its slot stopped counting as a waiting listener's.
+      def count_accepted_connection : Nil
+        @accepted_connection_count.add(1_u64)
+        nil
+      end
+
+      # :nodoc:
+      #
+      # Internal, for Amber's own specs; not for applications. How many
+      # connections listeners have accepted under this limit since it was
+      # made. It only grows, so a spec can wait until a connection has taken
+      # its slot even when the connection has closed and given the slot back
+      # since. Once it counts a connection, `open_connection_count` counts it
+      # too, until its slot is given back.
+      def accepted_connection_count : UInt64
+        @accepted_connection_count.get
+      end
+
+      # :nodoc:
+      #
+      # Internal, for Amber's own specs; not for applications. How many
+      # slots `give_back_slot` has returned since this limit was made. It
+      # only grows. Read after `accepted_connection_count`, the difference
+      # between the two never exceeds the number of connections that held a
+      # slot at the moment of the first read.
+      def given_back_slot_count : UInt64
+        @given_back_slot_count.get
+      end
+
+      # :nodoc:
+      #
+      # Internal, for Amber's own specs; not for applications. How many
+      # callers are inside `take_slot` now, waiting for a slot or about to
+      # get one.
+      def waiting_take_slot_count : UInt32
+        @waiting_take_slot_count.get
+      end
     end
 
     # A listener that takes a `ConnectionLimit` slot before it accepts, so no
@@ -116,7 +176,11 @@ module Amber
           @connection_limit.give_back_slot
           raise error
         end
-        @connection_limit.give_back_slot unless io
+        if io
+          @connection_limit.count_accepted_connection
+        else
+          @connection_limit.give_back_slot
+        end
         io
       end
 

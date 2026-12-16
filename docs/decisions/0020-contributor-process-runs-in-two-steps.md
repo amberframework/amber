@@ -1,6 +1,8 @@
-# 0005. Pull request events reach the contributor process in two steps, and the privileged step judges again
+# 0020. Pull request events reach the contributor process in two steps, and the privileged step judges again
 
 Date: 2026-12-10. Pull request: the one that adds `.github/workflows/contributor-process-pull-request.yml`. Issue: None (the project lead's approval of 2026-12-10 to move off `pull_request_target`).
+
+Numbered 0005 until it was renumbered for #2020, since other records shared that number. Its old file name was `0005-contributor-process-runs-in-two-steps.md`.
 
 ## What was chosen
 Replaces the trigger part of [0001](0001-contributor-process-statuses-are-set-from-v2-dev.md): `pull_request_target` is gone.

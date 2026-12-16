@@ -1,0 +1,244 @@
+require "spec"
+require "yaml"
+
+# The rule data is read by pre-review, code-review and (later) amber-lsp, so
+# its shape is checked here: every rule has the fields those readers use,
+# every `line_regex` pattern finds its own bad example and passes its good
+# one, and docs/contributing/defect-patterns.md and the rules name the same
+# patterns. Patterns run through Perl, as the pre-review scan runs them;
+# crystal-alpha's Regex engine (Mica) has no lookaround, which three of
+# them use.
+
+private RULE_DATA_PATH = File.expand_path("../../../docs/contributing/review_rules.yml", __DIR__)
+private CATALOG_PATH   = File.expand_path("../../../docs/contributing/defect-patterns.md", __DIR__)
+private CHECK_KINDS    = %w[judgment line_regex builtin ci]
+private CATALOG_LINK   = "docs/contributing/defect-patterns.md#"
+
+# A row of the page's table: `| [Name](#anchor) | `amber-review/id` | ...`.
+private CATALOG_TABLE_ROW = /\A\|\s*\[[^\]]*\]\(#([a-z0-9-]+)\)\s*\|\s*`(amber-review\/[a-z0-9-]+)`/
+
+# The number of lines of *text* that *pattern* matches, read by Perl.
+private def matching_line_count(pattern : String, text : String) : UInt32
+  output = IO::Memory.new
+  status = Process.run("perl", ["-ne", "print if /$ENV{PAT}/"], env: {"PAT" => pattern}, input: IO::Memory.new(text), output: output, error: Process::Redirect::Inherit)
+  raise "perl could not run #{pattern.inspect}" unless status.success?
+  output.to_s.lines.size.to_u32
+end
+
+# The `## ` heading slugs of *catalog*, the way GitHub anchors them.
+private def list_of_catalog_anchors(catalog : String) : Set(String)
+  catalog.lines.compact_map do |line|
+    next unless line.starts_with?("## ")
+    line.lchop("## ").strip.downcase.gsub(/[^a-z0-9 -]/, "").tr(" ", "-")
+  end.to_set
+end
+
+# Each problem with the shape of *rule_data* and its agreement with *catalog*, one line each.
+private def list_of_rule_data_problems(rule_data : String, catalog : String) : Array(String)
+  document = YAML.parse(rule_data)
+  top_version = document["rules_version"]?.try(&.as_i?)
+  return ["rules_version: missing or not a number"] unless top_version
+  list_of_rules = document["rules"]?.try(&.as_a?)
+  return ["rules: missing or not a list"] unless list_of_rules
+  list_of_problems = [] of String
+  list_of_ids = Set(String).new
+  anchor_by_cataloged_id = {} of String => String
+  anchors = list_of_catalog_anchors(catalog)
+  list_of_rules.each do |rule|
+    id = rule["id"]?.try(&.as_s?) || "(rule without an id)"
+    list_of_problems << "#{id}: listed twice" unless list_of_ids.add?(id)
+    list_of_problems << "#{id}: no title" unless rule["title"]?.try(&.as_s?)
+    rule_version = rule["rules_version"]?.try(&.as_i?)
+    if rule_version.nil?
+      list_of_problems << "#{id}: no rules_version"
+    elsif rule_version > top_version
+      list_of_problems << "#{id}: rules_version #{rule_version} is above the file's #{top_version}"
+    end
+    enforced_from = rule["enforced_from"]?.try(&.as_s?)
+    is_waiting = !rule["becomes_enforced_when"]?.nil?
+    case enforced_from
+    when "enforced" then list_of_problems << "#{id}: enforced but still has becomes_enforced_when" if is_waiting
+    when "advisory" then list_of_problems << "#{id}: advisory without becomes_enforced_when" unless is_waiting
+    else                 list_of_problems << "#{id}: enforced_from is #{enforced_from.inspect}"
+    end
+    review_severity = rule["review_severity"]?.try(&.as_s?)
+    list_of_problems << "#{id}: review_severity is #{review_severity.inspect}" unless {"MAJOR", "MINOR"}.includes?(review_severity)
+    kind = rule["check"]?.try(&.["kind"]?).try(&.as_s?)
+    list_of_problems << "#{id}: check kind is #{kind.inspect}" unless CHECK_KINDS.includes?(kind)
+    if kind == "line_regex"
+      pattern = rule["check"]["pattern"]?.try(&.as_s?)
+      bad_example = rule["examples"]?.try(&.["bad"]?).try(&.as_s?)
+      good_example = rule["examples"]?.try(&.["good"]?).try(&.as_s?)
+      if pattern.nil? || bad_example.nil? || good_example.nil?
+        list_of_problems << "#{id}: a line_regex rule needs check.pattern, examples.good and examples.bad"
+      else
+        list_of_problems << "#{id}: the pattern does not match its bad example" if matching_line_count(pattern, bad_example) == 0
+        good_matches = matching_line_count(pattern, good_example)
+        list_of_problems << "#{id}: the pattern matches #{good_matches} line(s) of its good example" if good_matches > 0
+      end
+    end
+    if kind == "ci"
+      # pre-review step 3 runs check.command when the rule's CI job is
+      # missing; for program fail_on_parent it runs prepare-pull-request step 6.
+      program = rule["check"]["program"]?.try(&.as_s?)
+      if program.nil?
+        list_of_problems << "#{id}: a ci rule needs check.program"
+      elsif program != "fail_on_parent" && rule["check"]["command"]?.nil?
+        list_of_problems << "#{id}: a ci rule needs check.command"
+      end
+    end
+    source = rule["source"]?.try(&.as_s?) || ""
+    if link_start = source.index(CATALOG_LINK)
+      anchor = source[(link_start + CATALOG_LINK.size)..].split(/[^a-z0-9-]/, 2).first
+      list_of_problems << "#{id}: defect-patterns.md has no section ##{anchor}" unless anchors.includes?(anchor)
+      anchor_by_cataloged_id[id] = anchor
+    end
+  end
+  catalog.scan(/amber-review\/[a-z0-9-]+/) do |match|
+    list_of_problems << "defect-patterns.md names #{match[0]}, which is not a rule" unless list_of_ids.includes?(match[0])
+  end
+  anchor_by_cataloged_id.each_key do |id|
+    list_of_problems << "defect-patterns.md does not name #{id}" unless catalog.includes?(id)
+  end
+  list_of_linked_anchors = anchor_by_cataloged_id.values.to_set
+  anchors.each do |anchor|
+    list_of_problems << "defect-patterns.md section ##{anchor} has no rule" unless list_of_linked_anchors.includes?(anchor)
+  end
+  catalog.each_line do |line|
+    match = CATALOG_TABLE_ROW.match(line)
+    next unless match
+    anchor = match[1]
+    id = match[2]
+    next if anchor_by_cataloged_id[id]? == anchor
+    list_of_problems << "defect-patterns.md row ##{anchor} names #{id}, whose source does not link that section"
+  end
+  list_of_problems
+end
+
+private def rule_text(id : String = "amber-review/example", pattern : String = "\\bnot_nil!", good : String = "value", bad : String = "value.not_nil!", extra : String = "") : String
+  String.build do |text|
+    text << "  - id: " << id << "\n"
+    text << "    title: Example\n    rules_version: 9\n    enforced_from: enforced\n    review_severity: MAJOR\n"
+    text << "    source: \"docs/contributing/defect-patterns.md#example-pattern\"\n"
+    text << "    check:\n      kind: line_regex\n      pattern: '" << pattern << "'\n"
+    text << "    examples:\n      good: |\n        " << good << "\n      bad: |\n        " << bad << "\n"
+    text << extra
+  end
+end
+
+private CATALOG_FOR_EXAMPLES = "# Patterns\n\n## Example pattern\n\nRule: `amber-review/example`.\n"
+
+private def rule_data(*list_of_rules : String) : String
+  "rules_version: 9\nrules:\n" + list_of_rules.join
+end
+
+describe "docs/contributing/review_rules.yml" do
+  it "has no shape problem and agrees with docs/contributing/defect-patterns.md" do
+    list_of_rule_data_problems(File.read(RULE_DATA_PATH), File.read(CATALOG_PATH)).should be_empty
+  end
+
+  it "is at rules_version 9 or later" do
+    YAML.parse(File.read(RULE_DATA_PATH))["rules_version"].as_i.should be >= 9
+  end
+
+  context "at the boundary: a rule whose pattern matches its bad example and not its good one" do
+    it "gives no problem" do
+      list_of_rule_data_problems(rule_data(rule_text), CATALOG_FOR_EXAMPLES).should be_empty
+    end
+
+    it "gives no problem for a rule at the file's own rules_version" do
+      list_of_rule_data_problems(rule_data(rule_text), CATALOG_FOR_EXAMPLES).none?(&.includes?("rules_version")).should be_true
+    end
+  end
+
+  context "just past the boundary: a pattern that misses its bad example or matches its good one" do
+    it "names a pattern that does not match its bad example" do
+      list_of_rule_data_problems(rule_data(rule_text(bad: "value.to_s")), CATALOG_FOR_EXAMPLES).should eq(
+        ["amber-review/example: the pattern does not match its bad example"])
+    end
+
+    it "names a pattern that matches one line of its good example" do
+      list_of_rule_data_problems(rule_data(rule_text(good: "value.not_nil!")), CATALOG_FOR_EXAMPLES).should eq(
+        ["amber-review/example: the pattern matches 1 line(s) of its good example"])
+    end
+
+    it "runs lookahead patterns, which crystal-alpha's Regex engine refuses" do
+      list_of_rule_data_problems(rule_data(rule_text(pattern: "\\bread_(?!limit\\b)\\w+", good: "read_limit", bad: "read_all")), CATALOG_FOR_EXAMPLES).should be_empty
+    end
+  end
+
+  context "just past the boundary: rule fields" do
+    it "names a rule listed twice" do
+      list_of_rule_data_problems(rule_data(rule_text, rule_text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: listed twice"]
+    end
+
+    it "names a rule whose rules_version is one above the file's" do
+      text = rule_text.sub("rules_version: 9", "rules_version: 10")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: rules_version 10 is above the file's 9"]
+    end
+
+    it "names an advisory rule with no becomes_enforced_when" do
+      text = rule_text.sub("enforced_from: enforced", "enforced_from: advisory")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: advisory without becomes_enforced_when"]
+    end
+
+    it "names an enforced rule that still has becomes_enforced_when" do
+      text = rule_text(extra: "    becomes_enforced_when: \"later\"\n")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: enforced but still has becomes_enforced_when"]
+    end
+
+    it "names a ci rule with a program but no command" do
+      text = rule_text.sub("kind: line_regex\n      pattern: '\\bnot_nil!'", "kind: ci\n      program: check_example")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: a ci rule needs check.command"]
+    end
+
+    it "accepts a fail_on_parent ci rule with no command, which pre-review runs as prepare-pull-request step 6" do
+      text = rule_text.sub("kind: line_regex\n      pattern: '\\bnot_nil!'", "kind: ci\n      program: fail_on_parent")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should be_empty
+    end
+
+    it "names an unknown check kind" do
+      text = rule_text.sub("kind: line_regex", "kind: grep")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: check kind is \"grep\""]
+    end
+  end
+
+  context "just past the boundary: the catalog and the rules disagree" do
+    it "names a rule whose catalog section is missing" do
+      list_of_rule_data_problems(rule_data(rule_text), "# Patterns\n\nRule: `amber-review/example`.\n").should eq(
+        ["amber-review/example: defect-patterns.md has no section #example-pattern"])
+    end
+
+    it "names a catalog rule id that is not in the rule data" do
+      catalog = CATALOG_FOR_EXAMPLES + "Also `amber-review/gone`.\n"
+      list_of_rule_data_problems(rule_data(rule_text), catalog).should eq ["defect-patterns.md names amber-review/gone, which is not a rule"]
+    end
+
+    it "names a page section that no rule links" do
+      list_of_rule_data_problems(rule_data(rule_text), CATALOG_FOR_EXAMPLES + "\n## Orphan pattern\n").should eq(
+        ["defect-patterns.md section #orphan-pattern has no rule"])
+    end
+
+    it "names a table row whose rule does not link its section" do
+      text = rule_text.sub("docs/contributing/defect-patterns.md#example-pattern", "amber #2000")
+      catalog = "# Patterns\n\n| [Example pattern](#example-pattern) | `amber-review/example` |\n\n## Example pattern\n"
+      list_of_rule_data_problems(rule_data(text), catalog).should eq(
+        ["defect-patterns.md section #example-pattern has no rule",
+         "defect-patterns.md row #example-pattern names amber-review/example, whose source does not link that section"])
+    end
+
+    it "names a cataloged rule the page never mentions" do
+      list_of_rule_data_problems(rule_data(rule_text), "# Patterns\n\n## Example pattern\n").should eq ["defect-patterns.md does not name amber-review/example"]
+    end
+  end
+
+  context "when the data is missing its top-level fields" do
+    it "names a missing rules_version" do
+      list_of_rule_data_problems("rules: []\n", CATALOG_FOR_EXAMPLES).should eq ["rules_version: missing or not a number"]
+    end
+
+    it "names a missing rules list" do
+      list_of_rule_data_problems("rules_version: 9\n", CATALOG_FOR_EXAMPLES).should eq ["rules: missing or not a list"]
+    end
+  end
+end
