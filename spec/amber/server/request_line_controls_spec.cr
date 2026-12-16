@@ -56,11 +56,22 @@ describe "Request line control bytes on Crystal #{Crystal::VERSION}" do
         end
       end
 
+      context "at the boundary: a method of tchar bytes that no route takes" do
+        {"M-SEARCH /request-line/elsewhere HTTP/1.1", "!~ /elsewhere HTTP/1.1"}.each do |line|
+          it "passes #{line.inspect} to routing, which answers 404, and serves the request after it" do
+            bytes, list_of_targets = serve_through_server(line, deadlines)
+            list_of_targets.should eq ["/request-line/next"]
+            status_lines(bytes).should eq ["HTTP/1.1 404 Not Found", "HTTP/1.1 200 OK"]
+          end
+        end
+      end
+
       context "just past the boundary: a control byte, DEL or a byte above 0x7E in the method or target" do
         {"GET /\v HTTP/1.1", "GET /a\fb HTTP/1.1", "GE\vT / HTTP/1.1",
          "GET /request-line/\v HTTP/1.1", "GET /request-line/a\tb HTTP/1.1", "GET /request-line/a\0b HTTP/1.1",
          "GET /request-line/a\x1Fb HTTP/1.1", "GET /request-line/a\x7Fb HTTP/1.1", "GET /request-line/a\x80b HTTP/1.1",
-         "GE\tT /request-line/a HTTP/1.1", "GET\f /request-line/a HTTP/1.1", "G(T /request-line/a HTTP/1.1"}.each do |line|
+         "GE\tT /request-line/a HTTP/1.1", "GET\f /request-line/a HTTP/1.1", "G(T /request-line/a HTTP/1.1",
+         "GE\x7FT /request-line/a HTTP/1.1", "GE\x80T /request-line/a HTTP/1.1"}.each do |line|
           it "refuses #{line.inspect} with 400 and serves nothing after it" do
             bytes, list_of_targets = serve_through_server(line, deadlines)
             list_of_targets.should be_empty
