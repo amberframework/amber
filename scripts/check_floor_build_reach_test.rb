@@ -545,12 +545,29 @@ class FloorBuildReachTest < Minitest::Test
       ["class Store\n  def self.build : Amber::Store\n    new\n  end\nend\n", "line 2: write `Store` without a namespace inside the region that defines it; got def self.build : Amber::Store"],
       ["class Store\n  def make\n    Amber::Store.new\n  end\nend\n", "line 3: write `Store` without a namespace inside the region that defines it; got Amber::Store.new"],
       ["class HTTP::Store\nend\n", "line 1: write `Store` without a namespace inside the region that defines it; got class HTTP::Store"],
+      ["class Store\n  NAME = \"IO::Store\"\nend\n", "line 2: write `Store` without a namespace inside the region that defines it; got NAME = \"IO::Store\""],
+      ["class Store\n  # see ::Store\nend\n", "line 2: write `Store` without a namespace inside the region that defines it; got # see ::Store"],
     ].each do |text, message|
       error = assert_raises(ArgumentError) { FloorBuildReach.planted(text, 1, 3, text[/class ([\w:]+)/, 1], "class", 1..text.lines.size) }
       assert_equal message, error.message
     end
-    assert_equal "class Store_AMBER_FLOOR_PROBE_3\n  getter set : IO::StoreSet?\n  NAME = \"IO::Store\" # ::Store\nend\n",
-                 FloorBuildReach.planted("class Store\n  getter set : IO::StoreSet?\n  NAME = \"IO::Store\" # ::Store\nend\n", 1, 3, "Store", "class", 1..4)
+    assert_equal "class Store_AMBER_FLOOR_PROBE_3\n  getter set : IO::StoreSet?\n  getter mine : MyStore?\n  NAME = \"IO::StoreSet # ::Stores\"\nend\n",
+                 FloorBuildReach.planted("class Store\n  getter set : IO::StoreSet?\n  getter mine : MyStore?\n  NAME = \"IO::StoreSet # ::Stores\"\nend\n", 1, 3, "Store", "class", 1..5)
+  end
+
+  def test_a_namespaced_use_the_compiler_types_inside_a_string_a_macro_or_after_a_slash_is_refused
+    [
+      ["  @@label = \"\#{Amber::Point.new(1)}\"\n", "write `Point` without a namespace"],
+      ["puts \"\#{Amber::Point.new(1)}\"\n", "write `Point` without a namespace"],
+      ["  getter a : {{ \"Amber::Point\".id }}?\n", "write `Point` without a namespace"],
+      ["  @@a = 1.responds_to?(:/) ? Amber::Point.new(1) : nil\n", "write `Point` without a namespace"],
+      ["  getter a : Amber::{{ POINT_NAME.id }}?\n", "a namespace followed by a macro expression; write the type name out"],
+    ].each do |line, refusal|
+      text = "record Point, x : Int32\nclass Holder\n#{line}end\n"
+      error = assert_raises(ArgumentError) { FloorBuildReach.planted(text, 1, 5, "Point", "record", 1..4) }
+      expected = refusal.start_with?("write") ? "#{refusal} inside the region that defines it" : refusal
+      assert_equal "line 3: #{expected}; got #{line.strip}", error.message
+    end
   end
 
   # Outputs for `record Point` under `module Amber` / `module HTTP` with a

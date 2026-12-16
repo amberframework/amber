@@ -443,7 +443,7 @@ module FloorBuildReach
       name = constant.split("::").last
       lines.fetch(line_number - 1) # raises IndexError when the definition line is not in the text
       refuse_qualified_self_reference(lines, name, region_lines)
-      use = /(?<![\w:])#{Regexp.escape(name)}(?!\w)/
+      use = /(?<!\w)#{Regexp.escape(name)}(?!\w)/
       lines_outside_defs(lines, region_lines).each do |number|
         lines[number - 1] = lines[number - 1].gsub(use) { |found| "#{found}_AMBER_FLOOR_PROBE_#{id}" }
       end
@@ -461,17 +461,23 @@ module FloorBuildReach
 
   # Raises when a line of *region_lines*, `def` lines and bodies included,
   # writes the type *name* behind a namespace (`HTTP::Point`, `::Point`,
-  # `IO::Point`) outside strings and comments. Such a reference may name
-  # this type under a path the plant cannot work out, so it would stay as
-  # written and fail the build as if the region were reached; or it may
-  # name another type, which a rename would break the same way.
+  # `IO::Point`) or a namespace before a macro expression (`Amber::{{`).
+  # Such a reference may name this type under a path the plant cannot work
+  # out, so it would stay as written and fail the build as if the region
+  # were reached; or it may name another type, which a rename would break
+  # the same way. The raw line is read, strings and comments included,
+  # because an interpolation (`"#{Amber::Point.new}"`) or a macro string
+  # (`{{ "Amber::Point".id }}`) is code the compiler types.
   def self.refuse_qualified_self_reference(lines, name, region_lines)
     qualified = /::#{Regexp.escape(name)}(?!\w)/
     region_lines.each do |number|
       line = lines.fetch(number - 1)
-      next unless qualified.match?(code_only(line))
-
-      raise ArgumentError, "line #{number}: write `#{name}` without a namespace inside the region that defines it; got #{line.strip}"
+      if qualified.match?(line)
+        raise ArgumentError, "line #{number}: write `#{name}` without a namespace inside the region that defines it; got #{line.strip}"
+      end
+      if line.include?("::{{")
+        raise ArgumentError, "line #{number}: a namespace followed by a macro expression; write the type name out; got #{line.strip}"
+      end
     end
   end
 
