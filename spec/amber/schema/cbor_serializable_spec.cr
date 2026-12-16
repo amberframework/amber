@@ -326,7 +326,7 @@ describe Amber::Schema::CBOR::Serializable do
     end
 
     it "rejects byte strings" do
-      expect_raises(Amber::Schema::CBOR::DecodeError) do
+      expect_raises(Amber::Schema::CBOR::DecodeError, "Invalid CBOR: byte strings are not a JSON-compatible schema value") do
         CBORSerializableSpec.decode(CBORSerializableSpec.document_with("extra", Bytes[0x41, 0x00]))
       end
       expect_raises(Amber::Schema::CBOR::DecodeError, /expected text string/) do

@@ -222,7 +222,7 @@ describe "Amber::Server#start and the jobs system" do
     app_config = Amber::Configuration::AppConfig.from_yaml("jobs:\n  auto_start: true\n  workers: 2\n  polling_interval_seconds: 0.05\n")
 
     with_jobs_settings(app_config) do
-      expect_raises(ListenerStepReached) do
+      expect_raises(ListenerStepReached, "start reached its listener step") do
         ServerThatStopsBeforeListening.new.start
       end
 
@@ -235,7 +235,7 @@ describe "Amber::Server#start and the jobs system" do
     app_config = Amber::Configuration::AppConfig.from_yaml("jobs:\n  auto_start: false\n")
 
     with_jobs_settings(app_config) do
-      expect_raises(ListenerStepReached) do
+      expect_raises(ListenerStepReached, "start reached its listener step") do
         ServerThatStopsBeforeListening.new.start
       end
 
@@ -298,7 +298,7 @@ describe "Amber::Jobs.start with a configuration that cannot run" do
       failing_configuration.polling_interval = 50.milliseconds
       Amber::Jobs.configuration = failing_configuration
 
-      expect_raises(FailureAfterWorkersStarted) do
+      expect_raises(FailureAfterWorkersStarted, "failed after the workers started") do
         Amber::Jobs.start
       end
 
