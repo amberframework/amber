@@ -1,6 +1,11 @@
 require "./queue_adapter"
 
 module Amber::Jobs
+  # Raised by `MemoryQueueAdapter#enqueue` and `#schedule` when the adapter
+  # already holds `max_pending_jobs` jobs waiting to run.
+  class PendingJobsLimitError < Exception
+  end
+
   # In-memory implementation of QueueAdapter.
   #
   # This adapter stores jobs in memory using Mutex-protected data structures and
@@ -40,11 +45,6 @@ module Amber::Jobs
   # adapter.enqueue(envelope)
   # job = adapter.dequeue("default")
   # ```
-  # Raised by `MemoryQueueAdapter#enqueue` and `#schedule` when the adapter
-  # already holds `max_pending_jobs` jobs waiting to run.
-  class PendingJobsLimitError < Exception
-  end
-
   class MemoryQueueAdapter < QueueAdapter
     # How many completed jobs, and how many dead jobs, the adapter keeps by
     # default.
@@ -338,9 +338,9 @@ module Amber::Jobs
     # forgets each dropped job everywhere unless another of those collections
     # still holds it. The test of *finished* itself is always false, since the
     # job was just deleted from it; each of the other two is reached when the
-    # public API records one job in two collections (completed and then
-    # failed or dead, or failed and then completed through `mark_failed`
-    # after `mark_completed`). Call inside `@mutex`.
+    # public API puts one job in two collections, such as `mark_completed`
+    # and then `mark_failed` or `mark_dead` on the same id. Call inside
+    # `@mutex`.
     private def forget_oldest_past_the_cap(finished : Hash(String, JobEnvelope)) : Nil
       while finished.size > @max_retained_jobs
         oldest_id = finished.first_key
