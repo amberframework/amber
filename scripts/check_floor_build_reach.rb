@@ -66,7 +66,11 @@ module FloorBuildReach
   # (`not_nil! / 2`, `valid? / 2`), so there it is no operator.
   REGEX_START_AFTER = /(?:\A|[=(\[{,;|&~:+*%<>-]|(?<!\w)[!?]|\b(?:when|return|if|elsif|unless|then|while|until|and|or|not))\s*\z/.freeze
   # The message for a line that a `/` shares with a second statement.
-  SLASH_AND_SECOND_STATEMENT = "a `/` and a second statement share this line; put the second statement on its own line"
+  SLASH_AND_SECOND_STATEMENT = "a `/` and a `;` share this line; put each statement on its own line"
+  # A `def` line, maybe `private`, `protected` or `abstract`. A type
+  # plant leaves such a line and its body as written: Crystal checks a
+  # method only when something calls it, so a use there shows reach.
+  ANY_DEF_LINE = /\A\s*(?:(?:private|protected|abstract)\s+)*def\s/.freeze
 
   # One plant: the line it goes before (a call) or renames (a constant),
   # what it stands for in the report, and, for the `{% elsif %}` and
@@ -80,8 +84,11 @@ module FloorBuildReach
   # Its plant renames the type's every use there as well as its definition
   # (`getter parent : Store?`, a sibling's `getter store : Store?`), so
   # only a use from outside the region can fail the build.
+  # *type_group* is the region of a type target: a sibling type that uses
+  # it and is itself used from outside fails the build on its own name, so
+  # one reached type plant covers every type plant of its region.
   Target = Struct.new(:path, :line_number, :description, :alternative_group, :constant, :type_keyword,
-                      :region_lines)
+                      :region_lines, :type_group)
 
   # One open macro tag and the branch it is in. A branch is `:below` when it
   # compiles only below 1.22, `:above` when only on 1.22 and later, and
@@ -371,7 +378,7 @@ module FloorBuildReach
         end
         regions_with_a_def[mark.region] = true
         targets << Target.new(path, index + 1, "#{type_line[1]} #{type_line[2]}", mark.alternative_group,
-                              type_line[2], type_line[1], lines_of_region.call(mark.region))
+                              type_line[2], type_line[1], lines_of_region.call(mark.region), mark.region)
         next
       end
       constant = definition_on(lines[index], index)
@@ -384,7 +391,7 @@ module FloorBuildReach
       if class_line
         class_targets_by_region[mark.region] << Target.new(path, index + 1, "#{class_line[1]} #{class_line[2]}",
                                                            mark.alternative_group, class_line[2], class_line[1],
-                                                           lines_of_region.call(mark.region))
+                                                           lines_of_region.call(mark.region), mark.region)
         next
       end
       next unless DEF_LINE.match?(lines[index])
@@ -430,9 +437,13 @@ module FloorBuildReach
     lines = text.lines
     if type_keyword
       name = constant.split("::").last
-      use = /(?<!\w)#{Regexp.escape(name)}(?!\w)/
+      # The type's own qualified path (`HTTP::Point`) or its bare name, never
+      # another namespace's constant of the same name (`IO::Error`).
+      use = /(?<![\w:])(?:#{Regexp.escape(constant)}|#{Regexp.escape(name)})(?!\w)/
       lines.fetch(line_number - 1) # raises IndexError when the definition line is not in the text
-      region_lines.each { |number| lines[number - 1] = lines[number - 1].gsub(use, "#{name}_AMBER_FLOOR_PROBE_#{id}") }
+      lines_outside_defs(lines, region_lines).each do |number|
+        lines[number - 1] = lines[number - 1].gsub(use) { |found| "#{found}_AMBER_FLOOR_PROBE_#{id}" }
+      end
       return lines.join
     end
     if constant
@@ -443,6 +454,35 @@ module FloorBuildReach
     indent = lines.fetch(line_number - 1)[/\A[ \t]*/]
     lines.insert(line_number - 1, "#{indent}#{PROBE_PREFIX}#{id}\n")
     lines.join
+  end
+
+  # The line numbers of *region_lines* that are neither a `def` line nor
+  # inside a `def` body, which ends at the `end` indented like its `def`.
+  # A one-line or abstract `def` covers only its own line. A body whose
+  # `end` is not in the region is refused.
+  def self.lines_outside_defs(lines, region_lines)
+    kept = []
+    def_end = nil
+    def_start = nil
+    region_lines.each do |number|
+      line = lines[number - 1]
+      if def_end
+        def_end = nil if def_end.match?(line)
+        next
+      end
+      if ANY_DEF_LINE.match?(line)
+        one_line = line.match?(/\babstract\s/) || code_only(line).match?(/\bend\s*\z/)
+        unless one_line
+          def_end = /\A#{line[/\A[ \t]*/]}end\b/
+          def_start = number
+        end
+        next
+      end
+      kept << number
+    end
+    raise ArgumentError, "line #{def_start}: no `end` at the def's indentation in its region" if def_end
+
+    kept
   end
 
   # A call plant is reached when the compiler names it; a constant plant
@@ -464,6 +504,8 @@ module FloorBuildReach
   def self.report(results, out)
     reached_groups = results.select { |target, reached, _| reached && target.alternative_group }
                             .map { |target, _, _| [target.path, target.alternative_group] }
+    reached_type_groups = results.select { |target, reached, _| reached && target.type_group }
+                                 .map { |target, _, _| [target.path, target.type_group] }
     missed = 0
     results.each do |target, reached, reason|
       place = "#{target.path}:#{target.line_number} #{target.description}"
@@ -471,6 +513,8 @@ module FloorBuildReach
         out.puts "reached #{place}"
       elsif target.alternative_group && reached_groups.include?([target.path, target.alternative_group])
         out.puts "other   #{place} (another branch of the same tag compiles on this Crystal and was reached)"
+      elsif target.type_group && reached_type_groups.include?([target.path, target.type_group])
+        out.puts "other   #{place} (another type plant of the same region was reached)"
       else
         missed += 1
         out.puts "MISSED  #{place} (#{reason})"

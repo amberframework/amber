@@ -423,7 +423,7 @@ class FloorBuildReachTest < Minitest::Test
   end
 
   def test_a_slash_that_shares_its_line_with_a_second_statement_is_refused
-    message = "a `/` and a second statement share this line; put the second statement on its own line"
+    message = "a `/` and a `;` share this line; put each statement on its own line"
     [
       %(  line.matches? /"#/; LIM2 = 4),
       %(  half = size.not_nil! / 2; LIMIT = 3),
