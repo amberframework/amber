@@ -76,32 +76,48 @@ end
 
 Amber::Contract.describe_schema_boundaries(BoundaryContractListPostsSchema, BoundaryContractListPostsRequest.new(per_page: 20, title_search: "amber"))
 
-describe "Amber::Contract.schema_fields_of" do
-  it "turns a typed payload into the schema's field map" do
-    fields = Amber::Contract.schema_fields_of(BoundaryContractListPostsRequest.new(per_page: 20, title_search: "amber"))
-    fields.should eq({"per_page" => JSON::Any.new(20_i64), "title_search" => JSON::Any.new("amber")})
-  end
+describe Amber::Contract do
+  describe ".describe_schema_boundaries" do
+    it "turns a typed payload into the field map the schema validates" do
+      fields = Amber::Contract.schema_fields_of(BoundaryContractListPostsRequest.new(per_page: 20, title_search: "amber"))
+      fields.should eq({"per_page" => JSON::Any.new(20_i64), "title_search" => JSON::Any.new("amber")})
+      BoundaryContractListPostsSchema.new(fields).validate.success?.should be_true
+    end
 
-  it "turns an empty payload into an empty map, which a schema with a required field refuses" do
-    fields = Amber::Contract.schema_fields_of(BoundaryContractEmptyRequest.new)
-    fields.should be_empty
-    result = BoundaryContractRequiredTitleSchema.new(fields).validate
-    result.errors.map { |error| {error.field, error.code, error.message} }.should eq([{"title_search", "required_field_missing", "Field 'title_search' is required"}])
-  end
+    it "writes each bounded field's cases from the schema" do
+      cases = Amber::Contract.schema_boundary_cases("per_page", BoundaryContractListPostsSchema.fields["per_page"])
+      cases.map { |boundary_case| {boundary_case.value, boundary_case.accepted?} }.should eq([{1_i64, true}, {0_i64, false}, {100_i64, true}, {101_i64, false}])
+    end
 
-  it "keeps a payload missing a required field, which the schema refuses with that field alone" do
-    result = BoundaryContractRequiredTitleSchema.new(Amber::Contract.schema_fields_of(BoundaryContractPageOnlyRequest.new(per_page: 20))).validate
-    result.errors.map { |error| {error.field, error.code, error.message} }.should eq([{"title_search", "required_field_missing", "Field 'title_search' is required"}])
-  end
+    context "at the boundary: a payload with every field the schema requires" do
+      it "is accepted" do
+        BoundaryContractRequiredTitleSchema.new(Amber::Contract.schema_fields_of(BoundaryContractListPostsRequest.new(per_page: 1, title_search: "a"))).validate.success?.should be_true
+      end
+    end
 
-  it "keeps a wrong-typed field, which the schema refuses with type_mismatch" do
-    result = BoundaryContractRequiredTitleSchema.new(Amber::Contract.schema_fields_of(BoundaryContractTextPageRequest.new(per_page: true))).validate
-    result.errors.map { |error| {error.field, error.code} }.should contain({"per_page", "type_mismatch"})
-  end
+    context "just past the boundary: a payload the schema refuses" do
+      it "keeps an empty payload as an empty map, which the schema refuses for its required field" do
+        fields = Amber::Contract.schema_fields_of(BoundaryContractEmptyRequest.new)
+        fields.should be_empty
+        result = BoundaryContractRequiredTitleSchema.new(fields).validate
+        result.errors.map { |error| {error.field, error.code, error.message} }.should eq([{"title_search", "required_field_missing", "Field 'title_search' is required"}])
+      end
 
-  it "refuses a payload whose JSON is not an object with ArgumentError" do
-    expect_raises(ArgumentError, "describe_schema_boundaries needs a payload whose JSON is an object, got [20]") do
-      Amber::Contract.schema_fields_of(BoundaryContractArrayRequest.new)
+      it "keeps a payload missing a required field, which the schema refuses with that field alone" do
+        result = BoundaryContractRequiredTitleSchema.new(Amber::Contract.schema_fields_of(BoundaryContractPageOnlyRequest.new(per_page: 20))).validate
+        result.errors.map { |error| {error.field, error.code, error.message} }.should eq([{"title_search", "required_field_missing", "Field 'title_search' is required"}])
+      end
+
+      it "keeps a wrong-typed field, which the schema refuses with type_mismatch" do
+        result = BoundaryContractRequiredTitleSchema.new(Amber::Contract.schema_fields_of(BoundaryContractTextPageRequest.new(per_page: true))).validate
+        result.errors.map { |error| {error.field, error.code} }.should contain({"per_page", "type_mismatch"})
+      end
+
+      it "refuses a payload whose JSON is not an object with ArgumentError" do
+        expect_raises(ArgumentError, "describe_schema_boundaries needs a payload whose JSON is an object, got [20]") do
+          Amber::Contract.schema_fields_of(BoundaryContractArrayRequest.new)
+        end
+      end
     end
   end
 end

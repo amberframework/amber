@@ -257,10 +257,37 @@ module Amber::Router
       false
     end
 
-    def json(key : Types::Key)
-      JSON.parse(self[key]?.to_s)
-    rescue JSON::ParseException
-      raise "Value of params.json(#{key.inspect}) is not JSON!"
+    # Parses the value of *key*, a JSON document sent in one parameter (a
+    # form field, a query parameter, or a field of a JSON body), into
+    # *type*, usually a `JSON::Serializable` struct.
+    #
+    # Raises `Amber::Exceptions::BadRequest` (answered with 400) when the
+    # parameter is missing or empty, is not JSON, or lacks a field *type*
+    # requires or carries one of the wrong type.
+    #
+    # ```
+    # struct Address
+    #   include JSON::Serializable
+    #   getter city : String
+    # end
+    #
+    # params.json("address", Address).city # => "New York"
+    # ```
+    def json(key : Types::Key, type : T.class) : T forall T
+      self.class.parse_json_value(key, self[key]?, type)
+    end
+
+    # Parses *value*, the text of parameter *key*, into *type*, as `#json`
+    # describes; `Amber::Controller::SchemaParamsWrapper#json` shares it.
+    def self.parse_json_value(key : Types::Key, value : String?, type : T.class) : T forall T
+      if value.nil? || value.empty?
+        raise Amber::Exceptions::BadRequest.new("Parameter #{key.to_s.inspect} has no JSON value")
+      end
+      begin
+        type.from_json(value)
+      rescue JSON::ParseException
+        raise Amber::Exceptions::BadRequest.new("Parameter #{key.to_s.inspect} is not JSON of the expected shape")
+      end
     end
 
     def override_method?(key : Types::Key)

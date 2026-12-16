@@ -1,5 +1,11 @@
 require "../../spec_helper"
 
+# The nested object the JSON body example reads with `params.json`.
+private struct RequestSpecAddress
+  include JSON::Serializable
+  getter city : String
+end
+
 private struct NestedExample
   include JSON::Serializable
   getter another_object : String = ""
@@ -571,14 +577,14 @@ module Amber::Router
             request = HTTP::Request.new("POST", "/", headers, body)
 
             request.params["test"].should eq "test"
-            request.params.json("address")["city"].should eq "New York"
+            request.params.json("address", RequestSpecAddress).city.should eq "New York"
           end
 
           it "parses json array" do
             headers["Content-Type"] = "application/json"
             body = %(["test", "test2"])
             request = HTTP::Request.new("POST", "/", headers, body)
-            request.params.json("_json").should eq %w[test test2]
+            request.params.json("_json", Array(String)).should eq %w[test test2]
           end
         end
 

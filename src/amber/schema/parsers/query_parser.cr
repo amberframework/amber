@@ -104,7 +104,7 @@ module Amber::Schema::Parser
           array.concat(yield)
         when Array(JSON::Any)
           return false unless FormKey.digits?(final_part)
-          slot = budget.reserve_array_slot!(container, final_part)
+          slot = budget.reserve_array_slot!(container, final_part, JSON::Any.new(nil))
           container[slot] = JSON::Any.new([] of JSON::Any) if container[slot].raw.nil?
           array = container[slot].as_a?
           return false unless array
@@ -116,7 +116,7 @@ module Amber::Schema::Parser
           container[final_part] = JSON::Any.new(yield)
         when Array(JSON::Any)
           return false unless FormKey.digits?(final_part)
-          slot = budget.reserve_array_slot!(container, final_part)
+          slot = budget.reserve_array_slot!(container, final_part, JSON::Any.new(nil))
           container[slot] = JSON::Any.new(yield)
         end
       end
@@ -159,7 +159,7 @@ module Amber::Schema::Parser
           array << yield
         when Array(JSON::Any)
           return false unless FormKey.digits?(final_part)
-          slot = budget.reserve_array_slot!(container, final_part)
+          slot = budget.reserve_array_slot!(container, final_part, JSON::Any.new(nil))
           container[slot] = JSON::Any.new([] of JSON::Any) if container[slot].raw.nil?
           array = container[slot].as_a?
           return false unless array
@@ -171,7 +171,7 @@ module Amber::Schema::Parser
           container[final_part] = yield
         when Array(JSON::Any)
           return false unless FormKey.digits?(final_part)
-          slot = budget.reserve_array_slot!(container, final_part)
+          slot = budget.reserve_array_slot!(container, final_part, JSON::Any.new(nil))
           container[slot] = yield
         end
       end
@@ -204,7 +204,7 @@ module Amber::Schema::Parser
           end
         when Array(JSON::Any)
           return nil unless FormKey.digits?(part)
-          slot = budget.reserve_array_slot!(current, part)
+          slot = budget.reserve_array_slot!(current, part, JSON::Any.new(nil))
           if next_is_array
             current[slot] = JSON::Any.new([] of JSON::Any) if current[slot].raw.nil?
             nested_array = current[slot].as_a?
