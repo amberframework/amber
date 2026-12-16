@@ -35,13 +35,19 @@ module FloorBuildReach
   # A macro tag that is not escaped (`\{%` belongs to a macro's output).
   MACRO_TAG = /(?<!\\)\{%-?\s*(if|unless|elsif|else|end|for|begin)\b(.*?)-?%\}/.freeze
   VERSION_CONDITION = /\Acompare_versions\(Crystal::VERSION, "1\.22\.\d+"\) (<|>=) 0\z/.freeze
+  # Any 1.22 version check, however it is written: the exact form above is
+  # read, every other one is refused.
+  ANY_VERSION_CHECK = /compare_versions\s*\(.*"1\.22\./.freeze
   DEF_LINE = /\A\s*(?:(?:private|protected)\s+)?def\s/.freeze
+  # A constant definition, alone on its line or before an expression tag.
+  CONSTANT_LINE = /\A\s*([A-Z][A-Z0-9_]*)\s*=(?!=)/.freeze
 
-  # One place to plant an undefined call: the line it goes before, what the
-  # plant stands for in the report, and, for the `{% elsif %}` and
+  # One plant: the line it goes before (a call) or renames (a constant),
+  # what it stands for in the report, and, for the `{% elsif %}` and
   # `{% else %}` branches of one `>= 0` tag, the tag they share (only one of
   # them compiles on a given Crystal, so one reached plant covers the group).
-  Target = Struct.new(:path, :line_number, :description, :alternative_group)
+  # *constant* is the constant's name for a constant plant, nil for a call.
+  Target = Struct.new(:path, :line_number, :description, :alternative_group, :constant)
 
   # One open macro tag and the branch it is in. A branch is `:below` when it
   # compiles only below 1.22, `:above` when only on 1.22 and later, and
@@ -62,7 +68,9 @@ module FloorBuildReach
 
   # The 0-based indexes of the lines in *lines* that compile only below
   # 1.22, each with its `Mark`. Lines that hold a macro tag, and the lines of
-  # a `{% ... %}` statement spread over several lines, are not code lines.
+  # a `{% ... %}` statement spread over several lines, are not code lines,
+  # except a constant definition before an expression tag
+  # (`MAP = {% if ... %}`), which is marked for its constant plant.
   def self.below_lines(lines)
     stack = []
     next_id = 0
@@ -79,13 +87,17 @@ module FloorBuildReach
         next
       end
       tags = line.scan(MACRO_TAG)
-      if tags.empty? && !line.strip.empty?
+      version_tag_line = version_tag_on_line?(tags, stack)
+      code_line = tags.empty? || CONSTANT_LINE.match?(line[0, line.index(MACRO_TAG)]) ||
+                  (!version_tag_line && !line.gsub(MACRO_TAG, "").strip.empty?)
+      if code_line && !line.strip.empty?
         below = stack.reverse.find { |frame| frame.branch == :below }
         hidden = stack.any? { |frame| frame.branch == :above }
         if below && !hidden
           marks[index] = Mark.new(below.id, below.has_alternatives ? below.tag_id : nil)
         end
       end
+      refuse_body_on_a_version_tag_line(line, tags, index) if version_tag_line
       tags.each do |keyword, rest|
         case keyword
         when "if", "unless", "for", "begin"
@@ -116,12 +128,46 @@ module FloorBuildReach
   # A 1.22 version check the region finder cannot read (`unless`, `elsif`,
   # `<=`, `>`, or one joined with `&&`) would leave its code without a
   # plant, so it is refused rather than passed over.
+  # Reversed arguments and a check written without its spaces are refused
+  # the same way.
   def self.refuse_unread_version_condition(keyword, condition, index)
-    return unless condition.include?('compare_versions(Crystal::VERSION, "1.22.')
+    return unless ANY_VERSION_CHECK.match?(condition)
     return if keyword == "if" && VERSION_CONDITION.match?(condition.strip)
 
     raise ArgumentError, "line #{index + 1}: write a 1.22 check as {% if compare_versions(Crystal::VERSION, \"1.22.N\") < 0 %} " \
                          "or >= 0, alone in its tag; got {% #{keyword}#{condition.rstrip} %}"
+  end
+
+  # Whether one of *tags* opens a 1.22 tag or is the `elsif`, `else` or
+  # `end` of one, following the tags in their order on the line.
+  def self.version_tag_on_line?(tags, stack)
+    operators = stack.map(&:operator)
+    tags.any? do |keyword, rest|
+      case keyword
+      when "if", "unless", "for", "begin"
+        version = keyword == "if" && VERSION_CONDITION.match?(rest.strip)
+        operators.push(version ? "1.22" : nil)
+        version
+      when "elsif", "else"
+        !operators.last.nil?
+      when "end"
+        !operators.pop.nil?
+      end
+    end
+  end
+
+  # A branch body that shares a line with one of a 1.22 tag's tags would be
+  # no code line and get no plant, so it is refused. Code before an opening
+  # tag is the expression the tag gives a value to (`processor = {% if %}`)
+  # and stays.
+  def self.refuse_body_on_a_version_tag_line(line, tags, index)
+    first_tag_at = line.index(MACRO_TAG)
+    opening_first = tags.first[0] == "if" && VERSION_CONDITION.match?(tags.first[1].strip)
+    before = opening_first ? "" : line[0, first_tag_at].strip
+    after = line[first_tag_at..-1].gsub(MACRO_TAG, "").strip
+    return if before.empty? && after.empty?
+
+    raise ArgumentError, "line #{index + 1}: put the body of a 1.22 branch on its own lines; got #{line.strip}"
   end
 
   # The 0-based index of the first body line of the `def` at *index*, whose
@@ -136,15 +182,22 @@ module FloorBuildReach
   end
 
   # Every plant for one file's text, in line order: the first body line of
-  # each `def` below 1.22, and the first line of each region with no `def`.
-  # Other code in a region that has a `def` (a `module` or `class` line)
-  # runs at the top level, which every build reaches.
+  # each `def` below 1.22, each constant defined there, and the first line of
+  # each region with neither. Other code in a region that has a `def` or a
+  # constant (a `module` or `class` line) runs at the top level, which every
+  # build reaches; a constant's value is type-checked only where it is used.
   def self.targets_in(path, text)
     lines = text.lines
     marks = below_lines(lines)
     targets = []
     regions_with_a_def = {}
     marks.each do |index, mark|
+      constant = CONSTANT_LINE.match(lines[index])
+      if constant
+        regions_with_a_def[mark.region] = true
+        targets << Target.new(path, index + 1, "constant #{constant[1]}", mark.alternative_group, constant[1])
+        next
+      end
       next unless DEF_LINE.match?(lines[index])
 
       regions_with_a_def[mark.region] = true
@@ -163,19 +216,32 @@ module FloorBuildReach
   def self.targets(root = ROOT)
     Dir.glob("src/**/*.cr", base: root).sort.flat_map do |path|
       text = File.read(File.join(root, path))
-      next [] unless text.include?("compare_versions(Crystal::VERSION, \"1.22.")
+      next [] unless ANY_VERSION_CHECK.match?(text)
 
       targets_in(path, text)
     end
   end
 
   # *text* with the call `amber_floor_probe_<id>` on its own line before
-  # *line_number*, indented like that line.
-  def self.planted(text, line_number, id)
+  # *line_number*, indented like that line; for a constant target, with the
+  # constant's definition renamed so that any use of it fails.
+  def self.planted(text, line_number, id, constant = nil)
     lines = text.lines
+    if constant
+      lines[line_number - 1] = lines.fetch(line_number - 1).sub(/\b#{constant}\b/, "#{constant}_AMBER_FLOOR_PROBE_#{id}")
+      return lines.join
+    end
     indent = lines.fetch(line_number - 1)[/\A[ \t]*/]
     lines.insert(line_number - 1, "#{indent}#{PROBE_PREFIX}#{id}\n")
     lines.join
+  end
+
+  # A call plant is reached when the compiler names it; a constant plant
+  # when the compiler cannot find the constant a use names.
+  def self.reached?(output, target, id)
+    return output.include?("#{PROBE_PREFIX}#{id}") unless target.constant
+
+    output.match?(/undefined constant (?:[\w:]*::)?#{target.constant}(?![\w])/)
   end
 
   def self.build(compiler, tree, cache, entry)
@@ -225,11 +291,11 @@ module FloorBuildReach
       results = list_of_targets.each_with_index.map do |target, id|
         file = File.join(tree, target.path)
         original = File.read(file)
-        File.write(file, planted(original, target.line_number, id))
+        File.write(file, planted(original, target.line_number, id, target.constant))
         output, status = build(compiler, tree, cache, entry)
         File.write(file, original)
         reason = status.success? ? "the build passed" : "another error: #{output.lines.last.to_s.strip}"
-        [target, output.include?("#{PROBE_PREFIX}#{id}"), reason]
+        [target, reached?(output, target, id), reason]
       end
       report(results, out)
     end
