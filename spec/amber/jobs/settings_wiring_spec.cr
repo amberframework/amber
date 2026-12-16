@@ -361,9 +361,12 @@ describe "Amber::Jobs::Configuration.from_settings validation" do
   end
 
   it "rejects an adapter name it cannot build, instead of using memory" do
-    expect_raises(Amber::Exceptions::ConfigurationError, /jobs.adapter "redis" is unknown/) do
-      Amber::Jobs::Configuration.from_settings(jobs_settings_from_yaml("  adapter: redis\n"))
+    message = %(jobs.adapter "durable" is unknown; available: memory. Set a custom adapter in code ) +
+              %(with `Amber::Jobs.adapter = ...` and leave jobs.adapter out of the settings.)
+    error = expect_raises(Amber::Exceptions::ConfigurationError, message) do
+      Amber::Jobs::Configuration.from_settings(jobs_settings_from_yaml("  adapter: durable\n"))
     end
+    error.message.should eq message
   end
 end
 
