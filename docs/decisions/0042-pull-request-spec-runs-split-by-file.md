@@ -30,6 +30,12 @@ To keep a pull request within the org's shared runners:
   ([decision 0040](0040-macos-jobs-run-at-release-time-only.md)).
 - On Linux 1.22.1 the HTTP/2 four-worker run happens once, as the first
   command of the orphaned-read step, instead of twice.
+- crystal-alpha runs the same four-worker command (`spec/amber/http2` and
+  `connection_limit_spec.cr` with `-Dpreview_mt -Dexecution_context`,
+  `CRYSTAL_WORKERS=4`) as its own `http2-mt` step, which the planner places
+  in one of its two parts like any other step (#2120). It weighs 300 seconds
+  in `scripts/ci_spec_times.json`, the estimate from #2120, until a measured
+  time replaces it.
 - crystal-alpha's compiler build is cached (`actions/cache`), keyed by the
   fork's commit, tree, build image digest and make flags. A cache hit skips
   the 12-minute build; the version check after it still runs.
