@@ -1,0 +1,360 @@
+# frozen_string_literal: true
+
+# Proves that the pull-request floor build (decision 0062: `crystal build
+# --no-codegen` of the build entry on Crystal 1.20.0) type-checks every piece
+# of code that compiles only below Crystal 1.22.
+#
+# It finds that code from the macro conditions in src/: the body of
+# `{% if compare_versions(Crystal::VERSION, "1.22.x") < 0 %}` and the
+# `{% elsif %}` / `{% else %}` branches of `... >= 0 %}`, leaving out code an
+# enclosing 1.22-or-later branch hides from Crystal 1.20. In each `def` there
+# it plants a call to an undefined method as the body's first line; a region
+# with no `def` gets the call on its first line. For each plant, alone, in a
+# copy of the tree, it runs the floor build and expects the compiler to name
+# the planted call. A build that passes means the entry never reaches that
+# code, so a mistake there would merge green (#2190).
+#
+#   ruby scripts/check_floor_build_reach.rb --list
+#   ruby scripts/check_floor_build_reach.rb --compiler /path/to/crystal-1.20.0/bin/crystal [--entry FILE]
+#
+# `--entry` builds another file than the floor build's entry, to see what
+# that file would leave unchecked (`--entry src/amber.cr` misses some). The
+# floor-build job in .github/workflows/ci.yml runs it with the default entry.
+#
+# Exits 0 when every plant fails the build, 1 when a plant is not reached or
+# the clean tree does not build, and 2 on a usage error.
+require "fileutils"
+require "open3"
+require "tmpdir"
+
+module FloorBuildReach
+  ROOT = File.expand_path("..", __dir__)
+  ENTRY = "scripts/linkage/minimal_json_app.cr"
+  PROBE_PREFIX = "amber_floor_probe_"
+
+  # A macro tag that is not escaped (`\{%` belongs to a macro's output).
+  MACRO_TAG = /(?<!\\)\{%-?\s*(if|unless|elsif|else|end|for|begin)\b(.*?)-?%\}/.freeze
+  VERSION_CONDITION = /\Acompare_versions\(Crystal::VERSION, "1\.22\.\d+"\) (<|>=) 0\z/.freeze
+  # Any 1.22 version check, however it is written: the exact form above is
+  # read, every other one is refused.
+  ANY_VERSION_CHECK = /compare_versions\s*\(.*"1\.22\./.freeze
+  DEF_LINE = /\A\s*(?:(?:private|protected)\s+)?def\s/.freeze
+  # A line that starts like a constant definition: any Crystal constant name
+  # (an uppercase letter, then word characters), maybe namespaced and
+  # `private`, at the start or after a `;`, then `=`. It marks a tag line
+  # (`MAP = {% if ... %}`) as code; `definition_on` decides what is planted.
+  CONSTANT_LINE = /\A(?:.*;)?\s*(?:private\s+)?[A-Z]\w*(?:::[A-Z]\w*)*\s*=(?![=~>])/.freeze
+  # Any assignment to a capitalized or namespaced name on a line.
+  CAPITALIZED_ASSIGNMENT = /([A-Z]\w*(?:::[A-Z]\w*)*)\s*=(?![=~>])/.freeze
+  # What may come before the one definition the check reads.
+  DEFINITION_START = /(?:\A|;)\s*(?:private\s+)?\z/.freeze
+
+  # One plant: the line it goes before (a call) or renames (a constant),
+  # what it stands for in the report, and, for the `{% elsif %}` and
+  # `{% else %}` branches of one `>= 0` tag, the tag they share (only one of
+  # them compiles on a given Crystal, so one reached plant covers the group).
+  # *constant* is the defined name for a constant plant (`MAP`,
+  # `HTTP::MAP`), nil for a call.
+  Target = Struct.new(:path, :line_number, :description, :alternative_group, :constant)
+
+  # One open macro tag and the branch it is in. A branch is `:below` when it
+  # compiles only below 1.22, `:above` when only on 1.22 and later, and
+  # `:any` when the 1.22 condition does not decide it. *tag_id* names the
+  # tag; *id* names its current branch.
+  Frame = Struct.new(:operator, :branch, :id, :tag_id, :has_alternatives)
+
+  # Where a below-1.22 code line sits: its branch, and the tag whose
+  # alternative branches it belongs to, if any.
+  Mark = Struct.new(:region, :alternative_group)
+
+  def self.branch_for(operator, first_branch)
+    return :any unless operator
+
+    below_first = operator == "<"
+    first_branch == below_first ? :below : :above
+  end
+
+  # The 0-based indexes of the lines in *lines* that compile only below
+  # 1.22, each with its `Mark`. Lines that hold a macro tag, and the lines of
+  # a `{% ... %}` statement spread over several lines, are not code lines,
+  # except a constant definition before an expression tag
+  # (`MAP = {% if ... %}`), which is marked for its constant plant.
+  def self.below_lines(lines)
+    stack = []
+    next_id = 0
+    marks = {}
+    in_macro_statement = false
+    lines.each_with_index do |line, index|
+      if in_macro_statement
+        in_macro_statement = !line.include?("%}")
+        next
+      end
+      unescaped = line.gsub("\\{%", "")
+      if unescaped.include?("{%") && !unescaped.include?("%}")
+        in_macro_statement = true
+        next
+      end
+      tags = line.scan(MACRO_TAG)
+      version_tag_line = version_tag_on_line?(tags, stack)
+      code_line = tags.empty? || CONSTANT_LINE.match?(line[0, line.index(MACRO_TAG)]) ||
+                  (!version_tag_line && !line.gsub(MACRO_TAG, "").strip.empty?)
+      if code_line && !line.strip.empty?
+        below = stack.reverse.find { |frame| frame.branch == :below }
+        hidden = stack.any? { |frame| frame.branch == :above }
+        if below && !hidden
+          marks[index] = Mark.new(below.id, below.has_alternatives ? below.tag_id : nil)
+        end
+      end
+      refuse_body_on_a_version_tag_line(line, tags, index) if version_tag_line
+      tags.each do |keyword, rest|
+        case keyword
+        when "if", "unless", "for", "begin"
+          refuse_unread_version_condition(keyword, rest, index)
+          version = keyword == "if" ? VERSION_CONDITION.match(rest.strip) : nil
+          operator = version && version[1]
+          next_id += 1
+          stack.push(Frame.new(operator, branch_for(operator, true), next_id, next_id, false))
+        when "elsif", "else"
+          refuse_unread_version_condition(keyword, rest, index)
+          frame = stack.last
+          raise ArgumentError, "line #{index + 1}: {% #{keyword} %} with no open tag" unless frame
+
+          next_id += 1
+          frame.branch = branch_for(frame.operator, false)
+          frame.id = next_id
+          frame.has_alternatives ||= keyword == "elsif" && frame.branch == :below
+        when "end"
+          raise ArgumentError, "line #{index + 1}: {% end %} with no open tag" unless stack.pop
+        end
+      end
+    end
+    raise ArgumentError, "#{stack.size} macro tag(s) never closed" unless stack.empty?
+
+    marks
+  end
+
+  # A 1.22 version check the region finder cannot read (`unless`, `elsif`,
+  # `<=`, `>`, or one joined with `&&`) would leave its code without a
+  # plant, so it is refused rather than passed over.
+  # Reversed arguments and a check written without its spaces are refused
+  # the same way.
+  def self.refuse_unread_version_condition(keyword, condition, index)
+    return unless ANY_VERSION_CHECK.match?(condition)
+    return if keyword == "if" && VERSION_CONDITION.match?(condition.strip)
+
+    raise ArgumentError, "line #{index + 1}: write a 1.22 check as {% if compare_versions(Crystal::VERSION, \"1.22.N\") < 0 %} " \
+                         "or >= 0, alone in its tag; got {% #{keyword}#{condition.rstrip} %}"
+  end
+
+  # Whether one of *tags* opens a 1.22 tag or is the `elsif`, `else` or
+  # `end` of one, following the tags in their order on the line.
+  def self.version_tag_on_line?(tags, stack)
+    operators = stack.map(&:operator)
+    tags.any? do |keyword, rest|
+      case keyword
+      when "if", "unless", "for", "begin"
+        version = keyword == "if" && VERSION_CONDITION.match?(rest.strip)
+        operators.push(version ? "1.22" : nil)
+        version
+      when "elsif", "else"
+        !operators.last.nil?
+      when "end"
+        !operators.pop.nil?
+      end
+    end
+  end
+
+  # A branch body that shares a line with one of a 1.22 tag's tags would be
+  # no code line and get no plant, so it is refused. Code before an opening
+  # tag is the expression the tag gives a value to (`processor = {% if %}`)
+  # and stays.
+  def self.refuse_body_on_a_version_tag_line(line, tags, index)
+    first_tag_at = line.index(MACRO_TAG)
+    opening_first = tags.first[0] == "if" && VERSION_CONDITION.match?(tags.first[1].strip)
+    before = opening_first ? "" : line[0, first_tag_at].strip
+    after = line[first_tag_at..-1].gsub(MACRO_TAG, "").strip
+    return if before.empty? && after.empty?
+
+    raise ArgumentError, "line #{index + 1}: put the body of a 1.22 branch on its own lines; got #{line.strip}"
+  end
+
+  # The 0-based index of the first body line of the `def` at *index*, whose
+  # signature may run over several lines until its parentheses close.
+  def self.body_start(lines, index)
+    depth = 0
+    index.upto(lines.size - 1) do |current|
+      depth += lines[current].count("(") - lines[current].count(")")
+      return current + 1 if depth <= 0
+    end
+    raise ArgumentError, "line #{index + 1}: the def's parentheses never close"
+  end
+
+  # The one constant defined on *line*, a code line below 1.22: `NAME = ...`
+  # or `Ns::NAME = ...`, maybe `private`, at the start of the line or after
+  # a `;`. Nil when the line assigns no capitalized name. Anything else the
+  # plant could not cover is refused: two definitions on one line, a
+  # definition elsewhere in the line, or a module or class on the line
+  # whose own name is the constant's. An assignment after a `:` or `|` is a
+  # parameter's default after its type and is not a definition.
+  def self.definition_on(line, index)
+    found = []
+    line.scan(CAPITALIZED_ASSIGNMENT) do
+      assignment = Regexp.last_match
+      before = assignment.pre_match
+      next if before.match?(/[\w:]\z/) || %w[: |].include?(before.rstrip[-1])
+
+      found << [assignment[1], before]
+    end
+    return nil if found.empty?
+
+    got = "got #{line.strip}"
+    raise ArgumentError, "line #{index + 1}: write one constant definition per line; #{got}" if found.size > 1
+
+    name, before = found.first
+    unless DEFINITION_START.match?(before)
+      raise ArgumentError, "line #{index + 1}: write a constant definition at the start of its line or after `;`, " \
+                           "as NAME = value or Ns::NAME = value; #{got}"
+    end
+    last_segment = name.split("::").last
+    if line.match?(/\b(?:module|class|struct|enum|lib)\s+(?:[A-Z]\w*::)*#{last_segment}\b/)
+      raise ArgumentError, "line #{index + 1}: a module or class on this line has the constant's name #{last_segment}; " \
+                           "define the constant on its own line; #{got}"
+    end
+    name
+  end
+
+  # Every plant for one file's text, in line order: the first body line of
+  # each `def` below 1.22, each constant defined there, and the first line of
+  # each region with neither. Other code in a region that has a `def` or a
+  # constant (a `module` or `class` line) runs at the top level, which every
+  # build reaches; a constant's value is type-checked only where it is used.
+  def self.targets_in(path, text)
+    lines = text.lines
+    marks = below_lines(lines)
+    targets = []
+    regions_with_a_def = {}
+    marks.each do |index, mark|
+      constant = definition_on(lines[index], index)
+      if constant
+        regions_with_a_def[mark.region] = true
+        targets << Target.new(path, index + 1, "constant #{constant}", mark.alternative_group, constant)
+        next
+      end
+      next unless DEF_LINE.match?(lines[index])
+
+      regions_with_a_def[mark.region] = true
+      targets << Target.new(path, body_start(lines, index) + 1, lines[index].strip, mark.alternative_group)
+    end
+    first_mark_of_region = {}
+    marks.each { |index, mark| first_mark_of_region[mark.region] ||= [index, mark] }
+    first_mark_of_region.each do |region, (index, mark)|
+      next if regions_with_a_def[region]
+
+      targets << Target.new(path, index + 1, "code: #{lines[index].strip}", mark.alternative_group)
+    end
+    targets.sort_by(&:line_number)
+  end
+
+  def self.targets(root = ROOT)
+    Dir.glob("src/**/*.cr", base: root).sort.flat_map do |path|
+      text = File.read(File.join(root, path))
+      next [] unless ANY_VERSION_CHECK.match?(text)
+
+      targets_in(path, text)
+    end
+  end
+
+  # *text* with the call `amber_floor_probe_<id>` on its own line before
+  # *line_number*, indented like that line; for a constant target, with the
+  # constant's definition renamed so that any use of it fails.
+  def self.planted(text, line_number, id, constant = nil)
+    lines = text.lines
+    if constant
+      definition = /(?<![\w:])#{Regexp.escape(constant)}(?=\s*=(?![=~>]))/
+      lines[line_number - 1] = lines.fetch(line_number - 1).sub(definition, "#{constant}_AMBER_FLOOR_PROBE_#{id}")
+      return lines.join
+    end
+    indent = lines.fetch(line_number - 1)[/\A[ \t]*/]
+    lines.insert(line_number - 1, "#{indent}#{PROBE_PREFIX}#{id}\n")
+    lines.join
+  end
+
+  # A call plant is reached when the compiler names it; a constant plant
+  # when the compiler cannot find the constant a use names, with or without
+  # its namespace.
+  def self.reached?(output, target, id)
+    return output.include?("#{PROBE_PREFIX}#{id}") unless target.constant
+
+    output.match?(/undefined constant (?:[\w:]*::)?#{target.constant.split("::").last}(?![\w])/)
+  end
+
+  def self.build(compiler, tree, cache, entry)
+    Open3.capture2e({"CRYSTAL_CACHE_DIR" => cache}, compiler, "build", "--no-codegen", entry, chdir: tree)
+  end
+
+  # Prints one line per plant and a summary; a plant counts as missed when
+  # the build did not name it, unless it is one of a tag's alternative
+  # branches and another branch of that tag was reached. Returns the exit code.
+  def self.report(results, out)
+    reached_groups = results.select { |target, reached, _| reached && target.alternative_group }
+                            .map { |target, _, _| [target.path, target.alternative_group] }
+    missed = 0
+    results.each do |target, reached, reason|
+      place = "#{target.path}:#{target.line_number} #{target.description}"
+      if reached
+        out.puts "reached #{place}"
+      elsif target.alternative_group && reached_groups.include?([target.path, target.alternative_group])
+        out.puts "other   #{place} (another branch of the same tag compiles on this Crystal and was reached)"
+      else
+        missed += 1
+        out.puts "MISSED  #{place} (#{reason})"
+      end
+    end
+    out.puts "#{results.size} plants, #{missed} missed"
+    missed.zero? ? 0 : 1
+  end
+
+  def self.run(compiler, entry = ENTRY, out = $stdout, root = ROOT)
+    list_of_targets = targets(root)
+    if list_of_targets.empty?
+      out.puts "no code below Crystal 1.22 found in src/; the region finder needs checking"
+      return 1
+    end
+    Dir.mktmpdir("floor-build-reach") do |scratch|
+      tree = File.join(scratch, "tree")
+      FileUtils.mkdir_p(File.join(tree, "scripts"))
+      %w[src lib shard.yml shard.lock].each { |tree_entry| FileUtils.cp_r(File.join(root, tree_entry), tree) }
+      FileUtils.cp_r(File.join(root, File.dirname(ENTRY)), File.join(tree, "scripts"))
+      FileUtils.cp_r(File.join(root, entry), File.join(tree, entry)) unless File.exist?(File.join(tree, entry))
+      cache = File.join(scratch, "cache")
+      output, status = build(compiler, tree, cache, entry)
+      unless status.success?
+        out.puts "the clean tree does not build:", output.lines.last(5)
+        return 1
+      end
+      results = list_of_targets.each_with_index.map do |target, id|
+        file = File.join(tree, target.path)
+        original = File.read(file)
+        File.write(file, planted(original, target.line_number, id, target.constant))
+        output, status = build(compiler, tree, cache, entry)
+        File.write(file, original)
+        reason = status.success? ? "the build passed" : "another error: #{output.lines.last.to_s.strip}"
+        [target, reached?(output, target, id), reason]
+      end
+      report(results, out)
+    end
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  if ARGV == ["--list"]
+    FloorBuildReach.targets.each { |target| puts "#{target.path}:#{target.line_number} #{target.description}" }
+  elsif ARGV.size == 2 && ARGV.first == "--compiler"
+    exit FloorBuildReach.run(ARGV.last)
+  elsif ARGV.size == 4 && ARGV[0] == "--compiler" && ARGV[2] == "--entry"
+    exit FloorBuildReach.run(ARGV[1], ARGV[3])
+  else
+    warn "usage: check_floor_build_reach.rb --list | --compiler PATH_TO_CRYSTAL_1_20 [--entry FILE]"
+    exit 2
+  end
+end

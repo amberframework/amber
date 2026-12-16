@@ -15,7 +15,7 @@ module Amber
     # heap lease the connection rebinds for each request (a fresh one in the
     # rare case it is still bound).
     class RequestSlotSource
-      getter buffer_bytesize : Int32
+      getter buffer_bytesize : UInt32
       # With request slots off, the connection's own buffer, made at its
       # first response.
       getter connection_lease : HeapRequestSlotLease?
@@ -24,7 +24,11 @@ module Amber
       getter call_lock = OutputCallLock.new
 
       # Sets up one connection's buffer source and its optional HTTP/1 shutdown signal.
-      def initialize(@pool : RequestSlotPool?, buffer_bytesize : Int32, *, @http1_shutdown : HTTP1Shutdown? = nil)
+      # *buffer_bytesize* runs from `RequestSlotPool::MIN_BUFFER_BYTESIZE` to
+      # `MAX_BUFFER_BYTESIZE`; anything else raises `ArgumentError`. With a
+      # *pool*, the pool's size is used instead.
+      def initialize(@pool : RequestSlotPool?, buffer_bytesize : UInt32, *, @http1_shutdown : HTTP1Shutdown? = nil)
+        RequestSlotPool.buffer_bytesize_within_range(buffer_bytesize)
         @buffer_bytesize = (pool = @pool) ? pool.buffer_bytesize : buffer_bytesize
       end
 
@@ -100,7 +104,7 @@ module Amber
         def initialize(io : IO, source : RequestSlotSource)
           super(io)
           check_stdlib_internals
-          @buffer_size = source.buffer_bytesize
+          @buffer_size = source.buffer_bytesize.to_i32
         end
 
         # Frees the buffer of the heap lease this output wrote on (a

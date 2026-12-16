@@ -324,7 +324,95 @@ describe Amber::Mailer::Base do
     end
   end
 
+  describe "#attach_file" do
+    it "attaches the file's bytes under its base name" do
+      path = File.tempname("attach-file-spec", ".txt")
+      File.write(path, "file bytes")
+      begin
+        mailer = TestWelcomeMailer.new("Alice")
+        mailer.attach_file(path, mime_type: "text/plain").should be(mailer)
+        attachment = mailer.list_of_attachments[0]
+        attachment.filename.should eq File.basename(path)
+        String.new(attachment.content).should eq "file bytes"
+        attachment.mime_type.should eq "text/plain"
+      ensure
+        File.delete(path)
+      end
+    end
+
+    context "at the boundary: an empty file, and a 1 MiB file copied once" do
+      it "attaches an empty file as zero bytes" do
+        path = File.tempname("attach-file-spec", ".txt")
+        File.write(path, "")
+        begin
+          mailer = TestWelcomeMailer.new("Alice").attach_file(path)
+          mailer.list_of_attachments[0].content.should be_empty
+        ensure
+          File.delete(path)
+        end
+      end
+
+      it "allocates under 1.5 MiB per call for a 1 MiB file, where reading then copying took over 2 MiB" do
+        path = File.tempname("attach-file-spec", ".bin")
+        File.write(path, Bytes.new(1_048_576, 7_u8))
+        begin
+          allocated = bytes_allocated_per_call(4) { TestWelcomeMailer.new("Alice").attach_file(path) }
+          allocated.should be >= 1_048_576_u64
+          allocated.should be < 1_572_864_u64
+        ensure
+          File.delete(path)
+        end
+      end
+    end
+
+    context "just past the boundary: no file at the path" do
+      it "raises File::NotFoundError and attaches nothing" do
+        mailer = TestWelcomeMailer.new("Alice")
+        path = File.tempname("attach-file-spec-missing", ".txt")
+        expect_raises(File::NotFoundError, "Error opening file with mode 'r': '#{path}': No such file or directory") do
+          mailer.attach_file(path)
+        end
+        mailer.list_of_attachments.should be_empty
+      end
+    end
+  end
+
   describe Amber::Mailer::Attachment do
+    # Slice#[]= raises a plain Exception for a read-only slice (Crystal's
+    # Slice#check_writable); the message names the cause.
+    it "refuses a write into its bytes, so a built email keeps what it was given" do
+      mailer = TestWelcomeMailer.new("Alice")
+      mailer.attach("a.txt", "abc".to_slice.dup, "text/plain")
+      built = mailer.build
+      expect_raises(Exception, "Can't write to read-only Slice") do
+        mailer.list_of_attachments[0].content[0] = 'x'.ord.to_u8
+      end
+      String.new(built.attachments[0].content).should eq "abc"
+      String.new(mailer.list_of_attachments[0].content).should eq "abc"
+    end
+
+    it "refuses a write into the bytes of an attachment read by attach_file" do
+      path = File.tempname("attach-file-spec", ".txt")
+      File.write(path, "abc")
+      begin
+        mailer = TestWelcomeMailer.new("Alice").attach_file(path)
+        expect_raises(Exception, "Can't write to read-only Slice") do
+          mailer.list_of_attachments[0].content[0] = 'x'.ord.to_u8
+        end
+      ensure
+        File.delete(path)
+      end
+    end
+
+    it "takes a String's bytes for .new and refuses a write into them" do
+      attachment = Amber::Mailer::Attachment.new("a.txt", "abc", "text/plain")
+      String.new(attachment.content).should eq "abc"
+      attachment.mime_type.should eq "text/plain"
+      expect_raises(Exception, "Can't write to read-only Slice") do
+        attachment.content[0] = 'x'.ord.to_u8
+      end
+    end
+
     it "keeps its own copy of the bytes given to .new" do
       buffer = "abc".to_slice.dup
       attachment = Amber::Mailer::Attachment.new(filename: "a.txt", content: buffer)

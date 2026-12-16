@@ -105,14 +105,11 @@ describe Amber::Support::FieldList do
                             !Amber::Support::FieldList.same_token?(name, "identity")
         end
       end
-      scan.call
-      bytes_before = GC.stats.total_bytes
-      100.times { scan.call }
-      allocated = GC.stats.total_bytes - bytes_before
-      count.should eq 65_u32 * 101_u32
-      # Under one byte per scan: other fibers of the suite may allocate
-      # while it runs, and one allocation of any object is 16 bytes or more.
-      (allocated / 100).should be < 1
+      # 1000 scans per sample: one 16-byte object per scan would read at
+      # least 8 KiB in every sample. The helper keeps the smallest sample, so
+      # an allocation by another fiber of the suite is left out.
+      bytes_allocated_per_call(1_000) { scan.call }.should eq 0_u64
+      count.should eq 65_u32 * (1_u32 + 1_000_u32 * AllocationHelper::MEASUREMENT_SAMPLES)
     end
   end
 

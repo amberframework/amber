@@ -27,7 +27,12 @@ module Amber::Jobs
     # Holds one wakeup from `stop` for the fiber waiting between ticks.
     @stop_signal = Channel(Nil).new(1)
 
+    # Raises `Amber::Exceptions::ConfigurationError` when *interval* is zero
+    # or below (the scheduler would tick without pausing) or above one day
+    # (`Amber::Configuration::MAX_INTERVAL_SECONDS`), with the message
+    # `Configuration#scheduler_interval=` gives.
     def initialize(@adapter : QueueAdapter, @interval : Time::Span = 5.seconds)
+      Amber::Configuration::IntervalLimit.check_positive!("jobs.scheduler_interval", @interval.total_seconds)
     end
 
     # Starts the scheduler in a background fiber.

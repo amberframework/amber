@@ -2,6 +2,14 @@ require "./queue_adapter"
 require "./job_envelope"
 
 module Amber::Jobs
+  # Raised by `Worker#process_next_job` when a failed job's retry was refused
+  # by the adapter and recording the job dead failed too, so the adapter has
+  # neither a retry nor a dead record of it. Its message names the job and
+  # both errors; its `cause` is the error from recording the job dead. The
+  # worker's loop logs its message as an error and goes on to the next job.
+  class JobLostError < Exception
+  end
+
   # Executes background jobs by polling the queue adapter.
   #
   # A Worker runs in a background fiber, repeatedly checking configured queues
@@ -64,12 +72,17 @@ module Amber::Jobs
       end
     end
 
+    # Raises `Amber::Exceptions::ConfigurationError` when *polling_interval*
+    # is zero or below (the worker would poll without pausing) or above one
+    # day (`Amber::Configuration::MAX_INTERVAL_SECONDS`), with the message
+    # `Configuration#polling_interval=` gives.
     def initialize(
       @adapter : QueueAdapter,
       @list_of_queues : Array(String) = ["default"],
       @polling_interval : Time::Span = 1.second,
       @idle_only : Bool = false,
     )
+      Amber::Configuration::IntervalLimit.check_positive!("jobs.polling_interval", @polling_interval.total_seconds)
     end
 
     # Starts the worker in a background fiber.
@@ -86,6 +99,8 @@ module Amber::Jobs
         while @is_running
           begin
             process_next_job
+          rescue lost : JobLostError
+            Log.error(exception: lost) { lost.message.to_s }
           rescue ex
             Log.error(exception: ex) { "Unexpected error in job worker loop" }
           end
@@ -166,7 +181,11 @@ module Amber::Jobs
     # If the job has not exceeded its max retries, it is handed to the
     # adapter's `schedule` to run again after its backoff. Otherwise, it is
     # marked as dead. Either way the adapter receives the envelope with its
-    # attempt count and error.
+    # attempt count and error. When the adapter's `schedule` raises instead
+    # (`PendingJobsLimitError` from a full memory adapter, or an adapter's
+    # own error such as `IO::Error`), the job is marked dead with its error
+    # and the adapter's, and the worker keeps running. Raises `JobLostError`
+    # when recording the job dead raises as well.
     private def handle_failure(envelope : JobEnvelope, exception : Exception) : Nil
       error_message = "#{exception.class}: #{exception.message}"
 
@@ -180,10 +199,32 @@ module Amber::Jobs
         backoff = calculate_backoff(envelope)
         envelope.schedule_retry(backoff)
         envelope.last_error = error_message
-        @adapter.schedule(envelope, envelope.scheduled_at)
+        begin
+          @adapter.schedule(envelope, envelope.scheduled_at)
+        rescue refusal
+          refusal_text = error_text(refusal)
+          reason = "#{error_message}; its retry was refused: #{refusal_text}"
+          begin
+            envelope.mark_as_dead(reason)
+            @adapter.record_dead_job(envelope, reason)
+          rescue record_error
+            raise JobLostError.new(
+              "Job #{envelope.id} (#{envelope.job_class}) is lost: its retry was refused (#{refusal_text}) and recording it dead failed (#{error_text(record_error)})",
+              cause: record_error
+            )
+          end
+          Log.error(exception: refusal) { "Job #{envelope.id} (#{envelope.job_class}) is dead: #{reason}" }
+          return
+        end
 
         Log.info { "Job #{envelope.id} (#{envelope.job_class}) scheduled for retry in #{backoff}" }
       end
+    end
+
+    # Returns *error*'s message, or its class name when that message is
+    # blank.
+    private def error_text(error : Exception) : String
+      error.message.presence || error.class.name
     end
 
     # Calculates the retry backoff for a given envelope.

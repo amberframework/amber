@@ -19,16 +19,18 @@ module Amber::Exceptions
         ]
         error = ConfigurationError.new(errors)
         error.list_of_errors.size.should eq 3
-        error.message.not_nil!.should contain("server.port")
-        error.message.not_nil!.should contain("logging.severity")
-        error.message.not_nil!.should contain("jobs.workers")
+        error.message.should eq <<-MESSAGE.chomp
+          Configuration errors:
+            - server.port must be between 1 and 65535
+            - logging.severity must be a valid level
+            - jobs.workers must be at least 1
+          MESSAGE
       end
 
       it "formats the error message with bullet points" do
         errors = ["error one", "error two"]
         error = ConfigurationError.new(errors)
-        error.message.not_nil!.should contain("  - error one")
-        error.message.not_nil!.should contain("  - error two")
+        error.message.should eq "Configuration errors:\n  - error one\n  - error two"
       end
     end
   end

@@ -382,10 +382,26 @@ describe Amber::HTTP2::Client do
       port = server.local_address.port
       server.close
       client = h2c_client(port)
-      # The cause after "failed: " is Crystal's and differs between versions
-      # (1.20 reports a setsockopt error for the closed port), so the
-      # pattern anchors the client's own text.
-      expect_raises(Amber::HTTP2::Client::ConnectionFailedError, /\AConnecting to 127\.0\.0\.1:#{port} failed: /) { client.get("/") }
+      refusal = "Error connecting to '127.0.0.1:#{port}': Connection refused"
+      {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+        expect_raises(Amber::HTTP2::Client::ConnectionFailedError, "Connecting to 127.0.0.1:#{port} failed: #{refusal}") { client.get("/") }
+      {% else %}
+        # Before Crystal 1.22.0 a refusal that arrives after `connect(2)`
+        # returned `EINPROGRESS` is misreported on macOS (see
+        # `ClosedPortHelper#expect_nothing_listening_on`): before 1.21.1
+        # `TCPSocket.new` returns an unconnected socket and the client's
+        # `tcp_nodelay=` fails with EINVAL (crystal-lang/crystal#17436); in
+        # 1.21.1 the error names a stale errno (crystal-lang/crystal#17619).
+        # A refusal `connect(2)` reports at once still comes through.
+        late_refusal_causes = {% if compare_versions(Crystal::VERSION, "1.21.1") >= 0 %}
+                                ["Error connecting to '127.0.0.1:#{port}': Operation now in progress",
+                                 "Error connecting to '127.0.0.1:#{port}': Resource temporarily unavailable"]
+                              {% else %}
+                                ["setsockopt 1: Invalid argument"]
+                              {% end %}
+        error = expect_raises(Amber::HTTP2::Client::ConnectionFailedError) { client.get("/") }
+        ([refusal] + late_refusal_causes).map { |cause| "Connecting to 127.0.0.1:#{port} failed: #{cause}" }.should contain(error.message)
+      {% end %}
     end
   end
 end
