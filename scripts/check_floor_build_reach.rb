@@ -70,6 +70,9 @@ module FloorBuildReach
   # A `def` line, maybe `private`, `protected` or `abstract`. A type
   # plant leaves such a line and its body as written: Crystal checks a
   # method only when something calls it, so a use there shows reach.
+  # A `module`, `class` or `struct` line and the name it opens, for the
+  # full path of a type defined inside it.
+  NAMESPACE_LINE = /\A\s*(?:private\s+)?(?:abstract\s+)?(?:module|class|struct)\s+([A-Z]\w*(?:::[A-Z]\w*)*)/.freeze
   ANY_DEF_LINE = /\A\s*(?:(?:private|protected|abstract)\s+)*def\s/.freeze
 
   # One plant: the line it goes before (a call) or renames (a constant),
@@ -438,12 +441,8 @@ module FloorBuildReach
   def self.planted(text, line_number, id, constant = nil, type_keyword = nil, region_lines = line_number..line_number)
     lines = text.lines
     if type_keyword
-      name = constant.split("::").last
-      # The type's own qualified path (`HTTP::Point`, `::HTTP::Point`) or its
-      # bare name, never another namespace's constant of the same name
-      # (`IO::Error`, or `::Error` for `HTTP::Error`).
-      use = /(?<![\w:])(?:::#{Regexp.escape(constant)}|#{Regexp.escape(constant)}|#{Regexp.escape(name)})(?!\w)/
-      lines.fetch(line_number - 1) # raises IndexError when the definition line is not in the text
+      # full_path_of raises IndexError when the definition line is not in the text.
+      use = type_use(full_path_of(lines, line_number, constant))
       lines_outside_defs(lines, region_lines).each do |number|
         lines[number - 1] = lines[number - 1].gsub(use) { |found| "#{found}_AMBER_FLOOR_PROBE_#{id}" }
       end
@@ -457,6 +456,40 @@ module FloorBuildReach
     indent = lines.fetch(line_number - 1)[/\A[ \t]*/]
     lines.insert(line_number - 1, "#{indent}#{PROBE_PREFIX}#{id}\n")
     lines.join
+  end
+
+  # The type *constant* defined on *line_number* with the names of the
+  # `module`, `class` and `struct` lines that enclose it, found by
+  # indentation: `record Point` indented under `module HTTP` under
+  # `module Amber` is `Amber::HTTP::Point`.
+  def self.full_path_of(lines, line_number, constant)
+    names = [constant]
+    indent = lines.fetch(line_number - 1)[/\A[ \t]*/].size
+    (line_number - 2).downto(0) do |index|
+      break if indent.zero?
+
+      line = lines[index]
+      line_indent = line[/\A[ \t]*/].size
+      enclosing = NAMESPACE_LINE.match(code_only(line))
+      next unless enclosing && line_indent < indent
+
+      names.unshift(enclosing[1])
+      indent = line_indent
+    end
+    names.join("::")
+  end
+
+  # A use of the type whose full path is *full_path*: every written form
+  # that is a suffix of that path (`Point`, `HTTP::Point`,
+  # `Amber::HTTP::Point`), and the whole path rooted (`::Amber::HTTP::Point`).
+  # A rooted shorter suffix (`::HTTP::Point`) names a top-level namespace,
+  # another type, so it is left as written, as are other namespaces'
+  # constants of the same name (`IO::Point`).
+  def self.type_use(full_path)
+    segments = full_path.split("::")
+    suffixes = (0...segments.size).map { |start| segments[start..-1].join("::") }
+    forms = ["::#{full_path}"] + suffixes
+    /(?<![\w:])(?:#{forms.map { |form| Regexp.escape(form) }.join("|")})(?!\w)/
   end
 
   # The line numbers of *region_lines* that are neither a `def` line nor
