@@ -38,6 +38,7 @@ module Amber
           payload.to_json
         end
 
+        # Writes *message* as JSON text; a null payload is left out.
         def encode(message : Message) : String
           message.to_json
         end
