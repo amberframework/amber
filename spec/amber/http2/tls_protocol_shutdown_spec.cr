@@ -60,12 +60,17 @@ end
 private def expect_closed_while_choosing(name : String, alpn : String, deadlines : Bool) : Nil
   outcome = TLSProtocolShutdownProbe.outcome
   prefix = "#{name}_deadlines_#{deadlines}_"
-  outcome.value_for("#{prefix}alpn").should eq(alpn), outcome.output unless alpn.empty?
+  unless alpn.empty?
+    outcome.value_for("#{prefix}alpn").should eq(alpn), outcome.output
+    outcome.value_for("#{prefix}server_handshake_finished").should eq("true"), outcome.output
+  end
   outcome.value_for("#{prefix}pending_before_close").should eq("1"), outcome.output
   outcome.value_for("#{prefix}slots_before_close").should eq("1"), outcome.output
   outcome.value_for("#{prefix}pending_after_close").should eq("0"), outcome.output
   outcome.value_for("#{prefix}slots_after_close").should eq("0"), outcome.output
   {"eof", "reset"}.should contain(outcome.value_for("#{prefix}client")), outcome.output
+  beside_client = outcome.value_for("#{prefix}descriptors_open_beside_client").try(&.to_i64?) || fail(outcome.output)
+  beside_client.should be <= 1_i64, outcome.output
   outcome.value_for("#{prefix}handler_calls").should eq("0"), outcome.output
   outcome.value_for("#{prefix}http2_connections").should eq("0"), outcome.output
   outcome.value_for("#{prefix}listen_returned").should eq("true"), outcome.output
@@ -121,6 +126,6 @@ describe "TLS connections still choosing a protocol when the listener closes (#1
     descriptor_growth = outcome.value_for("repeat_descriptor_growth").try(&.to_i64?) || fail(outcome.output)
     descriptor_growth.should be <= 0_i64, outcome.output
     growth = outcome.value_for("repeat_live_heap_growth_bytes").try(&.to_i64?) || fail(outcome.output)
-    growth.should be <= TLSProtocolShutdownProbe::REPEAT_LIVE_HEAP_GROWTH_CEILING
+    growth.should be <= TLSProtocolShutdownProbe::REPEAT_LIVE_HEAP_GROWTH_CEILING, outcome.output
   end
 end

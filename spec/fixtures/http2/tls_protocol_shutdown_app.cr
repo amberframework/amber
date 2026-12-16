@@ -104,6 +104,10 @@ end
 def client_outcome(client : IO) : String
   byte = client.read_byte
   byte ? "byte" : "eof"
+rescue IO::EOFError
+  # Beryl reports a TCP end of stream that came with no close_notify as
+  # `IO::EOFError`; for a server that closed its transport that is EOF.
+  "eof"
 rescue error : IO::Error
   error.message.to_s.includes?("Connection reset by peer") ? "reset" : "#{error.class}: #{error.message}"
 rescue error : ::Beryl::TLS::Error
@@ -118,7 +122,18 @@ def tls_client(tcp_socket : TCPSocket, ca_file : String, list_of_alpn_protocols 
 end
 
 # Runs one case on a fresh server and returns its results, keyed by name.
-def run_case(name : String, deadlines : Bool, ca_file : String, chain_file : String, key_file : String) : Hash(String, String)
+# Waits until the server's first post-handshake record (its session
+# ticket) reaches *tcp_socket*, without consuming it. Beryl sends the
+# ticket only after it has verified the client's Finished, so its arrival
+# proves the server finished the handshake and now waits for HTTP bytes.
+def server_handshake_finished?(tcp_socket : TCPSocket) : Bool
+  !tcp_socket.peek.empty?
+rescue IO::TimeoutError
+  false
+end
+
+def run_case(name : String, deadlines : Bool, ca_file : String, chain_file : String, key_file : String,
+             descriptors_before : UInt32) : Hash(String, String)
   results = {} of String => String
   timeouts = deadlines ? Amber::Server::ConnectionTimeouts.new(request_head: 1.hour) : Amber::Server::ConnectionTimeouts.new
   limit = Amber::Server::ConnectionLimit.new(1_u32)
@@ -146,6 +161,7 @@ def run_case(name : String, deadlines : Bool, ca_file : String, chain_file : Str
   begin
     if client.is_a?(::Beryl::TLS::Socket::Client)
       results["alpn"] = client.alpn_protocol.to_s
+      results["server_handshake_finished"] = server_handshake_finished?(tcp_socket).to_s
     end
     eventually { pending.size == 1_u32 && limit.open_connection_count == 1 }
     results["pending_before_close"] = pending.size.to_s
@@ -154,6 +170,10 @@ def run_case(name : String, deadlines : Bool, ca_file : String, chain_file : Str
     results["pending_after_close"] = eventually { pending.size == 0_u32 } ? "0" : pending.size.to_s
     results["slots_after_close"] = eventually { limit.open_connection_count == 0 } ? "0" : limit.open_connection_count.to_s
     results["client"] = client_outcome(client)
+    # Read before the client hangs up, so only `close` can have released the
+    # server's transport: what is open beyond the start is the client's own.
+    eventually { open_descriptor_count <= descriptors_before + 1 }
+    results["descriptors_open_beside_client"] = (open_descriptor_count.to_i64 - descriptors_before.to_i64).to_s
     results["handler_calls"] = handler.calls.get.to_s
     results["http2_connections"] = server.http2_connection_count.to_s
     select
@@ -228,7 +248,7 @@ end
 {false, true}.each do |deadlines|
   {"no_hello", "http1_silent", "h2_silent"}.each do |name|
     descriptors_before = open_descriptor_count
-    results = run_case(name, deadlines, ca_file, chain_file, key_file)
+    results = run_case(name, deadlines, ca_file, chain_file, key_file, descriptors_before)
     # A descriptor the event loop releases a moment after close is not a leak.
     eventually { open_descriptor_count <= descriptors_before }
     results["descriptors_left"] = (open_descriptor_count.to_i64 - descriptors_before.to_i64).to_s
@@ -253,7 +273,7 @@ list_of_descriptors_at_warm_up = [] of String
 live_at_warm_up = 0_u64
 list_of_repeat_failures = [] of String
 REPEATED_CLOSES.times do |index|
-  results = run_case("h2_silent", false, ca_file, chain_file, key_file)
+  results = run_case("h2_silent", false, ca_file, chain_file, key_file, open_descriptor_count)
   unless results["pending_after_close"] == "0" && results["slots_after_close"] == "0" && results["listen_returned"] == "true"
     # One failed close is the finding; the rest would only repeat its waits.
     list_of_repeat_failures << "#{index}: #{results}"
