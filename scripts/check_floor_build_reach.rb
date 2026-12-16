@@ -33,14 +33,21 @@ module FloorBuildReach
   VERSION_CONDITION = /\Acompare_versions\(Crystal::VERSION, "1\.22\.\d+"\) (<|>=) 0\z/.freeze
   DEF_LINE = /\A\s*(?:(?:private|protected)\s+)?def\s/.freeze
 
-  # One place to plant an undefined call: the line it goes before, and what
-  # the plant stands for in the report.
-  Target = Struct.new(:path, :line_number, :description)
+  # One place to plant an undefined call: the line it goes before, what the
+  # plant stands for in the report, and, for the `{% elsif %}` and
+  # `{% else %}` branches of one `>= 0` tag, the tag they share (only one of
+  # them compiles on a given Crystal, so one reached plant covers the group).
+  Target = Struct.new(:path, :line_number, :description, :alternative_group)
 
   # One open macro tag and the branch it is in. A branch is `:below` when it
   # compiles only below 1.22, `:above` when only on 1.22 and later, and
-  # `:any` when the 1.22 condition does not decide it.
-  Frame = Struct.new(:operator, :branch, :id)
+  # `:any` when the 1.22 condition does not decide it. *tag_id* names the
+  # tag; *id* names its current branch.
+  Frame = Struct.new(:operator, :branch, :id, :tag_id, :has_alternatives)
+
+  # Where a below-1.22 code line sits: its branch, and the tag whose
+  # alternative branches it belongs to, if any.
+  Mark = Struct.new(:region, :alternative_group)
 
   def self.branch_for(operator, first_branch)
     return :any unless operator
@@ -50,18 +57,30 @@ module FloorBuildReach
   end
 
   # The 0-based indexes of the lines in *lines* that compile only below
-  # 1.22, each with the id of the tag branch that put it there. Lines that
-  # hold a macro tag are not code lines.
+  # 1.22, each with its `Mark`. Lines that hold a macro tag, and the lines of
+  # a `{% ... %}` statement spread over several lines, are not code lines.
   def self.below_lines(lines)
     stack = []
     next_id = 0
     marks = {}
+    in_macro_statement = false
     lines.each_with_index do |line, index|
+      if in_macro_statement
+        in_macro_statement = !line.include?("%}")
+        next
+      end
+      unescaped = line.gsub("\\{%", "")
+      if unescaped.include?("{%") && !unescaped.include?("%}")
+        in_macro_statement = true
+        next
+      end
       tags = line.scan(MACRO_TAG)
       if tags.empty? && !line.strip.empty?
         below = stack.reverse.find { |frame| frame.branch == :below }
         hidden = stack.any? { |frame| frame.branch == :above }
-        marks[index] = below.id if below && !hidden
+        if below && !hidden
+          marks[index] = Mark.new(below.id, below.has_alternatives ? below.tag_id : nil)
+        end
       end
       tags.each do |keyword, rest|
         case keyword
@@ -69,7 +88,7 @@ module FloorBuildReach
           version = keyword == "if" ? VERSION_CONDITION.match(rest.strip) : nil
           operator = version && version[1]
           next_id += 1
-          stack.push(Frame.new(operator, branch_for(operator, true), next_id))
+          stack.push(Frame.new(operator, branch_for(operator, true), next_id, next_id, false))
         when "elsif", "else"
           frame = stack.last
           raise ArgumentError, "line #{index + 1}: {% #{keyword} %} with no open tag" unless frame
@@ -77,6 +96,7 @@ module FloorBuildReach
           next_id += 1
           frame.branch = branch_for(frame.operator, false)
           frame.id = next_id
+          frame.has_alternatives ||= keyword == "elsif" && frame.branch == :below
         when "end"
           raise ArgumentError, "line #{index + 1}: {% end %} with no open tag" unless stack.pop
         end
@@ -105,18 +125,18 @@ module FloorBuildReach
     marks = below_lines(lines)
     targets = []
     regions_with_a_def = {}
-    marks.each do |index, region|
+    marks.each do |index, mark|
       next unless DEF_LINE.match?(lines[index])
 
-      regions_with_a_def[region] = true
-      targets << Target.new(path, body_start(lines, index) + 1, lines[index].strip)
+      regions_with_a_def[mark.region] = true
+      targets << Target.new(path, body_start(lines, index) + 1, lines[index].strip, mark.alternative_group)
     end
-    first_line_of_region = {}
-    marks.each { |index, region| first_line_of_region[region] ||= index }
-    first_line_of_region.each do |region, index|
+    first_mark_of_region = {}
+    marks.each { |index, mark| first_mark_of_region[mark.region] ||= [index, mark] }
+    first_mark_of_region.each do |region, (index, mark)|
       next if regions_with_a_def[region]
 
-      targets << Target.new(path, index + 1, "code: #{lines[index].strip}")
+      targets << Target.new(path, index + 1, "code: #{lines[index].strip}", mark.alternative_group)
     end
     targets.sort_by(&:line_number)
   end
@@ -143,6 +163,28 @@ module FloorBuildReach
     Open3.capture2e({"CRYSTAL_CACHE_DIR" => cache}, compiler, "build", "--no-codegen", ENTRY, chdir: tree)
   end
 
+  # Prints one line per plant and a summary; a plant counts as missed when
+  # the build did not name it, unless it is one of a tag's alternative
+  # branches and another branch of that tag was reached. Returns the exit code.
+  def self.report(results, out)
+    reached_groups = results.select { |target, reached, _| reached && target.alternative_group }
+                            .map { |target, _, _| [target.path, target.alternative_group] }
+    missed = 0
+    results.each do |target, reached, reason|
+      place = "#{target.path}:#{target.line_number} #{target.description}"
+      if reached
+        out.puts "reached #{place}"
+      elsif target.alternative_group && reached_groups.include?([target.path, target.alternative_group])
+        out.puts "other   #{place} (another branch of the same tag compiles on this Crystal and was reached)"
+      else
+        missed += 1
+        out.puts "MISSED  #{place} (#{reason})"
+      end
+    end
+    out.puts "#{results.size} plants, #{missed} missed"
+    missed.zero? ? 0 : 1
+  end
+
   def self.run(compiler, out = $stdout)
     list_of_targets = targets
     Dir.mktmpdir("floor-build-reach") do |scratch|
@@ -156,24 +198,16 @@ module FloorBuildReach
         out.puts "the clean tree does not build:", output.lines.last(5)
         return 1
       end
-      missed = 0
-      list_of_targets.each_with_index do |target, id|
+      results = list_of_targets.each_with_index.map do |target, id|
         file = File.join(tree, target.path)
         original = File.read(file)
         File.write(file, planted(original, target.line_number, id))
         output, status = build(compiler, tree, cache)
         File.write(file, original)
-        place = "#{target.path}:#{target.line_number} #{target.description}"
-        if output.include?("#{PROBE_PREFIX}#{id}")
-          out.puts "reached #{place}"
-        else
-          missed += 1
-          reason = status.success? ? "the build passed" : "another error: #{output.lines.last.to_s.strip}"
-          out.puts "MISSED  #{place} (#{reason})"
-        end
+        reason = status.success? ? "the build passed" : "another error: #{output.lines.last.to_s.strip}"
+        [target, output.include?("#{PROBE_PREFIX}#{id}"), reason]
       end
-      out.puts "#{list_of_targets.size} plants, #{list_of_targets.size - missed} reached, #{missed} missed"
-      missed.zero? ? 0 : 1
+      report(results, out)
     end
   end
 end
