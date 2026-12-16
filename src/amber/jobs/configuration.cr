@@ -68,6 +68,11 @@ module Amber::Jobs
     # Default: false
     property? is_auto_start_enabled : Bool = false
 
+    # The most completed jobs, and separately the most dead jobs, the memory
+    # adapter built from this configuration keeps (`jobs.max_retained_jobs`).
+    # Default: `MemoryQueueAdapter::DEFAULT_MAX_RETAINED_JOBS` (1000)
+    getter max_retained_jobs : UInt16 = MemoryQueueAdapter::DEFAULT_MAX_RETAINED_JOBS
+
     def initialize
     end
 
@@ -98,7 +103,15 @@ module Amber::Jobs
       configuration.polling_interval = jobs_settings.polling_interval
       configuration.scheduler_interval = jobs_settings.scheduler_interval
       configuration.is_auto_start_enabled = jobs_settings.auto_start
+      configuration.max_retained_jobs = jobs_settings.max_retained_jobs.to_i64
       configuration
+    end
+
+    # Sets how many completed jobs, and how many dead jobs, the memory adapter
+    # keeps. Raises `Amber::Exceptions::ConfigurationError` below 1 or above
+    # `MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT`.
+    def max_retained_jobs=(count : Int64) : UInt16
+      @max_retained_jobs = Amber::Configuration::JobsConfig.check_max_retained_jobs!(count)
     end
 
     # Convenience setter that accepts an array of strings for queue names.

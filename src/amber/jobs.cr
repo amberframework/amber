@@ -259,7 +259,7 @@ module Amber::Jobs
   private def self.create_adapter_from_configuration : QueueAdapter
     case configuration.adapter
     when :memory
-      MemoryQueueAdapter.new
+      MemoryQueueAdapter.new(configuration.max_retained_jobs)
     else
       raise ArgumentError.new(
         "Unknown jobs queue adapter: #{configuration.adapter}. " \

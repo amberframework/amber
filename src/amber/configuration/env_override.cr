@@ -472,6 +472,9 @@ module Amber::Configuration
       if v = ENV["AMBER_JOBS_AUTO_START"]?
         config.auto_start = parse_bool(v)
       end
+      if v = ENV["AMBER_JOBS_MAX_RETAINED_JOBS"]?
+        config.max_retained_jobs = v.to_i64
+      end
     end
 
     private def self.apply_mailer(config : MailerConfig) : Nil

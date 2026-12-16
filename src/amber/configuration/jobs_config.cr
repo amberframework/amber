@@ -25,10 +25,50 @@ module Amber::Configuration
 
     property auto_start : Bool = false
 
+    # The most completed jobs, and separately the most dead jobs, the memory
+    # adapter keeps: 1 to `Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT`
+    # (10000), 1000 by default. Older ones are forgotten (decision record
+    # docs/decisions/0050-memory-adapter-keeps-the-newest-finished-jobs.md).
+    @[YAML::Field(converter: Amber::Configuration::JobsConfig::RetainedJobsConverter)]
+    getter max_retained_jobs : UInt16 = Amber::Jobs::MemoryQueueAdapter::DEFAULT_MAX_RETAINED_JOBS
+
+    # Reads `max_retained_jobs` as a whole number and raises
+    # `Amber::Exceptions::ConfigurationError` when it is outside 1 to
+    # `Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT`.
+    module RetainedJobsConverter
+      def self.from_yaml(context : YAML::ParseContext, node : YAML::Nodes::Node) : UInt16
+        JobsConfig.check_max_retained_jobs!(Int64.new(context, node))
+      end
+
+      def self.to_yaml(value : UInt16, yaml : YAML::Nodes::Builder) : Nil
+        value.to_yaml(yaml)
+      end
+    end
+
+    # Returns *count* as a `UInt16`, or raises
+    # `Amber::Exceptions::ConfigurationError` naming `jobs.max_retained_jobs`
+    # when it is below 1 or above
+    # `Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT`.
+    def self.check_max_retained_jobs!(count : Int64) : UInt16
+      limit = Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT
+      unless 1 <= count <= limit
+        raise Amber::Exceptions::ConfigurationError.new(
+          "jobs.max_retained_jobs must be between 1 and #{limit}, got #{count}"
+        )
+      end
+      count.to_u16
+    end
+
     # Two sections are equal when every setting is.
-    def_equals @adapter, @queues, @workers, @work_stealing, @polling_interval_seconds, @scheduler_interval_seconds, @auto_start
+    def_equals @adapter, @queues, @workers, @work_stealing, @polling_interval_seconds, @scheduler_interval_seconds, @auto_start, @max_retained_jobs
 
     def initialize
+    end
+
+    # Sets `max_retained_jobs`. Raises `Amber::Exceptions::ConfigurationError`
+    # below 1 or above `Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT`.
+    def max_retained_jobs=(count : Int64) : UInt16
+      @max_retained_jobs = self.class.check_max_retained_jobs!(count)
     end
 
     def adapter_symbol : Symbol

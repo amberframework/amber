@@ -12,6 +12,14 @@ module Amber::Jobs
   # is stored in memory. For production applications that require persistence or
   # multi-instance deployments, consider using a Redis-based or database adapter.
   #
+  # ## Retention
+  #
+  # It keeps at most `max_retained_jobs` completed jobs and, separately, at most
+  # `max_retained_jobs` dead jobs (`jobs.max_retained_jobs`, default
+  # `DEFAULT_MAX_RETAINED_JOBS`). When one more finishes, the oldest of that kind
+  # is forgotten, so a long-running app with recurring jobs keeps a fixed amount
+  # of history (docs/decisions/0050-memory-adapter-keeps-the-newest-finished-jobs.md).
+  #
   # ## Thread Safety
   #
   # All operations are protected by a Mutex to ensure safe concurrent access
@@ -25,6 +33,16 @@ module Amber::Jobs
   # job = adapter.dequeue("default")
   # ```
   class MemoryQueueAdapter < QueueAdapter
+    # How many completed jobs, and how many dead jobs, the adapter keeps by
+    # default.
+    DEFAULT_MAX_RETAINED_JOBS = 1_000_u16
+
+    # The largest `max_retained_jobs` a setting may ask for.
+    MAX_RETAINED_JOBS_LIMIT = 10_000_u16
+
+    # The most completed jobs, and separately the most dead jobs, kept.
+    getter max_retained_jobs : UInt16
+
     @queues : Hash(String, Deque(JobEnvelope))
     @scheduled : Array(JobEnvelope)
     @completed : Hash(String, JobEnvelope)
@@ -33,7 +51,12 @@ module Amber::Jobs
     @all_envelopes : Hash(String, JobEnvelope)
     @mutex : Mutex
 
-    def initialize
+    # Raises `ArgumentError` when *max_retained_jobs* is 0 or above
+    # `MAX_RETAINED_JOBS_LIMIT`.
+    def initialize(@max_retained_jobs : UInt16 = DEFAULT_MAX_RETAINED_JOBS)
+      unless 1_u16 <= @max_retained_jobs <= MAX_RETAINED_JOBS_LIMIT
+        raise ArgumentError.new("max_retained_jobs must be between 1 and #{MAX_RETAINED_JOBS_LIMIT}, got #{@max_retained_jobs}")
+      end
       @queues = Hash(String, Deque(JobEnvelope)).new
       @scheduled = Array(JobEnvelope).new
       @completed = Hash(String, JobEnvelope).new
@@ -256,15 +279,32 @@ module Amber::Jobs
     private def store_completed(envelope : JobEnvelope) : Nil
       return unless @all_envelopes.has_key?(envelope.id)
       @all_envelopes[envelope.id] = envelope
+      @completed.delete(envelope.id)
       @completed[envelope.id] = envelope
       @failed.delete(envelope.id)
+      forget_oldest_past_the_cap(@completed)
     end
 
     private def store_dead(envelope : JobEnvelope) : Nil
       return unless @all_envelopes.has_key?(envelope.id)
       @all_envelopes[envelope.id] = envelope
+      @dead.delete(envelope.id)
       @dead[envelope.id] = envelope
       @failed.delete(envelope.id)
+      forget_oldest_past_the_cap(@dead)
+    end
+
+    # Drops the oldest entries of *finished* (completed or dead jobs, in the
+    # order they finished) until it holds `max_retained_jobs`, and forgets
+    # each dropped job everywhere unless another collection still tracks it.
+    # Call inside `@mutex`.
+    private def forget_oldest_past_the_cap(finished : Hash(String, JobEnvelope)) : Nil
+      while finished.size > @max_retained_jobs
+        oldest_id = finished.first_key
+        finished.delete(oldest_id)
+        next if @completed.has_key?(oldest_id) || @dead.has_key?(oldest_id) || @failed.has_key?(oldest_id)
+        @all_envelopes.delete(oldest_id)
+      end
     end
 
     # Promotes any scheduled jobs that are now ready to run into their queues.
