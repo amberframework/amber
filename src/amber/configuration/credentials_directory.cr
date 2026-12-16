@@ -63,14 +63,14 @@ module Amber::Configuration
     private record OpenDirectory, descriptor : Int32, info : File::Info
 
     # The default cap on a single credential file: 64 KiB.
-    DEFAULT_MAXIMUM_FILE_SIZE = 64_i64 * 1024
+    DEFAULT_MAXIMUM_FILE_SIZE = 64_u32 * 1024
 
     # The default cap on everything one read takes from the directory,
     # counting file names and contents: 1 MiB, systemd's own total limit.
-    DEFAULT_MAXIMUM_TOTAL_SIZE = 1_i64 * 1024 * 1024
+    DEFAULT_MAXIMUM_TOTAL_SIZE = 1_u32 * 1024 * 1024
 
     # The largest cap either size limit accepts.
-    LARGEST_ALLOWED_SIZE = Int32::MAX.to_i64
+    LARGEST_ALLOWED_SIZE = Int32::MAX.to_u32
 
     # The longest credential name a file system accepts (NAME_MAX).
     MAXIMUM_NAME_SIZE = 255
@@ -79,13 +79,12 @@ module Amber::Configuration
     MAXIMUM_LINK_TARGET_SIZE = 4096
 
     getter directory : String
-    getter maximum_file_size : Int64
-    getter maximum_total_size : Int64
+    getter maximum_file_size : UInt32
+    getter maximum_total_size : UInt32
 
-    # Raises `ArgumentError` when a cap is negative or above
-    # `LARGEST_ALLOWED_SIZE`.
-    def initialize(@directory : String, @maximum_file_size : Int64 = DEFAULT_MAXIMUM_FILE_SIZE,
-                   @maximum_total_size : Int64 = DEFAULT_MAXIMUM_TOTAL_SIZE)
+    # Raises `ArgumentError` when a cap is above `LARGEST_ALLOWED_SIZE`.
+    def initialize(@directory : String, @maximum_file_size : UInt32 = DEFAULT_MAXIMUM_FILE_SIZE,
+                   @maximum_total_size : UInt32 = DEFAULT_MAXIMUM_TOTAL_SIZE)
       ensure_allowed_size("maximum_file_size", @maximum_file_size)
       ensure_allowed_size("maximum_total_size", @maximum_total_size)
     end
@@ -182,8 +181,8 @@ module Amber::Configuration
       scalar
     end
 
-    private def ensure_allowed_size(argument : String, size : Int64) : Nil
-      unless 0 <= size <= LARGEST_ALLOWED_SIZE
+    private def ensure_allowed_size(argument : String, size : UInt32) : Nil
+      unless size <= LARGEST_ALLOWED_SIZE
         raise ArgumentError.new("#{argument} must be between 0 and #{LARGEST_ALLOWED_SIZE} bytes")
       end
     end
@@ -193,7 +192,7 @@ module Amber::Configuration
     # cap instead of finding it afterwards. Raises when the name alone
     # does not fit.
     private def content_budget(total_size : Int64, name : String) : Int64
-      budget = maximum_total_size - total_size - name.bytesize
+      budget = maximum_total_size.to_i64 - total_size - name.bytesize
       raise Amber::Exceptions::CredentialsDirectoryTooLarge.new(directory, maximum_total_size) if budget < 0
       budget
     end
@@ -433,7 +432,7 @@ module Amber::Configuration
       ensure_within_caps(name, credential_file_info.size, content_budget)
 
       contents = IO::Memory.new
-      IO.copy(file, contents, Math.min(maximum_file_size, content_budget) + 1)
+      IO.copy(file, contents, Math.min(maximum_file_size.to_i64, content_budget) + 1)
       ensure_within_caps(name, contents.size.to_i64, content_budget)
       contents.to_s
     rescue IO::Error

@@ -230,7 +230,7 @@ describe Amber::Server do
             # The waiting start has not touched the stale socket while the
             # lock is held: without the lock it would have replaced it already.
             File.info(socket_path, follow_symlinks: false).type.socket?.should be_true
-            expect_raises(Socket::ConnectError) { UNIXSocket.new(socket_path) }
+            expect_raises(Socket::ConnectError, "connect: Connection refused") { UNIXSocket.new(socket_path) }
 
             # Another start wins the race under the lock.
             File.delete(socket_path)

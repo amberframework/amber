@@ -354,10 +354,10 @@ module Amber::Configuration
         config.max_concurrent_streams = v.to_i
       end
       if v = ENV["AMBER_SERVER_HTTP2_INITIAL_WINDOW_SIZE"]?
-        config.initial_window_size = v.to_i
+        config.initial_window_size = HTTP2Config.check_written_byte_count!("initial_window_size", v, 1_u32)
       end
       if v = ENV["AMBER_SERVER_HTTP2_CONNECTION_WINDOW_SIZE"]?
-        config.connection_window_size = v.to_i
+        config.connection_window_size = HTTP2Config.check_written_byte_count!("connection_window_size", v, HTTP2Config::SMALLEST_CONNECTION_WINDOW_SIZE)
       end
       if v = ENV["AMBER_SERVER_HTTP2_MAX_STREAMS_PER_CONNECTION"]?
         config.max_streams_per_connection = v.to_i
@@ -366,7 +366,7 @@ module Amber::Configuration
         config.header_table_size = v.to_i
       end
       if v = ENV["AMBER_SERVER_HTTP2_MAX_HEADER_LIST_BYTES"]?
-        config.max_header_list_bytes = v.to_i
+        config.max_header_list_bytes = HTTP2Config.check_written_byte_count!("max_header_list_bytes", v, 1_u32)
       end
       if v = ENV["AMBER_SERVER_HTTP2_PREFACE_TIMEOUT_SECONDS"]?
         config.preface_timeout_seconds = v.to_f

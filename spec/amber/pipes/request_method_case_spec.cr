@@ -109,7 +109,7 @@ module Amber::Pipe
         csrf = CSRF.new
         request = HTTP::Request.new(method, "/")
 
-        expect_raises Amber::Exceptions::Forbidden do
+        expect_raises Amber::Exceptions::Forbidden, "CSRF check failed." do
           make_router_call(csrf, request)
         end
       end
@@ -120,7 +120,7 @@ module Amber::Pipe
         csrf = CSRF.new
         request = HTTP::Request.new(method, "/")
 
-        expect_raises Amber::Exceptions::Forbidden do
+        expect_raises Amber::Exceptions::Forbidden, "CSRF check failed." do
           make_router_call(csrf, request)
         end
       end
@@ -130,7 +130,7 @@ module Amber::Pipe
       csrf = CSRF.new
       request = HTTP::Request.new("POST", "/?_method=delete")
 
-      expect_raises Amber::Exceptions::Forbidden do
+      expect_raises Amber::Exceptions::Forbidden, "CSRF check failed." do
         make_router_call(csrf, request)
       end
     end

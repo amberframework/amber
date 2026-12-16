@@ -52,7 +52,7 @@ module Amber::Controller::Helpers
 
       it "raises Exception::Controller::Redirect on invalid location" do
         controller = build_controller
-        expect_raises Exceptions::Controller::Redirect do
+        expect_raises Exceptions::Controller::Redirect, /\ACannot redirect to this location: \z/ do
           redirector = Redirector.new("", params: {"user_id" => "123"})
           redirector.redirect(controller)
         end
@@ -126,7 +126,7 @@ module Amber::Controller::Helpers
       end
 
       it "raises an error for invalid controller/action" do
-        expect_raises KeyError do
+        expect_raises KeyError, %(Missing hash key: "badcontroller#bad") do
           Redirector.from_controller_action(:bad, :bad)
         end
       end
@@ -182,7 +182,7 @@ module Amber::Controller::Helpers
 
       it "raises an error" do
         controller = build_controller("")
-        expect_raises Exceptions::Controller::Redirect do
+        expect_raises Exceptions::Controller::Redirect, /\ACannot redirect to this location: \z/ do
           controller.redirect_back
         end
       end
@@ -190,7 +190,7 @@ module Amber::Controller::Helpers
       it "raises Exceptions::Controller::Redirect when the request has no Referer header" do
         request = HTTP::Request.new("GET", "/")
         controller = HelloController.new(create_context(request))
-        expect_raises Exceptions::Controller::Redirect do
+        expect_raises Exceptions::Controller::Redirect, /\ACannot redirect to this location: \z/ do
           controller.redirect_back
         end
       end

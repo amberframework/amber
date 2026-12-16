@@ -118,7 +118,7 @@ describe "Amber::HTTP2::Client against a hostile server" do
     end
     client = h2c_client(server.port)
     client.max_retries = 2
-    error = expect_raises(Amber::HTTP2::Client::StreamRefusedError) { client.get("/always_refused") }
+    error = expect_raises(Amber::HTTP2::Client::StreamRefusedError, /\AHTTP\/2 stream 5 was reset with RefusedStream\z/) { client.get("/always_refused") }
     error.error_code.should eq H2::ErrorCode::RefusedStream
     client.close
     server.close
@@ -132,7 +132,7 @@ describe "Amber::HTTP2::Client against a hostile server" do
       end
     end
     client = h2c_client(server.port)
-    error = expect_raises(Amber::HTTP2::Client::StreamResetError) { client.get("/reset") }
+    error = expect_raises(Amber::HTTP2::Client::StreamResetError, /\AHTTP\/2 stream 1 was reset with InternalError\z/) { client.get("/reset") }
     error.error_code.should eq H2::ErrorCode::InternalError
     client.close
     server.close
@@ -234,7 +234,7 @@ describe "Amber::HTTP2::Client against a hostile server" do
     client = h2c_client(server.port)
     GC.collect
     heap_before = GC.stats.heap_size
-    error = expect_raises(Amber::HTTP2::Client::Error) { client.get("/bomb") }
+    error = expect_raises(Amber::HTTP2::Client::Error, /\AHTTP\/2 (stream 1 was reset with EnhanceYourCalm|connection error EnhanceYourCalm: .+)\z/) { client.get("/bomb") }
     # A stream error (the decoder table is intact) or a connection error.
     error.is_a?(Amber::HTTP2::Client::StreamResetError | Amber::HTTP2::Client::ProtocolError).should be_true
     # The heap may also shrink (the collector returns memory), so the

@@ -574,6 +574,14 @@ above one day raises `Amber::Exceptions::ConfigurationError` naming the
 setting when the settings load or its setter runs; 0 or below raises it
 when the settings load (`validate!`).
 
+`initial_window_size`, `connection_window_size` and `max_header_list_bytes`
+are byte counts (`UInt32`) of at most 2147483647, the largest flow-control
+window RFC 9113 allows. The windows start from 1 and 65535, and
+`max_header_list_bytes` from 1. A negative value, or one outside the range,
+raises `Amber::Exceptions::ConfigurationError` naming the setting as the
+YAML or its `AMBER_SERVER_HTTP2_*` variable loads, and `validate!` refuses
+one set in code.
+
 On a plaintext listener with `h2c` on, a new connection's first bytes are
 awaited exactly as an HTTP/1.1 connection awaits its first request, with
 no HTTP/2 deadline. Once those bytes begin the HTTP/2 preface, the rest of

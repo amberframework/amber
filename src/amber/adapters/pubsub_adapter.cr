@@ -71,8 +71,8 @@ module Amber::Adapters
 
     # Returns the number of active subscribers across all topics.
     # This is useful for monitoring and debugging. Override if your backend can provide this efficiently.
-    def subscriber_count : Int32
-      0
+    def subscriber_count : UInt32
+      0_u32
     end
 
     # Returns a list of all active topics that have subscribers.

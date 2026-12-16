@@ -67,7 +67,7 @@ module Amber
 
             request = HTTP::Request.new(method, "/")
 
-            expect_raises Exceptions::Forbidden do
+            expect_raises Exceptions::Forbidden, "CSRF check failed." do
               make_router_call(csrf, request)
             end
           end
@@ -158,7 +158,7 @@ module Amber
           context.session["csrf.token"] = "good_token"
           context.params["_csrf"] = "different_token"
 
-          expect_raises Exceptions::Forbidden do
+          expect_raises Exceptions::Forbidden, "CSRF check failed." do
             csrf.call(context)
           end
         end
@@ -172,7 +172,7 @@ module Amber
           context.session["csrf.token"] = "good_token"
           context.request.headers["HTTP_X_CSRF_TOKEN"] = "different_token"
 
-          expect_raises Exceptions::Forbidden do
+          expect_raises Exceptions::Forbidden, "CSRF check failed." do
             csrf.call(context)
           end
         end
@@ -186,7 +186,7 @@ module Amber
           context.session["csrf.token"] = "good_token"
           context.params["_csrf"] = "invalid_token"
 
-          expect_raises Exceptions::Forbidden do
+          expect_raises Exceptions::Forbidden, "CSRF check failed." do
             csrf.call(context)
           end
         end

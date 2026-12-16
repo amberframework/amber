@@ -54,8 +54,8 @@ module Amber::Adapters
     end
 
     # Returns the number of sessions held, expired ones not yet removed included.
-    def size : Int32
-      @mutex.synchronize { @sessions.size }
+    def size : UInt32
+      @mutex.synchronize { @sessions.size.to_u32 }
     end
 
     # Retrieves a value for the given session and key

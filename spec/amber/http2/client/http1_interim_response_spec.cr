@@ -147,7 +147,7 @@ describe Amber::HTTP2::Client::HTTP1Session do
         server = InterimResponseServer.new(["PAUSE:200" + EARLY_HINTS + "PAUSE:200" + "HTTP/1.1 200 OK\nContent-Length: 1\n\nA"])
         client = Amber::HTTP2::Client.new("127.0.0.1", server.port, response_head_timeout: 300.milliseconds)
         begin
-          expect_raises(Amber::HTTP2::Client::TimeoutError) { client.get("/first") }
+          expect_raises(Amber::HTTP2::Client::TimeoutError, "No HTTP/1.1 response bytes arrived within the response head timeout of 00:00:00.300000000") { client.get("/first") }
         ensure
           client.close
           server.close

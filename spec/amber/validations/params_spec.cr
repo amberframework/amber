@@ -343,7 +343,7 @@ module Amber::Validators
           required("last_name") { |v| !v.to_s.empty? }
         end
 
-        expect_raises Exceptions::Validator::ValidationFailed do
+        expect_raises Exceptions::Validator::ValidationFailed, "Validation failed. name: Field name is required, last_name: Field last_name is required" do
           validator.validate!
         end
       end

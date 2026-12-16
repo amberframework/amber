@@ -107,12 +107,31 @@ end
 module Amber::Configuration
   describe CredentialsDirectory do
     describe ".new" do
-      it "raises ArgumentError for a negative or oversized cap" do
-        expect_raises(ArgumentError, /maximum_file_size/) do
-          CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY, maximum_file_size: -1_i64)
+      it "keeps the default caps, 64 KiB per file and 1 MiB in all, as UInt32" do
+        directory = CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY)
+        directory.maximum_file_size.should eq 65_536_u32
+        directory.maximum_total_size.should eq 1_048_576_u32
+      end
+
+      context "at the boundary: caps of 0 and 2147483647" do
+        it "accepts both" do
+          {0_u32, CredentialsDirectory::LARGEST_ALLOWED_SIZE}.each do |cap|
+            directory = CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY, maximum_file_size: cap, maximum_total_size: cap)
+            directory.maximum_file_size.should eq cap
+            directory.maximum_total_size.should eq cap
+          end
+          CredentialsDirectory::LARGEST_ALLOWED_SIZE.should eq 2_147_483_647_u32
         end
-        expect_raises(ArgumentError, /maximum_total_size/) do
-          CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY, maximum_total_size: Int64::MAX)
+      end
+
+      context "just past the boundary: a cap of 2147483648" do
+        it "raises ArgumentError naming the cap and its range" do
+          expect_raises(ArgumentError, "maximum_file_size must be between 0 and 2147483647 bytes") do
+            CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY, maximum_file_size: 2_147_483_648_u32)
+          end
+          expect_raises(ArgumentError, "maximum_total_size must be between 0 and 2147483647 bytes") do
+            CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY, maximum_total_size: UInt32::MAX)
+          end
         end
       end
     end
@@ -202,7 +221,7 @@ module Amber::Configuration
           File.write(File.join(credentials, "second_key"), "b" * 10)
 
           error = expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge) do
-            CredentialsDirectory.new(credentials, maximum_total_size: 30_i64).read
+            CredentialsDirectory.new(credentials, maximum_total_size: 30_u32).read
           end
           error.message.to_s.should contain "30-byte total cap"
           error.message.to_s.should_not contain "a" * 10
@@ -213,7 +232,7 @@ module Amber::Configuration
         with_scratch_directories do |credentials, _outside|
           File.write(File.join(credentials, "large_key"), "c" * 5000)
 
-          reader = CredentialsDirectory.new(credentials, maximum_file_size: 10_000_i64, maximum_total_size: 100_i64)
+          reader = CredentialsDirectory.new(credentials, maximum_file_size: 10_000_u32, maximum_total_size: 100_u32)
           expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge, "Credentials in #{credentials} are larger than the 100-byte total cap") { reader.read }
           expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge, "Credentials in #{credentials} are larger than the 100-byte total cap") { reader.read_credential("large_key") }
         end
@@ -221,7 +240,7 @@ module Amber::Configuration
 
       it "charges a name against the total cap only when its file exists" do
         with_scratch_directories do |credentials, _outside|
-          reader = CredentialsDirectory.new(credentials, maximum_total_size: 2_i64)
+          reader = CredentialsDirectory.new(credentials, maximum_total_size: 2_u32)
           reader.read_for(SpecAppCredentials).should be_empty
           reader.read_credential?("absent_key").should be_nil
         end
@@ -297,7 +316,7 @@ module Amber::Configuration
           File.write(File.join(credentials, "big_key"), "x" * 17)
 
           error = expect_raises(Amber::Exceptions::CredentialTooLarge) do
-            CredentialsDirectory.new(credentials, maximum_file_size: 16_i64).read
+            CredentialsDirectory.new(credentials, maximum_file_size: 16_u32).read
           end
           error.message.to_s.should contain "16-byte cap"
           error.message.to_s.should_not contain "x" * 17
@@ -308,7 +327,7 @@ module Amber::Configuration
         with_scratch_directories do |credentials, _outside|
           File.write(File.join(credentials, "edge_key"), "y" * 16)
 
-          CredentialsDirectory.new(credentials, maximum_file_size: 16_i64).read["edge_key"].should eq "y" * 16
+          CredentialsDirectory.new(credentials, maximum_file_size: 16_u32).read["edge_key"].should eq "y" * 16
         end
       end
 
@@ -426,7 +445,7 @@ module Amber::Configuration
         with_scratch_directories do |credentials, _outside|
           File.write(File.join(credentials, "api_key"), "k" * 20)
 
-          directory = CredentialsDirectory.new(credentials, maximum_file_size: 64_i64, maximum_total_size: 16_i64)
+          directory = CredentialsDirectory.new(credentials, maximum_file_size: 64_u32, maximum_total_size: 16_u32)
           error = expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge) do
             directory.read_credential("api_key")
           end
@@ -492,7 +511,7 @@ module Amber::Configuration
           File.write(File.join(credentials, "unrelated_big_file"), "z" * 64)
           Dir.mkdir(File.join(credentials, "unrelated_directory"))
 
-          section = CredentialsDirectory.new(credentials, maximum_file_size: 16_i64).read_into(SpecAppCredentials)
+          section = CredentialsDirectory.new(credentials, maximum_file_size: 16_u32).read_into(SpecAppCredentials)
           section.secret_key_base.should eq "small"
         end
       end
@@ -510,7 +529,7 @@ module Amber::Configuration
 
       it "raises CredentialsDoNotFitSection when a required field has no file" do
         with_scratch_directories do |credentials, _outside|
-          expect_raises(Amber::Exceptions::CredentialsDoNotFitSection) do
+          expect_raises(Amber::Exceptions::CredentialsDoNotFitSection, "Credentials in #{credentials} do not fit SpecRequiredCredentials: every field must be a String (or String?) and every field without a default needs a credential file") do
             CredentialsDirectory.new(credentials).read_into(SpecRequiredCredentials)
           end
         end
@@ -621,6 +640,26 @@ module Amber::Configuration
         Amber::Configuration.register_credentials(:spec_late_credentials, SpecAppCredentials, FIXTURE_CREDENTIALS_DIRECTORY)
       end
       Amber::Configuration.custom_config_defaults.has_key?("spec_late_credentials").should be_false
+    end
+
+    context "at the boundary: caps of 2147483647" do
+      it "accepts the caps, and goes on to refuse the late registration" do
+        expect_raises(Amber::Exceptions::CredentialsRegisteredAfterSettingsLoad, /spec_late_credentials/) do
+          Amber::Configuration.register_credentials(:spec_late_credentials, SpecAppCredentials, FIXTURE_CREDENTIALS_DIRECTORY,
+            maximum_file_size: Amber::Configuration::CredentialsDirectory::LARGEST_ALLOWED_SIZE,
+            maximum_total_size: Amber::Configuration::CredentialsDirectory::LARGEST_ALLOWED_SIZE)
+        end
+      end
+    end
+
+    context "just past the boundary: a cap of 2147483648" do
+      it "raises ArgumentError naming the cap before anything else" do
+        expect_raises(ArgumentError, "maximum_total_size must be between 0 and 2147483647 bytes") do
+          Amber::Configuration.register_credentials(:spec_late_credentials, SpecAppCredentials, FIXTURE_CREDENTIALS_DIRECTORY,
+            maximum_total_size: 2_147_483_648_u32)
+        end
+        Amber::Configuration.custom_config_defaults.has_key?("spec_late_credentials").should be_false
+      end
     end
   end
 

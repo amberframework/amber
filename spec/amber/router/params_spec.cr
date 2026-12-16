@@ -15,7 +15,7 @@ module Amber::Router
       end
 
       it "raises error for non existent param" do
-        expect_raises Amber::Exceptions::Validator::InvalidParam do
+        expect_raises Amber::Exceptions::Validator::InvalidParam, "The invalid param was not found, make sure is typed correctly." do
           params["invalid"]
         end
       end
