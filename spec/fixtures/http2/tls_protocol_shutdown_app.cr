@@ -68,6 +68,17 @@ def open_descriptor_count : UInt32
   Dir.children("/dev/fd").size.to_u32
 end
 
+# The open descriptor numbers, to name any that a run leaves behind.
+def list_of_open_descriptors : Array(String)
+  Dir.children("/dev/fd").sort
+end
+
+# Each descriptor in *list_of_numbers* with its file type, for a failure
+# report.
+def describe_descriptors(list_of_numbers : Array(String)) : String
+  list_of_numbers.map { |number| "#{number}:#{File.info?("/dev/fd/#{number}").try(&.type) || "gone"}" }.join(',')
+end
+
 # Waits up to 5 s for *condition*, then reports whether it holds.
 def eventually(&condition : -> Bool) : Bool
   deadline = Time.instant + 5.seconds
@@ -221,6 +232,7 @@ def live_heap_bytes : Int64
 end
 
 descriptors_at_warm_up = 0_u32
+list_of_descriptors_at_warm_up = [] of String
 live_at_warm_up = 0_i64
 list_of_repeat_failures = [] of String
 REPEATED_CLOSES.times do |index|
@@ -232,6 +244,7 @@ REPEATED_CLOSES.times do |index|
   end
   if index + 1 == WARM_UP_CLOSES
     descriptors_at_warm_up = open_descriptor_count
+    list_of_descriptors_at_warm_up = list_of_open_descriptors
     live_at_warm_up = live_heap_bytes
   end
 end
@@ -239,5 +252,6 @@ STDOUT.puts "repeat_closes=#{REPEATED_CLOSES}"
 STDOUT.puts "repeat_failures=#{list_of_repeat_failures.join(" | ")}"
 eventually { open_descriptor_count <= descriptors_at_warm_up }
 STDOUT.puts "repeat_descriptor_growth=#{open_descriptor_count.to_i64 - descriptors_at_warm_up.to_i64}"
+STDOUT.puts "repeat_new_descriptors=#{describe_descriptors(list_of_open_descriptors - list_of_descriptors_at_warm_up)}"
 STDOUT.puts "repeat_live_heap_growth_bytes=#{live_heap_bytes - live_at_warm_up}"
 STDOUT.puts "done=true"
