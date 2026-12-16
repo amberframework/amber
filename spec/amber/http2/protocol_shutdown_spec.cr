@@ -115,7 +115,9 @@ describe "HTTP/1 and HTTP/2 protocol selection during shutdown" do
           calls.should eq 0_u8
           server.close
           await_protocol_clients(server, limit, 0_u8)
-          peer.closed?.should be_false
+          # The server closed its end: the client reads end of stream.
+          peer.read_timeout = 3.seconds
+          peer.read_byte.should be_nil
           server.http2_connection_count.should eq 0
           calls.should eq 0_u8
         ensure
@@ -156,7 +158,9 @@ describe "HTTP/1 and HTTP/2 protocol selection during shutdown" do
         await_protocol_clients(server, limit, 2_u8)
         server.close
         await_protocol_clients(server, limit, 1_u8)
-        waiting.closed?.should be_false
+        # The undecided client's transport was closed by the server.
+        waiting.read_timeout = 3.seconds
+        waiting.read_byte.should be_nil
         finish.close
         reply = HTTP::Client::Response.from_io(active)
         reply.status_code.should eq 200

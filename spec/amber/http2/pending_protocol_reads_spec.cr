@@ -188,7 +188,9 @@ describe "Amber::HTTP2::PendingProtocolReads" do
         await_protocol_clients(server, limit, 0_u8)
         pending.size.should eq 0_u32
         input.closed?.should be_true
-        peer.closed?.should be_false
+        # The closed transport reaches the remote end as end of stream.
+        peer.read_timeout = 3.seconds
+        peer.read_byte.should be_nil
         server.http2_connection_count.should eq 0
         calls.should eq 0_u8
       ensure
