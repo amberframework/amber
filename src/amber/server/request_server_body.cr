@@ -81,23 +81,40 @@ class HTTP::Request
   #   `Chunked` or `gzip` leaves the body unread: 501 (RFC 9112, section 6.1).
   # * A header name that is not a token is kept as it came, so
   #   `Content-Length : 5` declares no body: 400 (RFC 9112, section 5.1).
+  #
+  # Crystal 1.22 also refuses a request line whose method is not a token or
+  # whose target holds a byte outside 0x21 to 0x7E (`HTTP.validate_token` and
+  # `HTTP.validate_resource`). Before that the parser splits the line on SP
+  # alone, so `GET /\v HTTP/1.1` or `GE\vT / HTTP/1.1` reaches the app with
+  # the control byte in it: 400 (RFC 9112, sections 3, 3.1 and 3.2). A
+  # percent-encoded byte such as `%0B` is visible and stays accepted. The
+  # target is read as it came on the line, before a URI parse can rewrite it.
   def misread_framing_refusal : HTTP::Status?
     {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
       return unless version.starts_with?("HTTP/1.")
-      return HTTP::Status::BAD_REQUEST unless headers.all? { |name, _| header_name_is_token?(name) }
+      return HTTP::Status::BAD_REQUEST unless http_token?(@method) && visible_target?(@resource)
+      return HTTP::Status::BAD_REQUEST unless headers.all? { |name, _| http_token?(name) }
       return HTTP::Status::NOT_IMPLEMENTED if @original_server_body.nil? && headers.has_key?("Transfer-Encoding")
     {% end %}
     nil
   end
 
   {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
-    private def header_name_is_token?(name : String) : Bool
-      return false if name.empty?
+    # A method or field name: one or more `tchar` (RFC 9110, section 5.6.2).
+    private def http_token?(text : String) : Bool
+      return false if text.empty?
 
-      name.to_slice.all? do |byte|
+      text.to_slice.all? do |byte|
         character = byte.unsafe_chr
         character.ascii_alphanumeric? || character.in?('!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~')
       end
+    end
+
+    # A request target of visible US-ASCII bytes only, as Crystal 1.22's
+    # `HTTP.validate_resource` requires: no control byte, SP, DEL or byte
+    # above 0x7E (RFC 9112, section 3.2).
+    private def visible_target?(target : String) : Bool
+      !target.empty? && target.to_slice.all?(0x21_u8..0x7E_u8)
     end
   {% end %}
 end
