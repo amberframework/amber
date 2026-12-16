@@ -113,7 +113,9 @@ end
 
 # `ioctl(2)`, to ask how many received bytes a socket holds unread.
 lib LibRequestLifecycleSpecSocket
-  {% if flag?(:darwin) %}
+  # `_IOR('f', 127, int)` in `<sys/filio.h>` on macOS, FreeBSD and OpenBSD;
+  # `flag?(:bsd)` covers the BSDs but not macOS. Linux: `<asm-generic/ioctls.h>`.
+  {% if flag?(:darwin) || flag?(:bsd) %}
     FIONREAD = 0x4004667f_u64
   {% else %}
     FIONREAD = 0x541b_u64
