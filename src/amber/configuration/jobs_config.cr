@@ -115,10 +115,14 @@ module Amber::Configuration
         )
       end
 
-      # The YAML loader sets these without the setters, so they are checked
-      # here too.
-      IntervalLimit.check_positive!("jobs.polling_interval_seconds", @polling_interval_seconds)
-      IntervalLimit.check_positive!("jobs.scheduler_interval_seconds", @scheduler_interval_seconds)
+      check_interval!("jobs.polling_interval_seconds", @polling_interval_seconds)
+      check_interval!("jobs.scheduler_interval_seconds", @scheduler_interval_seconds)
+    end
+
+    # The YAML loader sets the intervals without the setters, so `validate!`
+    # checks them with the setters' check.
+    private def check_interval!(setting : String, seconds : Float64) : Nil
+      IntervalLimit.check_positive!(setting, seconds)
     end
   end
 end
