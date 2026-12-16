@@ -202,9 +202,15 @@ def run_handoff_case(deadlines : Bool, ca_file : String, chain_file : String, ke
     results["pending_before_close"] = pending.size.to_s
     server.close
     handler.release.send(nil)
-    response = HTTP::Client::Response.from_io(client)
-    results["status"] = response.status_code.to_s
-    results["body"] = response.body
+    begin
+      response = HTTP::Client::Response.from_io(client)
+      results["status"] = response.status_code.to_s
+      results["body"] = response.body
+    rescue error : IO::Error | ::Beryl::TLS::Error
+      # A close that cut the handed-off connection: reported, not raised,
+      # so the other cases still print.
+      results["status"] = "#{error.class}: #{error.message}"
+    end
     results["slots_after_close"] = eventually { limit.open_connection_count == 0 } ? "0" : limit.open_connection_count.to_s
     select
     when listen_done.receive
