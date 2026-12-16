@@ -39,7 +39,8 @@ describe "jobs interval entries (#2169)" do
 
     it "keeps the previous interval when it refuses one" do
       configuration = Amber::Jobs::Configuration.new
-      expect_raises(Amber::Exceptions::ConfigurationError) { configuration.polling_interval = Time::Span.zero }
+      error = expect_raises(Amber::Exceptions::ConfigurationError) { configuration.polling_interval = Time::Span.zero }
+      error.message.should eq "jobs.polling_interval must be a positive number of seconds, got 0.0"
       configuration.polling_interval.should eq 1.second
     end
   end
@@ -53,7 +54,8 @@ describe "jobs interval entries (#2169)" do
 
     it "keeps the previous interval when it refuses one" do
       configuration = Amber::Jobs::Configuration.new
-      expect_raises(Amber::Exceptions::ConfigurationError) { configuration.scheduler_interval = -1.second }
+      error = expect_raises(Amber::Exceptions::ConfigurationError) { configuration.scheduler_interval = -1.second }
+      error.message.should eq "jobs.scheduler_interval must be a positive number of seconds, got -1.0"
       configuration.scheduler_interval.should eq 5.seconds
     end
   end
