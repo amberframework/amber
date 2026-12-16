@@ -547,6 +547,23 @@ require "log/spec"
         calls.should eq 1_u8
         bytes.should eq HEAD_OF_THREE + "abc"
       end
+
+      it "holds one write of exactly the buffer's size like a smaller write, and sends only the bytes up to n when the loop commits it (#1978)" do
+        raised_at_write = false
+        bytes, calls = serve_with_next do |context|
+          response = context.response
+          response.content_length = 3_u8
+          buffer_bytesize = response.is_a?(Amber::Server::SlotResponse) ? response.source.buffer_bytesize : fail("not a SlotResponse")
+          begin
+            response.write(("abc" + "z" * (buffer_bytesize - 3)).to_slice)
+          rescue Amber::Server::ResponseLengthExceeded
+            raised_at_write = true
+          end
+        end
+        raised_at_write.should be_false
+        calls.should eq 1_u8
+        bytes.should eq HEAD_OF_THREE + "abc"
+      end
     end
   end
 
