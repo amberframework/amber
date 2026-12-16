@@ -710,7 +710,7 @@ describe Amber::HTTP2::DualProtocolServer do
           fail "listen did not return after the drain"
         end
         server.http2_connection_count.should eq 0
-        expect_raises(Socket::ConnectError, /\AError connecting to '127\.0\.0\.1:#{port}': Connection refused\z/) { TCPSocket.new("127.0.0.1", port) }
+        expect_nothing_listening_on(port.to_u16)
       end
     end
 
