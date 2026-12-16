@@ -105,10 +105,9 @@ module Amber::Configuration
           config.ssl.key_file = "/nonexistent/amber-2150/key.pem"
           config.ssl.cert_file = "/nonexistent/amber-2150/cert.pem"
           error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
-          error.list_of_errors.should eq [
-            "server.ssl.key_file does not exist: /nonexistent/amber-2150/key.pem",
-            "server.ssl.cert_file does not exist: /nonexistent/amber-2150/cert.pem",
-          ]
+          error.message.should eq "Configuration errors:\n" \
+                                  "  - server.ssl.key_file does not exist: /nonexistent/amber-2150/key.pem\n" \
+                                  "  - server.ssl.cert_file does not exist: /nonexistent/amber-2150/cert.pem"
         end
 
         it "reports refusals from the connection, TLS, HTTP/2, production and UNIX socket checks together" do
