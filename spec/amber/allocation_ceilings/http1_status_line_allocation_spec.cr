@@ -30,8 +30,7 @@ private STATUS_LINE_LIMIT = 4096_u16
 # The opening of every status line, up to where its reason phrase starts.
 private STATUS_LINE_OPENING = "HTTP/1.1 200 "
 
-# 64 KiB of header fields after a status line one byte past the limit, left
-# unread.
+# 64 KiB of header fields after a status line past the limit, left unread.
 private PADDING_FIELDS = "Y: #{"b" * 1_019}\r\n" * 64
 
 # The refusal of a status line past the limit.
@@ -119,7 +118,7 @@ describe "HTTP/1.1 client status line allocation ceilings" do
     context "further past the boundary: #{line_bytesize} bytes" do
       it "is refused with InvalidResponseError" do
         with_http1_session do |session|
-          expect_status_line_refusal(session, status_line_of(line_bytesize) + "Content-Length: 2\r\n\r\nok")
+          expect_status_line_refusal(session, status_line_of(line_bytesize) + "Content-Length: 2\r\n" + PADDING_FIELDS + "\r\nok")
         end
       end
     end

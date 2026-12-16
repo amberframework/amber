@@ -9,9 +9,9 @@ require "../../spec_helper"
 # CRLF included) and refuses a reply of more than `REPLY_MAX_LINES` (256)
 # lines. It keeps every line of the reply, so a reply at both limits holds
 # a mebibyte of text and allocates about 4 MB to read. Every reply here is
-# followed by 64 KiB of the next reply, so a reader that takes in all it can
-# see before it checks a limit allocates for those bytes too and fails its
-# ceiling.
+# followed by 2 MiB of further replies, so a reader that takes in all it can
+# see before it checks a limit, even once, allocates for those bytes too and
+# fails its ceiling.
 # Each ceiling is the highest value measured over 50 runs on the Mac Studio
 # on 2026-12-15, on crystal-alpha 1.22.3 and on Crystal 1.22.1, whichever
 # was higher, plus 25 to 40 percent, rounded up to a multiple of 1 KiB
@@ -26,8 +26,10 @@ private SMTP_LINES_REFUSED_CEILING = 5_505_024_u64 # 4,212,230 to 4,212,681; 4,2
 private LINE_REFUSAL  = "SMTP reply line is longer than 4096 bytes"
 private LINES_REFUSAL = "SMTP reply has more than 256 lines"
 
-# The next reply waiting on the connection after the one being read: 64 KiB.
-private NEXT_REPLY = ("250-#{"n" * 1_018}\r\n" * 63) + "250 #{"n" * 1_018}\r\n"
+# The next replies waiting on the connection after the one being read: 2 MiB,
+# more than the headroom of the largest ceiling here, so one copy of them
+# fails every ceiling.
+private NEXT_REPLY = ("250-#{"n" * 1_018}\r\n" * 2_047) + "250 #{"n" * 1_018}\r\n"
 
 # Exposes the production reader to these specs; it is private to delivery.
 class Amber::Mailer::SMTPAdapter

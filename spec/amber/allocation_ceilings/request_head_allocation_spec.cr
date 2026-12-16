@@ -12,9 +12,11 @@ require "../../spec_helper"
 # on 2026-12-15, on crystal-alpha 1.22.3 and on Crystal 1.22.1, whichever
 # was higher, plus 25 to 40 percent, rounded up to a multiple of 1 KiB
 # (docs/decisions/0004-allocation-ceilings-are-measured-plus-a-quarter.md).
-# The refused head is followed by 64 KiB of further field lines, so a reader
-# that takes in the whole section before it checks the limit allocates for
-# them and fails its ceiling.
+# Each head is followed by 64 KiB the server must leave unread: further
+# field lines after the refused head, bytes past the end of a
+# `Connection: close` request after the accepted one. A reader that takes in
+# all it can see before it checks the limit allocates for those bytes too
+# and fails its ceiling.
 
 {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
   # Measured ranges: crystal-alpha 1.22.3 first, Crystal 1.22.1 second.
@@ -30,14 +32,19 @@ require "../../spec_helper"
   # The opening of the padded field line, up to where its value starts.
   private PADDED_FIELD_OPENING = "X: "
 
-  # Further field lines after a refused head: 64 KiB in all.
+  # The field line that ends the connection after the accepted request, so
+  # the bytes after its head stay unread: 19 bytes with its CRLF.
+  private CLOSE_FIELD = "Connection: close\r\n"
+
+  # 64 KiB after a head: further field lines after a refused head, unread
+  # bytes after the accepted one.
   private TRAILING_FIELDS = "Y: #{"b" * 1_019}\r\n" * 64
 
   # A GET request whose field lines take *field_bytesize* bytes, each CRLF
-  # included: `Host: x` and one padded field.
-  private def request_head_with_fields_of(field_bytesize : UInt16) : String
-    value = "a" * (field_bytesize - HOST_FIELD.bytesize - PADDED_FIELD_OPENING.bytesize - "\r\n".bytesize)
-    "GET / HTTP/1.1\r\n#{HOST_FIELD}#{PADDED_FIELD_OPENING}#{value}\r\n"
+  # included: *leading_fields* and one padded field.
+  private def request_head_with_fields_of(field_bytesize : UInt16, leading_fields : String = HOST_FIELD) : String
+    value = "a" * (field_bytesize - leading_fields.bytesize - PADDED_FIELD_OPENING.bytesize - "\r\n".bytesize)
+    "GET / HTTP/1.1\r\n#{leading_fields}#{PADDED_FIELD_OPENING}#{value}\r\n"
   end
 
   # Serves *raw* through the server's HTTP/1 request loop and returns the
@@ -54,13 +61,14 @@ require "../../spec_helper"
   end
 
   describe "Request head allocation ceilings" do
-    context "at the boundary: field lines of max_headers_size bytes, each CRLF included" do
+    context "at the boundary: field lines of max_headers_size bytes, each CRLF included, then 64 KiB left unread" do
       it "is served within its ceiling" do
-        raw = request_head_with_fields_of(field_limit) + "\r\n"
-        raw.bytesize.should eq "GET / HTTP/1.1\r\n".bytesize + field_limit + "\r\n".bytesize
+        head = request_head_with_fields_of(field_limit, HOST_FIELD + CLOSE_FIELD) + "\r\n"
+        head.bytesize.should eq "GET / HTTP/1.1\r\n".bytesize + field_limit + "\r\n".bytesize
+        raw = head + TRAILING_FIELDS
         written, calls = serve_head(raw)
         calls.should eq 1
-        written.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+        written.should eq "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
 
         expect_allocation_under(REQUEST_HEAD_LIMIT_CEILING, "request head, #{field_limit} field bytes") do
           serve_head(raw)

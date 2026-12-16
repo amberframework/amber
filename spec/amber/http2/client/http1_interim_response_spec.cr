@@ -208,9 +208,10 @@ describe Amber::HTTP2::Client::HTTP1Session do
         reason = "r" * status_line_reason_bytesize(4_200_u16)
         answers = ["HTTP/1.1 200 #{reason}\nContent-Length: 1\n\nA", "HTTP/1.1 200 OK\nContent-Length: 1\n\nB"]
         with_client(answers) do |client, server|
-          expect_raises(Amber::HTTP2::Client::InvalidResponseError, "The HTTP/1.1 status line is longer than 4096 bytes") do
+          error = expect_raises(Amber::HTTP2::Client::InvalidResponseError, "The HTTP/1.1 status line is longer than 4096 bytes") do
             client.get("/first")
           end
+          error.message.should eq "The HTTP/1.1 status line is longer than 4096 bytes"
           # The session is closed: the next request opens a new connection.
           client.get("/second").body.should eq "B"
           server.accepted_count.get.should eq 2
