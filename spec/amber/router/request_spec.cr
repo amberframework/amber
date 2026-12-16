@@ -125,8 +125,8 @@ module Amber::Router
         failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(RequestSpecDatedDocument) }
         failure.status_code.should eq 400
         failure.message.should eq "Invalid JSON request document."
-        expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(RequestSpecDatedDocument) }.should be(failure)
-        expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+        expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params.json_as(RequestSpecDatedDocument) }.should be(failure)
+        expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.read_document_body }.should be(failure)
       end
 
       it "replaces a cached field with the same rejection on an impossible calendar day" do
@@ -137,9 +137,9 @@ module Amber::Router
         failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(RequestSpecDatedDocument) }
         failure.status_code.should eq 400
         failure.message.should eq "Invalid JSON request document."
-        expect_raises(Amber::Exceptions::BadRequest) { request.params["sent_at"]? }.should be(failure)
-        expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(RequestSpecDatedDocument) }.should be(failure)
-        expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+        expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params["sent_at"]? }.should be(failure)
+        expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params.json_as(RequestSpecDatedDocument) }.should be(failure)
+        expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.read_document_body }.should be(failure)
       end
 
       it "leaves application argument errors outside the request rejection cache" do
@@ -166,16 +166,16 @@ module Amber::Router
           failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedEnvelope) }
           failure.status_code.should eq 400
           failure.message.should eq "Invalid JSON request document."
-          expect_raises(Amber::Exceptions::BadRequest) { request.params["_json"]? }.should be(failure)
-          expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedEnvelope) }.should be(failure)
-          expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+          expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params["_json"]? }.should be(failure)
+          expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params.json_as(DatedEnvelope) }.should be(failure)
+          expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.read_document_body }.should be(failure)
         end
       end
 
       it "propagates a time-format failure raised by an application callback" do
         body = %({"id":3})
         request = document_request(body)
-        expected = expect_raises(Time::Format::Error) { Time.parse_rfc3339("callback") }
+        expected = expect_raises(Time::Format::Error, %(Invalid number at 0: ">>callback")) { Time.parse_rfc3339("callback") }
         failure = expect_raises(Time::Format::Error) { request.params.json_as(ApplicationRejectedDocument) }
         failure.message.should eq expected.message
         request.params["id"]?.should eq "3"
@@ -196,9 +196,9 @@ module Amber::Router
             end
             failure.status_code.should eq 400
             failure.message.should eq "Invalid JSON request document."
-            expect_raises(Amber::Exceptions::BadRequest) { request.params["_json"]? }.should be(failure)
-            expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(SubmittedDocument) }.should be(failure)
-            expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params["_json"]? }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params.json_as(SubmittedDocument) }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.read_document_body }.should be(failure)
           end
         end
       end
@@ -219,9 +219,9 @@ module Amber::Router
             end
             failure.status_code.should eq 400
             failure.message.should eq "The JSON request body is empty."
-            expect_raises(Amber::Exceptions::BadRequest) { request.params["ids"]? }.should be(failure)
-            expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(SubmittedDocument) }.should be(failure)
-            expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest, "The JSON request body is empty.") { request.params["ids"]? }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest, "The JSON request body is empty.") { request.params.json_as(SubmittedDocument) }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest, "The JSON request body is empty.") { request.read_document_body }.should be(failure)
           end
         end
       end
@@ -245,9 +245,9 @@ module Amber::Router
               end
               failure.status_code.should eq 400
               failure.message.should eq "Invalid JSON request document."
-              expect_raises(Amber::Exceptions::BadRequest) { request.params["extra"]? }.should be(failure)
-              expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(SubmittedDocument) }.should be(failure)
-              expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params["extra"]? }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params.json_as(SubmittedDocument) }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.read_document_body }.should be(failure)
             end
           end
         end
@@ -279,9 +279,9 @@ module Amber::Router
             end
             failure.status_code.should eq 400
             failure.message.should eq "Invalid JSON request document."
-            expect_raises(Amber::Exceptions::BadRequest) { request.params["_json"]? }.should be(failure)
-            expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(NestedListDocument) }.should be(failure)
-            expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params["_json"]? }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params.json_as(NestedListDocument) }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.read_document_body }.should be(failure)
           end
         end
       end
@@ -305,9 +305,9 @@ module Amber::Router
             end
             failure.status_code.should eq 400
             failure.message.should eq "Invalid JSON request document."
-            expect_raises(Amber::Exceptions::BadRequest) { request.params["example_object"]? }.should be(failure)
-            expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(SubmittedDocument) }.should be(failure)
-            expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params["example_object"]? }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params.json_as(SubmittedDocument) }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.read_document_body }.should be(failure)
           end
         end
       end
@@ -367,7 +367,7 @@ module Amber::Router
               request.params.json_as(SubmittedDocument)
             end
             failure.status_code.should eq 400
-            expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.read_document_body }.should be(failure)
             expect_raises(Amber::Exceptions::BadRequest) { request.params["ids"]? }.should be(failure)
           end
         end
@@ -469,8 +469,8 @@ module Amber::Router
           end
           failure.status_code.should eq 400
           failure.message.should eq message
-          expect_raises(Amber::Exceptions::ParameterLimitExceeded) { request.read_document_body }.should be(failure)
-          expect_raises(Amber::Exceptions::ParameterLimitExceeded) { request.params["ids"]? }.should be(failure)
+          expect_raises(Amber::Exceptions::ParameterLimitExceeded, message) { request.read_document_body }.should be(failure)
+          expect_raises(Amber::Exceptions::ParameterLimitExceeded, message) { request.params["ids"]? }.should be(failure)
         end
       end
     end
@@ -817,9 +817,9 @@ module Amber::Router
               failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedBatch) }
               failure.status_code.should eq 400
               failure.message.should eq "Invalid JSON request document."
-              expect_raises(Amber::Exceptions::BadRequest) { request.params["_json"]? }.should be(failure)
-              expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedBatch) }.should be(failure)
-              expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params["_json"]? }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params.json_as(DatedBatch) }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.read_document_body }.should be(failure)
             end
           end
         end
@@ -854,9 +854,9 @@ module Amber::Router
               failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedDelivery) }
               failure.status_code.should eq 400
               failure.message.should eq "Invalid JSON request document."
-              expect_raises(Amber::Exceptions::BadRequest) { request.params["_json"]? }.should be(failure)
-              expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedDelivery) }.should be(failure)
-              expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params["_json"]? }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params.json_as(DatedDelivery) }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.read_document_body }.should be(failure)
             end
           end
         end
@@ -876,7 +876,7 @@ module Amber::Router
 
       it "propagates a nested callback format error before a later invalid timestamp" do
         body = %({"child":{"id":3},"later":"yesterday"})
-        expected = expect_raises(Time::Format::Error) { Time.parse_rfc3339("callback") }
+        expected = expect_raises(Time::Format::Error, %(Invalid number at 0: ">>callback")) { Time.parse_rfc3339("callback") }
         [false, true].each do |fields_first|
           request = document_request(body)
           request.params["_json"]?.should eq body if fields_first
@@ -910,7 +910,7 @@ module Amber::Router
           failure = expect_raises(Amber::Exceptions::BadRequest) { request.params["_json"]? }
           failure.status_code.should eq 400
           failure.message.should eq "Invalid JSON request document."
-          expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+          expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.read_document_body }.should be(failure)
         end
       end
     end
@@ -998,9 +998,9 @@ module Amber::Router
               failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(RoutedDeliveryTimes) }
               failure.status_code.should eq 400
               failure.message.should eq "Invalid JSON request document."
-              expect_raises(Amber::Exceptions::BadRequest) { request.params["_json"]? }.should be(failure)
-              expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(RoutedDeliveryTimes) }.should be(failure)
-              expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params["_json"]? }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params.json_as(RoutedDeliveryTimes) }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.read_document_body }.should be(failure)
             end
           end
         end
