@@ -51,4 +51,40 @@ describe "Amber::Jobs::MemoryQueueAdapter waiting copies (#2216)" do
       end
     end
   end
+
+  describe "#close" do
+    it "forgets every waiting copy, queued and scheduled" do
+      adapter = WaitingCopiesMemoryAdapter.new
+      adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "QueuedJob", payload: "{}"))
+      adapter.schedule(Amber::Jobs::JobEnvelope.new(job_class: "ScheduledJob", payload: "{}"), 1.hour.from_now)
+      adapter.close
+
+      adapter.waiting_count.should eq 0_u32
+    end
+
+    context "at the boundary: nothing waiting" do
+      it "leaves the record empty, and a job enqueued after it is recorded" do
+        adapter = WaitingCopiesMemoryAdapter.new
+        adapter.close
+        adapter.waiting_count.should eq 0_u32
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "LaterJob", payload: "{}"))
+
+        adapter.waiting_count.should eq 1_u32
+      end
+    end
+
+    context "just past the boundary: the pending cap reached before close" do
+      it "lets one job in after it and refuses a second" do
+        adapter = WaitingCopiesMemoryAdapter.new(max_pending_jobs: 1_u32)
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "QueuedJob", payload: "{}"))
+        adapter.close
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "NextJob", payload: "{}"))
+        refused = Amber::Jobs::JobEnvelope.new(job_class: "RefusedJob", payload: "{}")
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.enqueue(refused) }
+        error.message.should eq pending_limit_message(1_u32, refused)
+
+        adapter.waiting_count.should eq 1_u32
+      end
+    end
+  end
 end

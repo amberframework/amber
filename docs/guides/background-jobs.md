@@ -352,7 +352,8 @@ end
 ```crystal
 # Queue lists and the scheduled sorted set hold job ids only; each job's
 # JSON lives in the "jobs" hash under its id, so a dead job's id can be
-# removed from every list and the set by value (LREM, ZREM).
+# removed from every list and the set by value (LREM, ZREM). A job waits
+# at most once: storing it again removes its id first.
 class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   def initialize(@redis : Redis::Client)
   end
@@ -361,6 +362,8 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
     @redis.multi do |transaction|
       transaction.hset("jobs", envelope.id, envelope.to_json)
       transaction.hdel("dead", envelope.id)
+      transaction.zrem("scheduled", envelope.id)
+      transaction.lrem("queue:#{envelope.queue}", 0, envelope.id)
       transaction.lpush("queue:#{envelope.queue}", envelope.id)
     end
   end
@@ -382,6 +385,7 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
     @redis.multi do |transaction|
       transaction.hset("jobs", envelope.id, envelope.to_json)
       transaction.hdel("dead", envelope.id)
+      transaction.lrem("queue:#{envelope.queue}", 0, envelope.id)
       transaction.zadd("scheduled", at.to_unix_f, envelope.id)
     end
   end

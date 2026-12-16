@@ -137,6 +137,30 @@ describe "The guide's RedisQueueAdapter example (#2196)" do
   end
 end
 
+# Every id the guide adapter's `dequeue` returns from "default" until it
+# returns nil.
+private def drained_ids(adapter : GuideRedisQueueAdapterExample::RedisQueueAdapter) : Array(String)
+  list_of_ids = [] of String
+  while envelope = adapter.dequeue("default")
+    list_of_ids << envelope.id
+  end
+  list_of_ids
+end
+
+# A job taken, its retry recorded dead between promote_due_jobs' ZREM and its
+# LPUSH, so its id sits in the queue list after the dead record.
+private def guide_adapter_with_stale_dead_id : {GuideRedisQueueAdapterExample::Redis::Client, GuideRedisQueueAdapterExample::RedisQueueAdapter, Amber::Jobs::JobEnvelope}
+  client = GuideRedisQueueAdapterExample::Redis::Client.new
+  adapter = GuideRedisQueueAdapterExample::RedisQueueAdapter.new(client)
+  adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "GuideJob", payload: "{}"))
+  taken = adapter.dequeue("default") || raise "the job just enqueued was not dequeued"
+  adapter.schedule(taken, Time.utc - 1.second)
+  client.zrem("scheduled", taken.id)
+  adapter.record_dead_job(taken, "boom")
+  client.lpush("queue:default", taken.id)
+  {client, adapter, taken}
+end
+
 describe "The guide's RedisQueueAdapter#dequeue (#2216)" do
   it "returns the job enqueued" do
     adapter = GuideRedisQueueAdapterExample::RedisQueueAdapter.new(GuideRedisQueueAdapterExample::Redis::Client.new)
@@ -161,6 +185,23 @@ describe "The guide's RedisQueueAdapter#dequeue (#2216)" do
 
       adapter.dequeue("default").should be_nil
       adapter.dead_jobs.map(&.id).should eq [taken.id]
+    end
+  end
+
+  context "at the boundary: that dead job requeued while its stale id is still listed" do
+    it "hands it out once when requeued with enqueue" do
+      _client, adapter, taken = guide_adapter_with_stale_dead_id
+      adapter.enqueue(taken)
+
+      drained_ids(adapter).should eq [taken.id]
+    end
+
+    it "hands it out once when requeued with schedule and promoted" do
+      _client, adapter, taken = guide_adapter_with_stale_dead_id
+      adapter.schedule(taken, Time.utc - 1.second)
+      adapter.promote_due_jobs
+
+      drained_ids(adapter).should eq [taken.id]
     end
   end
 
