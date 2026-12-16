@@ -629,6 +629,7 @@ describe "Amber::Jobs::Worker retry whose adapter's schedule raises (#2194)" do
 
     context "at the boundary: the attempt before the last, and schedule raises IO::Error" do
       it "records the job dead naming both errors, and runs the next job" do
+        previous_adapter = Amber::Jobs.adapter
         adapter = RetryRaisingMemoryAdapter.new(IO::Error.new("connection reset"))
         Amber::Jobs.adapter = adapter
         worker = Amber::Jobs::Worker.new(adapter: adapter)
@@ -647,6 +648,8 @@ describe "Amber::Jobs::Worker retry whose adapter's schedule raises (#2194)" do
         WorkerTestJob.new(value: "after-a-refused-retry").enqueue
         worker.process_next_job.should be_true
         WorkerTestJob.list_of_executed_values.should contain "after-a-refused-retry"
+      ensure
+        Amber::Jobs.adapter = previous_adapter if previous_adapter
       end
     end
 

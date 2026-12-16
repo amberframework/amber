@@ -3,8 +3,9 @@ require "./job_envelope"
 
 module Amber::Jobs
   # Raised by `Worker#process_next_job` when a failed job's retry was refused
-  # by the adapter and recording the job dead failed too, so the job is in
-  # no collection. Its message names the job and both errors; its `cause`
+  # by the adapter and recording the job dead failed too, so the adapter has
+  # neither a retry nor a dead record of it. Its message names the job and
+  # both errors; its `cause`
   # is the error from recording the job dead. The worker's loop logs it and
   # goes on to the next job.
   class JobLostError < Exception
