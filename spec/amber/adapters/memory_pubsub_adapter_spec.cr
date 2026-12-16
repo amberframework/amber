@@ -89,36 +89,6 @@ describe Amber::Adapters::MemoryPubSubAdapter do
     end
   end
 
-  describe "#subscriber_count" do
-    it "counts a topic's subscribers as a UInt32, and the adapter-wide count defaults to 0" do
-      adapter = Amber::Adapters::MemoryPubSubAdapter.new
-      adapter.subscribe("room") { |_, _| nil }
-      adapter.subscribe("room") { |_, _| nil }
-      typeof(adapter.subscriber_count("room")).should eq UInt32
-      adapter.subscriber_count("room").should eq 2_u32
-      typeof(adapter.subscriber_count).should eq UInt32
-      adapter.subscriber_count.should eq 0_u32
-    end
-
-    context "at the boundary: a topic with no subscribers" do
-      it "counts 0, and has_subscribers? is false" do
-        adapter = Amber::Adapters::MemoryPubSubAdapter.new
-        adapter.subscriber_count("room").should eq 0_u32
-        adapter.has_subscribers?("room").should be_false
-      end
-    end
-
-    context "just past the boundary: one subscriber" do
-      it "counts 1, and has_subscribers? is true" do
-        adapter = Amber::Adapters::MemoryPubSubAdapter.new
-        adapter.subscribe("room") { |_, _| nil }
-        adapter.subscriber_count("room").should_not eq 0_u32
-        adapter.subscriber_count("room").should eq 1_u32
-        adapter.has_subscribers?("room").should be_true
-      end
-    end
-  end
-
   describe "#remove_channel_listeners" do
     it "removes the named path's listener and keeps the listener on every other path" do
       adapter = Amber::Adapters::MemoryPubSubAdapter.new
@@ -290,6 +260,34 @@ describe Amber::Adapters::MemoryPubSubAdapter do
       adapter = Amber::Adapters::MemoryPubSubAdapter.new
 
       adapter.subscriber_count("non_existent_topic").should eq(0)
+    end
+
+    it "counts a topic's subscribers as a UInt32, and the adapter-wide count defaults to 0" do
+      adapter = Amber::Adapters::MemoryPubSubAdapter.new
+      adapter.subscribe("room") { |_, _| nil }
+      adapter.subscribe("room") { |_, _| nil }
+      typeof(adapter.subscriber_count("room")).should eq UInt32
+      adapter.subscriber_count("room").should eq 2_u32
+      typeof(adapter.subscriber_count).should eq UInt32
+      adapter.subscriber_count.should eq 0_u32
+    end
+
+    context "at the boundary: a topic with no subscribers" do
+      it "counts 0, and has_subscribers? is false" do
+        adapter = Amber::Adapters::MemoryPubSubAdapter.new
+        adapter.subscriber_count("room").should eq 0_u32
+        adapter.has_subscribers?("room").should be_false
+      end
+    end
+
+    context "just past the boundary: one subscriber" do
+      it "counts 1, and has_subscribers? is true" do
+        adapter = Amber::Adapters::MemoryPubSubAdapter.new
+        adapter.subscribe("room") { |_, _| nil }
+        adapter.subscriber_count("room").should_not eq 0_u32
+        adapter.subscriber_count("room").should eq 1_u32
+        adapter.has_subscribers?("room").should be_true
+      end
     end
   end
 
