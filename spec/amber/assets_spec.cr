@@ -175,16 +175,19 @@ describe Amber::Assets::Manifest do
       end
     end
 
-    context "just past the boundary: 9223372036854775808 and -1 bytes" do
-      it "raises InvalidManifest for both" do
+    context "just past the boundary: 9223372036854775808 and -1 bytes, and 18446744073709551616, which no UInt64 holds" do
+      it "raises InvalidManifest for each" do
         path = manifest_with_asset_bytes("9223372036854775808")
         expect_raises(Amber::Assets::InvalidManifest, %(Asset manifest at #{path.inspect} is invalid: "javascript/app.js" has invalid response metadata)) do
           Amber::Assets::Manifest.load(path)
         end
         File.delete(path)
-        path = manifest_with_asset_bytes("-1")
-        expect_raises(Amber::Assets::InvalidManifest, /\AAsset manifest at #{Regex.escape(path.inspect)} is invalid: Can't read UInt64/) do
-          Amber::Assets::Manifest.load(path)
+        {"-1", "18446744073709551616"}.each do |written|
+          path = manifest_with_asset_bytes(written)
+          expect_raises(Amber::Assets::InvalidManifest, /\AAsset manifest at #{Regex.escape(path.inspect)} is invalid: Can't read UInt64/) do
+            Amber::Assets::Manifest.load(path)
+          end
+          File.delete(path)
         end
       ensure
         File.delete(path) if path && File.exists?(path)

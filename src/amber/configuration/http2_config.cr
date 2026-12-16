@@ -77,28 +77,44 @@ module Amber::Configuration
 
     # Returns the byte count written for *setting* in the YAML or in its
     # `AMBER_SERVER_HTTP2_*` variable as a `UInt32`, or raises
-    # `Amber::Exceptions::ConfigurationError` naming *setting* when it is
-    # below *smallest* or above `LARGEST_BYTE_COUNT`.
+    # `Amber::Exceptions::ConfigurationError` naming *setting* when *written*
+    # is not a whole number from *smallest* to `LARGEST_BYTE_COUNT`.
     #
-    # *written* is an `Int64` because it holds the number as written, before
-    # the range check: it may be negative or larger than a `UInt32`, and the
-    # refusal must name it rather than fail to parse.
-    def self.check_written_byte_count!(setting : String, written : Int64, smallest : UInt32) : UInt32
-      unless smallest <= written <= LARGEST_BYTE_COUNT
+    # *written* is the text as written, so a negative number, one too large
+    # for any integer type, or one that is not a number at all is refused with
+    # the setting's name and the text itself. Digit separators (`1_000`) and
+    # `0x`, `0o` and `0b` prefixes are read as YAML reads integers.
+    def self.check_written_byte_count!(setting : String, written : String, smallest : UInt32) : UInt32
+      count = written.to_i64?(underscore: true, prefix: true)
+      unless count && smallest <= count <= LARGEST_BYTE_COUNT
         raise Amber::Exceptions::ConfigurationError.new(byte_count_error(setting, written, smallest))
       end
-      written.to_u32
+      count.to_u32
     end
 
     # The refusal for a byte count outside *smallest* to `LARGEST_BYTE_COUNT`. :nodoc:
-    def self.byte_count_error(setting : String, value : Int64, smallest : UInt32) : String
-      "server.http2.#{setting} must be between #{smallest} and #{LARGEST_BYTE_COUNT}, got #{value}"
+    def self.byte_count_error(setting : String, written : String, smallest : UInt32) : String
+      "server.http2.#{setting} must be between #{smallest} and #{LARGEST_BYTE_COUNT}, got #{written}"
+    end
+
+    # Reads the byte count *node* gives for *setting*: an alias of one read
+    # before, or a scalar whose text `check_written_byte_count!` checks.
+    # Raises `YAML::ParseException` naming *setting* for a list or a map.
+    def self.read_written_byte_count(context : YAML::ParseContext, node : YAML::Nodes::Node, setting : String, smallest : UInt32) : UInt32
+      context.read_alias?(node, UInt32) { |count| return count }
+
+      unless node.is_a?(YAML::Nodes::Scalar)
+        node.raise "Expected a number of bytes for server.http2.#{setting}, not #{node.class.name}"
+      end
+      count = check_written_byte_count!(setting, node.value, smallest)
+      context.record_anchor(node, count)
+      count
     end
 
     # Reads `initial_window_size` (1 to `LARGEST_BYTE_COUNT`).
     module InitialWindowSizeConverter
       def self.from_yaml(context : YAML::ParseContext, node : YAML::Nodes::Node) : UInt32
-        HTTP2Config.check_written_byte_count!("initial_window_size", Int64.new(context, node), 1_u32)
+        HTTP2Config.read_written_byte_count(context, node, "initial_window_size", 1_u32)
       end
 
       def self.to_yaml(value : UInt32, yaml : YAML::Nodes::Builder) : Nil
@@ -109,7 +125,7 @@ module Amber::Configuration
     # Reads `connection_window_size` (65535 to `LARGEST_BYTE_COUNT`).
     module ConnectionWindowSizeConverter
       def self.from_yaml(context : YAML::ParseContext, node : YAML::Nodes::Node) : UInt32
-        HTTP2Config.check_written_byte_count!("connection_window_size", Int64.new(context, node), SMALLEST_CONNECTION_WINDOW_SIZE)
+        HTTP2Config.read_written_byte_count(context, node, "connection_window_size", SMALLEST_CONNECTION_WINDOW_SIZE)
       end
 
       def self.to_yaml(value : UInt32, yaml : YAML::Nodes::Builder) : Nil
@@ -120,7 +136,7 @@ module Amber::Configuration
     # Reads `max_header_list_bytes` (1 to `LARGEST_BYTE_COUNT`).
     module MaxHeaderListBytesConverter
       def self.from_yaml(context : YAML::ParseContext, node : YAML::Nodes::Node) : UInt32
-        HTTP2Config.check_written_byte_count!("max_header_list_bytes", Int64.new(context, node), 1_u32)
+        HTTP2Config.read_written_byte_count(context, node, "max_header_list_bytes", 1_u32)
       end
 
       def self.to_yaml(value : UInt32, yaml : YAML::Nodes::Builder) : Nil
@@ -280,10 +296,10 @@ module Amber::Configuration
         list_of_errors << "server.http2.max_concurrent_streams must be between 1 and 1000000, got #{streams}"
       end
       if (window = @initial_window_size) && !window.in?(1_u32..LARGEST_BYTE_COUNT)
-        list_of_errors << self.class.byte_count_error("initial_window_size", window.to_i64, 1_u32)
+        list_of_errors << self.class.byte_count_error("initial_window_size", window.to_s, 1_u32)
       end
       if (window = @connection_window_size) && !window.in?(SMALLEST_CONNECTION_WINDOW_SIZE..LARGEST_BYTE_COUNT)
-        list_of_errors << self.class.byte_count_error("connection_window_size", window.to_i64, SMALLEST_CONNECTION_WINDOW_SIZE)
+        list_of_errors << self.class.byte_count_error("connection_window_size", window.to_s, SMALLEST_CONNECTION_WINDOW_SIZE)
       end
       if (streams = @max_streams_per_connection) && streams < 1
         list_of_errors << "server.http2.max_streams_per_connection must be positive, got #{streams}"
@@ -292,7 +308,7 @@ module Amber::Configuration
         list_of_errors << "server.http2.header_table_size must be between 0 and 65536, got #{bytes}"
       end
       if (bytes = @max_header_list_bytes) && !bytes.in?(1_u32..LARGEST_BYTE_COUNT)
-        list_of_errors << self.class.byte_count_error("max_header_list_bytes", bytes.to_i64, 1_u32)
+        list_of_errors << self.class.byte_count_error("max_header_list_bytes", bytes.to_s, 1_u32)
       end
 
       {
