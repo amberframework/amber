@@ -253,6 +253,52 @@ module Amber::Configuration
         end
       end
 
+      describe "server.max_connections" do
+        {0, 1, Int32::MAX}.each do |max_connections|
+          context "at the boundary: #{max_connections}" do
+            it "validates" do
+              config = ServerConfig.new
+              config.max_connections = max_connections
+              config.validate!
+              config.max_connections.should eq max_connections
+            end
+          end
+        end
+
+        context "just past the boundary: -1" do
+          it "raises with the whole message" do
+            config = ServerConfig.new
+            config.max_connections = -1
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+            error.message.should eq "server.max_connections must be 0 (no limit) or more, got -1"
+          end
+        end
+      end
+
+      describe "server.listen_backlog" do
+        {1, 65_535}.each do |listen_backlog|
+          context "at the boundary: #{listen_backlog}" do
+            it "validates" do
+              config = ServerConfig.new
+              config.listen_backlog = listen_backlog
+              config.validate!
+              config.listen_backlog.should eq listen_backlog
+            end
+          end
+        end
+
+        {0, 65_536}.each do |listen_backlog|
+          context "just past the boundary: #{listen_backlog}" do
+            it "raises with the whole message" do
+              config = ServerConfig.new
+              config.listen_backlog = listen_backlog
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+              error.message.should eq "server.listen_backlog must be between 1 and 65535, got #{listen_backlog}"
+            end
+          end
+        end
+      end
+
       it "reads the keep-alive, request head, request body and write timeouts from YAML" do
         config = ServerConfig.from_yaml(<<-YAML)
         max_connections: 2000
