@@ -506,11 +506,11 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   def dead_jobs : Array(Amber::Jobs::JobEnvelope)
     @redis.hgetall("dead").each_slice(2).compact_map do |(id, _error)|
       @redis.hget("jobs", id.as(String)).try { |data| Amber::Jobs::JobEnvelope.from_json(data) }
-    end
+    end.to_a
   end
 
   def all_jobs : Array(Amber::Jobs::JobEnvelope)
-    @redis.hgetall("jobs").each_slice(2).map { |(_id, data)| Amber::Jobs::JobEnvelope.from_json(data.as(String)) }
+    @redis.hgetall("jobs").each_slice(2).map { |(_id, data)| Amber::Jobs::JobEnvelope.from_json(data.as(String)) }.to_a
   end
 
   # The queue job *id* was last stored under: its "job_queue:<id>" key, or,
