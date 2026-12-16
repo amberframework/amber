@@ -269,7 +269,9 @@ module Amber::Jobs
     end
 
     # Marks a job as dead by its ID. Called when a job has exceeded its max
-    # retries or cannot be deserialized.
+    # retries or cannot be deserialized. A copy of the job still waiting in
+    # the scheduled list or its queue is taken out, so a dead job never runs
+    # (docs/decisions/0063-a-dead-job-leaves-no-stored-copy.md).
     def mark_dead(id : String, error : String) : Nil
       @mutex.synchronize do
         if envelope = @all_envelopes[id]?
@@ -281,6 +283,10 @@ module Amber::Jobs
 
     # Records a dead job from the envelope the worker ran, keeping its
     # attempt count. A job that `close` removed while it ran stays removed.
+    # A retry of it that `schedule` stored is taken out of the scheduled
+    # list or its queue, so a dead job never runs, even when `schedule`
+    # raised after storing it
+    # (docs/decisions/0063-a-dead-job-leaves-no-stored-copy.md).
     def record_dead_job(envelope : JobEnvelope, error : String) : Nil
       @mutex.synchronize do
         envelope.mark_as_dead(error)
@@ -350,13 +356,43 @@ module Amber::Jobs
     end
 
     private def store_dead(envelope : JobEnvelope) : Nil
-      @list_of_running_ids.delete(envelope.id)
-      return unless @all_envelopes.has_key?(envelope.id)
+      was_running = @list_of_running_ids.delete(envelope.id)
+      stored = @all_envelopes[envelope.id]?
+      return unless stored
+      forget_stored_copy(stored) unless was_running
       @all_envelopes[envelope.id] = envelope
       @dead.delete(envelope.id)
       @dead[envelope.id] = envelope
       @failed.delete(envelope.id)
       forget_oldest_past_the_cap(@dead)
+    end
+
+    # Takes the copy of *envelope* still waiting to run out of the scheduled
+    # list, or out of its queue when it was already due. *envelope* is the
+    # copy the adapter last stored (`@all_envelopes`), whose `scheduled_at`
+    # is the time `schedule` stored it at; a caller's copy of the struct can
+    # hold another. The scheduled list is sorted by `scheduled_at`, so a
+    # binary search finds the first job at that time, and the walk over the
+    # jobs that share it compares ids. When the copy is not in the scheduled
+    # list its queue is scanned, whatever the clock says, so a copy promoted
+    # before the wall clock stepped back is found too. Call inside `@mutex`.
+    private def forget_stored_copy(envelope : JobEnvelope) : Nil
+      if first_index = @scheduled.bsearch_index { |stored| stored.scheduled_at >= envelope.scheduled_at }
+        index = first_index
+        while index < @scheduled.size && @scheduled[index].scheduled_at == envelope.scheduled_at
+          if @scheduled[index].id == envelope.id
+            @scheduled.delete_at(index)
+            return
+          end
+          index += 1
+        end
+      end
+
+      if queue = @queues[envelope.queue]?
+        if queued_index = queue.index { |queued| queued.id == envelope.id }
+          queue.delete_at(queued_index)
+        end
+      end
     end
 
     # Drops the oldest entries of *finished* (completed, dead or failed jobs,
@@ -393,9 +429,15 @@ module Amber::Jobs
       )
     end
 
+    # The time `promote_scheduled_jobs` compares `scheduled_at` with: the wall
+    # clock. A spec overrides it to step the clock.
+    private def current_time : Time
+      Time.utc
+    end
+
     # Promotes any scheduled jobs that are now ready to run into their queues.
     private def promote_scheduled_jobs : Nil
-      now = Time.utc
+      now = current_time
       promoted = [] of Int32
 
       @scheduled.each_with_index do |envelope, index|

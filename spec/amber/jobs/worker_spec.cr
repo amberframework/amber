@@ -764,3 +764,66 @@ describe "Amber::Jobs::Worker loop when a job is lost (#2194)" do
     end
   end
 end
+
+# A memory adapter whose `schedule` stores the job and then raises *error*,
+# the way a durable adapter can when the write succeeds and the reply is
+# lost. With *promote_first*, the stored retry is moved into its queue
+# before the raise, as a scheduler tick could do meanwhile.
+class StoreThenRaiseMemoryAdapter < Amber::Jobs::MemoryQueueAdapter
+  def initialize(@error : Exception, @promote_first : Bool = false)
+    super()
+  end
+
+  def schedule(envelope : Amber::Jobs::JobEnvelope, at : Time) : Nil
+    super(envelope, @promote_first ? Time.utc - 1.second : at)
+    promote_due_jobs if @promote_first
+    raise @error
+  end
+end
+
+describe "Amber::Jobs::Worker retry stored before the adapter raises (#2196)" do
+  describe "#process_next_job" do
+    it "leaves a retry the adapter stored without raising scheduled, and nothing dead" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new
+      worker = Amber::Jobs::Worker.new(adapter: adapter)
+      adapter.enqueue(failing_envelope("boom", 0))
+      worker.process_next_job.should be_true
+
+      adapter.scheduled_size.should eq 1
+      adapter.dead_size.should eq 0
+    end
+
+    context "at the boundary: the retry stored for later, then schedule raises" do
+      it "leaves the job dead only" do
+        adapter = StoreThenRaiseMemoryAdapter.new(IO::Error.new("reply lost"))
+        worker = Amber::Jobs::Worker.new(adapter: adapter)
+        failed = failing_envelope("boom", 0)
+        adapter.enqueue(failed)
+        worker.process_next_job.should be_true
+
+        adapter.dead_jobs.map(&.id).should eq [failed.id]
+        adapter.dead_jobs.first.last_error.should eq "Exception: boom; its retry was refused: reply lost"
+        adapter.scheduled_size.should eq 0
+      end
+    end
+
+    context "just past the boundary: the retry already promoted into its queue when schedule raises" do
+      it "leaves the job dead only, and nothing to dequeue" do
+        adapter = StoreThenRaiseMemoryAdapter.new(IO::Error.new("reply lost"), promote_first: true)
+        worker = Amber::Jobs::Worker.new(adapter: adapter)
+        failed = failing_envelope("boom", 0)
+        adapter.enqueue(failed)
+        worker.process_next_job.should be_true
+
+        adapter.dead_jobs.map(&.id).should eq [failed.id]
+        adapter.size("default").should eq 0
+        adapter.dequeue("default").should be_nil
+
+        stored = Amber::Jobs::JobEnvelope.new(job_class: "StoredJob", payload: "{}")
+        error = expect_raises(IO::Error) { adapter.schedule(stored, Time.utc) }
+        error.message.should eq "reply lost"
+        adapter.size("default").should eq 1
+      end
+    end
+  end
+end
