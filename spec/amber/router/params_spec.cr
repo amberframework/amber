@@ -59,9 +59,9 @@ module Amber::Router
           Amber::Server.router.draw :web do
             get "/params-spec-items/:id", HelloController, :show
           end
-          params = HTTP::Request.new("GET", "/params-spec-items/7").params
-          params["id"].should eq "7"
-          params.fetch_all("id").should eq ["7"]
+          route_params = HTTP::Request.new("GET", "/params-spec-items/7").params
+          route_params["id"].should eq "7"
+          route_params.fetch_all("id").should eq ["7"]
         end
       end
 
@@ -70,10 +70,10 @@ module Amber::Router
           Amber::Server.router.draw :web do
             get "/params-spec-items/:id", HelloController, :show
           end
-          params = HTTP::Request.new("GET", "/params-spec-items/7?id=9&id=10").params
-          params["id"].should eq "7"
-          params.fetch_all("id").should eq ["7"]
-          params.fetch_all("id").should_not contain "9"
+          route_params = HTTP::Request.new("GET", "/params-spec-items/7?id=9&id=10").params
+          route_params["id"].should eq "7"
+          route_params.fetch_all("id").should eq ["7"]
+          route_params.fetch_all("id").should_not contain "9"
         end
       end
 
@@ -82,9 +82,9 @@ module Amber::Router
           Amber::Server.router.draw :web do
             get "/params-spec-items/:id", HelloController, :show
           end
-          params = HTTP::Request.new("GET", "/params-spec-items/7?tag=a&tag=b").params
-          params.fetch_all("tag").should eq ["a", "b"]
-          params.fetch_all("missing").should eq [] of String
+          route_params = HTTP::Request.new("GET", "/params-spec-items/7?tag=a&tag=b").params
+          route_params.fetch_all("tag").should eq ["a", "b"]
+          route_params.fetch_all("missing").should eq [] of String
         end
       end
     end
@@ -102,20 +102,20 @@ module Amber::Router
 
       context "just past the boundary: one write into the copy" do
         it "keeps #[] and #fetch_all on the sent values" do
-          params = url_encoded_form_post
-          params.form_params["test_form"] = "changed"
-          params.form_params.fetch_all("test_form").should eq ["test1", "test2"]
-          params["test_form"].should eq "test1"
-          params.fetch_all("test_form").should eq ["test1", "test2"]
+          form_post_params = url_encoded_form_post
+          form_post_params.form_params["test_form"] = "changed"
+          form_post_params.form_params.fetch_all("test_form").should eq ["test1", "test2"]
+          form_post_params["test_form"].should eq "test1"
+          form_post_params.fetch_all("test_form").should eq ["test1", "test2"]
         end
 
         it "keeps a field the caller added to or deleted from a copy out of the sent values" do
-          params = url_encoded_form_post
-          params.form_params.add("added", "x")
-          params.form_params.delete("test_form")
-          params["added"]?.should be_nil
-          params.fetch_all("added").should be_empty
-          params.fetch_all("test_form").should eq ["test1", "test2"]
+          form_post_params = url_encoded_form_post
+          form_post_params.form_params.add("added", "x")
+          form_post_params.form_params.delete("test_form")
+          form_post_params["added"]?.should be_nil
+          form_post_params.fetch_all("added").should be_empty
+          form_post_params.fetch_all("test_form").should eq ["test1", "test2"]
         end
 
         it "keeps the action's params on the sent value when a middleware changes request.form_params?" do
