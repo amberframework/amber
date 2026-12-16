@@ -48,9 +48,16 @@ module AllocationHelper
   end
 
   # The calls per sample `expect_allocation_under` measures when its caller
-  # names none: enough that one 16-byte object per call shows in every
-  # sample (see `bytes_allocated_per_call`).
-  DEFAULT_CALLS = 1_000
+  # names none (decision 0061).
+  #
+  # The collector counts small objects in blocks of 8 KiB, so a reading is a
+  # whole number of blocks divided by the calls: one 16-byte object per
+  # call reads above 0 only once a sample spans 512 calls, and then reads
+  # between 8 and 16 bytes per call, not 16. At 768 calls the least of 80
+  # readings was 10 bytes per call (crystal-alpha) and 15 (Crystal 1.22.1
+  # and 1.20.0). So a ceiling can catch a new 16-byte object per call at 8
+  # bytes or below, never at 16.
+  DEFAULT_CALLS = 768
 
   # Measures the block with `bytes_allocated_per_call` and fails the example
   # unless the bytes per call stay below *ceiling*. The failure names

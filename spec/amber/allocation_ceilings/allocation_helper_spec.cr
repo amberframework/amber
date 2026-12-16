@@ -83,11 +83,13 @@ describe AllocationHelper do
         expect_allocation_under(1_u64, "nothing") { 1 + 1 }.should eq 0_u64
       end
 
-      it "fails a 1-byte ceiling for one 16-byte object per call" do
+      # 8 bytes, not 16: the collector's 8 KiB blocks make one 16-byte object
+      # per call read between 8 and 16 bytes per call (decision 0061).
+      it "fails an 8-byte ceiling for one 16-byte object per call" do
         failure = expect_raises(Spec::AssertionFailed) do
-          expect_allocation_under(1_u64, "one small object") { SixteenByteObject.new(1) }
+          expect_allocation_under(8_u64, "one small object") { SixteenByteObject.new(1) }
         end
-        failure.message.should match(/\Aone small object allocated [1-9]\d* bytes per call; its ceiling is 1\z/)
+        failure.message.should match(/\Aone small object allocated (?:[89]|1[0-6]) bytes per call; its ceiling is 8\z/)
       end
     end
 
