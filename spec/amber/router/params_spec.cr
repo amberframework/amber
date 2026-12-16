@@ -113,6 +113,24 @@ module Amber::Router
         end
       end
 
+      context "at the boundary: a NamedTuple with every key" do
+        it "accepts a value that names each key" do
+          params_spec_query_params(params_spec_address_query(%({"city":"Concord","floor":2}))).json("address", NamedTuple(city: String, floor: UInt8)).should eq({city: "Concord", floor: 2_u8})
+        end
+      end
+
+      context "just past the boundary: a NamedTuple missing a key" do
+        {"one key missing" => %({"city":"Concord"}), "every key missing" => %({})}.each do |description, json|
+          it "refuses #{description} with a 400 BadRequest" do
+            params = params_spec_query_params(params_spec_address_query(json))
+            error = expect_raises(Amber::Exceptions::BadRequest, %(Parameter "address" is not JSON of the expected shape)) do
+              params.json("address", NamedTuple(city: String, floor: UInt8))
+            end
+            error.status_code.should eq 400
+          end
+        end
+      end
+
       context "just past the boundary: no value" do
         {"an empty value" => "address=", "a missing parameter" => "other=1"}.each do |description, query|
           it "refuses #{description} with a 400 BadRequest" do
