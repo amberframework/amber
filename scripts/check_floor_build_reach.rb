@@ -54,6 +54,15 @@ module FloorBuildReach
   # A type defined on one line below 1.22: `record Name`, `alias Name = ...`
   # or `enum Name`, maybe `private` and namespaced. Its plant renames it.
   TYPE_LINE = /\A\s*(?:private\s+)?(record|alias|enum)\s+([A-Z]\w*(?:::[A-Z]\w*)*)/.freeze
+  # A `class` or `struct` line, maybe `private` or `abstract`. In a region
+  # with no `def`, constant or other type, its plant renames it.
+  CLASS_LINE = /\A\s*(?:private\s+)?(?:abstract\s+)?(class|struct)\s+([A-Z]\w*(?:::[A-Z]\w*)*)/.freeze
+  # A macro tag that tests a condition, opening a statement that may run
+  # over several lines.
+  CONDITION_TAG = /\{%-?\s*(?:if|unless|elsif)\b/.freeze
+  # Characters after which a `/` starts a regex literal rather than a
+  # division: nothing, an operator, an opening bracket or a separator.
+  REGEX_START_AFTER = /(?:\A|[=(\[{,;|&!~:?+*%<>-]|\b(?:when|return|if|unless|and|or|not))\s*\z/.freeze
 
   # One plant: the line it goes before (a call) or renames (a constant),
   # what it stands for in the report, and, for the `{% elsif %}` and
@@ -145,10 +154,13 @@ module FloorBuildReach
   # A `{% ... %}` statement that starts on line *index* and runs over
   # several lines is skipped, so a version check split over its lines would
   # leave its branch unread and its `{% end %}` unmatched; it is refused.
+  # A statement that only reads `Crystal::VERSION` without testing it, such
+  # as a `raise` naming the version, is skipped like any other.
   def self.refuse_split_version_tag(lines, index)
     last = (index...lines.size).find { |current| current > index && lines[current].include?("%}") } || (lines.size - 1)
     statement = lines[index..last].join
-    return unless ANY_VERSION_CHECK.match?(statement) || VERSION_READ.match?(statement)
+    version_condition = CONDITION_TAG.match?(statement) && VERSION_READ.match?(statement)
+    return unless ANY_VERSION_CHECK.match?(statement) || version_condition
 
     raise ArgumentError, "line #{index + 1}: write a 1.22 check on one line, as " \
                          "{% if compare_versions(Crystal::VERSION, \"1.22.N\") < 0 %} or >= 0; " \
@@ -249,9 +261,12 @@ module FloorBuildReach
     name
   end
 
-  # *line* without its comment and the contents of its string and char
-  # literals, which keep their quotes, so `# MAX = 3` and `raise "MAX = 3"`
-  # define nothing. A string still open at the end of the line is cut there.
+  # *line* without its comment and the contents of its string, char and
+  # regex literals, which keep their delimiters, so `# MAX = 3`,
+  # `raise "MAX = 3"` and `/"/` define nothing and hide nothing after them.
+  # A `/` starts a regex only where a value may start (`REGEX_START_AFTER`);
+  # elsewhere it divides. A literal still open at the end of the line is
+  # cut there.
   def self.code_only(line)
     code = +""
     position = 0
@@ -262,10 +277,10 @@ module FloorBuildReach
       elsif character == "'" && (char_literal = line[position..-1][/\A'(?:\\.[^']*|[^'\\])'/])
         code << "''"
         position += char_literal.size
-      elsif character == '"'
+      elsif character == '"' || (character == "/" && REGEX_START_AFTER.match?(code))
         closing = position + 1
-        closing += (line[closing] == "\\" ? 2 : 1) while closing < line.size && line[closing] != '"'
-        code << '""'
+        closing += (line[closing] == "\\" ? 2 : 1) while closing < line.size && line[closing] != character
+        code << character * 2
         position = closing + 1
       else
         code << character
@@ -277,7 +292,8 @@ module FloorBuildReach
 
   # Every plant for one file's text, in line order: the first body line of
   # each `def` below 1.22, each constant and each `record`, `alias` or `enum`
-  # defined there, and the first line of each region with none of these.
+  # defined there, each `class` or `struct` of a region with none of these,
+  # and the first line of each region with none of these and no class.
   # Other code in a region that has a `def` or a constant (a `module` or
   # `class` line) runs at the top level, which every build reaches; a
   # constant's value is type-checked only where it is used.
@@ -286,6 +302,7 @@ module FloorBuildReach
     marks = below_lines(lines)
     targets = []
     regions_with_a_def = {}
+    class_targets_by_region = Hash.new { |hash, region| hash[region] = [] }
     enum_end = nil
     enum_start = nil
     marks.each do |index, mark|
@@ -320,6 +337,12 @@ module FloorBuildReach
         targets << Target.new(path, index + 1, "constant #{constant}", mark.alternative_group, constant)
         next
       end
+      class_line = CLASS_LINE.match(code_only(lines[index]))
+      if class_line
+        class_targets_by_region[mark.region] << Target.new(path, index + 1, "#{class_line[1]} #{class_line[2]}",
+                                                           mark.alternative_group, class_line[2], class_line[1])
+        next
+      end
       next unless DEF_LINE.match?(lines[index])
 
       regions_with_a_def[mark.region] = true
@@ -334,6 +357,12 @@ module FloorBuildReach
     first_mark_of_region.each do |region, (index, mark)|
       next if regions_with_a_def[region]
 
+      # A class or struct with no `def` runs nothing when the build reaches
+      # its line, so its region plants its name instead of its first line.
+      if class_targets_by_region.key?(region)
+        targets.concat(class_targets_by_region[region])
+        next
+      end
       targets << Target.new(path, index + 1, "code: #{lines[index].strip}", mark.alternative_group)
     end
     targets.sort_by(&:line_number)
