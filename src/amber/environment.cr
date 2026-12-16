@@ -4,22 +4,52 @@ require "./support/file_encryptor"
 module Amber::Environment
   alias EnvType = String | Symbol
 
+  # The configuration directory when `AMBER_ROOT` is unset: relative to the
+  # working directory.
+  WORKING_DIRECTORY_PATH = "./config/environments/"
+
+  # The environments that start on the default settings, with one warning,
+  # when their environment file is missing. Every other environment refuses.
+  LIST_OF_FALLBACK_ENVIRONMENTS = {"development", "test"}
+
+  # Returns the configuration directory for *amber_root*, the value of the
+  # `AMBER_ROOT` environment variable: `<AMBER_ROOT>/config/environments`
+  # (a relative root is expanded against the working directory), or
+  # `WORKING_DIRECTORY_PATH` when *amber_root* is `nil`.
+  #
+  # Raises `Amber::Exceptions::AmberRootNotReadable` when *amber_root* is set
+  # (an empty string included) but is not a readable directory.
+  def self.config_directory(amber_root : String?) : String
+    return WORKING_DIRECTORY_PATH if amber_root.nil?
+
+    unless Dir.exists?(amber_root) && File::Info.readable?(amber_root)
+      raise Amber::Exceptions::AmberRootNotReadable.new(amber_root)
+    end
+    File.join(File.expand_path(amber_root), "config", "environments")
+  end
+
   macro included
-    class_property path : String = "./config/environments/"
+    @@path : String?
     @@settings : Settings?
 
-    # Loads and caches the environment settings. If both configuration files
-    # are missing, warns with the absolute YAML path and caches the defaults.
+    # The directory that holds the environment files. Unless it was assigned
+    # with `path=`, the first read resolves it from `AMBER_ROOT` with
+    # `Amber::Environment.config_directory`, so it raises
+    # `Amber::Exceptions::AmberRootNotReadable` for an unusable `AMBER_ROOT`.
+    def self.path : String
+      @@path ||= Amber::Environment.config_directory(ENV["AMBER_ROOT"]?)
+    end
+
+    # Sets the directory that holds the environment files. An assigned path
+    # wins over `AMBER_ROOT` and the working directory.
+    def self.path=(path : String) : String
+      @@path = path
+    end
+
+    # Loads and caches the environment settings. See `load_settings` for an
+    # environment whose files are both missing.
     def self.settings : Amber::Environment::Settings
-      @@settings ||= Loader.new(env.to_s, path).settings
-    rescue Amber::Exceptions::Environment
-      ::Log.for(Amber::Environment).warn do
-        attempted_path = File.expand_path("#{path}/#{env}.yml")
-        "Environment file missing for #{env} at #{attempted_path}. Using default settings."
-      end
-      default_settings = Settings.from_yaml("default: settings")
-      Amber::Configuration::EnvOverride.fill_secret_key_base(default_settings)
-      @@settings = default_settings
+      @@settings ||= load_settings(env.to_s)
     end
 
     # Returns true once `settings` has been loaded. Sections registered after
@@ -28,13 +58,37 @@ module Amber::Environment
       !@@settings.nil?
     end
 
+    # Switches to *env* and loads its settings, with the same rule for a
+    # missing environment file as the first `settings` lookup. When loading
+    # raises, the environment and the settings stay as they were.
     def self.env=(env : EnvType)
-      @@env = Env.new(env.to_s)
-      @@settings = Loader.new(env, path).settings
+      environment_name = env.to_s.downcase
+      loaded_settings = load_settings(environment_name)
+      @@env = Env.new(environment_name)
+      @@settings = loaded_settings
     end
 
     def self.env
       @@env ||= Env.new
+    end
+
+    # Loads the settings for *environment_name*. When both of its environment
+    # files are missing, `development` and `test` log one warning naming both
+    # paths and use the default settings; every other environment raises
+    # `Amber::Exceptions::EnvironmentFileMissing`.
+    private def self.load_settings(environment_name : String) : Amber::Environment::Settings
+      Loader.new(environment_name, path).settings
+    rescue missing : Amber::Exceptions::Environment
+      unless Amber::Environment::LIST_OF_FALLBACK_ENVIRONMENTS.includes?(environment_name)
+        raise Amber::Exceptions::EnvironmentFileMissing.new(environment_name, missing.yml_path, missing.enc_path)
+      end
+
+      ::Log.for(Amber::Environment).warn do
+        "Environment file missing for #{environment_name} at #{missing.yml_path} or #{missing.enc_path}. Using default settings."
+      end
+      default_settings = Settings.from_yaml("default: settings")
+      Amber::Configuration::EnvOverride.fill_secret_key_base(default_settings)
+      default_settings
     end
   end
 end

@@ -13,9 +13,15 @@ module Amber
       end
     end
 
+    # Raised by `Amber::Environment::Loader` when neither the plain nor the
+    # encrypted environment file exists. *yml_path* and *enc_path* are the
+    # absolute paths it looked for.
     class Environment < Exception
-      def initialize(path, environment)
-        super("Environment file not found for #{path}#{environment}")
+      getter yml_path : String
+      getter enc_path : String
+
+      def initialize(@yml_path : String, @enc_path : String, environment : String)
+        super("Environment file not found for #{environment}: looked for #{@yml_path} and #{@enc_path}")
       end
     end
 

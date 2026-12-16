@@ -5,7 +5,12 @@ if directory = ENV["PROBE_DIRECTORY"]?
 end
 
 was_loaded = Amber.settings_loaded?
-first = Amber.settings
+begin
+  first = Amber.settings
+rescue refusal : Amber::Exceptions::ConfigurationError
+  Log.error { "refused #{refusal.class}: #{refusal.message}" }
+  exit 1
+end
 Log.info { "loaded=#{was_loaded}->#{Amber.settings_loaded?} host=#{first.host} port=#{first.port} configured=#{first.has_a_configured_secret_key_base?}" }
 if expected = ENV["AMBER_SERVER_SECRET_KEY_BASE"]?
   Log.info { "override=#{first.secret_key_base == expected}" }
