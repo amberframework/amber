@@ -60,27 +60,35 @@ module Amber::Configuration
       !key_file.nil? && !cert_file.nil?
     end
 
-    # Raises `Amber::Exceptions::ConfigurationError` naming the first setting
+    # Raises `Amber::Exceptions::ConfigurationError` listing every setting
     # Amber's TLS cannot run: an empty cipher suite or group list, a name it
-    # does not know, or a session ticket count outside 0 to 16.
+    # does not know, or a session ticket count outside 0 to 16. A single
+    # refusal keeps its own message.
     def validate! : Nil
-      check_names!("cipher_suites", list_of_cipher_suites, LIST_OF_SUPPORTED_CIPHER_SUITES)
-      check_names!("key_exchange_groups", list_of_key_exchange_groups, LIST_OF_SUPPORTED_KEY_EXCHANGE_GROUPS)
+      list_of_refusals = [] of Amber::Exceptions::ConfigurationError
+      collect_refusals(list_of_refusals)
+      Amber::Exceptions::ConfigurationError.raise_collected(list_of_refusals)
+    end
+
+    # Adds a refusal to *list_of_refusals* for each setting `validate!` refuses.
+    def collect_refusals(list_of_refusals : Array(Amber::Exceptions::ConfigurationError)) : Nil
+      add_name_refusal(list_of_refusals, "cipher_suites", list_of_cipher_suites, LIST_OF_SUPPORTED_CIPHER_SUITES)
+      add_name_refusal(list_of_refusals, "key_exchange_groups", list_of_key_exchange_groups, LIST_OF_SUPPORTED_KEY_EXCHANGE_GROUPS)
       return if session_ticket_count.in?(0..LARGEST_SESSION_TICKET_COUNT)
 
-      raise Amber::Exceptions::ConfigurationError.new(
+      list_of_refusals << Amber::Exceptions::ConfigurationError.new(
         "server.ssl.session_ticket_count must be between 0 and #{LARGEST_SESSION_TICKET_COUNT}, got #{session_ticket_count}"
       )
     end
 
-    private def check_names!(key : String, list_of_names : Array(String), list_of_supported_names : Array(String)) : Nil
+    private def add_name_refusal(list_of_refusals : Array(Amber::Exceptions::ConfigurationError), key : String,
+                                 list_of_names : Array(String), list_of_supported_names : Array(String)) : Nil
       if list_of_names.empty?
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.ssl.#{key} must name at least one of #{list_of_supported_names.join(", ")}"
         )
-      end
-      if unknown_name = list_of_names.find { |name| !list_of_supported_names.includes?(name) }
-        raise Amber::Exceptions::ConfigurationError.new(
+      elsif unknown_name = list_of_names.find { |name| !list_of_supported_names.includes?(name) }
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.ssl.#{key} entry #{unknown_name.inspect} is not one of #{list_of_supported_names.join(", ")}"
         )
       end
@@ -425,155 +433,184 @@ module Amber::Configuration
     end
 
     # Raises `Amber::Exceptions::ConfigurationError` when a server listening
-    # on `unix_socket` would also terminate TLS or run more than one process.
+    # on `unix_socket` would also terminate TLS or run more than one process,
+    # listing both when both hold.
     # `Amber::Server#run` calls it with the effective settings before it
     # forks or binds.
     def self.check_unix_socket!(terminates_tls : Bool, process_count : Int32) : Nil
+      list_of_refusals = [] of Amber::Exceptions::ConfigurationError
+      add_unix_socket_refusals(list_of_refusals, terminates_tls, process_count)
+      Amber::Exceptions::ConfigurationError.raise_collected(list_of_refusals)
+    end
+
+    # Adds a refusal to *list_of_refusals* for each reason `check_unix_socket!`
+    # refuses.
+    def self.add_unix_socket_refusals(list_of_refusals : Array(Amber::Exceptions::ConfigurationError),
+                                      terminates_tls : Bool, process_count : Int32) : Nil
       if terminates_tls
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.unix_socket cannot be combined with server.ssl; terminate TLS at the proxy"
         )
       end
 
       unless process_count == 1
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.unix_socket requires server.process_count 1, got #{process_count}"
         )
       end
     end
 
-    # Raises `Amber::Exceptions::ConfigurationError` naming the first
-    # connection, collector, TLS or request-slot setting outside its range.
+    # Raises `Amber::Exceptions::ConfigurationError` listing every
+    # connection, collector, TLS or request-slot setting outside its range; a
+    # single refusal keeps its own message.
     # `validate!` runs it when the settings load, and `Amber::Server#start`
     # and `BuildHTTPServer#perform` run it again, so a value changed in
     # `config/settings.cr` is checked too.
     def check_connection_settings! : Nil
+      list_of_refusals = [] of Amber::Exceptions::ConfigurationError
+      collect_connection_setting_refusals(list_of_refusals)
+      Amber::Exceptions::ConfigurationError.raise_collected(list_of_refusals)
+    end
+
+    # Adds a refusal to *list_of_refusals* for each setting
+    # `check_connection_settings!` refuses.
+    def collect_connection_setting_refusals(list_of_refusals : Array(Amber::Exceptions::ConfigurationError)) : Nil
       unless @gc_free_space_divisor >= 0
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.gc_free_space_divisor must be 0 or more, got #{@gc_free_space_divisor}"
         )
       end
 
       unless @gc_max_heap_mib >= 0
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.gc_max_heap_mib must be 0 or more, got #{@gc_max_heap_mib}"
         )
       end
 
       if @gc_max_heap_mib > 0 && @gc_max_heap_mib < @gc_initial_heap_mib
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.gc_max_heap_mib (#{@gc_max_heap_mib}) must be at least server.gc_initial_heap_mib (#{@gc_initial_heap_mib})"
         )
       end
 
       unless @gc_pause_target_ms >= 0
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.gc_pause_target_ms must be 0 or more, got #{@gc_pause_target_ms}"
         )
       end
 
       unless @listen_backlog.in?(1..65_535)
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.listen_backlog must be between 1 and 65535, got #{@listen_backlog}"
         )
       end
 
       # A value set in `config/settings.cr` can be past the largest.
-      self.class.max_connections_within_range(@max_connections.to_i64)
+      Amber::Exceptions::ConfigurationError.collect(list_of_refusals) do
+        self.class.max_connections_within_range(@max_connections.to_i64)
+      end
 
       unless @keep_alive_timeout_seconds >= 0
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.keep_alive_timeout_seconds must be 0 (none) or more, got #{@keep_alive_timeout_seconds}"
         )
       end
 
       unless @keep_alive_timeout_under_pressure_seconds >= 0
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.keep_alive_timeout_under_pressure_seconds must be 0 (off) or more, got #{@keep_alive_timeout_under_pressure_seconds}"
         )
       end
 
       if @keep_alive_timeout_under_pressure_seconds > 0 && @max_connections == 0
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.keep_alive_timeout_under_pressure_seconds needs server.max_connections above 0"
         )
       end
 
       unless @write_timeout_seconds >= 0
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.write_timeout_seconds must be 0 (none) or more, got #{@write_timeout_seconds}"
         )
       end
 
       unless @request_body_timeout_seconds >= 0
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.request_body_timeout_seconds must be 0 (none) or more, got #{@request_body_timeout_seconds}"
         )
       end
 
       unless @request_head_timeout_seconds >= 0
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.request_head_timeout_seconds must be 0 (none) or more, got #{@request_head_timeout_seconds}"
         )
       end
 
-      ssl.validate!
-      request_slots.validate!
+      ssl.collect_refusals(list_of_refusals)
+      Amber::Exceptions::ConfigurationError.collect(list_of_refusals) { request_slots.validate! }
     end
 
+    # Raises `Amber::Exceptions::ConfigurationError` listing every `server`
+    # setting it refuses, including the connection, HTTP/2, TLS and request
+    # slot settings, so one boot reports them all; a single refusal keeps its
+    # own message. In production a blank `secret_key_base` is refused too.
     def validate!(environment : Amber::Environment::Env? = nil) : Nil
+      list_of_refusals = [] of Amber::Exceptions::ConfigurationError
+
       unless @port.in?(1..65535)
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.port must be between 1 and 65535, got #{@port}"
         )
       end
 
       unless @gc_initial_heap_mib >= 0
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.gc_initial_heap_mib must be 0 or more, got #{@gc_initial_heap_mib}"
         )
       end
 
-      check_connection_settings!
+      collect_connection_setting_refusals(list_of_refusals)
 
       unless @process_count >= 1
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.process_count must be at least 1, got #{@process_count}"
         )
       end
 
       if environment && environment.production?
         if @secret_key_base.blank?
-          raise Amber::Exceptions::ConfigurationError.new(
+          list_of_refusals << Amber::Exceptions::ConfigurationError.new(
             "server.secret_key_base must be set in production"
           )
         end
       end
 
       if !@secret_key_base.blank? && @secret_key_base.bytesize < Amber::Environment::Settings::MINIMUM_SECRET_BYTESIZE
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.secret_key_base must be at least #{Amber::Environment::Settings::MINIMUM_SECRET_BYTESIZE} bytes, got #{@secret_key_base.bytesize}"
         )
       end
 
-      http2.validate!
+      Amber::Exceptions::ConfigurationError.collect(list_of_refusals) { http2.validate! }
 
       if listens_on_unix_socket?
-        self.class.check_unix_socket!(ssl.is_enabled?, @process_count)
+        self.class.add_unix_socket_refusals(list_of_refusals, ssl.is_enabled?, @process_count)
       end
 
       if ssl.is_enabled?
         if ssl.key_file && !File.exists?(ssl.key_file.not_nil!)
-          raise Amber::Exceptions::ConfigurationError.new(
+          list_of_refusals << Amber::Exceptions::ConfigurationError.new(
             "server.ssl.key_file does not exist: #{ssl.key_file}"
           )
         end
         if ssl.cert_file && !File.exists?(ssl.cert_file.not_nil!)
-          raise Amber::Exceptions::ConfigurationError.new(
+          list_of_refusals << Amber::Exceptions::ConfigurationError.new(
             "server.ssl.cert_file does not exist: #{ssl.cert_file}"
           )
         end
       end
+
+      Amber::Exceptions::ConfigurationError.raise_collected(list_of_refusals)
     end
   end
 end

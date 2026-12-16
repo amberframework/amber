@@ -20,5 +20,14 @@ module Amber::Exceptions
       raise list_of_refusals.first if list_of_refusals.size == 1
       raise new(list_of_refusals.flat_map(&.list_of_errors))
     end
+
+    # Runs the block and adds the `ConfigurationError` it raises, if any, to
+    # *list_of_refusals*, so a check that raises can sit among checks that
+    # collect.
+    def self.collect(list_of_refusals : Array(ConfigurationError), & : -> _) : Nil
+      yield
+    rescue refusal : ConfigurationError
+      list_of_refusals << refusal
+    end
   end
 end

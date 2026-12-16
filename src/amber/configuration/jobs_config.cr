@@ -108,15 +108,26 @@ module Amber::Configuration
       @scheduler_interval_seconds.seconds
     end
 
+    # Raises `Amber::Exceptions::ConfigurationError` listing every `jobs`
+    # setting it refuses, so one boot reports them all; a single refusal
+    # keeps its own message.
     def validate! : Nil
+      list_of_refusals = [] of Amber::Exceptions::ConfigurationError
+
       unless @workers >= 1
-        raise Amber::Exceptions::ConfigurationError.new(
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "jobs.workers must be at least 1, got #{@workers}"
         )
       end
 
-      check_interval!("jobs.polling_interval_seconds", @polling_interval_seconds)
-      check_interval!("jobs.scheduler_interval_seconds", @scheduler_interval_seconds)
+      Amber::Exceptions::ConfigurationError.collect(list_of_refusals) do
+        check_interval!("jobs.polling_interval_seconds", @polling_interval_seconds)
+      end
+      Amber::Exceptions::ConfigurationError.collect(list_of_refusals) do
+        check_interval!("jobs.scheduler_interval_seconds", @scheduler_interval_seconds)
+      end
+
+      Amber::Exceptions::ConfigurationError.raise_collected(list_of_refusals)
     end
 
     private def check_interval!(setting : String, seconds : Float64) : Nil
