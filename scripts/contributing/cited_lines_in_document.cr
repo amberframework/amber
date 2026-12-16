@@ -30,8 +30,14 @@ module Contributing
     # path its table row or paragraph gives.
     SHORT_CITATION = /(?:\A|[^\w\/.-])(\w+\.cr):(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)/
 
-    # A full path that a short cite can resolve to, cited or not.
-    FULL_PATH = /(?:\A|[^\w\/.-])((?:src\/amber|spec\/|docs\/|scripts\/)[\w.\/-]*\.cr)/
+    # A path with at least one folder, cited or not, that a short cite of
+    # the same file name resolves to (`src/amber/a.cr`, `lib/mica/src/b.cr`,
+    # `<stdlib>/socket/address.cr`).
+    FULL_PATH = /(?:\A|[^\w\/.<>-])([\w.<>-]*\/[\w.\/-]*\.cr)/
+
+    # The paths whose lines are checked; others, such as Crystal's stdlib or
+    # a shard under `lib/`, are not in this checkout.
+    CHECKED_PATH = /\A(?:src\/amber|spec\/|docs\/|scripts\/)/
 
     getter list_of_problems : Array(String) = [] of String
 
@@ -107,7 +113,7 @@ module Contributing
         end
         short_start = match.byte_begin(1)
         _, path = list_of_named_paths.reverse.find { |(start, _)| start < short_start } || list_of_named_paths.first
-        next unless list_of_seen_citations.add?("#{path}:#{lines}")
+        next unless CHECKED_PATH.matches?(path) && list_of_seen_citations.add?("#{path}:#{lines}")
         check(path, lines)
       end
     end
