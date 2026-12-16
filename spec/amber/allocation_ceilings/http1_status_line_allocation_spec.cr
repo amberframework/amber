@@ -6,10 +6,10 @@ require "../../spec_helper"
 # RFC 9112 section 4 sets no size limit on a status line. The client,
 # `HTTP1Session#read_final_response_head` in
 # `src/amber/http2/client/http1_session.cr`, reads it with
-# `IO#gets(4096, chomp: true)`: at most 4,096 bytes, CRLF included. Each
-# ceiling is the highest value measured over 50 runs on 2026-12-15 on
-# crystal-alpha 1.22.3 and on Crystal 1.22.1, plus 25 to 40 percent,
-# rounded up
+# `IO#gets(4096, chomp: true)`: at most 4,096 bytes, CRLF included.
+# Each ceiling is the highest value measured over 50 runs on the Mac Studio
+# on 2026-12-15, on crystal-alpha 1.22.3 and on Crystal 1.22.1, whichever
+# was higher, plus 25 to 40 percent, rounded up to a multiple of 1 KiB
 # (docs/decisions/0004-allocation-ceilings-are-measured-plus-a-quarter.md).
 # Each head is followed by 64 KiB (a body, or more header fields), so a
 # reader that takes in all it can see before it checks the limit allocates
@@ -24,8 +24,8 @@ require "../../spec_helper"
 # only.
 
 # Measured ranges: crystal-alpha 1.22.3 first, Crystal 1.22.1 second.
-private STATUS_LINE_LIMIT_CEILING = 1_073_741_824_u64 # TBD
-private STATUS_LINE_PAST_CEILING  = 1_073_741_824_u64 # TBD
+private STATUS_LINE_LIMIT_CEILING = 12_288_u64 # 8,958 to 9,503; 9,164 to 9,391
+private STATUS_LINE_PAST_CEILING  = 17_408_u64 # 13,030 to 13,507; 13,023 to 13,325
 
 # The most bytes the client reads for one status line, CRLF included.
 private STATUS_LINE_LIMIT = 4096

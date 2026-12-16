@@ -4,21 +4,22 @@ require "../../spec_helper"
 #
 # RFC 9112 section 5 sets no size limit on a request's field lines. The
 # server passes `HTTP::MAX_HEADERS_SIZE` (16,384) to Crystal's parser as
-# `max_headers_size`, and `Amber::Server::RequestHeadIO` (in
-# `src/amber/server/request_head_io.cr`) checks each field line against the
-# same limit before the parser sees it. The limit counts every field line
-# with its CRLF. One byte more is answered 431 before any handler runs.
-# Each ceiling is the highest value measured over 50 runs on 2026-12-15 on
-# crystal-alpha 1.22.3 and on Crystal 1.22.1, plus 25 to 40 percent,
-# rounded up (docs/decisions/0004-allocation-ceilings-are-measured-plus-a-quarter.md).
+# `max_headers_size`, counting every field line with its CRLF, and answers
+# one byte more with 431 before any handler runs. The parser reads through
+# `Amber::Server::RequestHeadIO` (`src/amber/server/request_head_io.cr`),
+# which checks each line as it is read.
+# Each ceiling is the highest value measured over 50 runs on the Mac Studio
+# on 2026-12-15, on crystal-alpha 1.22.3 and on Crystal 1.22.1, whichever
+# was higher, plus 25 to 40 percent, rounded up to a multiple of 1 KiB
+# (docs/decisions/0004-allocation-ceilings-are-measured-plus-a-quarter.md).
 # The refused head is followed by 64 KiB of further field lines, so a reader
 # that takes in the whole section before it checks the limit allocates for
 # them and fails its ceiling.
 
 {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
   # Measured ranges: crystal-alpha 1.22.3 first, Crystal 1.22.1 second.
-  private REQUEST_HEAD_LIMIT_CEILING   = 1_073_741_824_u64 # TBD
-  private REQUEST_HEAD_REFUSED_CEILING = 1_073_741_824_u64 # TBD
+  private REQUEST_HEAD_LIMIT_CEILING   = 65_536_u64 # 51,811 to 52,069; 51,676 to 51,830
+  private REQUEST_HEAD_REFUSED_CEILING = 65_536_u64 # 51,640 to 52,133; 51,648 to 51,873
 
   private REFUSED_RESPONSE = "HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Type: text/plain\r\n" \
                              "Content-Length: 36\r\nConnection: close\r\n\r\n431 Request Header Fields Too Large\n"

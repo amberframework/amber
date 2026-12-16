@@ -7,19 +7,21 @@ require "../../spec_helper"
 # `SMTPAdapter#read_response` in `src/amber/mailer/smtp_adapter.cr`, reads
 # each line with `IO#gets` bounded by `REPLY_LINE_MAX_BYTES` (4,096 bytes,
 # CRLF included) and refuses a reply of more than `REPLY_MAX_LINES` (256)
-# lines. It keeps every line of the reply, so a reply at both limits costs
-# about a mebibyte. Every reply here is followed by 64 KiB of the next
-# reply, so a reader that takes in all it can see before it checks a limit
-# allocates for those bytes too and fails its ceiling. Each ceiling is the highest value measured over 50 runs
-# on 2026-12-15 on crystal-alpha 1.22.3 and on Crystal 1.22.1, plus 25 to 40
-# percent, rounded up
+# lines. It keeps every line of the reply, so a reply at both limits holds
+# a mebibyte of text and allocates about 4 MB to read. Every reply here is
+# followed by 64 KiB of the next reply, so a reader that takes in all it can
+# see before it checks a limit allocates for those bytes too and fails its
+# ceiling.
+# Each ceiling is the highest value measured over 50 runs on the Mac Studio
+# on 2026-12-15, on crystal-alpha 1.22.3 and on Crystal 1.22.1, whichever
+# was higher, plus 25 to 40 percent, rounded up to a multiple of 1 KiB
 # (docs/decisions/0004-allocation-ceilings-are-measured-plus-a-quarter.md).
 
 # Measured ranges: crystal-alpha 1.22.3 first, Crystal 1.22.1 second.
-private SMTP_LINE_LIMIT_CEILING    = 1_073_741_824_u64 # TBD
-private SMTP_LINE_REFUSED_CEILING  = 1_073_741_824_u64 # TBD
-private SMTP_LINES_LIMIT_CEILING   = 1_073_741_824_u64 # TBD
-private SMTP_LINES_REFUSED_CEILING = 1_073_741_824_u64 # TBD
+private SMTP_LINE_LIMIT_CEILING    =    26_624_u64 # 20,731 to 20,898; 20,789 to 20,956
+private SMTP_LINE_REFUSED_CEILING  =     8_192_u64 # 5,807 to 6,034; 5,803 to 6,034
+private SMTP_LINES_LIMIT_CEILING   = 5_505_024_u64 # 4,202,821 to 4,203,089; 4,202,815 to 4,203,025
+private SMTP_LINES_REFUSED_CEILING = 5_505_024_u64 # 4,212,230 to 4,212,681; 4,212,446 to 4,212,671
 
 private LINE_REFUSAL  = "SMTP reply line is longer than 4096 bytes"
 private LINES_REFUSAL = "SMTP reply has more than 256 lines"
