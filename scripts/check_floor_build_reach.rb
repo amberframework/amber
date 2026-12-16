@@ -65,9 +65,8 @@ module FloorBuildReach
   # A `!` or `?` ends a method name when it follows a word character
   # (`not_nil! / 2`, `valid? / 2`), so there it is no operator.
   REGEX_START_AFTER = /(?:\A|[=(\[{,;|&~:+*%<>-]|(?<!\w)[!?]|\b(?:when|return|if|elsif|unless|then|while|until|and|or|not))\s*\z/.freeze
-  # Where the compiler places an error when it shows only the last frame:
-  # `In src/amber/a.cr:12:5`.
-  ERROR_LOCATION = /^In (\S+):(\d+):\d+$/.freeze
+  # The message for a line that a `/` shares with a second statement.
+  SLASH_AND_SECOND_STATEMENT = "a `/` and a second statement share this line; put the second statement on its own line"
 
   # One plant: the line it goes before (a call) or renames (a constant),
   # what it stands for in the report, and, for the `{% elsif %}` and
@@ -77,9 +76,10 @@ module FloorBuildReach
   # `HTTP::MAP`), nil for a call.
   # *type_keyword* is `record`, `alias`, `enum`, `class` or `struct` when
   # *constant* names a type that keyword defines, nil otherwise.
-  # *region_lines* is the range of code lines of a type target's region: a
-  # use of the renamed type there (`getter parent : Store?`) does not show
-  # that reached code uses it.
+  # *region_lines* is the range of code lines of a type target's region.
+  # Its plant renames the type's every use there as well as its definition
+  # (`getter parent : Store?`, a sibling's `getter store : Store?`), so
+  # only a use from outside the region can fail the build.
   Target = Struct.new(:path, :line_number, :description, :alternative_group, :constant, :type_keyword,
                       :region_lines)
 
@@ -270,6 +270,33 @@ module FloorBuildReach
     name
   end
 
+  # Whether a `/` is a division or starts a regex cannot always be told
+  # from the text (`line.matches? /"#/` against `size.not_nil! / 2`), and a
+  # wrong guess can hide what follows it. So a code line below 1.22 whose
+  # first `/` outside a string, char literal or comment is followed by a
+  # `;` anywhere later on the line is refused.
+  def self.refuse_slash_and_second_statement(line, index)
+    position = 0
+    while position < line.size
+      character = line[position]
+      break if character == "#"
+
+      if character == "/"
+        return unless line.index(";", position + 1)
+
+        raise ArgumentError, "line #{index + 1}: #{SLASH_AND_SECOND_STATEMENT}; got #{line.strip}"
+      elsif character == "'" && (char_literal = line[position..-1][/\A'(?:\\.[^']*|[^'\\])'/])
+        position += char_literal.size
+      elsif character == '"'
+        closing = position + 1
+        closing += (line[closing] == "\\" ? 2 : 1) while closing < line.size && line[closing] != '"'
+        position = closing + 1
+      else
+        position += 1
+      end
+    end
+  end
+
   # *line* without its comment and the contents of its string, char and
   # regex literals, which keep their delimiters, so `# MAX = 3`,
   # `raise "MAX = 3"` and `/"/` define nothing and hide nothing after them.
@@ -321,6 +348,7 @@ module FloorBuildReach
     enum_end = nil
     enum_start = nil
     marks.each do |index, mark|
+      refuse_slash_and_second_statement(lines[index], index)
       if enum_end
         if enum_end.match?(lines[index]) && mark.region == marks[enum_start].region
           enum_end = nil
@@ -396,13 +424,15 @@ module FloorBuildReach
   # *text* with the call `amber_floor_probe_<id>` on its own line before
   # *line_number*, indented like that line; for a constant target, with the
   # constant's definition renamed so that any use of it fails; for a type
-  # target, with the name after its `record`, `alias`, `enum`, `class` or
-  # `struct` keyword renamed.
-  def self.planted(text, line_number, id, constant = nil, type_keyword = nil)
+  # target, with every whole-word use of the type's name on *region_lines*
+  # renamed, its definition and its uses inside the region alike.
+  def self.planted(text, line_number, id, constant = nil, type_keyword = nil, region_lines = line_number..line_number)
     lines = text.lines
     if type_keyword
-      definition = /\b(#{type_keyword}\s+)#{Regexp.escape(constant)}\b/
-      lines[line_number - 1] = lines.fetch(line_number - 1).sub(definition, "\\1#{constant}_AMBER_FLOOR_PROBE_#{id}")
+      name = constant.split("::").last
+      use = /(?<!\w)#{Regexp.escape(name)}(?!\w)/
+      lines.fetch(line_number - 1)
+      region_lines.each { |number| lines[number - 1] = lines[number - 1].gsub(use, "#{name}_AMBER_FLOOR_PROBE_#{id}") }
       return lines.join
     end
     if constant
@@ -417,21 +447,11 @@ module FloorBuildReach
 
   # A call plant is reached when the compiler names it; a constant plant
   # when the compiler cannot find the constant a use names, with or without
-  # its namespace. A type plant counts only when that use lies outside the
-  # type's own region: a type that names itself or a sibling there fails
-  # the build whether or not reached code uses it. An error with no
-  # location does not count.
+  # its namespace. A type plant renames every use in its region, so that
+  # error comes from a use outside it.
   def self.reached?(output, target, id)
     return output.include?("#{PROBE_PREFIX}#{id}") unless target.constant
-    return false unless output.match?(/undefined constant (?:[\w:]*::)?#{target.constant.split("::").last}(?![\w])/)
-    return true unless target.type_keyword
-
-    location = output.scan(ERROR_LOCATION).last
-    return false unless location
-
-    path, line = location
-    same_file = path == target.path || path.end_with?("/#{target.path}")
-    !(same_file && target.region_lines.cover?(line.to_i))
+    output.match?(/undefined constant (?:[\w:]*::)?#{target.constant.split("::").last}(?![\w])/)
   end
 
   def self.build(compiler, tree, cache, entry)
@@ -481,7 +501,8 @@ module FloorBuildReach
       results = list_of_targets.each_with_index.map do |target, id|
         file = File.join(tree, target.path)
         original = File.read(file)
-        File.write(file, planted(original, target.line_number, id, target.constant, target.type_keyword))
+        File.write(file, planted(original, target.line_number, id, target.constant, target.type_keyword,
+                                  target.region_lines || (target.line_number..target.line_number)))
         output, status = build(compiler, tree, cache, entry)
         File.write(file, original)
         reason = status.success? ? "the build passed" : "another error: #{output.lines.last.to_s.strip}"
