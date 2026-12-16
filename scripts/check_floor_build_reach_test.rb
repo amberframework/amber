@@ -501,6 +501,98 @@ class FloorBuildReachTest < Minitest::Test
     Error: undefined constant Point
   OUTPUT
 
+  # A def in the region whose body uses the type, called from outside
+  # (`Holder.new.make`), after planting `class Store` over lines 1..11;
+  # captured from crystal-alpha 1.22.3 and Crystal 1.20.0 (the same text).
+  DEF_USE_CALLED_FROM_OUTSIDE = <<~OUTPUT
+    Showing last frame. Use --error-trace for full trace.
+
+    In src/a.cr:10:5
+
+     10 | Store.new
+          ^----
+    Error: undefined constant Store
+  OUTPUT
+
+  def test_a_type_plant_leaves_def_lines_and_bodies_as_written
+    text = <<~CRYSTAL
+      class Store
+        def self.build : Store
+          Store.new
+        end
+        abstract def copy : Store
+        def size : Int32; Store.count; end
+      end
+      class Holder
+        getter store : Store? = nil
+
+        def make
+          Store.new
+        end
+      end
+      Holder.new.make
+    CRYSTAL
+    planted = FloorBuildReach.planted(text, 1, 7, "Store", "class", 1..14)
+    renamed = planted.lines.each_index.reject { |index| planted.lines[index] == text.lines[index] }.map { |index| index + 1 }
+    assert_equal [1, 9], renamed
+    target = FloorBuildReach::Target.new("src/a.cr", 1, "class Store", nil, "Store", "class", 1..14, 1)
+    assert FloorBuildReach.reached?(DEF_USE_CALLED_FROM_OUTSIDE, target, 7)
+  end
+
+  def test_a_def_whose_end_is_not_in_the_region_is_refused_when_planted
+    text = "class Store\n  def build : Store\n    Store.new\nend\n"
+    error = assert_raises(ArgumentError) { FloorBuildReach.planted(text, 1, 7, "Store", "class", 1..4) }
+    assert_equal "line 2: no `end` at the def's indentation in its region", error.message
+  end
+
+  def test_a_type_plant_renames_the_type_s_own_names_and_no_other_namespace_s
+    text = <<~CRYSTAL
+      class HTTP::Error
+        getter cause : Error?
+        getter io : IO::Error?
+        getter same : HTTP::Error?
+        getter other : Other::Error?
+        getter global : ::Error?
+      end
+    CRYSTAL
+    planted = FloorBuildReach.planted(text, 1, 3, "HTTP::Error", "class", 1..7)
+    assert_equal <<~CRYSTAL, planted
+      class HTTP::Error_AMBER_FLOOR_PROBE_3
+        getter cause : Error_AMBER_FLOOR_PROBE_3?
+        getter io : IO::Error?
+        getter same : HTTP::Error_AMBER_FLOOR_PROBE_3?
+        getter other : Other::Error?
+        getter global : ::Error?
+      end
+    CRYSTAL
+  end
+
+  def test_one_reached_type_plant_covers_the_other_type_plants_of_its_region
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        class Store
+        end
+        class Holder
+          getter store : Store?
+        end
+      {% end %}
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        class Lone
+        end
+      {% end %}
+    CRYSTAL
+    store, holder, lone = FloorBuildReach.targets_in("src/a.cr", text)
+    assert_equal store.type_group, holder.type_group
+    refute_equal store.type_group, lone.type_group
+    out = StringIO.new
+    status = FloorBuildReach.report([[store, false, "the build passed"], [holder, true, nil], [lone, false, "the build passed"]], out)
+    assert_equal 1, status
+    assert_equal ["reached src/a.cr:4 class Holder",
+                  "other   src/a.cr:2 class Store (another type plant of the same region was reached)",
+                  "MISSED  src/a.cr:9 class Lone (the build passed)", "3 plants, 1 missed"].sort,
+                 out.string.lines.map(&:chomp).sort
+  end
+
   def test_a_type_plant_renames_every_use_in_its_region
     text = <<~CRYSTAL
       {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
