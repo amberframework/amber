@@ -423,7 +423,7 @@ struct ServerFaultSpecFieldsThatReadAfterDecoding
 end
 
 describe Amber::Schema::CBOR do
-  describe "#decode_typed" do
+  describe "a typed decode whose after_initialize raises IO::Error" do
     it "answers an IO::Error from the type's after_initialize with its decode error, like any IO::Error during the decode" do
       bytes = Amber::Schema::CBOR.encode({"name" => JSON::Any.new("Amber")})
       expect_raises(Amber::Schema::CBOR::DecodeError, "after_initialize read failed") do
