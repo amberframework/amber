@@ -490,6 +490,7 @@ class FloorBuildReachTest < Minitest::Test
     [[store, "Store", [3, 4, 7]], [point, "Point", [11, 13]]].each do |target, name, inside|
       inside.each do |line|
         refute FloorBuildReach.reached?(undefined_constant_at("src/a.cr", line, name), target, 1), "#{name} at #{line}"
+        refute FloorBuildReach.reached?(undefined_constant_at("/tmp/tree/src/a.cr", line, name), target, 1), "#{name} at #{line}"
       end
       assert FloorBuildReach.reached?(undefined_constant_at("src/a.cr", 17, name), target, 1)
       assert FloorBuildReach.reached?(undefined_constant_at("/tmp/tree/src/a.cr", 17, name), target, 1)
