@@ -38,11 +38,13 @@ private def with_root(& : String ->) : Nil
 end
 
 private def run_probe(working_directory : String, environment : String, *, directory : String? = nil,
-                      amber_root : String? = nil, override_secret : Bool = false) : {Int32, Array(String)}
+                      amber_root : String? = nil, override_secret : Bool = false,
+                      port : String? = nil) : {Int32, Array(String)}
   variables = {"AMBER_ENV" => environment, "LOG_LEVEL" => "INFO", "AMBER_ENCRYPTION_KEY" => "e" * 32}
   variables["PROBE_DIRECTORY"] = directory if directory
   variables["AMBER_ROOT"] = amber_root if amber_root
   variables["AMBER_SERVER_SECRET_KEY_BASE"] = "s" * 64 if override_secret
+  variables["AMBER_SERVER_PORT"] = port if port
   output = IO::Memory.new
   run = Process.run(probe_binary, env: variables, clear_env: true, chdir: working_directory, output: output, error: output)
   {run.exit_code, output.to_s.lines}
@@ -50,9 +52,9 @@ end
 
 private def read_settings(working_directory : String, environment : String, expected_port : UInt16, *,
                           directory : String? = nil, amber_root : String? = nil,
-                          override_secret : Bool = false) : Array(String)
+                          override_secret : Bool = false, port : String? = nil) : Array(String)
   exit_code, lines = run_probe(working_directory, environment, directory: directory, amber_root: amber_root,
-    override_secret: override_secret)
+    override_secret: override_secret, port: port)
   exit_code.should eq(0), lines.join("\n")
   first_read = lines.index(&.ends_with?(" - loaded=false->true host=localhost port=#{expected_port} configured=#{override_secret}"))
   first_read.should_not be_nil, lines.join("\n")
@@ -149,6 +151,15 @@ describe "Amber.settings" do
         Dir.mkdir_p(File.join(root, directory))
         Amber::Support::FileEncryptor.write(File.join(root, directory, ".production.enc"), "server:\n  port: 4213\n", "e" * 32)
         read_settings(root, "production", 4213_u16).should be_empty
+      end
+    end
+
+    it "applies AMBER_* variables over the guide's smallest production file" do
+      with_root do |root|
+        directory = "config/environments"
+        Dir.mkdir_p(File.join(root, directory))
+        File.write(File.join(root, directory, "production.yml"), "name: \"my_app\"\nserver: {}\n")
+        read_settings(root, "production", 4217_u16, port: "4217").should be_empty
       end
     end
   end
