@@ -846,6 +846,39 @@ describe "Amber::Jobs::MemoryQueueAdapter pending-job cap (#2159)" do
     end
   end
 
+  describe "#retry_failed" do
+    it "puts a failed job back in its queue below the cap" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
+      failed_id = fail_retention_job(adapter)
+      adapter.retry_failed(failed_id)
+      adapter.size("default").should eq 1
+      adapter.failed_size.should eq 0
+    end
+
+    context "at the boundary: one place left under the cap" do
+      it "fills it" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 2_u32)
+        failed_id = fail_retention_job(adapter)
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}"))
+        adapter.retry_failed(failed_id)
+        adapter.size("default").should eq 2
+      end
+    end
+
+    context "just past the boundary: no place left under the cap" do
+      it "raises PendingJobsLimitError and keeps the job failed" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
+        failed_id = fail_retention_job(adapter)
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}"))
+        failed = adapter.all_jobs.find! { |job| job.id == failed_id }
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.retry_failed(failed_id) }
+        error.message.should eq pending_limit_message(1_u32, failed)
+        adapter.failed_size.should eq 1
+        adapter.size("default").should eq 1
+      end
+    end
+  end
+
   describe "#dequeue" do
     it "hands out the next job and frees its place under the cap" do
       adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)

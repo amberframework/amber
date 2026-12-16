@@ -1,8 +1,8 @@
 require "./queue_adapter"
 
 module Amber::Jobs
-  # Raised by `MemoryQueueAdapter#enqueue` and `#schedule` when the adapter
-  # already holds `max_pending_jobs` jobs waiting to run.
+  # Raised by `MemoryQueueAdapter#enqueue`, `#schedule` and `#retry_failed`
+  # when the adapter already holds `max_pending_jobs` jobs waiting to run.
   class PendingJobsLimitError < Exception
   end
 
@@ -27,8 +27,9 @@ module Amber::Jobs
   # (docs/decisions/0050-memory-adapter-keeps-the-newest-finished-jobs.md).
   #
   # It holds at most `max_pending_jobs` jobs waiting to run, queued and
-  # scheduled together (default `DEFAULT_MAX_PENDING_JOBS`). `enqueue` and
-  # `schedule` raise `PendingJobsLimitError` for a job once that many wait,
+  # scheduled together (default `DEFAULT_MAX_PENDING_JOBS`). `enqueue`,
+  # `schedule` and `retry_failed` raise `PendingJobsLimitError` for a job once
+  # that many wait,
   # except a job `dequeue` handed out that comes back once (a worker's
   # retry), so the count can pass the cap by at most the jobs running at that
   # moment (docs/decisions/0059-memory-adapter-refuses-new-jobs-past-a-pending-cap.md).
@@ -46,8 +47,8 @@ module Amber::Jobs
   # job = adapter.dequeue("default")
   # ```
   class MemoryQueueAdapter < QueueAdapter
-    # How many completed jobs, and how many dead jobs, the adapter keeps by
-    # default.
+    # How many completed jobs, how many dead jobs and how many failed jobs the
+    # adapter keeps by default.
     DEFAULT_MAX_RETAINED_JOBS = 1_000_u16
 
     # The largest `max_retained_jobs` a setting may ask for.
@@ -73,8 +74,9 @@ module Amber::Jobs
     @failed : Hash(String, JobEnvelope)
     @dead : Hash(String, JobEnvelope)
     @all_envelopes : Hash(String, JobEnvelope)
-    # Ids of jobs `dequeue` handed out that have not come back, finished or
-    # been marked failed.
+    # Ids of jobs `dequeue` handed out that have not come back, completed,
+    # died or been marked failed. A job a worker takes and never reports on
+    # stays here until `close`.
     @list_of_running_ids : Set(String)
     @mutex : Mutex
 
@@ -125,7 +127,9 @@ module Amber::Jobs
     #
     # Before checking the immediate queue, this method promotes any scheduled
     # jobs whose `scheduled_at` time has passed into their respective queues.
-    # Returns nil if no jobs are ready.
+    # Returns nil if no jobs are ready. The job it returns is recorded as
+    # running, so `enqueue` or `schedule` lets it back in once past
+    # `max_pending_jobs` (a worker's retry).
     def dequeue(queue : String) : JobEnvelope?
       @mutex.synchronize do
         promote_scheduled_jobs
@@ -225,10 +229,14 @@ module Amber::Jobs
     # Re-enqueues a failed job for retry by its ID.
     #
     # Resets the job's status to Pending and places it back in the immediate queue.
-    # If the job is not found in the failed set, this is a no-op.
+    # If the job is not found in the failed set, this is a no-op. Raises
+    # `PendingJobsLimitError` when `max_pending_jobs` jobs already wait; the
+    # job then stays failed.
     def retry_failed(id : String) : Nil
       @mutex.synchronize do
-        if envelope = @failed.delete(id)
+        if retried = @failed[id]?
+          check_room_for_new_job(retried)
+          envelope = @failed.delete(id) || retried
           envelope.status = JobEnvelope::Status::Pending
           @all_envelopes[id] = envelope
           queue = ensure_queue(envelope.queue)

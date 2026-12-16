@@ -306,8 +306,8 @@ oldest of that kind is forgotten, so `dead_jobs` and `all_jobs` list the newest.
 It holds at most `max_pending_jobs` jobs waiting to run, queued and scheduled
 together (default 100000, 1 to 1000000, set with
 `Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 20_000_u32)`). Past
-that, `enqueue` and `schedule` raise `Amber::Jobs::PendingJobsLimitError` for a
-job; a worker's retry of a job it took from the adapter is still accepted
+that, `enqueue`, `schedule` and `retry_failed` raise
+`Amber::Jobs::PendingJobsLimitError` for a job; a worker's retry of a job it took from the adapter is still accepted
 once. Amber imposes no cap on payload size. It cannot share work
 between application processes. Use it for development, tests, and deliberately
 small single-process deployments where lost jobs and application-memory growth
