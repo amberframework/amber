@@ -16,9 +16,9 @@ end
 class Amber::HTTP2::Client
   property? spec_closes_before_dial = false
 
-  # Requests waiting in line for an HTTP/1.1 connection.
-  def spec_http1_waiter_count : Int32
-    @connection_lock.synchronize { @list_of_http1_waiters.size }
+  # HTTP/1.1 sessions a request is using.
+  def spec_http1_busy_count : Int32
+    @connection_lock.synchronize { @list_of_busy_sessions.size }
   end
 
   def spec_http1_dial_count : Int32
@@ -130,12 +130,12 @@ private def unread_bytesize(socket : TCPSocket) : UInt32
   unread.to_u32
 end
 
-# Waits until *client* lists *count* requests waiting for an HTTP/1.1
-# connection; fails the example after 5 seconds.
-private def wait_for_http1_waiter_count(client : Amber::HTTP2::Client, count : Int32) : Nil
+# Waits until *client* has *count* HTTP/1.1 sessions in use; fails the
+# example after 5 seconds.
+private def wait_for_http1_busy_count(client : Amber::HTTP2::Client, count : Int32) : Nil
   deadline = Time.instant + 5.seconds
-  until client.spec_http1_waiter_count == count
-    fail "#{count} requests never stood in line for an HTTP/1.1 connection" if Time.instant >= deadline
+  until client.spec_http1_busy_count == count
+    fail "#{count} HTTP/1.1 sessions never came into use" if Time.instant >= deadline
     sleep 1.millisecond
   end
 end
@@ -553,10 +553,12 @@ describe "Amber::HTTP2::Client request lifecycle" do
         client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 1, read_timeout: 300.milliseconds)
         client.read_timeout = 3.seconds
         client.get("/").body.should eq "slow"
+        client.spec_http1_busy_count.should eq 0
         spawn { client.get("/") rescue nil }
-        # The second request waits for the only connection before the clock
-        # is shortened, so the shorter clock applies to the third alone.
-        wait_for_http1_waiter_count(client, 1)
+        # The second request holds the only connection before the clock is
+        # shortened, so the shorter clock applies to the third alone, which
+        # waits for it.
+        wait_for_http1_busy_count(client, 1)
         client.read_timeout = 200.milliseconds
         expect_raises(Amber::HTTP2::Client::TimeoutError, /HTTP\/1.1 connection became free/) { client.get("/") }
         client.close
