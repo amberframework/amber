@@ -154,11 +154,28 @@ describe Amber::Server::RequestSlotPool do
       end
     end
 
-    context "just past the boundary: one byte over the largest buffer, 1,048,577 bytes" do
-      it "rounds the slot up to the next whole page" do
-        pool = spec_pool(count: 1, buffer_bytesize: Amber::Configuration::RequestSlotsConfig::MAX_BUFFER_BYTESIZE + 1)
-        pool.buffer_bytesize.should_not eq 1_048_577_u32
-        pool.buffer_bytesize.should eq 1_048_576_u32 + Amber::Server::RequestSlotPool.page_size
+    context "at the boundary: the smallest buffer, 4,096 bytes" do
+      it "lends a slot of at least 4,096 bytes" do
+        pool = spec_pool(count: 1, buffer_bytesize: Amber::Server::RequestSlotPool::MIN_BUFFER_BYTESIZE)
+        pool.buffer_bytesize.should eq Amber::Server::RequestSlotPool.round_to_pages(4_096_u32)
+      end
+    end
+
+    context "just past the boundary: 4,095 and 1,048,577 bytes" do
+      it "raises ArgumentError with the whole message" do
+        error = expect_raises(ArgumentError) { spec_pool(count: 1, buffer_bytesize: 4_095_u32) }
+        error.message.should eq "Request slot buffer size must be between 4096 and 1048576, got 4095"
+        error = expect_raises(ArgumentError) { spec_pool(count: 1, buffer_bytesize: 1_048_577_u32) }
+        error.message.should eq "Request slot buffer size must be between 4096 and 1048576, got 1048577"
+        error.message.to_s.should_not contain "Arithmetic overflow"
+      end
+    end
+
+    context "just past the boundary: UInt32::MAX bytes" do
+      it "raises ArgumentError instead of overflowing while it rounds to pages" do
+        error = expect_raises(ArgumentError) { spec_pool(count: 1, buffer_bytesize: UInt32::MAX) }
+        error.message.should eq "Request slot buffer size must be between 4096 and 1048576, got 4294967295"
+        error.should_not be_a OverflowError
       end
     end
 

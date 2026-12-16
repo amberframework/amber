@@ -30,6 +30,12 @@ module Amber
       # The response buffer size when none is given: `IO::DEFAULT_BUFFER_SIZE`
       # (32 KiB). See decision 0057.
       DEFAULT_BUFFER_BYTESIZE = IO::DEFAULT_BUFFER_SIZE.to_u32
+      # The smallest slot buffer, before rounding to pages
+      # (`server.request_slots.buffer_bytesize`).
+      MIN_BUFFER_BYTESIZE = 4_096_u32
+      # The largest slot buffer, before rounding to pages
+      # (`server.request_slots.buffer_bytesize`).
+      MAX_BUFFER_BYTESIZE = 1_048_576_u32
       # Whether this build puts a guard page after every slot.
       GUARDS_EVERY_SLOT = {{ flag?(:amber_slot_guards) }}
       # Whether the region is mapped with `mmap` (any Unix).
@@ -84,10 +90,14 @@ module Amber
 
       # *count* runs from 1 to `MAX_COUNT` (`GUARDED_MAX_COUNT` is used past
       # it under `-Damber_slot_guards`); anything else raises `ArgumentError`.
-      # *buffer_bytesize* is rounded up to whole pages; `server.request_slots`
-      # keeps it from 4,096 to 1,048,576.
+      # *buffer_bytesize* runs from `MIN_BUFFER_BYTESIZE` to
+      # `MAX_BUFFER_BYTESIZE` and is rounded up to whole pages; anything else
+      # raises `ArgumentError`.
       def initialize(count : UInt16, buffer_bytesize : UInt32, @poison_on_release : Bool = false)
         raise ArgumentError.new("Request slot count must be between 1 and #{MAX_COUNT}, got #{count}") unless count.in?(1_u16..MAX_COUNT)
+        unless buffer_bytesize.in?(MIN_BUFFER_BYTESIZE..MAX_BUFFER_BYTESIZE)
+          raise ArgumentError.new("Request slot buffer size must be between #{MIN_BUFFER_BYTESIZE} and #{MAX_BUFFER_BYTESIZE}, got #{buffer_bytesize}")
+        end
         if GUARDS_EVERY_SLOT && count > GUARDED_MAX_COUNT
           count = GUARDED_MAX_COUNT
         end

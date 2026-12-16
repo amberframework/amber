@@ -23,10 +23,10 @@ module Amber::Configuration
   class RequestSlotsConfig
     include YAML::Serializable
 
-    MIN_BUFFER_BYTESIZE = 4_096_u32
+    MIN_BUFFER_BYTESIZE = Amber::Server::RequestSlotPool::MIN_BUFFER_BYTESIZE
     # The longest trim interval: `MAX_INTERVAL_SECONDS`, one day.
     MAX_TRIM_INTERVAL_SECONDS = MAX_INTERVAL_SECONDS
-    MAX_BUFFER_BYTESIZE       = 1_048_576_u32
+    MAX_BUFFER_BYTESIZE       = Amber::Server::RequestSlotPool::MAX_BUFFER_BYTESIZE
 
     # Whether responses take their buffers from the slot pool.
     @[YAML::Field(key: "enabled")]
