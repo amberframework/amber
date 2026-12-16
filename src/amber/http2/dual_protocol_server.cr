@@ -98,6 +98,7 @@ module Amber::HTTP2
                    *, @connection_limit : Amber::Server::ConnectionLimit? = nil,
                    @timeouts : Amber::Server::ConnectionTimeouts = Amber::Server::ConnectionTimeouts.framework_default,
                    reaper_interval : Time::Span = Amber::Server::ConnectionReaper::DEFAULT_INTERVAL)
+      # Defense in depth: RequestProcessorWithDeadlines.new or RequestLoop.new (then ResponsePool.new) would refuse the same size.
       Amber::Server::RequestSlotPool.buffer_bytesize_within_range(buffer_bytesize)
       super(handler)
       if @timeouts.any?

@@ -536,6 +536,7 @@ module Amber::HTTP2
       # to `MAX_BUFFER_BYTESIZE`; anything else raises `ArgumentError`
       # before the buffer is allocated.
       def initialize(stream : Stream?, buffer_bytesize : UInt32)
+        # Defense in depth: HeapRequestSlotLease.new would refuse the same size before GC.malloc_atomic.
         Amber::Server::RequestSlotPool.buffer_bytesize_within_range(buffer_bytesize)
         super(stream)
         @lease = Amber::Server::HeapRequestSlotLease.new(buffer_bytesize)
