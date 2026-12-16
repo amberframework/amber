@@ -83,6 +83,9 @@ class HTTP::Request
   #   so `Chunked` or `gzip` leaves the body unread: 501 (RFC 9112, section 6.1).
   # * A header name that is not a token is kept as it came, so
   #   `Content-Length : 5` declares no body: 400 (RFC 9112, section 5.1).
+  # * An HTTP/1.0 request with any `Transfer-Encoding` has faulty framing
+  #   (RFC 9112, section 6.1): 400, whatever its coding, as Amber's request
+  #   loop answers from Crystal 1.22 (decision 0054).
   #
   # Crystal 1.22 also refuses a request line whose method is not a token or
   # whose target holds a byte outside 0x21 to 0x7E (`HTTP.validate_token` and
@@ -98,6 +101,7 @@ class HTTP::Request
       return unless version.starts_with?("HTTP/1.")
       return HTTP::Status::BAD_REQUEST unless HTTP::Request.http_token?(@method) && HTTP::Request.visible_target?(@resource)
       return HTTP::Status::BAD_REQUEST unless headers.all? { |name, _| HTTP::Request.http_token?(name) }
+      return HTTP::Status::BAD_REQUEST if version == "HTTP/1.0" && headers.has_key?("Transfer-Encoding")
       return HTTP::Status::NOT_IMPLEMENTED if @original_server_body.nil? && headers.has_key?("Transfer-Encoding")
     {% end %}
     nil
