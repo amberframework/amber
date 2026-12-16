@@ -6,9 +6,9 @@ private def parse_nested(query : String, config = Amber::Configuration::ParamsCo
   Amber::Schema::Parser::QueryParser.parse_params_to_nested(HTTP::Params.parse(query), config)
 end
 
-private def expect_rejected(query : String, limit_name : String, config = Amber::Configuration::ParamsConfig.new) : Nil
+private def expect_rejected(query : String, limit_name : String, message : String, config = Amber::Configuration::ParamsConfig.new) : Nil
   allocated = bytes_allocated_by do
-    error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameter array indices must be whole numbers from 0 to 100 (max_array_index).") do
+    error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, message) do
       parse_nested(query, config)
     end
     error.status_code.should eq 400
@@ -25,30 +25,30 @@ describe Amber::Schema::Parser::QueryParser do
     end
 
     it "rejects items[999999999] with a 400 and bounded memory" do
-      expect_rejected("items[999999999]=x", "max_array_index")
+      expect_rejected("items[999999999]=x", "max_array_index", "Request parameter array indices must be whole numbers from 0 to 100 (max_array_index).")
     end
 
     it "rejects an index that overflows Int64 with a 400" do
-      expect_rejected("items[9999999999999999999999]=x", "max_array_index")
+      expect_rejected("items[9999999999999999999999]=x", "max_array_index", "Request parameter array indices must be whole numbers from 0 to 100 (max_array_index).")
     end
 
     it "rejects a negative index with a 400" do
-      expect_rejected("items[-1]=x", "max_array_index")
+      expect_rejected("items[-1]=x", "max_array_index", "Request parameter array indices must be whole numbers from 0 to 100 (max_array_index).")
     end
 
     it "rejects a key nested deeper than max_nesting_depth" do
       key = "a" + "[b]" * 40
-      expect_rejected("#{key}=x", "max_nesting_depth")
+      expect_rejected("#{key}=x", "max_nesting_depth", "Request parameters exceed the max_nesting_depth limit of 32.")
     end
 
     it "rejects more parameters than max_params" do
       query = (0..1_000).map { |i| "f#{i}=x" }.join("&")
-      expect_rejected(query, "max_params")
+      expect_rejected(query, "max_params", "Request parameters exceed the max_params limit of 1000.")
     end
 
     it "bounds total array padding across one request" do
       query = (0..40).map { |i| "list#{i}[32]=x" }.join("&")
-      expect_rejected(query, "max_array_padding")
+      expect_rejected(query, "max_array_padding", "Request parameters exceed the max_array_padding limit of 1000.")
     end
   end
 
