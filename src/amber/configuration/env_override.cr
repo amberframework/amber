@@ -287,7 +287,7 @@ module Amber::Configuration
         config.listen_backlog = v.to_i
       end
       if v = ENV["AMBER_SERVER_MAX_CONNECTIONS"]?
-        config.max_connections = v.to_i
+        config.max_connections = ServerConfig.max_connections_within_range(v.to_i64)
       end
       if v = ENV["AMBER_SERVER_GC_FREE_SPACE_DIVISOR"]?
         config.gc_free_space_divisor = v.to_i

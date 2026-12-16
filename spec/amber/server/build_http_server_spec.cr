@@ -96,7 +96,7 @@ describe Amber::Server::BuildHTTPServer do
 
   it "checks the connection settings before it builds" do
     server_settings = settings_for_build
-    server_settings.max_connections = -1
+    server_settings.max_connections = 2_147_483_648_u32
     expect_raises(Amber::Exceptions::ConfigurationError, /max_connections/) do
       Amber::Server::BuildHTTPServer.new(AnsweringOkForBuild.new, server_settings).perform
     end
