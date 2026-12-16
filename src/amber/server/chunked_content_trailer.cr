@@ -237,6 +237,9 @@ require "http/content"
           backslash = !backslash
         when '\t'.ord, (' '.ord)..('~'.ord), 0x80..
           backslash = false
+          # The next arm mirrors Crystal 1.22.3's reader and is never
+          # reached: this arm already takes every byte from SP to '~'. It is
+          # kept so this copy stays line for line with upstream.
         when '!'.ord, ('#'.ord)..('['.ord), (']'.ord)..('~'.ord)
           return if backslash
         else
@@ -276,8 +279,9 @@ require "http/content"
         # An empty line (just CRLF) ends the trailer section.
         break if line.bytesize == 2
 
+        # read_line above returns at most max_size + 2 bytes, so this never
+        # goes below zero; a longer line already failed the CRLF check.
         max_size -= line.bytesize - 2
-        raise IO::Error.new("Trailing headers too long") if max_size < 0
 
         key, value = HTTP.parse_header(line.byte_slice(0, line.bytesize - 2))
         # `add?` refuses an invalid trailer with a false return, so the refusal

@@ -175,7 +175,7 @@ module Amber::Configuration
           error = expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory) do
             CredentialsDirectory.new(credentials).read
           end
-          error.message.to_s.should contain "api_key"
+          error.message.should eq %(Credential "api_key" in #{credentials} is a symlink whose target is not directly inside the directory)
           error.message.to_s.should_not contain "outside-value"
         end
       end
@@ -223,7 +223,7 @@ module Amber::Configuration
           error = expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge) do
             CredentialsDirectory.new(credentials, maximum_total_size: 30_u32).read
           end
-          error.message.to_s.should contain "30-byte total cap"
+          error.message.should eq "Credentials in #{credentials} are larger than the 30-byte total cap"
           error.message.to_s.should_not contain "a" * 10
         end
       end
@@ -303,7 +303,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::CredentialUnreadable) do
               CredentialsDirectory.new(credentials).read
             end
-            error.message.to_s.should contain "locked_key"
+            error.message.should eq %(Credential "locked_key" in #{credentials} is not readable by this process)
             error.message.to_s.should_not contain "locked-value"
           ensure
             File.chmod(locked, 0o600)
@@ -318,7 +318,7 @@ module Amber::Configuration
           error = expect_raises(Amber::Exceptions::CredentialTooLarge) do
             CredentialsDirectory.new(credentials, maximum_file_size: 16_u32).read
           end
-          error.message.to_s.should contain "16-byte cap"
+          error.message.should eq %(Credential "big_key" in #{credentials} is larger than the 16-byte cap)
           error.message.to_s.should_not contain "x" * 17
         end
       end
@@ -449,6 +449,7 @@ module Amber::Configuration
           error = expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge) do
             directory.read_credential("api_key")
           end
+          error.message.should eq "Credentials in #{credentials} are larger than the 16-byte total cap"
           error.message.to_s.should_not contain "k" * 20
           expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge, "Credentials in #{credentials} are larger than the 16-byte total cap") do
             directory.read_credential?("api_key")
@@ -523,6 +524,7 @@ module Amber::Configuration
           error = expect_raises(Amber::Exceptions::CredentialsDoNotFitSection, /SpecPortCredentials/) do
             CredentialsDirectory.new(credentials).read_into(SpecPortCredentials)
           end
+          error.message.should eq "Credentials in #{credentials} do not fit SpecPortCredentials: every field must be a String (or String?) and every field without a default needs a credential file"
           error.message.to_s.should_not contain "not-a-port-secret"
         end
       end
@@ -542,6 +544,7 @@ module Amber::Configuration
           error = expect_raises(Amber::Exceptions::CredentialsDoNotFitSection, /SpecConvertedCredentials/) do
             CredentialsDirectory.new(credentials).read_into(SpecConvertedCredentials)
           end
+          error.message.should eq "Credentials in #{credentials} do not fit SpecConvertedCredentials: every field must be a String (or String?) and every field without a default needs a credential file"
           error.message.to_s.should_not contain "rejected-token"
           error.cause.should be_nil
         end
@@ -694,6 +697,8 @@ module Amber::Configuration
       error = expect_raises(Amber::Exceptions::ConfigurationError, /spec_yaml_conflict_credentials is loaded from the credentials directory/) do
         Amber::Environment::Loader.new(:v2_with_credentials_section, "./spec/support/config/").settings
       end
+      settings_file = File.expand_path("./spec/support/config/v2_with_credentials_section.yml")
+      error.message.should eq "spec_yaml_conflict_credentials is loaded from the credentials directory; remove the spec_yaml_conflict_credentials section from #{settings_file}"
       error.message.to_s.should_not contain "from-yaml"
     end
   end
