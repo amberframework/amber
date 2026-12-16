@@ -82,6 +82,11 @@ module Amber::Jobs
     # them: `dequeue` forgets the oldest when one more would pass that, so a
     # job a worker takes and never reports on cannot grow it without limit.
     @list_of_running_ids : Set(String)
+    # The one copy of each job waiting to run, queued or scheduled, by id.
+    # Storing a job whose id already waits takes the earlier copy out first,
+    # so a job waits at most once, and a dead record finds the copy it must
+    # take out here (docs/decisions/0063-a-dead-job-leaves-no-stored-copy.md).
+    @waiting_copy_by_id : Hash(String, JobEnvelope)
     @mutex : Mutex
 
     # Raises `ArgumentError` when *max_retained_jobs* is 0 or above
@@ -101,6 +106,7 @@ module Amber::Jobs
       @dead = Hash(String, JobEnvelope).new
       @all_envelopes = Hash(String, JobEnvelope).new
       @list_of_running_ids = Set(String).new
+      @waiting_copy_by_id = Hash(String, JobEnvelope).new
       @mutex = Mutex.new
     end
 
@@ -115,7 +121,9 @@ module Amber::Jobs
     def enqueue(envelope : JobEnvelope) : Nil
       @mutex.synchronize do
         check_room_for_new_job(envelope)
+        forget_waiting_copy(envelope.id)
         @all_envelopes[envelope.id] = envelope
+        @waiting_copy_by_id[envelope.id] = envelope
 
         if envelope.scheduled_at > Time.utc
           @scheduled << envelope
@@ -144,6 +152,7 @@ module Amber::Jobs
 
         envelope = q.shift?
         return nil unless envelope
+        @waiting_copy_by_id.delete(envelope.id)
         @list_of_running_ids << envelope.id
         if @list_of_running_ids.size > @max_pending_jobs
           @list_of_running_ids.delete(@list_of_running_ids.first)
@@ -162,7 +171,9 @@ module Amber::Jobs
       @mutex.synchronize do
         check_room_for_new_job(envelope)
         envelope.scheduled_at = at
+        forget_waiting_copy(envelope.id)
         @all_envelopes[envelope.id] = envelope
+        @waiting_copy_by_id[envelope.id] = envelope
         @scheduled << envelope
         @scheduled.sort_by!(&.scheduled_at)
       end
@@ -183,7 +194,10 @@ module Amber::Jobs
     def clear(queue : String) : Nil
       @mutex.synchronize do
         if q = @queues[queue]?
-          q.each { |env| @all_envelopes.delete(env.id) }
+          q.each do |env|
+            @all_envelopes.delete(env.id)
+            @waiting_copy_by_id.delete(env.id)
+          end
           q.clear
         end
 
@@ -197,7 +211,10 @@ module Amber::Jobs
             false
           end
         end
-        removed_ids.each { |id| @all_envelopes.delete(id) }
+        removed_ids.each do |id|
+          @all_envelopes.delete(id)
+          @waiting_copy_by_id.delete(id)
+        end
       end
     end
 
@@ -247,7 +264,9 @@ module Amber::Jobs
           check_room_for_new_job(envelope)
           @failed.delete(id)
           envelope.status = JobEnvelope::Status::Pending
+          forget_waiting_copy(id)
           @all_envelopes[id] = envelope
+          @waiting_copy_by_id[id] = envelope
           queue = ensure_queue(envelope.queue)
           queue.push(envelope)
         end
@@ -339,6 +358,7 @@ module Amber::Jobs
         @dead.clear
         @all_envelopes.clear
         @list_of_running_ids.clear
+        @waiting_copy_by_id.clear
       end
     end
 
@@ -356,10 +376,9 @@ module Amber::Jobs
     end
 
     private def store_dead(envelope : JobEnvelope) : Nil
-      was_running = @list_of_running_ids.delete(envelope.id)
-      stored = @all_envelopes[envelope.id]?
-      return unless stored
-      forget_stored_copy(stored) unless was_running
+      @list_of_running_ids.delete(envelope.id)
+      forget_waiting_copy(envelope.id)
+      return unless @all_envelopes.has_key?(envelope.id)
       @all_envelopes[envelope.id] = envelope
       @dead.delete(envelope.id)
       @dead[envelope.id] = envelope
@@ -367,11 +386,19 @@ module Amber::Jobs
       forget_oldest_past_the_cap(@dead)
     end
 
-    # Takes the copy of *envelope* still waiting to run out of the scheduled
-    # list, or out of its queue when it was already due. *envelope* is the
-    # copy the adapter last stored (`@all_envelopes`), whose `scheduled_at`
-    # is the time `schedule` stored it at; a caller's copy of the struct can
-    # hold another. The scheduled list is sorted by `scheduled_at`, so a
+    # Takes the copy of job *id* still waiting to run, if one waits, out of
+    # the scheduled list or its queue. Call inside `@mutex`.
+    private def forget_waiting_copy(id : String) : Nil
+      if waiting = @waiting_copy_by_id.delete(id)
+        forget_stored_copy(waiting)
+      end
+    end
+
+    # Takes *envelope*, a copy waiting to run, out of the scheduled list, or
+    # out of its queue when it was already promoted. *envelope* is the copy
+    # the adapter stored (`@waiting_copy_by_id`), whose `scheduled_at` is the
+    # time it was stored at; a caller's copy of the struct can hold another.
+    # The scheduled list is sorted by `scheduled_at`, so a
     # binary search finds the first job at that time, and the walk over the
     # jobs that share it compares ids. When the copy is not in the scheduled
     # list its queue is scanned, whatever the clock says, so a copy promoted
