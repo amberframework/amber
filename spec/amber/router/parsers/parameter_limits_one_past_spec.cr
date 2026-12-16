@@ -822,7 +822,7 @@ describe "request parameter limits, at the limit and one unit past it" do
 
     it "accepts a body of exactly the limit and rejects one byte more through Multipart.parse" do
       parse_multipart(multipart_request(at_limit, config))["note"]?.should eq "x" * 10
-      expect_limit("max_multipart_body_bytes", "Request parameters exceed the max_multipart_body_bytes limit of 109.") { parse_multipart(multipart_request(one_past, config)) }
+      expect_limit("max_multipart_body_bytes", "Request parameters exceed the max_multipart_body_bytes limit of #{config.max_multipart_body_bytes}.") { parse_multipart(multipart_request(one_past, config)) }
     end
 
     it "accepts a body of exactly the limit and rejects one byte more through request.params" do
@@ -830,12 +830,12 @@ describe "request parameter limits, at the limit and one unit past it" do
       request.params.multipart_params["note"]?.should eq "x" * 10
       request.delete_uploaded_files
 
-      expect_limit("max_multipart_body_bytes", "Request parameters exceed the max_multipart_body_bytes limit of 109.") { multipart_request(one_past, config).params.multipart_params }
+      expect_limit("max_multipart_body_bytes", "Request parameters exceed the max_multipart_body_bytes limit of #{config.max_multipart_body_bytes}.") { multipart_request(one_past, config).params.multipart_params }
     end
 
     it "accepts and rejects the same way when the body declares its Content-Length" do
       parse_multipart(multipart_request(at_limit, config, content_length: true))["note"]?.should eq "x" * 10
-      expect_limit("max_multipart_body_bytes", "Request parameters exceed the max_multipart_body_bytes limit of 109.") do
+      expect_limit("max_multipart_body_bytes", "Request parameters exceed the max_multipart_body_bytes limit of #{config.max_multipart_body_bytes}.") do
         parse_multipart(multipart_request(one_past, config, content_length: true))
       end
     end
@@ -873,14 +873,14 @@ describe "request parameter limits, at the limit and one unit past it" do
     it "accepts a part whose boundary line and headers fill the limit and rejects one byte more" do
       first_part_header_bytes(one_past_name).should eq config.max_part_header_bytes + 1
       parse_multipart(multipart_request(multipart_body([{at_limit_name, nil, "x"}]), config))[at_limit_name]?.should eq "x"
-      expect_limit("max_part_header_bytes", "Request parameters exceed the max_part_header_bytes limit of 75.") do
+      expect_limit("max_part_header_bytes", "Request parameters exceed the max_part_header_bytes limit of #{config.max_part_header_bytes}.") do
         parse_multipart(multipart_request(multipart_body([{one_past_name, nil, "x"}]), config))
       end
     end
 
     it "accepts and rejects the same way through request.params" do
       multipart_request(multipart_body([{at_limit_name, nil, "x"}]), config).params.multipart_params[at_limit_name]?.should eq "x"
-      expect_limit("max_part_header_bytes", "Request parameters exceed the max_part_header_bytes limit of 75.") do
+      expect_limit("max_part_header_bytes", "Request parameters exceed the max_part_header_bytes limit of #{config.max_part_header_bytes}.") do
         multipart_request(multipart_body([{one_past_name, nil, "x"}]), config).params.multipart_params
       end
     end
