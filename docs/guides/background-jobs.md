@@ -333,6 +333,22 @@ class name when its message is blank) and goes on to the next job. If
 `Amber::Jobs::JobLostError` naming the job and both errors; the worker's loop
 logs that message as an error and goes on.
 
+A dead job never runs. So `schedule` raises only when nothing was stored,
+where the adapter can tell, and `record_dead_job` and `mark_dead` (or
+`mark_failed`, when `mark_dead` is inherited) delete any copy of the job still
+stored in a queue or the scheduled set, by id, in the same write that records
+it dead where the store allows. That covers a retry stored just before a lost
+reply. Check an adapter against this rule in its own spec
+([decision 0063](../decisions/0063-a-dead-job-leaves-no-stored-copy.md)):
+
+```crystal
+require "amber/testing"
+
+it "meets Amber's dead-job rule" do
+  Amber::Testing::QueueAdapterContract.check_dead_jobs_never_run { RedisQueueAdapter.new(test_redis) }
+end
+```
+
 ```crystal
 class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   def initialize(@redis : Redis::Client)
