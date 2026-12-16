@@ -64,12 +64,17 @@ module Amber::Jobs
       end
     end
 
+    # Raises `Amber::Exceptions::ConfigurationError` when *polling_interval*
+    # is zero or below (the worker would poll without pausing) or above one
+    # day (`Amber::Configuration::MAX_INTERVAL_SECONDS`), with the message
+    # `Configuration#polling_interval=` gives.
     def initialize(
       @adapter : QueueAdapter,
       @list_of_queues : Array(String) = ["default"],
       @polling_interval : Time::Span = 1.second,
       @idle_only : Bool = false,
     )
+      Amber::Configuration::IntervalLimit.check_positive!("jobs.polling_interval", @polling_interval.total_seconds)
     end
 
     # Starts the worker in a background fiber.
@@ -166,7 +171,9 @@ module Amber::Jobs
     # If the job has not exceeded its max retries, it is handed to the
     # adapter's `schedule` to run again after its backoff. Otherwise, it is
     # marked as dead. Either way the adapter receives the envelope with its
-    # attempt count and error.
+    # attempt count and error. When the adapter refuses the retry with
+    # `PendingJobsLimitError` (its queues are full), the job is marked dead
+    # with its error and the refusal, so it is never lost.
     private def handle_failure(envelope : JobEnvelope, exception : Exception) : Nil
       error_message = "#{exception.class}: #{exception.message}"
 
@@ -180,10 +187,24 @@ module Amber::Jobs
         backoff = calculate_backoff(envelope)
         envelope.schedule_retry(backoff)
         envelope.last_error = error_message
-        @adapter.schedule(envelope, envelope.scheduled_at)
+        begin
+          @adapter.schedule(envelope, envelope.scheduled_at)
+        rescue refusal : PendingJobsLimitError
+          record_refused_retry(envelope, error_message, refusal)
+          return
+        end
 
         Log.info { "Job #{envelope.id} (#{envelope.job_class}) scheduled for retry in #{backoff}" }
       end
+    end
+
+    # Records *envelope* as dead because the adapter refused its retry with
+    # *refusal*. The reason names the job's own error and the refusal.
+    private def record_refused_retry(envelope : JobEnvelope, error_message : String, refusal : PendingJobsLimitError) : Nil
+      reason = "#{error_message}; its retry was refused: #{refusal.message}"
+      envelope.mark_as_dead(reason)
+      @adapter.record_dead_job(envelope, reason)
+      Log.error { "Job #{envelope.id} (#{envelope.job_class}) is dead: #{reason}" }
     end
 
     # Calculates the retry backoff for a given envelope.

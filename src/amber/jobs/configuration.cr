@@ -117,18 +117,20 @@ module Amber::Jobs
     end
 
     # Sets how frequently workers poll. Raises
-    # `Amber::Exceptions::ConfigurationError` above one day, since a longer
+    # `Amber::Exceptions::ConfigurationError` at zero or below, where the
+    # worker would poll without pausing, and above one day, since a longer
     # wait overflows the clock arithmetic of the worker's wait.
     def polling_interval=(interval : Time::Span) : Time::Span
-      Amber::Configuration::IntervalLimit.check!("jobs.polling_interval", interval.total_seconds)
+      Amber::Configuration::IntervalLimit.check_positive!("jobs.polling_interval", interval.total_seconds)
       @polling_interval = interval
     end
 
     # Sets how frequently the scheduler ticks. Raises
-    # `Amber::Exceptions::ConfigurationError` above one day, since a longer
-    # wait overflows the clock arithmetic of the scheduler's wait.
+    # `Amber::Exceptions::ConfigurationError` at zero or below, where the
+    # scheduler would tick without pausing, and above one day, since a
+    # longer wait overflows the clock arithmetic of the scheduler's wait.
     def scheduler_interval=(interval : Time::Span) : Time::Span
-      Amber::Configuration::IntervalLimit.check!("jobs.scheduler_interval", interval.total_seconds)
+      Amber::Configuration::IntervalLimit.check_positive!("jobs.scheduler_interval", interval.total_seconds)
       @scheduler_interval = interval
     end
 

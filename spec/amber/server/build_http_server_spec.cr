@@ -338,7 +338,9 @@ describe "listeners sharing one connection limit" do
     refused_listener = TCPServer.new("127.0.0.1", 0)
     begin
       error = expect_raises(Amber::Exceptions::ConfigurationError) { server.bind(refused_listener) }
-      error.message.to_s.should contain "server.max_connections (1) must be at least the number of listeners"
+      error.message.should eq "server.max_connections (1) must be at least the number of listeners bound to one server " \
+                              "(2 with this one): each listener holds one connection slot while it waits to accept, " \
+                              "so the idle listeners would hold every slot and the busy one could not accept"
       refused_listener.closed?.should be_true
     ensure
       refused_listener.close unless refused_listener.closed?
