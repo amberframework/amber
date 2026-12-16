@@ -222,6 +222,8 @@ module Amber::Schema::COSE
     # Amber writes the shortest encoding, compared as bytes; any other
     # valid encoding of `{1: 24}` is checked by structure, as before, and
     # authenticated exactly as received.
+    # Headers of up to 16 bytes stay on the stack; a 17-to-27-byte legal
+    # encoding is read into its own buffer by `read_bytes_into`.
     protected_storage = StaticArray(UInt8, 16).new(0_u8)
     protected_bytes = reader.read_bytes_into(protected_storage.to_slice)
     validate_protected_header(protected_bytes) unless protected_bytes == PROTECTED_HEADER.to_slice

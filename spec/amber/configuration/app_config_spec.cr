@@ -94,9 +94,11 @@ module Amber::Configuration
         config.server.secret_key_base = "short"
         config.logging.severity = "invalid"
 
-        expect_raises(Amber::Exceptions::ConfigurationError, "Configuration errors:\n  - server.port must be between 1 and 65535, got 0\n  - logging.severity must be one of trace, debug, info, notice, warn, error, fatal, none, got 'invalid'") do
-          config.validate!
-        end
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+        error.message.should eq "Configuration errors:\n" \
+                                "  - server.port must be between 1 and 65535, got 0\n" \
+                                "  - server.secret_key_base must be at least 32 bytes, got 5\n" \
+                                "  - logging.severity must be one of trace, debug, info, notice, warn, error, fatal, none, got 'invalid'"
       end
 
       it "includes errors from multiple sections in the error message" do

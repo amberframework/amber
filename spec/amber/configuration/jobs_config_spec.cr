@@ -70,6 +70,29 @@ module Amber::Configuration
         config.adapter = "memory"
         config.adapter_symbol.should eq :memory
       end
+
+      context "at the boundary: every name the refusal advertises (#1598)" do
+        it "returns a symbol for each name in LIST_OF_SETTINGS_ADAPTER_NAMES" do
+          Amber::Jobs::Configuration::LIST_OF_SETTINGS_ADAPTER_NAMES.each do |name|
+            config = JobsConfig.new
+            config.adapter = name
+            config.adapter_symbol.should be_a Symbol
+          end
+        end
+      end
+
+      context "just past the boundary: a name Amber cannot build (#1598)" do
+        ["durable", "Memory", "memory ", ""].each do |name|
+          it "refuses #{name.inspect} naming the known adapters instead of running on memory" do
+            config = JobsConfig.new
+            config.adapter = name
+            message = "jobs.adapter #{name.inspect} is unknown; available: memory. Set a custom adapter in code " \
+                      "with `Amber::Jobs.adapter = ...` and leave jobs.adapter out of the settings."
+            error = expect_raises(Amber::Exceptions::ConfigurationError, message) { config.adapter_symbol }
+            error.message.should eq message
+          end
+        end
+      end
     end
 
     describe "#polling_interval" do
@@ -283,21 +306,20 @@ module Amber::Configuration
         end
       end
 
-      it "raises on negative polling interval" do
-        config = JobsConfig.new
-        config.polling_interval_seconds = -1.0
-        expect_raises(Amber::Exceptions::ConfigurationError, /polling_interval/) do
-          config.validate!
+      it "raises on a negative polling interval from the YAML" do
+        error = expect_raises(Amber::Exceptions::ConfigurationError) do
+          JobsConfig.from_yaml("polling_interval_seconds: -1\n").validate!
         end
+        error.message.should eq "jobs.polling_interval_seconds must be a positive number of seconds, got -1.0"
       end
 
-      it "raises on an interval too long for a Time::Span, infinity included" do
-        ["inf", "1e300", "9223372036854775808"].each do |seconds|
-          expect_raises(Amber::Exceptions::ConfigurationError, /jobs\.polling_interval_seconds/) do
-            Amber::Jobs::Configuration.from_settings(JobsConfig.from_yaml("polling_interval_seconds: #{seconds}\n"))
-          end
-          expect_raises(Amber::Exceptions::ConfigurationError, /jobs\.scheduler_interval_seconds/) do
-            Amber::Jobs::Configuration.from_settings(JobsConfig.from_yaml("scheduler_interval_seconds: #{seconds}\n"))
+      it "raises ConfigurationError naming the one-day limit for infinity, 1e300 and 2**63 seconds from the YAML" do
+        {"inf" => "Infinity", "1e300" => "1.0e+300", "9223372036854775808" => "9.223372036854776e+18"}.each do |written, read|
+          ["polling_interval_seconds", "scheduler_interval_seconds"].each do |setting|
+            error = expect_raises(Amber::Exceptions::ConfigurationError) do
+              Amber::Jobs::Configuration.from_settings(JobsConfig.from_yaml("#{setting}: #{written}\n"))
+            end
+            error.message.should eq "jobs.#{setting} must be at most 86400 seconds (one day), got #{read}"
           end
         end
       end
@@ -334,12 +356,11 @@ module Amber::Configuration
         end
       end
 
-      it "raises on zero scheduler interval" do
+      it "raises on a zero scheduler interval set in code" do
         config = JobsConfig.new
-        config.scheduler_interval_seconds = 0.0
-        expect_raises(Amber::Exceptions::ConfigurationError, /scheduler_interval/) do
-          config.validate!
-        end
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.scheduler_interval_seconds = 0.0 }
+        error.message.should eq "jobs.scheduler_interval_seconds must be a positive number of seconds, got 0.0"
+        config.scheduler_interval_seconds.should eq 5.0
       end
     end
   end

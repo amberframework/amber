@@ -16,6 +16,11 @@ end
 class Amber::HTTP2::Client
   property? spec_closes_before_dial = false
 
+  # HTTP/1.1 sessions a request is using.
+  def spec_http1_busy_count : Int32
+    @connection_lock.synchronize { @list_of_busy_sessions.size }
+  end
+
   def spec_http1_dial_count : Int32
     @connection_lock.synchronize { @http1_dial_count }
   end
@@ -103,6 +108,64 @@ end
 private def read_request_head(socket : TCPSocket) : Nil
   while line = socket.gets
     break if line.chomp.empty?
+  end
+end
+
+# `ioctl(2)`, to ask how many received bytes a socket holds unread.
+lib LibRequestLifecycleSpecSocket
+  # `_IOR('f', 127, int)` in `<sys/filio.h>` on Apple platforms (macOS, iOS,
+  # watchOS), FreeBSD, OpenBSD, NetBSD, DragonFly and Solaris; `flag?(:bsd)`
+  # covers the BSDs but not Apple platforms or Solaris.
+  # Linux: `<asm-generic/ioctls.h>`. Any other target stops the build here.
+  {% if flag?(:darwin) || flag?(:bsd) || flag?(:solaris) %}
+    FIONREAD = 0x4004667f
+  {% elsif flag?(:linux) %}
+    FIONREAD = 0x541b
+  {% else %}
+    {% raise "spec/amber/http2/client/request_lifecycle_spec.cr: FIONREAD has no value for this target; add it from the target's headers" %}
+  {% end %}
+  # Solaris and Android declare `ioctl` in the standard library with an `Int`
+  # request, and a second binding of the same C function must match it.
+  {% if flag?(:solaris) || flag?(:android) %}
+    fun ioctl(fd : LibC::Int, request : LibC::Int, ...) : LibC::Int
+  {% else %}
+    fun ioctl(fd : LibC::Int, request : LibC::ULong, ...) : LibC::Int
+  {% end %}
+end
+
+# Bytes the kernel has received on *socket* that nobody has read yet.
+private def unread_bytesize(socket : TCPSocket) : UInt32
+  unread = 0_i32
+  if LibRequestLifecycleSpecSocket.ioctl(socket.fd, LibRequestLifecycleSpecSocket::FIONREAD, pointerof(unread)) != 0
+    raise IO::Error.from_errno("ioctl FIONREAD")
+  end
+  unread.to_u32
+end
+
+# Waits until *client* has *count* HTTP/1.1 sessions in use; fails the
+# example after 5 seconds.
+private def wait_for_http1_busy_count(client : Amber::HTTP2::Client, count : Int32) : Nil
+  deadline = Time.instant + 5.seconds
+  until client.spec_http1_busy_count == count
+    fail "#{count} HTTP/1.1 sessions never came into use" if Time.instant >= deadline
+    sleep 1.millisecond
+  end
+end
+
+# Waits until the peer writing to *socket* is blocked: bytes are waiting
+# unread and their count has stopped growing for 20 polls in a row, which
+# happens only once the receive buffer (and the writer's send buffer) is
+# full. Fails the example after 5 seconds.
+private def wait_until_writer_blocks(socket : TCPSocket) : Nil
+  deadline = Time.instant + 5.seconds
+  last_unread = 0_u32
+  unchanged_polls = 0_u8
+  until unchanged_polls >= 20_u8
+    fail "the body write never blocked: #{last_unread} bytes unread" if Time.instant >= deadline
+    sleep 5.milliseconds
+    unread = unread_bytesize(socket)
+    unchanged_polls = (unread > 0_u32 && unread == last_unread) ? unchanged_polls + 1_u8 : 0_u8
+    last_unread = unread
   end
 end
 
@@ -502,8 +565,12 @@ describe "Amber::HTTP2::Client request lifecycle" do
         client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 1, read_timeout: 300.milliseconds)
         client.read_timeout = 3.seconds
         client.get("/").body.should eq "slow"
+        client.spec_http1_busy_count.should eq 0
         spawn { client.get("/") rescue nil }
-        sleep 50.milliseconds
+        # The second request holds the only connection before the clock is
+        # shortened, so the shorter clock applies to the third alone, which
+        # waits for it.
+        wait_for_http1_busy_count(client, 1)
         client.read_timeout = 200.milliseconds
         expect_raises(Amber::HTTP2::Client::TimeoutError, /HTTP\/1.1 connection became free/) { client.get("/") }
         client.close
@@ -513,9 +580,20 @@ describe "Amber::HTTP2::Client request lifecycle" do
 
   describe "#close" do
     it "returns at once while a request is blocked writing its body, which then fails" do
+      head_read = Channel(TCPSocket).new(1)
+      server_released = Channel(Nil).new(1)
       server = serving_raw_http1 do |socket|
         read_request_head(socket)
-        sleep 3.seconds
+        head_read.send(socket)
+        # Reads nothing more and holds the socket until the spec lets go, so
+        # the client's body write blocks. The 60 s bound only ends a run
+        # whose spec stopped early; it is far above every wait below
+        # (three 5 s failure bounds), so nothing the client does
+        # within them can be rescued by the server letting go on its own.
+        select
+        when server_released.receive
+        when timeout(60.seconds)
+        end
       end
       client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port)
       outcome = Channel(String).new(1)
@@ -525,19 +603,35 @@ describe "Amber::HTTP2::Client request lifecycle" do
       rescue error : Amber::HTTP2::Client::Error
         outcome.send(error.class.name)
       end
-      sleep 300.milliseconds
-      started_at = Time.instant
-      client.close
-      # A close that waited for the blocked write would return only when the
-      # server lets go of the socket, about 2.7 s from here (it holds it 3 s);
-      # 1 s keeps that apart from a loaded runner's slow but prompt close.
-      (Time.instant - started_at).should be < 1.second
+      server_socket = select
+      when socket = head_read.receive
+        socket
+      when timeout(5.seconds)
+        fail "the request head never reached the server"
+      end
+      # The 64 MB body fills the socket buffers, so the write is blocked
+      # when `close` runs.
+      wait_until_writer_blocks(server_socket)
+      close_returned = Channel(Nil).new(1)
+      spawn do
+        client.close
+        close_returned.send(nil)
+      end
+      # Both must happen while the server still holds the socket: a close
+      # that waited for the blocked write would return only once the server
+      # lets go, which it does only after these checks.
+      select
+      when close_returned.receive
+      when timeout(5.seconds)
+        fail "close waited for the blocked write"
+      end
       select
       when result = outcome.receive
         result.should eq "Amber::HTTP2::Client::ConnectionLostError"
-      when timeout(1.second)
+      when timeout(5.seconds)
         fail "the blocked request did not end after close"
       end
+      server_released.send(nil)
       server.close
     end
   end

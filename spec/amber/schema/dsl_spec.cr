@@ -35,6 +35,99 @@ class TopLevelDSLValidatesSchema < Amber::Schema::Definition
   end
 end
 
+class TopLevelAddressSchema1551 < Amber::Schema::Definition
+  field :city, String, required: true
+end
+
+# Declared outside `Amber::Schema`, so `embedded_array`'s expansion must name
+# its constants from the root (#1551).
+class TopLevelEmbeddedArraySchema1551 < Amber::Schema::Definition
+  include Amber::Schema::DSL
+
+  embedded_array :previous_addresses, TopLevelAddressSchema1551
+end
+
+# Each block form `validates` and `validates_if` accept: no block argument,
+# and a block argument under a name of the caller's choosing (#1551).
+class TopLevelBlockArgumentsSchema1551 < Amber::Schema::Definition
+  include Amber::Schema::DSL
+
+  field :amount, String
+  field :kind, String
+  field :note, String
+
+  validates :amount do |amount|
+    amount.to_s != "0"
+  end
+
+  validates do
+    if context.field_value("kind").try(&.as_s?) == "blocked"
+      context.add_error(Amber::Schema::CustomValidationError.new("kind", "Kind is blocked"))
+    end
+  end
+
+  validates do |ctx|
+    if ctx.field_value("kind").try(&.as_s?) == "hidden"
+      ctx.add_error(Amber::Schema::CustomValidationError.new("kind", "Kind is hidden"))
+    end
+  end
+
+  validates_if context.field_value("kind").try(&.as_s?) == "special" do
+    if context.field_value("note").try(&.as_s?).to_s.empty?
+      context.add_error(Amber::Schema::CustomValidationError.new("note", "Note is required for special kind"))
+    end
+  end
+end
+
+private def block_arguments_errors_1551(data : Hash(String, String)) : Array(Tuple(String, String))
+  input = data.transform_values { |text| JSON::Any.new(text) }
+  TopLevelBlockArgumentsSchema1551.new(input).validate.errors.map { |error| {error.field, error.message.to_s} }
+end
+
+describe "Amber::Schema::DSL declared outside Amber::Schema (#1551)" do
+  describe "embedded_array" do
+    it "validates each element through the nested schema and names the failing element" do
+      result = TopLevelEmbeddedArraySchema1551.new({
+        "previous_addresses" => JSON::Any.new([
+          JSON::Any.new({"city" => JSON::Any.new("Portsmouth")}),
+          JSON::Any.new({} of String => JSON::Any),
+        ]),
+      }).validate
+
+      result.errors.map(&.field).should eq ["previous_addresses[1].city"]
+    end
+
+    it "accepts an array whose every element is valid" do
+      TopLevelEmbeddedArraySchema1551.new({
+        "previous_addresses" => JSON::Any.new([JSON::Any.new({"city" => JSON::Any.new("Portsmouth")})]),
+      }).validate.success?.should be_true
+    end
+  end
+
+  describe "validates and validates_if block arguments" do
+    it "passes valid data through every block form" do
+      block_arguments_errors_1551({"amount" => "12", "kind" => "standard"}).should be_empty
+    end
+
+    it "gives a field block its value under the caller's name" do
+      block_arguments_errors_1551({"amount" => "0", "kind" => "standard"}).should eq [{"amount", "Field 'amount' failed custom validation"}]
+    end
+
+    it "gives a schema-level block with no argument the context" do
+      block_arguments_errors_1551({"amount" => "12", "kind" => "blocked"}).should eq [{"kind", "Kind is blocked"}]
+    end
+
+    it "gives a schema-level block the context under the caller's name" do
+      block_arguments_errors_1551({"amount" => "12", "kind" => "hidden"}).should eq [{"kind", "Kind is hidden"}]
+    end
+
+    it "gives a validates_if block with no argument the context" do
+      block_arguments_errors_1551({"amount" => "12", "kind" => "special"}).should eq [{"note", "Note is required for special kind"}]
+      block_arguments_errors_1551({"amount" => "12", "kind" => "special", "note" => "ok"}).should be_empty
+    end
+  end
+end
+
 module Amber::Schema::DSLSpec
   class ShorthandSchema < Definition
     include DSL

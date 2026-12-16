@@ -24,6 +24,65 @@ logging:
   colorize: true
 ```
 
+## Where Amber Finds the Environment File
+
+`AMBER_ENV` names the environment (`development` when it is unset; the name is read in lowercase). Amber reads its settings from `<env>.yml`, or from the encrypted `.<env>.enc` when there is no `<env>.yml`, in the configuration directory. The directory is, in this order:
+
+1. The path the application assigns with `Amber.path = "..."` before the first settings lookup.
+2. `$AMBER_ROOT/config/environments` when the `AMBER_ROOT` environment variable is set. A relative `AMBER_ROOT` is read from the working directory.
+3. `./config/environments/` in the working directory.
+
+Set `AMBER_ROOT` to the application's root directory when a service manager (systemd, launchd, a container entrypoint) starts the process somewhere else:
+
+```ini
+# /etc/systemd/system/my_app.service
+[Service]
+Environment=AMBER_ENV=production
+Environment=AMBER_ROOT=/srv/my_app
+ExecStart=/srv/my_app/bin/my_app
+```
+
+An encrypted `.<env>.enc` is decrypted with the first key found, in this order:
+
+1. `AMBER_ENCRYPTION_KEY`, when it is set and not blank.
+2. `$AMBER_ROOT/.encryption_key`, when `AMBER_ROOT` is set and that file exists.
+3. `./.encryption_key` in the working directory.
+
+So the service above finds `/srv/my_app/.encryption_key` without a separate setting. The first key file that exists is the one used: when it is blank, or its key is shorter than 32 bytes, startup stops with an error naming that file rather than trying the next one. When no key is found, startup stops with `Amber::Exceptions::EncryptionKeyMissing`, naming every file it tried:
+
+```text
+Encryption key not found. Please set it via '/srv/my_app/.encryption_key' or './.encryption_key' or 'ENV[AMBER_ENCRYPTION_KEY]'.
+```
+
+When `AMBER_ROOT` is set but is not a directory the process can enter and read (an empty value, a path that does not exist, a file, a directory without read or without search permission for the process, a path under a directory it may not search, or a symlink loop), the first lookup raises `Amber::Exceptions::AmberRootNotReadable`, a `ConfigurationError`, and the application does not start:
+
+```text
+AMBER_ROOT is "/srv/my_ap", which is not a directory this process can enter and read. Set AMBER_ROOT to the application's root directory (the one that holds config/environments), or unset it to look in the working directory.
+```
+
+### When the environment file is missing
+
+| Environment | Neither `<env>.yml` nor `.<env>.enc` exists |
+|---|---|
+| `development`, `test` | One warning naming both paths, then the default settings: `Environment file missing for development at /app/config/environments/development.yml or /app/config/environments/.development.enc. Using default settings.` |
+| any other (`production`, `staging`, ...) | The first `Amber.settings` lookup, and `Amber.env = :production`, raise `Amber::Exceptions::EnvironmentFileMissing`, a `ConfigurationError`, and the application does not start |
+
+The refusal names the environment and both paths:
+
+```text
+Environment file missing for production: Amber looked for /app/config/environments/production.yml and /app/config/environments/.production.enc. Outside development and test Amber does not start on default settings; add one of these files, or set AMBER_ROOT to the application's root directory.
+```
+
+An application that sets everything through `AMBER_*` variables still ships an environment file for each environment it runs in. A V2 file with an empty `server` section is enough, and the variables apply on top of it:
+
+```yaml
+# config/environments/production.yml
+name: "my_app"
+server: {}
+```
+
+A refused `Amber.env =` leaves the environment and the loaded settings as they were.
+
 ## Configuration Sections
 
 ### AppConfig (Top Level)
@@ -783,7 +842,7 @@ jobs:
   polling_interval_seconds: 1.0  # Worker poll interval (default: 1.0)
   scheduler_interval_seconds: 5.0  # Scheduler interval (default: 5.0)
   auto_start: false            # Auto-start on server boot (default: false)
-  max_retained_jobs: 1000      # Completed jobs, and dead jobs, the memory adapter keeps (1 to 10000; default: 1000)
+  max_retained_jobs: 1000      # Completed, dead and failed jobs (each) the memory adapter keeps (1 to 10000; default: 1000)
 ```
 
 ### MailerConfig
@@ -1307,3 +1366,6 @@ secrets:
 - `src/amber/configuration/custom_registry.cr` -- Custom config registration
 - `src/amber/configuration/credentials_directory.cr` -- Credentials directory reader
 - `src/amber/exceptions/credentials_error.cr` -- Named credentials errors
+- `src/amber/environment.cr` -- Configuration directory (`Amber.path`, `AMBER_ROOT`) and the missing-file rule
+- `src/amber/exceptions/configuration_error.cr` -- `ConfigurationError`, `EnvironmentFileMissing`, `AmberRootNotReadable`
+- `src/amber/support/file_encryptor.cr` -- Encryption key lookup (`AMBER_ENCRYPTION_KEY`, `$AMBER_ROOT/.encryption_key`, `./.encryption_key`)

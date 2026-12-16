@@ -204,21 +204,31 @@ module Amber::Contract
   # `min_length`/`max_length` on a String field): the same declaration that
   # validates the request and writes its OpenAPI schema.
   #
-  # *valid_payload* is a request that passes the schema; each case changes
-  # one field of it. A refused case must fail with the field's own
-  # `out_of_range` or `invalid_length` error and no other error.
+  # *valid_payload* is a request that passes the schema, as a
+  # `JSON::Serializable` value whose JSON names the schema's fields; each
+  # case changes one field of it. A refused case must fail with the field's
+  # own `out_of_range` or `invalid_length` error and no other error.
   #
   # Float fields and fractional bounds have no "one step outside", so they
   # get no generated cases here; state them as integers where you can, or
   # write their boundary specs by hand.
   #
   # ```
-  # Amber::Contract.describe_schema_boundaries(ListPostsSchema, {"per_page" => JSON::Any.new(20_i64)})
+  # struct ListPostsRequest
+  #   include JSON::Serializable
+  #   getter per_page : Int32
+  #
+  #   def initialize(@per_page : Int32)
+  #   end
+  # end
+  #
+  # Amber::Contract.describe_schema_boundaries(ListPostsSchema, ListPostsRequest.new(per_page: 20))
   # ```
-  def self.describe_schema_boundaries(schema_class : Amber::Schema::Definition.class, valid_payload : Hash(String, JSON::Any)) : Nil
+  def self.describe_schema_boundaries(schema_class : Amber::Schema::Definition.class, valid_payload : JSON::Serializable) : Nil
+    valid_fields = schema_fields_of(valid_payload)
     describe schema_class do
       it "accepts the valid payload the boundary cases start from" do
-        schema_class.new(valid_payload.dup).validate.success?.should be_true
+        schema_class.new(valid_fields.dup).validate.success?.should be_true
       end
 
       found_a_bound = false
@@ -227,8 +237,8 @@ module Amber::Contract
         found_a_bound = true unless list_of_cases.empty?
         list_of_cases.each do |boundary_case|
           context "#{boundary_case.accepted? ? "at the boundary" : "just past the boundary"}: #{boundary_case.description}" do
-            payload = valid_payload.dup
-            payload[field_name] = boundary_case.value
+            payload = valid_fields.dup
+            payload[field_name] = JSON::Any.new(boundary_case.value) # JSON::Any: one field of the Schema's input map
             if boundary_case.accepted?
               it "accepts it" do
                 schema_class.new(payload).validate.success?.should be_true
@@ -251,8 +261,18 @@ module Amber::Contract
     end
   end
 
+  # The field map a schema validates, built from *valid_payload*'s JSON.
+  # Raises `ArgumentError` when that JSON is not an object.
   # :nodoc:
-  record SchemaBoundaryCase, description : String, value : JSON::Any, accepted : Bool,
+  def self.schema_fields_of(valid_payload : JSON::Serializable) : Hash(String, JSON::Any) # JSON::Any: the map Amber::Schema::Definition.new takes
+    payload_json = valid_payload.to_json
+    fields = JSON.parse(payload_json).as_h? # JSON::Any: read only to hand the Schema its own input map
+    return fields if fields
+    raise ArgumentError.new("describe_schema_boundaries needs a payload whose JSON is an object, got #{payload_json}")
+  end
+
+  # :nodoc:
+  record SchemaBoundaryCase, description : String, value : Int64 | String, accepted : Bool,
     error_code : String = "", error_message : String = "" do
     def accepted? : Bool
       @accepted
@@ -267,13 +287,13 @@ module Amber::Contract
     maximum = integer_option(options, "max")
     if field.type.includes?("Int")
       if minimum
-        list_of_cases << SchemaBoundaryCase.new("the smallest #{field_name}, #{minimum}", JSON::Any.new(minimum), true)
-        list_of_cases << SchemaBoundaryCase.new("one step below the smallest #{field_name}, #{minimum - 1}", JSON::Any.new(minimum - 1), false,
+        list_of_cases << SchemaBoundaryCase.new("the smallest #{field_name}, #{minimum}", minimum, true)
+        list_of_cases << SchemaBoundaryCase.new("one step below the smallest #{field_name}, #{minimum - 1}", minimum - 1, false,
           "out_of_range", "Field '#{field_name}' must be at least #{minimum.to_f64}")
       end
       if maximum
-        list_of_cases << SchemaBoundaryCase.new("the largest #{field_name}, #{maximum}", JSON::Any.new(maximum), true)
-        list_of_cases << SchemaBoundaryCase.new("one step above the largest #{field_name}, #{maximum + 1}", JSON::Any.new(maximum + 1), false,
+        list_of_cases << SchemaBoundaryCase.new("the largest #{field_name}, #{maximum}", maximum, true)
+        list_of_cases << SchemaBoundaryCase.new("one step above the largest #{field_name}, #{maximum + 1}", maximum + 1, false,
           "out_of_range", "Field '#{field_name}' must be at most #{maximum.to_f64}")
       end
     end
@@ -281,21 +301,21 @@ module Amber::Contract
     minimum_length = integer_option(options, "min_length")
     maximum_length = integer_option(options, "max_length")
     if minimum_length
-      list_of_cases << SchemaBoundaryCase.new("the shortest #{field_name}, #{minimum_length} characters", JSON::Any.new("a" * minimum_length), true)
+      list_of_cases << SchemaBoundaryCase.new("the shortest #{field_name}, #{minimum_length} characters", "a" * minimum_length, true)
       if minimum_length > 0
-        list_of_cases << SchemaBoundaryCase.new("one character shorter than the shortest #{field_name}, #{minimum_length - 1}", JSON::Any.new("a" * (minimum_length - 1)), false,
+        list_of_cases << SchemaBoundaryCase.new("one character shorter than the shortest #{field_name}, #{minimum_length - 1}", "a" * (minimum_length - 1), false,
           "invalid_length", "Field '#{field_name}' must be at least #{minimum_length} characters")
       end
     end
     if maximum_length
-      list_of_cases << SchemaBoundaryCase.new("the longest #{field_name}, #{maximum_length} characters", JSON::Any.new("a" * maximum_length), true)
-      list_of_cases << SchemaBoundaryCase.new("one character longer than the longest #{field_name}, #{maximum_length + 1}", JSON::Any.new("a" * (maximum_length + 1)), false,
+      list_of_cases << SchemaBoundaryCase.new("the longest #{field_name}, #{maximum_length} characters", "a" * maximum_length, true)
+      list_of_cases << SchemaBoundaryCase.new("one character longer than the longest #{field_name}, #{maximum_length + 1}", "a" * (maximum_length + 1), false,
         "invalid_length", "Field '#{field_name}' must be at most #{maximum_length} characters")
     end
     list_of_cases
   end
 
-  private def self.integer_option(options : Hash(String, JSON::Any), key : String) : Int64?
+  private def self.integer_option(options : Hash(String, JSON::Any), key : String) : Int64? # JSON::Any: an Amber::Schema field's options map
     option = options[key]?
     return nil unless option
     option.as_i64?

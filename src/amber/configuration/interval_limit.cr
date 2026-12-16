@@ -31,5 +31,25 @@ module Amber::Configuration
       end
       seconds
     end
+
+    # Returns the error for *seconds* at or below 0 (or NaN) in the setting
+    # named *setting*, then `error_for`'s, or nil when *seconds* is above 0
+    # and at most `MAX_INTERVAL_SECONDS`. For an interval that is waited on
+    # in a loop, where 0 would repeat the loop without pausing.
+    def self.positive_error_for(setting : String, seconds : Float64) : String?
+      unless seconds > 0
+        return "#{setting} must be a positive number of seconds, got #{seconds}"
+      end
+      error_for(setting, seconds)
+    end
+
+    # Raises `Amber::Exceptions::ConfigurationError` with
+    # `positive_error_for`'s message, and returns *seconds* otherwise.
+    def self.check_positive!(setting : String, seconds : Float64) : Float64
+      if message = positive_error_for(setting, seconds)
+        raise Amber::Exceptions::ConfigurationError.new(message)
+      end
+      seconds
+    end
   end
 end

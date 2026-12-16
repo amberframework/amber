@@ -213,7 +213,7 @@ end
 # starts the jobs system, so an example listens on nothing.
 private class ServerThatStopsBeforeListening < Amber::Server
   def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool,
-                             listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
+                             listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
     raise ListenerStepReached.new("start reached its listener step")
   end
 end
@@ -361,9 +361,12 @@ describe "Amber::Jobs::Configuration.from_settings validation" do
   end
 
   it "rejects an adapter name it cannot build, instead of using memory" do
-    expect_raises(Amber::Exceptions::ConfigurationError, /jobs.adapter "redis" is unknown/) do
-      Amber::Jobs::Configuration.from_settings(jobs_settings_from_yaml("  adapter: redis\n"))
+    message = %(jobs.adapter "durable" is unknown; available: memory. Set a custom adapter in code ) +
+              %(with `Amber::Jobs.adapter = ...` and leave jobs.adapter out of the settings.)
+    error = expect_raises(Amber::Exceptions::ConfigurationError, message) do
+      Amber::Jobs::Configuration.from_settings(jobs_settings_from_yaml("  adapter: durable\n"))
     end
+    error.message.should eq message
   end
 end
 

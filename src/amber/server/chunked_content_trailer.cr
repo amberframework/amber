@@ -22,7 +22,7 @@ require "http/content"
 {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
   module HTTP
     # :nodoc:
-    VALID_TOKEN_CHAR_MAP = {% if compare_versions(Crystal::VERSION, "1.11.0") >= 0 %}
+    VALID_TOKEN_CHAR_MAP = begin
       {%
         table = (0x00..0xFF).map { 0_u8 }
         table['!'.ord] = 1_u8
@@ -50,39 +50,8 @@ require "http/content"
           table[i] = 1_u8
         end
       %}
-      {% if compare_versions(Crystal::VERSION, "1.16.0") >= 0 %}
-        Slice(UInt8).literal({{ table.splat }})
-      {% else %}
-        Slice.new({{ table }}.to_unsafe, {{ table.size }})
-      {% end %}
-    {% else %}
-      table = Slice(UInt8).new(256)
-      table[0x21] = 1
-      table[0x23] = 1
-      table[0x24] = 1
-      table[0x25] = 1
-      table[0x26] = 1
-      table[0x27] = 1
-      table[0x2a] = 1
-      table[0x2b] = 1
-      table[0x2d] = 1
-      table[0x2e] = 1
-      table[0x5e] = 1
-      table[0x5f] = 1
-      table[0x60] = 1
-      table[0x7c] = 1
-      table[0x7e] = 1
-      (0x30..0x39).each do |i|
-        table[i] = 1
-      end
-      (0x41..0x5a).each do |i|
-        table[i] = 1
-      end
-      (0x61..0x7a).each do |i|
-        table[i] = 1
-      end
-      table
-    {% end %}
+      Slice(UInt8).literal({{ table.splat }})
+    end
   end
 {% end %}
 
@@ -237,6 +206,9 @@ require "http/content"
           backslash = !backslash
         when '\t'.ord, (' '.ord)..('~'.ord), 0x80..
           backslash = false
+          # The next arm mirrors Crystal 1.22.3's reader and is never
+          # reached: this arm already takes every byte from SP to '~'. It is
+          # kept so this copy stays line for line with upstream.
         when '!'.ord, ('#'.ord)..('['.ord), (']'.ord)..('~'.ord)
           return if backslash
         else
@@ -276,8 +248,9 @@ require "http/content"
         # An empty line (just CRLF) ends the trailer section.
         break if line.bytesize == 2
 
+        # read_line above returns at most max_size + 2 bytes, so this never
+        # goes below zero; a longer line already failed the CRLF check.
         max_size -= line.bytesize - 2
-        raise IO::Error.new("Trailing headers too long") if max_size < 0
 
         key, value = HTTP.parse_header(line.byte_slice(0, line.bytesize - 2))
         # `add?` refuses an invalid trailer with a false return, so the refusal

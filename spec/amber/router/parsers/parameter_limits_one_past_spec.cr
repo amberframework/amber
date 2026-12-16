@@ -635,8 +635,8 @@ describe "request parameter limits, at the limit and one unit past it" do
     end
 
     it "accepts index 4 and rejects index 5 in ParamBudget#reserve_array_slot!, with the limit's name" do
-      budget_for(config).reserve_array_slot!([] of JSON::Any, "4").should eq 4
-      expect_limit("max_array_index", "Request parameter array indices must be whole numbers from 0 to 4 (max_array_index).") { budget_for(config).reserve_array_slot!([] of JSON::Any, "5") }
+      budget_for(config).reserve_array_slot!([] of String?, "4", nil).should eq 4
+      expect_limit("max_array_index", "Request parameter array indices must be whole numbers from 0 to 4 (max_array_index).") { budget_for(config).reserve_array_slot!([] of String?, "5", nil) }
     end
   end
 
@@ -661,8 +661,8 @@ describe "request parameter limits, at the limit and one unit past it" do
     end
 
     it "accepts a gap of 2 and rejects a gap of 3 in ParamBudget#reserve_array_slot!, with the limit's name" do
-      budget_for(config).reserve_array_slot!([] of JSON::Any, "2").should eq 2
-      expect_limit("max_array_index_gap", "Request parameters exceed the max_array_index_gap limit of 2.") { budget_for(config).reserve_array_slot!([] of JSON::Any, "3") }
+      budget_for(config).reserve_array_slot!([] of String?, "2", nil).should eq 2
+      expect_limit("max_array_index_gap", "Request parameters exceed the max_array_index_gap limit of 2.") { budget_for(config).reserve_array_slot!([] of String?, "3", nil) }
     end
   end
 
@@ -694,13 +694,13 @@ describe "request parameter limits, at the limit and one unit past it" do
 
     it "accepts 4 padded entries and rejects 5 in ParamBudget#reserve_array_slot!, with the limit's name" do
       budget = budget_for(config)
-      budget.reserve_array_slot!([] of JSON::Any, "2")
-      budget.reserve_array_slot!([] of JSON::Any, "2")
+      budget.reserve_array_slot!([] of String?, "2", nil)
+      budget.reserve_array_slot!([] of String?, "2", nil)
       budget.padding_used.should eq 4
 
       budget = budget_for(config)
-      budget.reserve_array_slot!([] of JSON::Any, "2")
-      expect_limit("max_array_padding", "Request parameters exceed the max_array_padding limit of 4.") { budget.reserve_array_slot!([] of JSON::Any, "3") }
+      budget.reserve_array_slot!([] of String?, "2", nil)
+      expect_limit("max_array_padding", "Request parameters exceed the max_array_padding limit of 4.") { budget.reserve_array_slot!([] of String?, "3", nil) }
     end
   end
 

@@ -161,9 +161,7 @@ module WebSocketHelpersSpec
 
             captured_servers.size.should eq(1)
             captured_servers.first.closed?.should be_true
-            expect_raises(Socket::ConnectError, "Error connecting to '127.0.0.1:#{captured_ports.first}': Connection refused") do
-              TCPSocket.new("127.0.0.1", captured_ports.first)
-            end
+            expect_nothing_listening_on(captured_ports.first.to_u16)
           ensure
             captured_servers.each { |server| server.close unless server.closed? }
             Amber::Server.router.socket_routes = original_routes

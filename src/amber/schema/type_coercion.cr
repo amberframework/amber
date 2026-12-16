@@ -379,23 +379,26 @@ module Amber::Schema
       time.to_rfc3339(fraction_digits: fraction_digits)
     end
 
+    # The UUID that *text* spells, or `nil`. Accepts 32 hex digits, the
+    # 36-byte hyphenated form (RFC 9562 §4) and that form after a lowercase
+    # `urn:uuid:` prefix, with hex digits in either case. Typed `UUID` fields
+    # and the `format: "uuid"` check both use it, so they accept the same text.
+    def self.parse_uuid?(text : String) : UUID?
+      # Validate the URN payload through the same RFC 9562 §4 parser
+      # as a bare UUID. Crystal's URN branch skips the separator bytes.
+      case text.bytesize
+      when 32, 36
+        UUID.parse?(text)
+      when 45
+        UUID.parse?(text.byte_slice(9, 36)) if text.starts_with?("urn:uuid:")
+      end
+    end
+
     private def self.coerce_to_uuid(value : JSON::Any) : JSON::Any?
       raw = value.raw
       return unless raw.is_a?(String)
 
-      # Validate the URN payload through the same RFC 9562 §4 parser
-      # as a bare UUID. Crystal's URN branch skips the separator bytes.
-      case raw.bytesize
-      when 32, 36
-        text = raw
-      when 45
-        return unless raw.starts_with?("urn:uuid:")
-        text = raw.byte_slice(9, 36)
-      else
-        return
-      end
-
-      if uuid = UUID.parse?(text)
+      if uuid = parse_uuid?(raw)
         JSON::Any.new(uuid.to_s)
       end
     end

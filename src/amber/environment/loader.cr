@@ -4,7 +4,7 @@ module Amber::Environment
   class Loader
     def initialize(@environment : Amber::Environment::EnvType = Amber.env.to_s,
                    @path : String = Amber.path)
-      raise Exceptions::Environment.new(@path, @environment) unless settings_file_exist?
+      raise Exceptions::Environment.new(yml_settings_file, enc_settings_file, @environment.to_s) unless settings_file_exist?
     end
 
     def settings

@@ -82,6 +82,16 @@ module Amber::Jobs
     # is set in code with `Amber::Jobs.adapter = ...` instead.
     LIST_OF_SETTINGS_ADAPTER_NAMES = ["memory"]
 
+    # The refusal for a `jobs.adapter` name Amber cannot build from settings,
+    # naming the known adapters and how to set a custom one.
+    def self.unknown_adapter_refusal(adapter_name : String) : Amber::Exceptions::ConfigurationError
+      Amber::Exceptions::ConfigurationError.new(
+        "jobs.adapter #{adapter_name.inspect} is unknown; available: " \
+        "#{LIST_OF_SETTINGS_ADAPTER_NAMES.join(", ")}. Set a custom adapter in code " \
+        "with `Amber::Jobs.adapter = ...` and leave jobs.adapter out of the settings."
+      )
+    end
+
     # Builds a configuration from the typed `jobs:` settings section.
     #
     # Raises `Amber::Exceptions::ConfigurationError` when a value cannot run:
@@ -89,16 +99,10 @@ module Amber::Jobs
     # positive, or an adapter name Amber does not know.
     def self.from_settings(jobs_settings : Amber::Configuration::JobsConfig) : self
       jobs_settings.validate!
-      unless LIST_OF_SETTINGS_ADAPTER_NAMES.includes?(jobs_settings.adapter)
-        raise Amber::Exceptions::ConfigurationError.new(
-          "jobs.adapter #{jobs_settings.adapter.inspect} is unknown; available: " \
-          "#{LIST_OF_SETTINGS_ADAPTER_NAMES.join(", ")}. Set a custom adapter in code " \
-          "with `Amber::Jobs.adapter = ...` and leave jobs.adapter out of the settings."
-        )
-      end
+      adapter = jobs_settings.adapter_symbol
 
       configuration = new
-      configuration.adapter = jobs_settings.adapter_symbol
+      configuration.adapter = adapter
       configuration.list_of_queues = jobs_settings.queues.dup
       configuration.number_of_workers = jobs_settings.workers
       configuration.is_work_stealing_enabled = jobs_settings.work_stealing
@@ -117,18 +121,20 @@ module Amber::Jobs
     end
 
     # Sets how frequently workers poll. Raises
-    # `Amber::Exceptions::ConfigurationError` above one day, since a longer
+    # `Amber::Exceptions::ConfigurationError` at zero or below, where the
+    # worker would poll without pausing, and above one day, since a longer
     # wait overflows the clock arithmetic of the worker's wait.
     def polling_interval=(interval : Time::Span) : Time::Span
-      Amber::Configuration::IntervalLimit.check!("jobs.polling_interval", interval.total_seconds)
+      Amber::Configuration::IntervalLimit.check_positive!("jobs.polling_interval", interval.total_seconds)
       @polling_interval = interval
     end
 
     # Sets how frequently the scheduler ticks. Raises
-    # `Amber::Exceptions::ConfigurationError` above one day, since a longer
-    # wait overflows the clock arithmetic of the scheduler's wait.
+    # `Amber::Exceptions::ConfigurationError` at zero or below, where the
+    # scheduler would tick without pausing, and above one day, since a
+    # longer wait overflows the clock arithmetic of the scheduler's wait.
     def scheduler_interval=(interval : Time::Span) : Time::Span
-      Amber::Configuration::IntervalLimit.check!("jobs.scheduler_interval", interval.total_seconds)
+      Amber::Configuration::IntervalLimit.check_positive!("jobs.scheduler_interval", interval.total_seconds)
       @scheduler_interval = interval
     end
 

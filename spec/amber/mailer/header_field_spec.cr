@@ -625,5 +625,56 @@ describe Amber::Mailer::MimeBuilder do
         end
       end
     end
+
+    # RFC 5322 section 3.6.4 msg-id, `<id-left@id-right>`, on one line of at
+    # most 998 characters: "Message-ID: " leaves 986 for the value (#1965).
+    context "at the boundary: the shortest and longest msg-id" do
+      it "writes <a@b>, a no-fold-literal id-right and a 986-character ID unchanged" do
+        header_block(email_with(headers: {"Message-ID" => "<a@b>"}).to_mime).should contain("Message-ID: <a@b>\r\n")
+        {"<a.b@[127.0.0.1]>", "<a@[]>", "<!#$%&'*+-/=?^_`{|}~@x.y>"}.each do |message_id|
+          header_block(email_with(headers: {"Message-ID" => message_id}).to_mime).should contain("Message-ID: #{message_id}\r\n")
+        end
+        longest = "<#{"a" * 982}@b>"
+        longest.bytesize.should eq(986)
+        line = "Message-ID: #{longest}"
+        line.bytesize.should eq(998)
+        header_block(email_with(headers: {"Message-ID" => longest}).to_mime).should contain("#{line}\r\n")
+      end
+    end
+
+    context "just past the boundary: a value that is not one msg-id" do
+      it "refuses missing brackets, a missing @ and every other malformed shape with the exact message" do
+        {"a@b", "<ab>", "<a@b", "a@b>", "<@b>", "<a@>", "<a..b@c>", "<.a@b>", "<a@b.>", " <a@b>", "<a@b> ",
+         "<a b@c>", "<a@b@c>", "<a@[b\\c]>", "<a@[b]c>", "<é@b>", "<a@b>, <c@d>"}.each do |message_id|
+          error = expect_raises(Amber::Mailer::InvalidEmailError) do
+            Amber::Mailer::MimeBuilder.check_headers(email_with(headers: {"Message-ID" => message_id}))
+          end
+          error.message.should eq("Message-ID #{message_id.inspect} is not one <id-left@id-right> msg-id (RFC 5322 section 3.6.4)")
+        end
+      end
+
+      it "refuses invalid UTF-8, C0, DEL, NUL and C1 bytes with the msg-id message, through check_headers and delivery_refusal" do
+        {String.new(Bytes[0x3C, 0x61, 0xFF, 0x40, 0x62, 0x3E]), "<a\u001F@b>", "<a@b\u007F>", "<a\0@b>", "<a@b\u0085>"}.each do |message_id|
+          expected = "Message-ID #{message_id.inspect} is not one <id-left@id-right> msg-id (RFC 5322 section 3.6.4)"
+          email = email_with(headers: {"Message-ID" => message_id})
+          error = expect_raises(Amber::Mailer::InvalidEmailError) do
+            Amber::Mailer::MimeBuilder.check_headers(email)
+          end
+          error.message.should eq(expected)
+          refusal = email.delivery_refusal || fail("expected a refusal for #{message_id.inspect}")
+          refusal.is_successful.should be_false
+          refusal.error.should eq("Email was not sent: #{expected}")
+        end
+      end
+
+      it "refuses a 987-character ID, one past the one-line room, instead of writing encoded words" do
+        message_id = "<#{"a" * 983}@b>"
+        message_id.bytesize.should eq(987)
+        error = expect_raises(Amber::Mailer::InvalidEmailError) do
+          email_with(headers: {"Message-ID" => message_id}).to_mime
+        end
+        error.message.should eq("Message-ID exceeds the 986 characters that fit on one 998-character header line")
+      end
+    end
   end
 end
