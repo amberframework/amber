@@ -322,8 +322,14 @@ jobs:
         run: |
           set -euo pipefail
           test "$(command -v crystal)" = "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin/crystal"
-          test "$(command -v shards)" = "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin/shards"
+          case "$(command -v shards)" in
+            "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/"*) ;;
+            *) echo "shards does not come from the verified tarball" >&2; exit 1 ;;
+          esac
+          crystal --version
+          shards --version
           crystal --version | grep -qF "Crystal $CRYSTAL_VERSION "
+          shards --version | grep -q '^Shards 0\.20\.0 '
 
       - name: Install dependencies
         run: shards install --frozen
