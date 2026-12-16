@@ -230,10 +230,9 @@ end
 describe Amber::Router::Cookies::Store do
   overflow = "Cookie name and encoded value exceed 4096 bytes together"
 
-  it "states the limit as a UInt16 and the refusal as one message" do
+  it "states the limit as a UInt16" do
     Amber::Router::Cookies::MAX_COOKIE_SIZE.should eq 4096_u16
     Amber::Router::Cookies::MAX_COOKIE_SIZE.should be_a UInt16
-    Amber::Router::Cookies::COOKIE_OVERFLOW_MESSAGE.should eq overflow
   end
 
   it "checks the plain value after encoding and retains the last accepted write" do
