@@ -20,8 +20,8 @@ require "../../spec_helper"
 
 {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
   # Measured ranges: crystal-alpha 1.22.3 first, Crystal 1.22.1 second.
-  private REQUEST_HEAD_LIMIT_CEILING   = 65_536_u64 # 51,811 to 52,069; 51,676 to 51,830
-  private REQUEST_HEAD_REFUSED_CEILING = 65_536_u64 # 51,640 to 52,133; 51,648 to 51,873
+  private REQUEST_HEAD_LIMIT_CEILING   = 65_536_u64 # 51,756 to 52,109; 51,740 to 51,922
+  private REQUEST_HEAD_REFUSED_CEILING = 65_536_u64 # 51,611 to 52,210; 51,599 to 51,899
 
   private REFUSED_RESPONSE = "HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Type: text/plain\r\n" \
                              "Content-Length: 36\r\nConnection: close\r\n\r\n431 Request Header Fields Too Large\n"
