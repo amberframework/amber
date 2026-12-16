@@ -67,6 +67,18 @@ module FloorBuildReach
   REGEX_START_AFTER = /(?:\A|[=(\[{,;|&~:+*%<>-]|(?<!\w)[!?]|\b(?:when|return|if|elsif|unless|then|while|until|and|or|not))\s*\z/.freeze
   # The message for a line that a `/` shares with a second statement.
   SLASH_AND_SECOND_STATEMENT = "a `/` and a `;` share this line; put each statement on its own line"
+  # Any line that defines a type or namespace, for the index of where each
+  # name is defined (`definitions_in`).
+  ANY_DEFINITION_LINE = /\A\s*(?:private\s+)?(?:abstract\s+)?(?:class|struct|module|enum|lib|record|alias)\s+([A-Z]\w*(?:::[A-Z]\w*)*)/.freeze
+  # A percent literal (`%(...)`, `%w[...]`, `%r{...}`) where a value can
+  # start, that is, not right after a name, a `)` or a `]`, where `%` is the
+  # remainder operator. The line scanners cannot read inside one.
+  PERCENT_LITERAL = /(?<![\w)\]])%[qQwWirx]?[(\[{<|]/.freeze
+  # A quote inside an interpolation (`"#{'"'}"`, `"#{h["a"]}"`), which ends
+  # no string, so the line scanners would read the rest of the line wrongly.
+  QUOTE_IN_INTERPOLATION = /#\{[^}]*["']/.freeze
+  # A `macro` definition, maybe `private`.
+  MACRO_LINE = /\A\s*(?:private\s+)?macro\s/.freeze
   # A `def` line, maybe `private`, `protected` or `abstract`. A type
   # plant leaves such a line and its body as written: Crystal checks a
   # method only when something calls it, so a use there shows reach.
@@ -85,11 +97,11 @@ module FloorBuildReach
   # as well as its definition (`getter parent : Store?`, a sibling's
   # `getter store : Store?`), so only a use from outside the region, or in
   # a method that something calls, can fail the build.
-  # *type_group* is the region of a type target: a sibling type that uses
-  # it and is itself used from outside fails the build on its own name, so
-  # one reached type plant covers every type plant of its region.
+  # Each type plant is reached only by a use of its own type from outside
+  # the region: a sibling used from outside that names the type only in a
+  # declaration (`getter store : Store?`) does not reach the type's methods.
   Target = Struct.new(:path, :line_number, :description, :alternative_group, :constant, :type_keyword,
-                      :region_lines, :type_group)
+                      :region_lines)
 
   # One open macro tag and the branch it is in. A branch is `:below` when it
   # compiles only below 1.22, `:above` when only on 1.22 and later, and
@@ -305,6 +317,34 @@ module FloorBuildReach
     end
   end
 
+  # A percent literal or a quote inside an interpolation hides where a
+  # string or comment starts from both line scanners (`code_only`,
+  # `refuse_slash_and_second_statement`), so a code line below 1.22 holding
+  # either is refused rather than read wrongly.
+  def self.refuse_unreadable_literal(line, index)
+    if PERCENT_LITERAL.match?(line)
+      raise ArgumentError, "line #{index + 1}: write this percent literal with quotes (\"...\", [\"a\", \"b\"]) " \
+                           "or slashes (/.../); got #{line.strip}"
+    end
+    return unless QUOTE_IN_INTERPOLATION.match?(line)
+
+    raise ArgumentError, "line #{index + 1}: assign the quoted value to a local on its own line and interpolate the local; " \
+                         "got #{line.strip}"
+  end
+
+  # Where each type or namespace name is defined in *texts* (path => text),
+  # by its last segment: `{"Server" => [["src/a.cr", 3], ...]}`.
+  def self.definitions_in(texts)
+    found = Hash.new { |hash, name| hash[name] = [] }
+    texts.each do |path, text|
+      text.lines.each_with_index do |line, index|
+        definition = ANY_DEFINITION_LINE.match(code_only(line))
+        found[definition[1].split("::").last] << [path, index + 1] if definition
+      end
+    end
+    found
+  end
+
   # *line* without its comment and the contents of its string, char and
   # regex literals, which keep their delimiters, so `# MAX = 3`,
   # `raise "MAX = 3"` and `/"/` define nothing and hide nothing after them.
@@ -341,7 +381,11 @@ module FloorBuildReach
   # Other code in a region that has a `def` or a constant (a `module` or
   # `class` line) runs at the top level, which every build reaches; a
   # constant's value is type-checked only where it is used.
-  def self.targets_in(path, text)
+  # A class or struct planted alone in its region must be defined first
+  # there: one whose name *definitions* (`definitions_in`) also finds
+  # outside the region reopens a type defined elsewhere, and renaming it
+  # would make a new type that no use names, so it is refused.
+  def self.targets_in(path, text, definitions = definitions_in(path => text))
     lines = text.lines
     marks = below_lines(lines)
     region_lines = {}
@@ -356,6 +400,7 @@ module FloorBuildReach
     enum_end = nil
     enum_start = nil
     marks.each do |index, mark|
+      refuse_unreadable_literal(lines[index], index)
       refuse_slash_and_second_statement(lines[index], index)
       if enum_end
         if enum_end.match?(lines[index]) && mark.region == marks[enum_start].region
@@ -379,7 +424,7 @@ module FloorBuildReach
         end
         regions_with_a_def[mark.region] = true
         targets << Target.new(path, index + 1, "#{type_line[1]} #{type_line[2]}", mark.alternative_group,
-                              type_line[2], type_line[1], lines_of_region.call(mark.region), mark.region)
+                              type_line[2], type_line[1], lines_of_region.call(mark.region))
         next
       end
       constant = definition_on(lines[index], index)
@@ -392,7 +437,7 @@ module FloorBuildReach
       if class_line
         class_targets_by_region[mark.region] << Target.new(path, index + 1, "#{class_line[1]} #{class_line[2]}",
                                                            mark.alternative_group, class_line[2], class_line[1],
-                                                           lines_of_region.call(mark.region), mark.region)
+                                                           lines_of_region.call(mark.region))
         next
       end
       next unless DEF_LINE.match?(lines[index])
@@ -412,6 +457,7 @@ module FloorBuildReach
       # A class or struct with no `def` runs nothing when the build reaches
       # its line, so its region plants its name instead of its first line.
       if class_targets_by_region.key?(region)
+        class_targets_by_region[region].each { |target| refuse_reopening(target, definitions) }
         targets.concat(class_targets_by_region[region])
         next
       end
@@ -420,12 +466,28 @@ module FloorBuildReach
     targets.sort_by(&:line_number)
   end
 
+  # Raises when the class or struct of *target* has its name defined
+  # anywhere outside its region (`definitions_in`). A name defined in
+  # another namespace counts as well, which may refuse a first definition,
+  # never pass a reopening.
+  def self.refuse_reopening(target, definitions)
+    name = target.constant.split("::").last
+    elsewhere = definitions[name].find do |path, line_number|
+      path != target.path || !target.region_lines.cover?(line_number)
+    end
+    return unless elsewhere
+
+    raise ArgumentError, "line #{target.line_number}: #{target.description} reopens a type defined at " \
+                         "#{elsewhere.join(":")}; give its region a `def`, or define the type first in the region"
+  end
+
   def self.targets(root = ROOT)
-    Dir.glob("src/**/*.cr", base: root).sort.flat_map do |path|
-      text = File.read(File.join(root, path))
+    texts = Dir.glob("src/**/*.cr", base: root).sort.map { |path| [path, File.read(File.join(root, path))] }.to_h
+    definitions = definitions_in(texts)
+    texts.flat_map do |path, text|
       next [] unless ANY_VERSION_CHECK.match?(text) || VERSION_READ.match?(text)
 
-      targets_in(path, text)
+      targets_in(path, text, definitions)
     end
   end
 
@@ -443,6 +505,7 @@ module FloorBuildReach
       name = constant.split("::").last
       lines.fetch(line_number - 1) # raises IndexError when the definition line is not in the text
       refuse_qualified_self_reference(lines, name, region_lines)
+      refuse_macro_built_names(lines, region_lines)
       use = /(?<!\w)#{Regexp.escape(name)}(?!\w)/
       lines_outside_defs(lines, region_lines).each do |number|
         lines[number - 1] = lines[number - 1].gsub(use) { |found| "#{found}_AMBER_FLOOR_PROBE_#{id}" }
@@ -482,11 +545,31 @@ module FloorBuildReach
     end
   end
 
+  # Raises when a line of a type's region outside `def` bodies holds a
+  # macro expression or `parse_type`, which may build the type's name
+  # where neither the rename nor `refuse_qualified_self_reference` sees it
+  # (`{{ ("Amber::Poi" + "nt").id }}`, `{{ NAME.id }}`), or a `macro`
+  # definition, whose body expands where the macro is called, in the
+  # region or outside it, so a rename there cannot follow its uses.
+  def self.refuse_macro_built_names(lines, region_lines)
+    lines_outside_defs(lines, region_lines, true).each do |number|
+      line = lines.fetch(number - 1)
+      if MACRO_LINE.match?(line)
+        raise ArgumentError, "line #{number}: define this macro outside the version region of a type; got #{line.strip}"
+      end
+      next unless line.include?("{{") || line.match?(/\bparse_type\b/)
+
+      raise ArgumentError, "line #{number}: write the type name out instead of building it with a macro " \
+                           "in the region that defines it; got #{line.strip}"
+    end
+  end
+
   # The line numbers of *region_lines* that are neither a `def` line nor
   # inside a `def` body, which ends at the `end` indented like its `def`.
   # A one-line or abstract `def` covers only its own line. A body whose
-  # `end` is not in the region is refused.
-  def self.lines_outside_defs(lines, region_lines)
+  # `end` is not in the region is refused. With *keep_def_lines*, the
+  # `def` lines themselves are kept and only the bodies are left out.
+  def self.lines_outside_defs(lines, region_lines, keep_def_lines = false)
     kept = []
     def_end = nil
     def_start = nil
@@ -502,6 +585,7 @@ module FloorBuildReach
           def_end = /\A#{line[/\A[ \t]*/]}end\b/
           def_start = number
         end
+        kept << number if keep_def_lines
         next
       end
       kept << number
@@ -526,13 +610,11 @@ module FloorBuildReach
 
   # Prints one line per plant and a summary; a plant counts as missed when
   # the build did not name it, unless it is one of a tag's alternative
-  # branches and another branch of that tag was reached, or a type plant
-  # whose region had another type plant reached. Returns the exit code.
+  # branches and another branch of that tag was reached. Returns the exit
+  # code.
   def self.report(results, out)
     reached_groups = results.select { |target, reached, _| reached && target.alternative_group }
                             .map { |target, _, _| [target.path, target.alternative_group] }
-    reached_type_groups = results.select { |target, reached, _| reached && target.type_group }
-                                 .map { |target, _, _| [target.path, target.type_group] }
     missed = 0
     results.each do |target, reached, reason|
       place = "#{target.path}:#{target.line_number} #{target.description}"
@@ -540,8 +622,6 @@ module FloorBuildReach
         out.puts "reached #{place}"
       elsif target.alternative_group && reached_groups.include?([target.path, target.alternative_group])
         out.puts "other   #{place} (another branch of the same tag compiles on this Crystal and was reached)"
-      elsif target.type_group && reached_type_groups.include?([target.path, target.type_group])
-        out.puts "other   #{place} (another type plant of the same region was reached)"
       else
         missed += 1
         out.puts "MISSED  #{place} (#{reason})"
