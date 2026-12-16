@@ -64,13 +64,15 @@ private class GatedHandler
   end
 end
 
-def open_descriptor_count : UInt32
-  Dir.children("/dev/fd").size.to_u32
+# The open descriptor numbers. Listing /dev/fd opens a descriptor of its
+# own, closed by the time its entry is checked, so an entry that no longer
+# stats is left out.
+def list_of_open_descriptors : Array(String)
+  Dir.children("/dev/fd").select { |number| descriptor_type(number) != "closed" }.sort
 end
 
-# The open descriptor numbers, to name any that a run leaves behind.
-def list_of_open_descriptors : Array(String)
-  Dir.children("/dev/fd").sort
+def open_descriptor_count : UInt32
+  list_of_open_descriptors.size.to_u32
 end
 
 # Each descriptor in *list_of_numbers* with its file type, for a failure
@@ -82,9 +84,9 @@ end
 # The file type behind descriptor *number*, or why it could not be read.
 def descriptor_type(number : String) : String
   info = File.info?("/dev/fd/#{number}")
-  info ? info.type.to_s : "gone"
-rescue error : File::Error | IO::Error
-  "#{error.class}: #{error.message}"
+  info ? info.type.to_s : "closed"
+rescue error : File::Error
+  error.os_error == Errno::EBADF ? "closed" : "#{error.class}: #{error.message}"
 end
 
 # Waits up to 5 s for *condition*, then reports whether it holds.
