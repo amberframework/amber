@@ -314,6 +314,37 @@ module Amber::Configuration
         end
       end
 
+      {% for setting in %w[keep_alive_timeout_seconds request_head_timeout_seconds request_body_timeout_seconds write_timeout_seconds] %}
+        describe "server.{{setting.id}}" do
+          context "at the boundary: 0 (none), the smallest setting" do
+            it "validates" do
+              config = ServerConfig.new
+              config.{{setting.id}} = 0
+              config.validate!
+              config.{{setting.id}}.should eq 0
+            end
+          end
+
+          context "at the boundary: Int32::MAX, the largest setting" do
+            it "validates" do
+              config = ServerConfig.new
+              config.{{setting.id}} = Int32::MAX
+              config.validate!
+              config.{{setting.id}}.should eq Int32::MAX
+            end
+          end
+
+          context "just past the boundary: -1" do
+            it "raises with the whole message" do
+              config = ServerConfig.new
+              config.{{setting.id}} = -1
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+              error.message.should eq "server.{{setting.id}} must be 0 (none) or more, got -1"
+            end
+          end
+        end
+      {% end %}
+
       it "checks connection settings changed after loading, through check_connection_settings!" do
         config = ServerConfig.new
         config.validate!
