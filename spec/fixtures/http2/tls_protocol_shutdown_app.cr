@@ -235,15 +235,15 @@ end
 end
 
 # The bytes the collector still holds as live after a full collection.
-def live_heap_bytes : Int64
+def live_heap_bytes : UInt64
   GC.collect
   stats = GC.stats
-  stats.heap_size.to_i64 - stats.free_bytes.to_i64
+  stats.heap_size - stats.free_bytes
 end
 
 descriptors_at_warm_up = 0_u32
 list_of_descriptors_at_warm_up = [] of String
-live_at_warm_up = 0_i64
+live_at_warm_up = 0_u64
 list_of_repeat_failures = [] of String
 REPEATED_CLOSES.times do |index|
   results = run_case("h2_silent", false, ca_file, chain_file, key_file)
@@ -263,5 +263,6 @@ STDOUT.puts "repeat_failures=#{list_of_repeat_failures.join(" | ")}"
 eventually { open_descriptor_count <= descriptors_at_warm_up }
 STDOUT.puts "repeat_descriptor_growth=#{open_descriptor_count.to_i64 - descriptors_at_warm_up.to_i64}"
 STDOUT.puts "repeat_new_descriptors=#{describe_descriptors(list_of_open_descriptors - list_of_descriptors_at_warm_up)}"
-STDOUT.puts "repeat_live_heap_growth_bytes=#{live_heap_bytes - live_at_warm_up}"
+# Signed: the collector may hold less at the end than after the warm-up.
+STDOUT.puts "repeat_live_heap_growth_bytes=#{live_heap_bytes.to_i64 - live_at_warm_up.to_i64}"
 STDOUT.puts "done=true"
