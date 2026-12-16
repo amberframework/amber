@@ -29,10 +29,11 @@ module Amber::Jobs
   # It holds at most `max_pending_jobs` jobs waiting to run, queued and
   # scheduled together (default `DEFAULT_MAX_PENDING_JOBS`). `enqueue`,
   # `schedule` and `retry_failed` raise `PendingJobsLimitError` for a job once
-  # that many wait,
-  # except a job `dequeue` handed out that comes back once (a worker's
-  # retry), so the count can pass the cap by at most the jobs running at that
-  # moment (docs/decisions/0059-memory-adapter-refuses-new-jobs-past-a-pending-cap.md).
+  # that many wait. `enqueue` and `schedule` let one kind of job back in past
+  # the cap: a job `dequeue` handed out that comes back once, as a worker's
+  # retry does through `schedule`. Each running job can do so once, so the
+  # count passes the cap by at most the jobs running at that moment
+  # (docs/decisions/0059-memory-adapter-refuses-new-jobs-past-a-pending-cap.md).
   #
   # ## Thread Safety
   #
@@ -234,9 +235,9 @@ module Amber::Jobs
     # job then stays failed.
     def retry_failed(id : String) : Nil
       @mutex.synchronize do
-        if retried = @failed[id]?
-          check_room_for_new_job(retried)
-          envelope = @failed.delete(id) || retried
+        if envelope = @failed[id]?
+          check_room_for_new_job(envelope)
+          @failed.delete(id)
           envelope.status = JobEnvelope::Status::Pending
           @all_envelopes[id] = envelope
           queue = ensure_queue(envelope.queue)
