@@ -142,8 +142,15 @@ describe Contributing::CitedLinesInDocument do
       problems_in("The checker reads src/amber/example.cr\nand then example.cr:4.").should eq ["src/amber/example.cr:4: the file has 3 lines"]
     end
 
-    it "takes the nearest earlier full path of the name when the row has two" do
-      problems_in("| src/amber/example.cr, spec/amber/example.cr | example.cr:3 |").should eq ["spec/amber/example.cr:3: no such file at this commit"]
+    it "resolves a short cite when its row names the same full path twice" do
+      problems_in("| src/amber/example.cr:1, src/amber/example.cr | example.cr:4 |").should eq ["src/amber/example.cr:4: the file has 3 lines"]
+    end
+
+    it "refuses a short cite whose row names two different files of its name" do
+      problems_in("| src/amber/example.cr, <stdlib>/example.cr | example.cr:3 |").should eq [
+        "example.cr:3: the short cite matches more than one file in its row or paragraph " \
+        "(src/amber/example.cr, <stdlib>/example.cr); write its full path",
+      ]
     end
 
     it "names a short cite whose name matches no full path in its row" do

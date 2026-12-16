@@ -101,21 +101,27 @@ module Contributing
       list_of_blocks
     end
 
-    # Checks each short cite in *block* as a cite of the full path of the
-    # same name in *block*: the nearest one before it, else the first after.
+    # Checks each short cite in *block* as a cite of the one full path of
+    # the same file name in *block*, before or after it. A short cite that
+    # matches two different paths there could name either, so it is
+    # reported rather than guessed.
     private def check_short_citations(block : String, list_of_seen_citations : Set(String)) : Nil
-      list_of_full_paths = [] of Tuple(Int32, String)
-      block.scan(FULL_PATH) { |match| list_of_full_paths << {match.byte_begin(1), match[1]} }
+      list_of_full_paths = Set(String).new
+      block.scan(FULL_PATH) { |match| list_of_full_paths << match[1] }
       block.scan(SHORT_CITATION) do |match|
         name = match[1]
         lines = match[2]
-        list_of_named_paths = list_of_full_paths.select { |(_, full_path)| File.basename(full_path) == name }
+        list_of_named_paths = list_of_full_paths.select { |full_path| File.basename(full_path) == name }
         if list_of_named_paths.empty?
           @list_of_problems << "#{name}:#{lines}: names no file in its row or paragraph"
           next
         end
-        short_start = match.byte_begin(1)
-        _, path = list_of_named_paths.reverse.find { |(start, _)| start < short_start } || list_of_named_paths.first
+        if list_of_named_paths.size > 1
+          @list_of_problems << "#{name}:#{lines}: the short cite matches more than one file in its row or paragraph " \
+                               "(#{list_of_named_paths.join(", ")}); write its full path"
+          next
+        end
+        path = list_of_named_paths.first
         next unless CHECKED_PATH.matches?(path) && list_of_seen_citations.add?("#{path}:#{lines}")
         check(path, lines)
       end
