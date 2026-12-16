@@ -286,4 +286,50 @@ describe Amber::Mailer::Base do
       delivered.attachments[0].filename.should eq("report.pdf")
     end
   end
+
+  describe "an email owns its parts (#2014)" do
+    it "sends the attachment's bytes as they were when attached" do
+      buffer = "original".to_slice.dup
+      mailer = TextOnlyMailer.new
+      mailer.to("user@example.com").from("sender@example.com").subject("Report")
+      mailer.attach("a.txt", buffer)
+      "reused!!".to_slice.copy_to(buffer)
+
+      mailer.deliver.is_successful.should be_true
+      delivered = Amber::Mailer::MemoryAdapter.last.not_nil!
+      String.new(delivered.attachments[0].content).should eq "original"
+      delivered.to_mime.should contain(Base64.strict_encode("original"))
+    end
+
+    it "leaves a recorded email unchanged when the mailer changes after delivery" do
+      mailer = TextOnlyMailer.new
+      mailer.to("user@example.com").from("sender@example.com").subject("Report")
+      mailer.header("X-Before", "1")
+      mailer.attach("a.txt", "a".to_slice)
+      mailer.deliver.is_successful.should be_true
+
+      mailer.header("X-A", "1")
+      mailer.header("X-Before", "2")
+      mailer.attach("b.txt", "b".to_slice)
+      mailer.list_of_recipients << "late@example.com"
+      mailer.list_of_cc_recipients << "late-cc@example.com"
+      mailer.list_of_bcc_recipients << "late-bcc@example.com"
+
+      delivered = Amber::Mailer::MemoryAdapter.last.not_nil!
+      delivered.headers.should eq({"X-Before" => "1"})
+      delivered.attachments.map(&.filename).should eq ["a.txt"]
+      delivered.to.should eq ["user@example.com"]
+      delivered.cc.should be_empty
+      delivered.bcc.should be_empty
+    end
+  end
+
+  describe Amber::Mailer::Attachment do
+    it "keeps its own copy of the bytes given to .new" do
+      buffer = "abc".to_slice.dup
+      attachment = Amber::Mailer::Attachment.new(filename: "a.txt", content: buffer)
+      buffer[0] = 'x'.ord.to_u8
+      String.new(attachment.content).should eq "abc"
+    end
+  end
 end

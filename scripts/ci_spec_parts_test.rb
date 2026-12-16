@@ -188,9 +188,9 @@ class CiSpecPartsTest < Minitest::Test
                 .to_h { |step| [step["if"][/'\|([a-z0-9-]+)\|'/, 1], step["name"]] }
     assert_equal "Exercise HTTP/2 on four workers with execution contexts", names.fetch("http2-mt")
     orphaned = JOBS.fetch("test").fetch("steps").find { |step| step["name"].start_with?("Exercise orphaned") }
-    assert_equal "crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2", orphaned["run"].lines[2].strip
+    assert_equal "crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr", orphaned["run"].lines[2].strip
     http2 = JOBS.fetch("test").fetch("steps").find { |step| step["name"] == names.fetch("http2-mt") }
-    assert_equal "crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2", http2["run"]
+    assert_equal "crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr", http2["run"]
     assert_equal orphaned["env"], http2["env"]
   end
 

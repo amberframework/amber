@@ -1,4 +1,5 @@
 require "../support/field_list"
+require "../server/request_server_body"
 
 module Amber::HTTP2
   # One request on an HTTP/2 connection: it turns the request's header
@@ -474,7 +475,12 @@ module Amber::HTTP2
 
       # Stdlib knows HTTP/1.0 and HTTP/1.1 only; the request carries the
       # semantics of HTTP/1.1, which HTTP/2 shares (RFC 9110).
-      request = ::HTTP::Request.new(method, path || authority || "/", nil, @request_body, "HTTP/1.1")
+      resource = path || authority || "/"
+      # Crystal 1.22's `HTTP::Request.new` refuses a method that is not a
+      # token or a target with a byte outside 0x21 to 0x7E; this brings the
+      # same refusal to Crystal 1.20 and 1.21 (#2034).
+      ::HTTP::Request.check_request_line_bytes(method, resource)
+      request = ::HTTP::Request.new(method, resource, nil, @request_body, "HTTP/1.1")
       headers = request.headers
       # Crystal 1.20 sets `Content-Length: 0` on a bodiless POST or PUT here;
       # the request carries only the fields the client sent.

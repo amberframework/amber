@@ -24,7 +24,7 @@ describe Amber::Configuration::WebSocketsConfig do
         it "refuses #{seconds} seconds" do
           config = Amber::Configuration::WebSocketsConfig.new
           config.heartbeat_interval_seconds = seconds
-          error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+          error = expect_raises(Amber::Exceptions::ConfigurationError, "Configuration errors:\n  - websockets.heartbeat_interval_seconds: #{seconds} is outside 1 to 30") { config.validate! }
           error.list_of_errors.should eq ["websockets.heartbeat_interval_seconds: #{seconds} is outside 1 to 30"]
         end
       end
@@ -56,7 +56,7 @@ describe Amber::Configuration::ParamsConfig do
         it "refuses #{size} bytes" do
           config = Amber::Configuration::ParamsConfig.new
           config.max_websocket_message_bytes = size
-          error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+          error = expect_raises(Amber::Exceptions::ConfigurationError, "Configuration errors:\n  - params.max_websocket_message_bytes must be between 125 and 1073741824, got #{size}") { config.validate! }
           error.list_of_errors.should eq ["params.max_websocket_message_bytes must be between 125 and 1073741824, got #{size}"]
         end
       end

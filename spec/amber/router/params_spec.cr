@@ -26,6 +26,33 @@ module Amber::Router
       end
     end
 
+    describe "the multipart views after a caller changes one (#2015)" do
+      it "keeps #[] and #fetch_all on the sent value when #multipart_params is changed" do
+        params = multipart_form_post
+        params.multipart_params["title"] = "changed"
+        params.multipart_params["title"].should eq "title field"
+        params["title"].should eq "title field"
+        params.fetch_all("title").should eq ["title field"]
+      end
+
+      it "keeps #[] and #fetch_all on the sent value when #multipart_form_params is changed" do
+        params = multipart_form_post
+        params.multipart_form_params.add("title", "added")
+        params.multipart_form_params["title"] = "replaced"
+        params.multipart_form_params.fetch_all("title").should eq ["title field"]
+        params["title"].should eq "title field"
+        params.fetch_all("title").should eq ["title field"]
+      end
+
+      it "keeps a field the caller deleted from a copy" do
+        params = multipart_form_post
+        params.multipart_params.delete("title")
+        params.multipart_form_params.delete("title")
+        params["title"].should eq "title field"
+        params.fetch_all("title").should eq ["title field"]
+      end
+    end
+
     describe "#[]?" do
       it "returns nil for non-existent key" do
         params["invalid"]?.should be_nil
