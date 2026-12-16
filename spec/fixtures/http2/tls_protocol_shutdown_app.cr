@@ -226,7 +226,9 @@ list_of_repeat_failures = [] of String
 REPEATED_CLOSES.times do |index|
   results = run_case("h2_silent", false, ca_file, chain_file, key_file)
   unless results["pending_after_close"] == "0" && results["slots_after_close"] == "0" && results["listen_returned"] == "true"
+    # One failed close is the finding; the rest would only repeat its waits.
     list_of_repeat_failures << "#{index}: #{results}"
+    break
   end
   if index + 1 == WARM_UP_CLOSES
     descriptors_at_warm_up = open_descriptor_count
