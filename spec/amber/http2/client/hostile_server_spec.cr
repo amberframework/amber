@@ -234,7 +234,7 @@ describe "Amber::HTTP2::Client against a hostile server" do
     client = h2c_client(server.port)
     GC.collect
     heap_before = GC.stats.heap_size
-    error = expect_raises(Amber::HTTP2::Client::Error, /\AHTTP\/2 (stream 1 was reset with EnhanceYourCalm|connection error \w+: .+)\z/) { client.get("/bomb") }
+    error = expect_raises(Amber::HTTP2::Client::Error, /\AHTTP\/2 (stream 1 was reset with EnhanceYourCalm|connection error EnhanceYourCalm: .+)\z/) { client.get("/bomb") }
     # A stream error (the decoder table is intact) or a connection error.
     error.is_a?(Amber::HTTP2::Client::StreamResetError | Amber::HTTP2::Client::ProtocolError).should be_true
     # The heap may also shrink (the collector returns memory), so the
