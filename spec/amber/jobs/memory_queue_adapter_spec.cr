@@ -916,6 +916,17 @@ describe "Amber::Jobs::MemoryQueueAdapter pending-job cap (#2159)" do
         adapter.size("default").should eq 3
       end
 
+      it "refuses a job marked failed after dequeue like a new job" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
+        failed = Amber::Jobs::JobEnvelope.new(job_class: "FailedJob", payload: "{}")
+        adapter.enqueue(failed)
+        adapter.dequeue("default")
+        adapter.mark_failed(failed.id, "boom")
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}"))
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.schedule(failed, 1.minute.from_now) }
+        error.message.should eq pending_limit_message(1_u32, failed)
+      end
+
       it "lets a worker's retry in once, then refuses it like a new job" do
         adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
         running = Amber::Jobs::JobEnvelope.new(job_class: "RetriedJob", payload: "{}")

@@ -73,7 +73,8 @@ module Amber::Jobs
     @failed : Hash(String, JobEnvelope)
     @dead : Hash(String, JobEnvelope)
     @all_envelopes : Hash(String, JobEnvelope)
-    # Ids of jobs `dequeue` handed out that have not come back or finished.
+    # Ids of jobs `dequeue` handed out that have not come back, finished or
+    # been marked failed.
     @list_of_running_ids : Set(String)
     @mutex : Mutex
 
@@ -210,6 +211,7 @@ module Amber::Jobs
     # `max_retained_jobs` failed jobs, the one failed longest ago is forgotten.
     def mark_failed(id : String, error : String) : Nil
       @mutex.synchronize do
+        @list_of_running_ids.delete(id)
         if envelope = @all_envelopes[id]?
           envelope.mark_as_failed(error)
           @all_envelopes[id] = envelope
