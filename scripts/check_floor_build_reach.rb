@@ -461,7 +461,8 @@ module FloorBuildReach
 
   # Raises when a line of *region_lines*, `def` lines and bodies included,
   # writes the type *name* behind a namespace (`HTTP::Point`, `::Point`,
-  # `IO::Point`) or a namespace before a macro expression (`Amber::{{`).
+  # `IO::Point`), or a namespace before any macro expression (`Amber::{{`),
+  # whatever name it builds; spaces after the `::` count too.
   # Such a reference may name this type under a path the plant cannot work
   # out, so it would stay as written and fail the build as if the region
   # were reached; or it may name another type, which a rename would break
@@ -469,13 +470,13 @@ module FloorBuildReach
   # because an interpolation (`"#{Amber::Point.new}"`) or a macro string
   # (`{{ "Amber::Point".id }}`) is code the compiler types.
   def self.refuse_qualified_self_reference(lines, name, region_lines)
-    qualified = /::#{Regexp.escape(name)}(?!\w)/
+    qualified = /::\s*#{Regexp.escape(name)}(?!\w)/
     region_lines.each do |number|
       line = lines.fetch(number - 1)
       if qualified.match?(line)
         raise ArgumentError, "line #{number}: write `#{name}` without a namespace inside the region that defines it; got #{line.strip}"
       end
-      if line.include?("::{{")
+      if line.match?(/::\s*\{\{/)
         raise ArgumentError, "line #{number}: a namespace followed by a macro expression; write the type name out; got #{line.strip}"
       end
     end

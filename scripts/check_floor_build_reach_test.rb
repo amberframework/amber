@@ -555,13 +555,15 @@ class FloorBuildReachTest < Minitest::Test
                  FloorBuildReach.planted("class Store\n  getter set : IO::StoreSet?\n  getter mine : MyStore?\n  NAME = \"IO::StoreSet # ::Stores\"\nend\n", 1, 3, "Store", "class", 1..5)
   end
 
-  def test_a_namespaced_use_the_compiler_types_inside_a_string_a_macro_or_after_a_slash_is_refused
+  def test_a_namespaced_use_the_compiler_types_inside_a_string_a_macro_or_after_a_slash_symbol_is_refused
     [
       ["  @@label = \"\#{Amber::Point.new(1)}\"\n", "write `Point` without a namespace"],
       ["puts \"\#{Amber::Point.new(1)}\"\n", "write `Point` without a namespace"],
       ["  getter a : {{ \"Amber::Point\".id }}?\n", "write `Point` without a namespace"],
       ["  @@a = 1.responds_to?(:/) ? Amber::Point.new(1) : nil\n", "write `Point` without a namespace"],
       ["  getter a : Amber::{{ POINT_NAME.id }}?\n", "a namespace followed by a macro expression; write the type name out"],
+      ["  getter a : Amber:: Point?\n", "write `Point` without a namespace"],
+      ["  getter a : Amber:: {{ POINT_NAME.id }}?\n", "a namespace followed by a macro expression; write the type name out"],
     ].each do |line, refusal|
       text = "record Point, x : Int32\nclass Holder\n#{line}end\n"
       error = assert_raises(ArgumentError) { FloorBuildReach.planted(text, 1, 5, "Point", "record", 1..4) }
