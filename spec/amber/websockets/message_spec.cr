@@ -45,7 +45,7 @@ describe Amber::WebSockets::Message do
         %({"event":null,"topic":"c:1"})   => %("event" must be a string),
         %({"event":"message","topic":1})  => %("topic" must be a string),
         %({"event":"message","topic":{}}) => %("topic" must be a string),
-        %({"event":"message")             => "Expected ',' or '}', not EOF at line 1, column 20",
+        %({"event":"message")             => "Unexpected token: <EOF> at line 1, column 19",
       }.each do |raw, reason|
         it "refuses #{raw.inspect} with DecoderError" do
           error = expect_raises(Amber::WebSockets::Decoders::DecoderError, "Failed to decode JSON message: #{reason}") do
@@ -103,9 +103,9 @@ describe Amber::WebSockets::Message do
 
     context "just past the boundary: a payload that does not fit the type" do
       {
-        "a count one past the largest" => { %({"text":"hi","likes":256}), "Can't read UInt8 at line 1, column 21\n  parsing MessageSpecChat#likes at line 1, column 13" },
+        "a count one past the largest" => { %({"text":"hi","likes":256}), "Can't read UInt8 at line 1, column 22\n  parsing MessageSpecChat#likes at line 1, column 14" },
         "a missing field"              => { %({"text":"hi"}), "Missing JSON attribute: likes\n  parsing MessageSpecChat#likes at line 1, column 1" },
-        "a wrong-typed field"          => { %({"text":7,"likes":1}), "Expected String but was Int at line 1, column 9\n  parsing MessageSpecChat#text at line 1, column 2" },
+        "a wrong-typed field"          => { %({"text":7,"likes":1}), "Expected String but was Int at line 1, column 10\n  parsing MessageSpecChat#text at line 1, column 2" },
         "no payload"                   => {"null", "Expected BeginObject but was Null at line 1, column 1\n  parsing MessageSpecChat at line 0, column 0"},
       }.each do |description, (payload, reason)|
         it "refuses #{description} with JSON::SerializableError" do
