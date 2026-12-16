@@ -12,7 +12,7 @@ private def check_interval_entry(name : String, &entry : Time::Span -> Time::Spa
     end
   end
 
-  {Time::Span.zero => "0.0", -1.nanosecond => "-1.0e-9"}.each do |span, written|
+  [{Time::Span.zero, "0.0"}, {-1.nanosecond, "-1.0e-9"}].each do |(span, written)|
     context "just past the boundary: #{written} seconds" do
       it "raises ConfigurationError with the whole message" do
         error = expect_raises(Amber::Exceptions::ConfigurationError) { entry.call(span) }
@@ -89,7 +89,8 @@ describe "jobs interval entries (#2169)" do
         end
       end
 
-      {0.0 => "0.0", -0.0 => "-0.0", -1.0 => "-1.0"}.each do |seconds, written|
+      # 0.0 and -0.0 are equal as Hash keys, so each pair is listed apart.
+      [{0.0, "0.0"}, {-0.0, "-0.0"}, {-1.0, "-1.0"}].each do |(seconds, written)|
         context "just past the boundary: #{written}" do
           it "raises ConfigurationError with the message validate! gives, and keeps the value" do
             config = Amber::Configuration::JobsConfig.new

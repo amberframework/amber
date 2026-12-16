@@ -283,21 +283,20 @@ module Amber::Configuration
         end
       end
 
-      it "raises on negative polling interval" do
-        config = JobsConfig.new
-        config.polling_interval_seconds = -1.0
-        expect_raises(Amber::Exceptions::ConfigurationError, /polling_interval/) do
-          config.validate!
+      it "raises on a negative polling interval from the YAML" do
+        error = expect_raises(Amber::Exceptions::ConfigurationError) do
+          JobsConfig.from_yaml("polling_interval_seconds: -1\n").validate!
         end
+        error.message.should eq "jobs.polling_interval_seconds must be a positive number of seconds, got -1.0"
       end
 
-      it "raises on an interval too long for a Time::Span, infinity included" do
-        ["inf", "1e300", "9223372036854775808"].each do |seconds|
-          expect_raises(Amber::Exceptions::ConfigurationError, /jobs\.polling_interval_seconds/) do
-            Amber::Jobs::Configuration.from_settings(JobsConfig.from_yaml("polling_interval_seconds: #{seconds}\n"))
-          end
-          expect_raises(Amber::Exceptions::ConfigurationError, /jobs\.scheduler_interval_seconds/) do
-            Amber::Jobs::Configuration.from_settings(JobsConfig.from_yaml("scheduler_interval_seconds: #{seconds}\n"))
+      it "raises ConfigurationError naming the one-day limit for infinity, 1e300 and 2**63 seconds from the YAML" do
+        {"inf" => "Infinity", "1e300" => "1.0e+300", "9223372036854775808" => "9.223372036854776e+18"}.each do |written, read|
+          ["polling_interval_seconds", "scheduler_interval_seconds"].each do |setting|
+            error = expect_raises(Amber::Exceptions::ConfigurationError) do
+              Amber::Jobs::Configuration.from_settings(JobsConfig.from_yaml("#{setting}: #{written}\n"))
+            end
+            error.message.should eq "jobs.#{setting} must be at most 86400 seconds (one day), got #{read}"
           end
         end
       end
@@ -334,12 +333,11 @@ module Amber::Configuration
         end
       end
 
-      it "raises on zero scheduler interval" do
+      it "raises on a zero scheduler interval set in code" do
         config = JobsConfig.new
-        config.scheduler_interval_seconds = 0.0
-        expect_raises(Amber::Exceptions::ConfigurationError, /scheduler_interval/) do
-          config.validate!
-        end
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.scheduler_interval_seconds = 0.0 }
+        error.message.should eq "jobs.scheduler_interval_seconds must be a positive number of seconds, got 0.0"
+        config.scheduler_interval_seconds.should eq 5.0
       end
     end
   end
