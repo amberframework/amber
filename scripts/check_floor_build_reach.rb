@@ -204,8 +204,8 @@ module FloorBuildReach
     missed.zero? ? 0 : 1
   end
 
-  def self.run(compiler, entry = ENTRY, out = $stdout)
-    list_of_targets = targets
+  def self.run(compiler, entry = ENTRY, out = $stdout, root = ROOT)
+    list_of_targets = targets(root)
     if list_of_targets.empty?
       out.puts "no code below Crystal 1.22 found in src/; the region finder needs checking"
       return 1
@@ -213,9 +213,9 @@ module FloorBuildReach
     Dir.mktmpdir("floor-build-reach") do |scratch|
       tree = File.join(scratch, "tree")
       FileUtils.mkdir_p(File.join(tree, "scripts"))
-      %w[src lib shard.yml shard.lock].each { |tree_entry| FileUtils.cp_r(File.join(ROOT, tree_entry), tree) }
-      FileUtils.cp_r(File.join(ROOT, File.dirname(ENTRY)), File.join(tree, "scripts"))
-      FileUtils.cp_r(File.join(ROOT, entry), File.join(tree, entry)) unless File.exist?(File.join(tree, entry))
+      %w[src lib shard.yml shard.lock].each { |tree_entry| FileUtils.cp_r(File.join(root, tree_entry), tree) }
+      FileUtils.cp_r(File.join(root, File.dirname(ENTRY)), File.join(tree, "scripts"))
+      FileUtils.cp_r(File.join(root, entry), File.join(tree, entry)) unless File.exist?(File.join(tree, entry))
       cache = File.join(scratch, "cache")
       output, status = build(compiler, tree, cache, entry)
       unless status.success?

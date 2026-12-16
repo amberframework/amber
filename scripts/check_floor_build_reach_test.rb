@@ -3,6 +3,8 @@
 # ruby scripts/check_floor_build_reach_test.rb
 require "minitest/autorun"
 require "stringio"
+require "tmpdir"
+require "fileutils"
 require_relative "check_floor_build_reach"
 
 class FloorBuildReachTest < Minitest::Test
@@ -108,6 +110,28 @@ class FloorBuildReachTest < Minitest::Test
       {% end %}
     CRYSTAL
     assert_equal [[2, "code: module HTTP", nil]], plants(text)
+  end
+
+  def test_a_macro_statement_over_several_lines_is_no_plant_site
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        {%
+          names = ["a"]
+        %}
+        patched
+      {% end %}
+    CRYSTAL
+    assert_equal [[5, "code: patched", nil]], plants(text)
+  end
+
+  def test_a_tree_with_no_region_fails_before_any_build
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, "src"))
+      File.write(File.join(root, "src/a.cr"), "def a\nend\n")
+      out = StringIO.new
+      assert_equal 1, FloorBuildReach.run("/nonexistent/crystal", FloorBuildReach::ENTRY, out, root)
+      assert_equal "no code below Crystal 1.22 found in src/; the region finder needs checking\n", out.string
+    end
   end
 
   def test_an_escaped_tag_is_macro_output_not_a_region
