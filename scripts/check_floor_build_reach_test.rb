@@ -422,45 +422,85 @@ class FloorBuildReachTest < Minitest::Test
     assert_equal [[4, "def size : Int32", nil]], plants(text)
   end
 
-  def test_a_bang_or_question_mark_after_a_name_divides_and_each_keyword_starts_a_regex
-    assert_equal [[2, "constant LIMIT", nil]], plants(in_region(%(  half = size.not_nil! / 2; LIMIT = 3)))
-    assert_equal [[2, "constant LIMIT", nil]], plants(in_region(%(  half = ready? / 2; LIMIT = 3)))
+  def test_a_slash_that_shares_its_line_with_a_second_statement_is_refused
+    message = "a `/` and a second statement share this line; put the second statement on its own line"
+    [
+      %(  line.matches? /"#/; LIM2 = 4),
+      %(  half = size.not_nil! / 2; LIMIT = 3),
+      %(  half = ready? / 2; LIMIT = 3),
+      %(  R = /"/; MAP = 1),
+      %(  ratio = total / count; MAX = 3),
+      %(  MAX = size / 2 # LIMIT; 3)
+    ].each do |line|
+      assert_equal "line 2: #{message}; got #{line.strip}", refusal(in_region(line)), line
+    end
+  end
+
+  def test_a_slash_inside_a_string_a_char_or_a_comment_and_a_slash_alone_are_read
+    assert_equal [[2, "constant Y", nil]], plants(in_region(%(  x = "a/b"; Y = 1)))
+    assert_equal [[2, "constant Y", nil]], plants(in_region(%(  x = '/'; Y = 1)))
+    assert_equal [[2, "code: # a/b; c", nil]], plants(in_region(%(  # a/b; c)))
+    assert_equal [[2, "constant MAX", nil]], plants(in_region(%(  MAX = size / 2 # LIMIT = 3)))
+    assert_equal [[2, "constant LIMIT", nil]], plants(in_region(%(  LIMIT = 3; half = size / 2)))
+  end
+
+  def test_a_regex_hides_nothing_after_it_on_a_line_with_one_statement
+    assert_equal [[2, "constant X", nil]], plants(in_region(%(  X = /"#/)))
+    assert_equal [[2, "constant X", nil]], plants(in_region(%(  X = /a\\/"b/)))
     assert_equal %(ok = !//.matches?(x)), FloorBuildReach.code_only(%(ok = !/"#/.matches?(x)))
     assert_equal %(ok = x ? // : y), FloorBuildReach.code_only(%(ok = x ? /"#/ : y))
+    assert_equal %(half = size.not_nil! / 2 ), FloorBuildReach.code_only(%(half = size.not_nil! / 2 # "))
     %w[when return if elsif unless then while until and or not].each do |keyword|
       assert_equal %(#{keyword} //.matches?(x)), FloorBuildReach.code_only(%(#{keyword} /"#/.matches?(x))), keyword
     end
   end
 
-  def test_a_regex_literal_hides_nothing_after_it_and_a_division_is_no_regex
-    assert_equal "line 2: write one constant definition per line; got R = /\"/; MAP = 1", refusal(in_region(%(  R = /"/; MAP = 1)))
-    assert_equal [[2, "constant X", nil]], plants(in_region(%(  X = /"#/)))
-    assert_equal [[2, "constant X", nil]], plants(in_region(%(  X = /a\\/"b/)))
-    assert_equal [[2, "constant MAX", nil]], plants(in_region(%(  ratio = total / count; MAX = 3)))
-    assert_equal [[2, "constant MAX", nil]], plants(in_region(%(  MAX = size / 2 # LIMIT = 3)))
-  end
-
-  def test_a_type_plant_renames_the_type_and_is_reached_only_by_a_use
+  def test_a_type_plant_renames_the_type_and_is_reached_by_any_use
     text = "  record Point, x : Int32\n  Point.new(1)\n"
     assert_equal "  record Point_AMBER_FLOOR_PROBE_2, x : Int32\n  Point.new(1)\n",
                  FloorBuildReach.planted(text, 1, 2, "Point", "record")
-    assert_equal "alias Slots_AMBER_FLOOR_PROBE_2 = Array(Slots)\n",
+    assert_equal "alias Slots_AMBER_FLOOR_PROBE_2 = Array(Slots_AMBER_FLOOR_PROBE_2)\n",
                  FloorBuildReach.planted("alias Slots = Array(Slots)\n", 1, 2, "Slots", "alias")
     assert_equal "private enum Mode_AMBER_FLOOR_PROBE_2\n", FloorBuildReach.planted("private enum Mode\n", 1, 2, "Mode", "enum")
     target = FloorBuildReach::Target.new("src/a.cr", 1, "record Point", nil, "Point", "record", 1..1)
-    assert FloorBuildReach.reached?("In src/b.cr:3:1\n\nError: undefined constant Point", target, 2)
-    refute FloorBuildReach.reached?("In src/b.cr:3:1\n\nError: undefined constant PointSet", target, 2)
-    refute FloorBuildReach.reached?("Error: undefined constant Point", target, 2)
+    assert FloorBuildReach.reached?("Error: undefined constant Point", target, 2)
+    refute FloorBuildReach.reached?("Error: undefined constant PointSet", target, 2)
     refute FloorBuildReach.reached?("", target, 2)
   end
 
-  # The compiler's last frame, as `crystal build --no-codegen` prints it.
-  def undefined_constant_at(path, line, name)
-    "Showing last frame. Use --error-trace for full trace.\n\nIn #{path}:#{line}:5\n\n" \
-      " #{line} | x\n     ^\nError: undefined constant #{name}\n"
-  end
+  # Outputs of `crystal build --no-codegen` for a file planted as in
+  # test_a_type_plant_renames_every_use_in_its_region, captured from
+  # crystal-alpha 1.22.3 and Crystal 1.20.0 (the same text from both).
+  SELF_AND_SIBLING_ONLY = ""
+  USE_FROM_ANOTHER_MACRO_EXPANSION = <<~OUTPUT
+    Showing last frame. Use --error-trace for full trace.
 
-  def test_a_type_plant_counts_only_a_use_outside_its_region
+    In src/a.cr:14:18
+
+     14 | getter store : Store?
+                         ^----
+    Error: undefined constant Store
+  OUTPUT
+  OUTSIDE_USE_OF_STORE = <<~OUTPUT
+    Showing last frame. Use --error-trace for full trace.
+
+    In src/a.cr:13:1
+
+     13 | Store.new
+          ^----
+    Error: undefined constant Store
+  OUTPUT
+  OUTSIDE_USE_OF_POINT = <<~OUTPUT
+    Showing last frame. Use --error-trace for full trace.
+
+    In src/a.cr:13:1
+
+     13 | Point.new(1)
+          ^----
+    Error: undefined constant Point
+  OUTPUT
+
+  def test_a_type_plant_renames_every_use_in_its_region
     text = <<~CRYSTAL
       {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
         class Store
@@ -469,33 +509,39 @@ class FloorBuildReachTest < Minitest::Test
         end
         class Sibling
           getter store : Store?
+          getter point : HTTP::Point?
         end
       {% end %}
       {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
-        record Point, x : Int32, next_point : Point? = nil
+        record HTTP::Point, x : Int32
         class Holder
           getter point : Point?
         end
       {% end %}
-      def use_it
-        Store.new
-      end
+      Store.new
+      StoreSet.new
     CRYSTAL
     targets = FloorBuildReach.targets_in("src/a.cr", text)
-    assert_equal %w[Store Sibling Point], targets.map(&:constant)
+    assert_equal %w[Store Sibling HTTP::Point], targets.map(&:constant)
     store = targets.find { |target| target.constant == "Store" }
-    point = targets.find { |target| target.constant == "Point" }
-    assert_equal 2..8, store.region_lines
-    assert_equal 11..14, point.region_lines
-    [[store, "Store", [3, 4, 7]], [point, "Point", [11, 13]]].each do |target, name, inside|
-      inside.each do |line|
-        refute FloorBuildReach.reached?(undefined_constant_at("src/a.cr", line, name), target, 1), "#{name} at #{line}"
-        refute FloorBuildReach.reached?(undefined_constant_at("/tmp/tree/src/a.cr", line, name), target, 1), "#{name} at #{line}"
-      end
-      assert FloorBuildReach.reached?(undefined_constant_at("src/a.cr", 17, name), target, 1)
-      assert FloorBuildReach.reached?(undefined_constant_at("/tmp/tree/src/a.cr", 17, name), target, 1)
-      assert FloorBuildReach.reached?(undefined_constant_at("src/b.cr", 4, name), target, 1)
-    end
+    point = targets.find { |target| target.constant == "HTTP::Point" }
+    assert_equal 2..9, store.region_lines
+    assert_equal 12..15, point.region_lines
+    planted = FloorBuildReach.planted(text, store.line_number, 7, store.constant, store.type_keyword, store.region_lines)
+    renamed = planted.lines.each_index.select { |index| planted.lines[index] != text.lines[index] }.map { |index| index + 1 }
+    assert_equal [2, 3, 4, 7], renamed
+    assert_includes planted, "include Comparable(Store_AMBER_FLOOR_PROBE_7)"
+    assert_includes planted, "\nStore.new\nStoreSet.new\n"
+    planted = FloorBuildReach.planted(text, point.line_number, 8, point.constant, point.type_keyword, point.region_lines)
+    assert_includes planted, "  record HTTP::Point_AMBER_FLOOR_PROBE_8, x : Int32\n"
+    assert_includes planted, "    getter point : Point_AMBER_FLOOR_PROBE_8?\n"
+    assert_includes planted, "    getter point : HTTP::Point?\n"
+
+    refute FloorBuildReach.reached?(SELF_AND_SIBLING_ONLY, store, 7)
+    assert FloorBuildReach.reached?(USE_FROM_ANOTHER_MACRO_EXPANSION, store, 7)
+    assert FloorBuildReach.reached?(OUTSIDE_USE_OF_STORE, store, 7)
+    refute FloorBuildReach.reached?(OUTSIDE_USE_OF_STORE, point, 8)
+    assert FloorBuildReach.reached?(OUTSIDE_USE_OF_POINT, point, 8)
   end
 
   def test_a_capitalized_assignment_in_a_comment_or_a_string_defines_nothing
