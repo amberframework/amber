@@ -88,6 +88,112 @@ module Amber::Configuration
       end
     end
 
+    describe "#max_retained_jobs=" do
+      it "keeps 250 jobs" do
+        config = JobsConfig.new
+        config.max_retained_jobs.should eq 1_000_u16
+        config.max_retained_jobs = 250
+        config.max_retained_jobs.should eq 250_u16
+      end
+
+      context "at the boundary: 1 and 10000" do
+        it "accepts both" do
+          config = JobsConfig.new
+          config.max_retained_jobs = 1
+          config.max_retained_jobs.should eq 1_u16
+          config.max_retained_jobs = 10_000
+          config.max_retained_jobs.should eq 10_000_u16
+        end
+      end
+
+      context "just past the boundary: 0 and 10001" do
+        it "raises ConfigurationError naming the setting and the range, and keeps the value" do
+          config = JobsConfig.new
+          error = expect_raises(Amber::Exceptions::ConfigurationError, "jobs.max_retained_jobs must be between 1 and 10000, got 0") { config.max_retained_jobs = 0 }
+          error.message.should eq "jobs.max_retained_jobs must be between 1 and 10000, got 0"
+          error = expect_raises(Amber::Exceptions::ConfigurationError, "jobs.max_retained_jobs must be between 1 and 10000, got 10001") { config.max_retained_jobs = 10_001 }
+          error.message.should eq "jobs.max_retained_jobs must be between 1 and 10000, got 10001"
+          config.max_retained_jobs.should eq 1_000_u16
+        end
+      end
+    end
+
+    describe "max_retained_jobs from the YAML" do
+      it "reads 250" do
+        JobsConfig.from_yaml("max_retained_jobs: 250\n").max_retained_jobs.should eq 250_u16
+      end
+
+      context "at the boundary: 1 and 10000" do
+        it "reads both" do
+          JobsConfig.from_yaml("max_retained_jobs: 1\n").max_retained_jobs.should eq 1_u16
+          JobsConfig.from_yaml("max_retained_jobs: 10000\n").max_retained_jobs.should eq 10_000_u16
+        end
+      end
+
+      context "just past the boundary: 0, 10001 and -1" do
+        it "raises ConfigurationError naming the setting and the range" do
+          ["0", "10001", "-1"].each do |value|
+            expect_raises(Amber::Exceptions::ConfigurationError, "jobs.max_retained_jobs must be between 1 and 10000, got #{value}") do
+              JobsConfig.from_yaml("max_retained_jobs: #{value}\n")
+            end
+          end
+        end
+      end
+    end
+
+    describe ".check_max_retained_jobs!" do
+      it "returns 250 as a UInt16" do
+        JobsConfig.check_max_retained_jobs!(250).should eq 250_u16
+      end
+
+      context "at the boundary: 1 and 10000" do
+        it "returns both" do
+          JobsConfig.check_max_retained_jobs!(1).should eq 1_u16
+          JobsConfig.check_max_retained_jobs!(Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT.to_i64).should eq 10_000_u16
+        end
+      end
+
+      context "just past the boundary: 0 and 10001" do
+        it "raises ConfigurationError naming the setting and the range" do
+          expect_raises(Amber::Exceptions::ConfigurationError, "jobs.max_retained_jobs must be between 1 and 10000, got 0") do
+            JobsConfig.check_max_retained_jobs!(0)
+          end
+          expect_raises(Amber::Exceptions::ConfigurationError, "jobs.max_retained_jobs must be between 1 and 10000, got 10001") do
+            JobsConfig.check_max_retained_jobs!(10_001)
+          end
+        end
+      end
+    end
+
+    describe JobsConfig::RetainedJobsConverter do
+      describe ".to_yaml" do
+        it "writes max_retained_jobs as a number that reads back the same" do
+          config = JobsConfig.new
+          config.max_retained_jobs = 250
+          yaml = config.to_yaml
+          yaml.should contain "max_retained_jobs: 250"
+          JobsConfig.from_yaml(yaml).max_retained_jobs.should eq 250_u16
+        end
+
+        context "at the boundary: 10000" do
+          it "writes 10000, which reads back" do
+            config = JobsConfig.new
+            config.max_retained_jobs = 10_000
+            JobsConfig.from_yaml(config.to_yaml).max_retained_jobs.should eq 10_000_u16
+          end
+        end
+
+        context "just past the boundary: 10001 written by hand" do
+          it "does not read back" do
+            yaml = JobsConfig.new.to_yaml.sub("max_retained_jobs: 1000", "max_retained_jobs: 10001")
+            expect_raises(Amber::Exceptions::ConfigurationError, "jobs.max_retained_jobs must be between 1 and 10000, got 10001") do
+              JobsConfig.from_yaml(yaml)
+            end
+          end
+        end
+      end
+    end
+
     describe "#validate!" do
       it "passes for valid config" do
         config = JobsConfig.new

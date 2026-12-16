@@ -42,7 +42,7 @@ module Amber::Jobs
 
   # Returns the current queue adapter, creating a default MemoryQueueAdapter if none is set.
   def self.adapter : QueueAdapter
-    @@adapter ||= create_adapter_from_configuration
+    @@adapter ||= build_adapter(configuration)
   end
 
   # Sets the queue adapter instance directly.
@@ -255,14 +255,17 @@ module Amber::Jobs
     @@retry_backoff_registry.clear
   end
 
-  # Creates the appropriate adapter based on the current configuration.
-  private def self.create_adapter_from_configuration : QueueAdapter
-    case configuration.adapter
+  # Builds the adapter *config* names: a `MemoryQueueAdapter` keeping
+  # `config.max_retained_jobs` completed and dead jobs for `:memory`. Raises
+  # `ArgumentError` for any other adapter name; set a custom adapter with
+  # `Amber::Jobs.adapter=`.
+  def self.build_adapter(config : Configuration) : QueueAdapter
+    case config.adapter
     when :memory
-      MemoryQueueAdapter.new(configuration.max_retained_jobs)
+      MemoryQueueAdapter.new(config.max_retained_jobs)
     else
       raise ArgumentError.new(
-        "Unknown jobs queue adapter: #{configuration.adapter}. " \
+        "Unknown jobs queue adapter: #{config.adapter}. " \
         "Available: :memory. Register custom adapters by setting " \
         "Amber::Jobs.adapter directly."
       )

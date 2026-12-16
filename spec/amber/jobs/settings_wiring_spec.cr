@@ -382,3 +382,40 @@ describe "Amber::Jobs.stop" do
     end
   end
 end
+
+describe Amber::Jobs do
+  describe ".build_adapter" do
+    it "builds a memory adapter that keeps jobs.max_retained_jobs finished jobs" do
+      configuration = Amber::Jobs::Configuration.from_settings(jobs_settings_from_yaml("  max_retained_jobs: 5\n"))
+      adapter = Amber::Jobs.build_adapter(configuration)
+      adapter.should be_a(Amber::Jobs::MemoryQueueAdapter)
+      if adapter.is_a?(Amber::Jobs::MemoryQueueAdapter)
+        adapter.max_retained_jobs.should eq 5_u16
+      end
+    end
+
+    context "at the boundary: jobs.max_retained_jobs 10000" do
+      it "builds an adapter that keeps 10000" do
+        configuration = Amber::Jobs::Configuration.from_settings(jobs_settings_from_yaml("  max_retained_jobs: 10000\n"))
+        adapter = Amber::Jobs.build_adapter(configuration)
+        adapter.as?(Amber::Jobs::MemoryQueueAdapter).try(&.max_retained_jobs).should eq 10_000_u16
+      end
+    end
+
+    context "just past the boundary: jobs.max_retained_jobs 10001" do
+      it "refuses the settings before any adapter is built" do
+        expect_raises(Amber::Exceptions::ConfigurationError, "jobs.max_retained_jobs must be between 1 and 10000, got 10001") do
+          jobs_settings_from_yaml("  max_retained_jobs: 10001\n")
+        end
+      end
+    end
+
+    it "raises ArgumentError for an adapter name it cannot build" do
+      configuration = Amber::Jobs::Configuration.new
+      configuration.adapter = :redis
+      expect_raises(ArgumentError, "Unknown jobs queue adapter: redis. Available: :memory. Register custom adapters by setting Amber::Jobs.adapter directly.") do
+        Amber::Jobs.build_adapter(configuration)
+      end
+    end
+  end
+end

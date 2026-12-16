@@ -422,3 +422,190 @@ describe "Amber::Jobs::MemoryQueueAdapter and a job dropped while it ran" do
     end
   end
 end
+
+# Enqueues a job on *adapter*, takes it as a worker would and records it
+# completed (or, with *dies*, dead). Returns its id.
+private def finish_retention_job(adapter : Amber::Jobs::MemoryQueueAdapter, dies : Bool = false) : String
+  adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "RetentionJob", payload: "{}"))
+  envelope = adapter.dequeue("default") || raise "the job just enqueued was not dequeued"
+  if dies
+    adapter.record_dead_job(envelope, "boom")
+  else
+    adapter.record_completed_job(envelope)
+  end
+  envelope.id
+end
+
+# The ids of every job *adapter* still tracks.
+private def tracked_job_ids(adapter : Amber::Jobs::MemoryQueueAdapter) : Array(String)
+  adapter.all_jobs.map(&.id)
+end
+
+describe "Amber::Jobs::MemoryQueueAdapter retention" do
+  describe ".new" do
+    it "keeps 1000 completed and 1000 dead jobs by default" do
+      Amber::Jobs::MemoryQueueAdapter.new.max_retained_jobs.should eq 1_000_u16
+    end
+
+    context "at the boundary: 1 and 10000 retained jobs" do
+      it "accepts both" do
+        Amber::Jobs::MemoryQueueAdapter.new(1_u16).max_retained_jobs.should eq 1_u16
+        Amber::Jobs::MemoryQueueAdapter.new(Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT).max_retained_jobs.should eq 10_000_u16
+      end
+    end
+
+    context "just past the boundary: 0 and 10001 retained jobs" do
+      it "raises ArgumentError naming the limit" do
+        expect_raises(ArgumentError, "max_retained_jobs must be between 1 and 10000, got 0") do
+          Amber::Jobs::MemoryQueueAdapter.new(0_u16)
+        end
+        expect_raises(ArgumentError, "max_retained_jobs must be between 1 and 10000, got 10001") do
+          Amber::Jobs::MemoryQueueAdapter.new(10_001_u16)
+        end
+      end
+    end
+  end
+
+  describe "#record_completed_job" do
+    it "keeps a completed job" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new(3_u16)
+      id = finish_retention_job(adapter)
+      adapter.completed_size.should eq 1
+      tracked_job_ids(adapter).should eq [id]
+    end
+
+    context "at the boundary: as many completed jobs as the cap" do
+      it "keeps every one" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(3_u16)
+        ids = Array.new(3) { finish_retention_job(adapter) }
+        adapter.completed_size.should eq 3
+        tracked_job_ids(adapter).should eq ids
+      end
+    end
+
+    context "just past the boundary: one more completed job than the cap" do
+      it "forgets the oldest completed job everywhere and keeps the newest" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(3_u16)
+        ids = Array.new(4) { finish_retention_job(adapter) }
+        adapter.completed_size.should eq 3
+        tracked_job_ids(adapter).should eq ids[1..]
+        tracked_job_ids(adapter).should_not contain ids.first
+      end
+
+      it "leaves pending jobs and dead jobs alone" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(3_u16)
+        dead_id = finish_retention_job(adapter, dies: true)
+        pending = Amber::Jobs::JobEnvelope.new(job_class: "PendingJob", payload: "{}", queue: "later")
+        adapter.enqueue(pending)
+        4.times { finish_retention_job(adapter) }
+        adapter.completed_size.should eq 3
+        adapter.dead_size.should eq 1
+        adapter.size("later").should eq 1
+        tracked_job_ids(adapter).should contain dead_id
+        tracked_job_ids(adapter).should contain pending.id
+      end
+    end
+  end
+
+  describe "#record_dead_job" do
+    it "keeps a dead job" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new(3_u16)
+      id = finish_retention_job(adapter, dies: true)
+      adapter.dead_jobs.map(&.id).should eq [id]
+    end
+
+    context "at the boundary: as many dead jobs as the cap" do
+      it "keeps every one" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(3_u16)
+        ids = Array.new(3) { finish_retention_job(adapter, dies: true) }
+        adapter.dead_size.should eq 3
+        adapter.dead_jobs.map(&.id).should eq ids
+      end
+    end
+
+    context "just past the boundary: one more dead job than the cap" do
+      it "forgets the oldest dead job everywhere and keeps the newest" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(3_u16)
+        ids = Array.new(4) { finish_retention_job(adapter, dies: true) }
+        adapter.dead_size.should eq 3
+        adapter.dead_jobs.map(&.id).should eq ids[1..]
+        tracked_job_ids(adapter).should eq ids[1..]
+        adapter.dead_jobs.map(&.id).should_not contain ids.first
+      end
+    end
+  end
+
+  describe "#mark_completed" do
+    it "marks a tracked job completed" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new(1_u16)
+      envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+      adapter.enqueue(envelope)
+      adapter.mark_completed(envelope.id)
+      adapter.completed_size.should eq 1
+    end
+
+    context "at the boundary: a cap of 1 and one completed job" do
+      it "keeps it" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(1_u16)
+        envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+        adapter.enqueue(envelope)
+        adapter.mark_completed(envelope.id)
+        tracked_job_ids(adapter).should contain envelope.id
+      end
+    end
+
+    context "just past the boundary: a cap of 1 and a second completed job" do
+      it "forgets the first" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(1_u16)
+        first = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+        second = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+        adapter.enqueue(first)
+        adapter.enqueue(second)
+        adapter.dequeue("default")
+        adapter.dequeue("default")
+        adapter.mark_completed(first.id)
+        adapter.mark_completed(second.id)
+        adapter.completed_size.should eq 1
+        tracked_job_ids(adapter).should eq [second.id]
+        tracked_job_ids(adapter).should_not contain first.id
+      end
+    end
+  end
+
+  describe "#mark_dead" do
+    it "marks a tracked job dead" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new(1_u16)
+      envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+      adapter.enqueue(envelope)
+      adapter.mark_dead(envelope.id, "boom")
+      adapter.dead_jobs.map(&.id).should eq [envelope.id]
+    end
+
+    context "at the boundary: a cap of 1 and one dead job" do
+      it "keeps it" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(1_u16)
+        envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+        adapter.enqueue(envelope)
+        adapter.mark_dead(envelope.id, "boom")
+        adapter.dead_size.should eq 1
+      end
+    end
+
+    context "just past the boundary: a cap of 1 and a second dead job" do
+      it "forgets the first" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(1_u16)
+        first = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+        second = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+        adapter.enqueue(first)
+        adapter.enqueue(second)
+        adapter.dequeue("default")
+        adapter.dequeue("default")
+        adapter.mark_dead(first.id, "boom")
+        adapter.mark_dead(second.id, "boom")
+        adapter.dead_jobs.map(&.id).should eq [second.id]
+        tracked_job_ids(adapter).should eq [second.id]
+        adapter.dead_jobs.map(&.id).should_not contain first.id
+      end
+    end
+  end
+end

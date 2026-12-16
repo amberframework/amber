@@ -194,6 +194,7 @@ end
 | `scheduler_interval` | `5.seconds` | How often the scheduler promotes delayed jobs |
 | `is_work_stealing_enabled` / `work_stealing_enabled` | `false` | Enable idle-server job processing |
 | `is_auto_start_enabled` | `false` | Auto-start workers when Amber server starts |
+| `max_retained_jobs` | `1000` | The most completed jobs, and separately the most dead jobs, the memory adapter keeps (1 to 10000; the oldest are forgotten) |
 
 ### YAML Configuration
 
@@ -203,7 +204,8 @@ YAML file; changes made in code afterward (`Amber::Jobs.configure` or
 decimal seconds. The settings are checked when the
 configuration is built: fewer than one worker, a polling or scheduler interval
 that is not a positive, finite number, or an `adapter` other than `memory` raises
-`Amber::Exceptions::ConfigurationError`. A custom adapter is set in code with
+`Amber::Exceptions::ConfigurationError`. A `max_retained_jobs` below 1 or above
+10000 raises it as the YAML loads, and so does its setter. A custom adapter is set in code with
 `Amber::Jobs.adapter = ...`, and `adapter` stays out of the YAML:
 
 ```yaml
@@ -214,6 +216,7 @@ jobs:
   polling_interval_seconds: 1.0
   scheduler_interval_seconds: 5.0
   work_stealing: false
+  max_retained_jobs: 1000
 ```
 
 All jobs configuration values can be overridden with environment variables:
@@ -224,6 +227,7 @@ AMBER_JOBS_WORKERS=4
 AMBER_JOBS_AUTO_START=true
 AMBER_JOBS_POLLING_INTERVAL_SECONDS=0.5
 AMBER_JOBS_WORK_STEALING=true
+AMBER_JOBS_MAX_RETAINED_JOBS=500
 ```
 
 These variables apply to a settings file as it loads. They do not apply to a
@@ -292,8 +296,11 @@ Suitable for: development, testing, and single-instance applications.
 
 Limitations: job data is lost when the application restarts.
 
-The memory adapter is process-local and unbounded: Amber does not impose queue,
-payload, completed-history, or dead-history memory caps. It cannot share work
+The memory adapter is process-local. It keeps at most `jobs.max_retained_jobs`
+(default 1000, at most 10000) completed jobs and, separately, at most that many
+dead jobs: when one more finishes, the oldest of that kind is forgotten, so
+`dead_jobs` and `all_jobs` list the newest. Amber imposes no queue or payload
+memory caps on pending jobs. It cannot share work
 between application processes. Use it for development, tests, and deliberately
 small single-process deployments where lost jobs and application-memory growth
 are acceptable. A durable adapter must define its own payload-size, queue-size,
