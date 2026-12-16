@@ -196,6 +196,17 @@ describe "The guide's RedisQueueAdapter#dequeue (#2216)" do
       drained_ids(adapter).should eq [taken.id]
     end
 
+    it "hands out a scheduled job enqueued again once, after its time has come" do
+      client = GuideRedisQueueAdapterExample::Redis::Client.new
+      adapter = GuideRedisQueueAdapterExample::RedisQueueAdapter.new(client)
+      envelope = Amber::Jobs::JobEnvelope.new(job_class: "GuideJob", payload: "{}")
+      adapter.schedule(envelope, Time.utc - 1.second)
+      adapter.enqueue(envelope)
+      adapter.promote_due_jobs
+
+      drained_ids(adapter).should eq [envelope.id]
+    end
+
     it "hands it out once when requeued with schedule and promoted" do
       _client, adapter, taken = guide_adapter_with_stale_dead_id
       adapter.schedule(taken, Time.utc - 1.second)
