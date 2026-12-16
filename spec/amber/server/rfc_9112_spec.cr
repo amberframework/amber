@@ -2420,5 +2420,86 @@ require "../../support/fragmented_request"
         expect_refusal("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: CHUNKED\r\nContent-Length: 3\r\n\r\nabc")
       end
     end
+
+    # RFC 9112 §6.1: "A server or client that receives an HTTP/1.0 message
+    # containing a Transfer-Encoding header field MUST treat the message as
+    # if the framing is faulty, even if a Content-Length is present, and
+    # close the connection after processing the message" (#2117, decision 0054).
+    context "RFC 9112 §6.1 Transfer-Encoding on an HTTP/1.0 request" do
+      http_1_0_head = "POST / HTTP/1.0\r\nHost: x\r\nConnection: keep-alive\r\n"
+      {
+        "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n",
+        "Transfer-Encoding: gzip\r\n\r\nabc",
+        "Transfer-Encoding: Chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n",
+        "transfer-encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n",
+        "Transfer-Encoding: \r\n\r\n",
+        "Transfer-Encoding: chunked\r\nContent-Length: 3\r\n\r\nabc",
+        "Content-Length: 3\r\nTransfer-Encoding: gzip\r\n\r\nabc",
+      }.each do |rest|
+        {true, false}.each do |can_peek|
+          it "just past the boundary: answers #{rest.lines.first.inspect} with exactly 400, close and zero calls (peek #{can_peek})" do
+            raw = http_1_0_head + rest + NEXT_REQUEST
+            calls = 0_u8
+            output = IO::Memory.new
+            input = FragmentedRequest.new(raw, 1_u8, can_peek: can_peek)
+            Amber::Server::RequestLoop.new { calls += 1_u8 }.process(input, output)
+            calls.should eq 0_u8
+            bytes = output.to_s
+            bytes.should start_with "HTTP/1.1 400 Bad Request\r\n"
+            bytes.should contain "\r\nConnection: close\r\n"
+            bytes.should end_with "\r\n\r\n400 Bad Request\n"
+          end
+        end
+      end
+
+      it "at the boundary: dispatches an HTTP/1.0 request framed by Content-Length once and serves the next request" do
+        list_of_bodies = [] of String
+        raw = http_1_0_head + "Content-Length: 3\r\n\r\nabc" + NEXT_REQUEST
+        bytes = serve_request(raw) do |context|
+          list_of_bodies << (context.request.body.try(&.gets_to_end) || "")
+        end
+        list_of_bodies.should eq ["abc", ""]
+        bytes.should eq "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" +
+                        "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+      end
+
+      it "at the boundary: a field named one byte past Transfer-Encoding does not refuse an HTTP/1.0 request" do
+        list_of_bodies = [] of String
+        raw = http_1_0_head + "Transfer-Encodingx: chunked\r\nContent-Length: 3\r\n\r\nabc" + NEXT_REQUEST
+        serve_request(raw) do |context|
+          list_of_bodies << (context.request.body.try(&.gets_to_end) || "")
+        end.should start_with "HTTP/1.0 200 OK\r\n"
+        list_of_bodies.should eq ["abc", ""]
+      end
+
+      it "at the boundary: an HTTP/1.1 request whose target ends in HTTP/1.0 keeps its chunked body" do
+        list_of_bodies = [] of String
+        raw = "POST /HTTP/1.0 HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n" + NEXT_REQUEST
+        bytes = serve_request(raw) do |context|
+          list_of_bodies << (context.request.body.try(&.gets_to_end) || "")
+        end
+        list_of_bodies.should eq ["abc", ""]
+        bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" * 2
+      end
+
+      it "judges each head alone: an HTTP/1.0 request after a chunked HTTP/1.1 one on the same connection dispatches" do
+        list_of_bodies = [] of String
+        raw = "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n" +
+              http_1_0_head + "Content-Length: 2\r\n\r\nde"
+        bytes = serve_request(raw) do |context|
+          list_of_bodies << (context.request.body.try(&.gets_to_end) || "")
+        end
+        list_of_bodies.should eq ["abc", "de"]
+        bytes.should end_with "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+      end
+
+      it "judges each head alone: a chunked HTTP/1.1 request after a refused HTTP/1.0 one is never read" do
+        calls = 0_u8
+        raw = http_1_0_head + "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n" +
+              "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"
+        serve_request(raw) { calls += 1_u8 }.should end_with "\r\n\r\n400 Bad Request\n"
+        calls.should eq 0_u8
+      end
+    end
   end
 {% end %}

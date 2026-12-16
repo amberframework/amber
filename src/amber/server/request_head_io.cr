@@ -14,6 +14,10 @@ module Amber
         @request_line_pending = false
         @invalid_whitespace = false
         @section_too_large = false
+        # RFC 9112 §6.1: this head's request line names HTTP/1.0, and one
+        # of its field lines is a Transfer-Encoding (see #parse).
+        @http_1_0_request = false
+        @transfer_encoding_seen = false
         # Bytes of the field lines read so far in this head, each with its
         # line ending, on whichever path Crystal read it (see #gets).
         @section_byte_count = 0_u32
@@ -21,6 +25,7 @@ module Amber
 
         private TRANSFER_ENCODING_NAME = "transfer-encoding".to_slice
         private CHUNKED_CODING         = "chunked".to_slice
+        private HTTP_1_0_SUFFIX        = " HTTP/1.0".to_slice
 
         # Shares the transport's buffers and addresses. The read side can
         # be a raw socket beneath TLS, replay or a deadline wrapper.
@@ -64,11 +69,19 @@ module Amber
 
         # Answers 431 for a section this IO found too large, else Crystal's
         # status. A body can retain this IO, so stop inspecting lines before dispatch.
+        #
+        # RFC 9112 §6.1: a server that receives an HTTP/1.0 message with a
+        # Transfer-Encoding field "MUST treat the message as if the framing
+        # is faulty". Such a head is answered 400 whatever the coding, so
+        # `chunked` is not decoded and `gzip` gets 400, not Crystal's 501;
+        # the request loop closes the connection after the answer
+        # (decision 0054).
         def parse(& : -> HTTP::Request | HTTP::Status | Nil) : HTTP::Request | HTTP::Status | Nil
           @reading_head = true
           @request_line_pending = true
           request = yield
           return HTTP::Status::REQUEST_HEADER_FIELDS_TOO_LARGE if @section_too_large
+          return HTTP::Status::BAD_REQUEST if request && @http_1_0_request && @transfer_encoding_seen
           return HTTP::Status::BAD_REQUEST if @invalid_whitespace && request.is_a?(HTTP::Request)
           request
         rescue error : ArgumentError
@@ -84,6 +97,8 @@ module Amber
           @request_line_pending = false
           @invalid_whitespace = false
           @section_too_large = false
+          @http_1_0_request = false
+          @transfer_encoding_seen = false
           @section_byte_count = 0_u32
           @read_failure = nil
         end
@@ -158,6 +173,9 @@ module Amber
         # Charges *size* bytes of one field line. Returns false, marking the
         # section too large, when they do not fit.
         private def charged?(size : UInt32) : Bool
+          # Defense in depth: every refusal ends the parse, so no line is
+          # charged after the flag is set; the check keeps the refusal
+          # sticky if a later Crystal reads on after one.
           if @section_too_large || size > section_bytes_left
             @section_too_large = true
             return false
@@ -174,6 +192,8 @@ module Amber
         # input passes unchanged, so Crystal refuses it as before.
         private def charged_field_line(line : String?, remaining : UInt32) : String?
           return line unless line
+          # Defense in depth, as in `#charged?`: unreachable today, because
+          # the parse ends at the first refused line.
           return if @section_too_large
           size = line.bytesize.to_u32
           unless line.ends_with?('\n')
@@ -220,9 +240,11 @@ module Amber
         private def normalized_line(bytes : Bytes, length : UInt32) : Bytes?
           if @request_line_pending
             @request_line_pending = false
+            @http_1_0_request = ends_with?(bytes[0, length], HTTP_1_0_SUFFIX)
             return
           end
           return if length == 0 || length > @field_limit
+          @transfer_encoding_seen = true if transfer_encoding_line?(bytes, length)
           moved = padding_moved_to_front(bytes, length)
           lowercased_chunked(moved || bytes, length, copy: moved.nil?) || moved
         end
@@ -253,10 +275,8 @@ module Amber
         # the lowercase name, in a private copy unless *copy* is false
         # (the line is already a copy). Any other value is left to Crystal.
         private def lowercased_chunked(line : Bytes, length : UInt32, *, copy : Bool) : Bytes?
-          name = TRANSFER_ENCODING_NAME
-          return unless length > name.size && line[name.size] == ':'.ord
-          return unless same_letters?(line[0, name.size], name)
-          start = name.size.to_u32 + 1_u32
+          return unless transfer_encoding_line?(line, length)
+          start = TRANSFER_ENCODING_NAME.size.to_u32 + 1_u32
           stop = length
           while start < stop && padding?(line[start])
             start += 1_u32
@@ -270,6 +290,19 @@ module Amber
           adjusted = copy ? line.dup : line
           adjusted[start, CHUNKED_CODING.size].copy_from(CHUNKED_CODING)
           adjusted
+        end
+
+        # Whether *line* is a Transfer-Encoding field line, the name in any
+        # letter case (RFC 9110 §5.1).
+        private def transfer_encoding_line?(line : Bytes, length : UInt32) : Bool
+          name = TRANSFER_ENCODING_NAME
+          length > name.size && line[name.size] == ':'.ord && same_letters?(line[0, name.size], name)
+        end
+
+        # Whether *bytes* ends with *suffix*. A request line Crystal accepts
+        # ends with its version, so this names the version exactly.
+        private def ends_with?(bytes : Bytes, suffix : Bytes) : Bool
+          bytes.size >= suffix.size && bytes[bytes.size - suffix.size, suffix.size] == suffix
         end
 
         # Compares ASCII letters in any case with *lowercase*.
