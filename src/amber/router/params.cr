@@ -76,7 +76,7 @@ module Amber::Router
 
     # Returns a copy of the parsed multipart fields, reusing the cached body
     # parse. A change to the copy reaches neither `#[]` nor `#fetch_all`, so
-    # the two always answer from the body the client sent.
+    # for a multipart field both answer what the client sent.
     def multipart_params : Types::Params
       multipart.dup
     end
