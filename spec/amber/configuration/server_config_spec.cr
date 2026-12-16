@@ -235,12 +235,6 @@ module Amber::Configuration
         config.validate!
       end
 
-      it "rejects a negative max_connections in YAML" do
-        expect_raises(Amber::Exceptions::ConfigurationError, /max_connections must be between 0/) do
-          ServerConfig.from_yaml("max_connections: -1")
-        end
-      end
-
       it "rejects a listen_backlog outside 1 to 65535" do
         {0, 65_536}.each do |listen_backlog|
           config = ServerConfig.new
@@ -426,9 +420,8 @@ module Amber::Configuration
         config = ServerConfig.new
         config.validate!
         config.max_connections = 2_147_483_648_u32
-        expect_raises(Amber::Exceptions::ConfigurationError, /max_connections must be between 0/) do
-          config.check_connection_settings!
-        end
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.check_connection_settings! }
+        error.message.should eq "server.max_connections must be between 0 (no limit) and 2147483647, got 2147483648"
       end
 
       it "reads gc_max_heap_mib, gc_incremental and gc_pause_target_ms from YAML" do

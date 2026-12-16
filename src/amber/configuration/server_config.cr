@@ -178,10 +178,16 @@ module Amber::Configuration
     # `LARGEST_MAX_CONNECTIONS`, so a negative or too large value is refused
     # with the setting's own message instead of a YAML type error.
     module MaxConnectionsConverter
+      # Reads *node* as an `Int64` (an integer, YAML digit separators, or an
+      # alias of an `Int64`) and returns it through
+      # `ServerConfig.max_connections_within_range`, which raises
+      # `Amber::Exceptions::ConfigurationError` outside 0 to
+      # `LARGEST_MAX_CONNECTIONS`. A non-integer raises `YAML::ParseException`.
       def self.from_yaml(context : YAML::ParseContext, node : YAML::Nodes::Node) : UInt32
         ServerConfig.max_connections_within_range(Int64.new(context, node))
       end
 
+      # Writes *value* as a plain YAML integer.
       def self.to_yaml(value : UInt32, yaml : YAML::Nodes::Builder) : Nil
         value.to_yaml(yaml)
       end
