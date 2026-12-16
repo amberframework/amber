@@ -1278,6 +1278,27 @@ describe Amber::Server::ConnectionDeadline do
       end
     end
 
+    context "at the boundary: one byte less than PROGRESS_BYTES more after an extension" do
+      it "counts afresh from the extension: 65,535 more bytes leave the extended deadline, and the next byte extends it again" do
+        write = 10.seconds
+        deadline, _, _ = deadline_made_now(Amber::Server::ConnectionTimeouts.new(write: write))
+        deadline.start_handling_request
+        deadline.writing_response(1) { }
+        _, extended_after = bracketed { deadline.writing_response(65_535) { } }
+        sleep 50.milliseconds
+        deadline.writing_response(65_535) { }
+        deadline.writing_response(0) do
+          deadline.past_deadline?(extended_after + write + 1.nanosecond).should be_true
+        end
+        before, after = bracketed { deadline.writing_response(1) { } }
+        deadline.writing_response(0) do
+          deadline.past_deadline?(extended_after + write + 25.milliseconds).should be_false
+          deadline.past_deadline?(before + write).should be_false
+          deadline.past_deadline?(after + write + 1.nanosecond).should be_true
+        end
+      end
+    end
+
     context "just past the boundary: write 0 with every other timeout set" do
       it "sets no deadline on a response write" do
         timeouts = Amber::Server::ConnectionTimeouts.from_seconds(60, 10, request_body_seconds: 30, write_seconds: 0)
