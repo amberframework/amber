@@ -431,7 +431,7 @@ module FloorBuildReach
     if type_keyword
       name = constant.split("::").last
       use = /(?<!\w)#{Regexp.escape(name)}(?!\w)/
-      lines.fetch(line_number - 1)
+      lines.fetch(line_number - 1) # raises IndexError when the definition line is not in the text
       region_lines.each { |number| lines[number - 1] = lines[number - 1].gsub(use, "#{name}_AMBER_FLOOR_PROBE_#{id}") }
       return lines.join
     end
