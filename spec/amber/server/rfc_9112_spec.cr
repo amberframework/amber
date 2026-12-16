@@ -2454,6 +2454,37 @@ require "../../support/fragmented_request"
         end
       end
 
+      # Crystal's parser skips SP after the version, so a request line with
+      # trailing SP is still HTTP/1.0 and gets the same refusal.
+      {"POST / HTTP/1.0 ", "POST / HTTP/1.0  "}.each do |request_line|
+        {"Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n", "Transfer-Encoding: gzip\r\n\r\nabc"}.each do |rest|
+          {true, false}.each do |can_peek|
+            it "just past the boundary: answers #{request_line.inspect} with #{rest.lines.first.inspect} with exactly 400, close and zero calls (peek #{can_peek})" do
+              raw = "#{request_line}\r\nHost: x\r\nConnection: keep-alive\r\n#{rest}#{NEXT_REQUEST}"
+              calls = 0_u8
+              output = IO::Memory.new
+              input = FragmentedRequest.new(raw, can_peek ? raw.bytesize.to_u8 : 1_u8, can_peek: can_peek)
+              Amber::Server::RequestLoop.new { calls += 1_u8 }.process(input, output)
+              calls.should eq 0_u8
+              bytes = output.to_s
+              bytes.should start_with "HTTP/1.1 400 Bad Request\r\n"
+              bytes.should contain "\r\nConnection: close\r\n"
+              bytes.should end_with "\r\n\r\n400 Bad Request\n"
+            end
+          end
+        end
+      end
+
+      it "at the boundary: an HTTP/1.1 request line with trailing SP keeps its chunked body" do
+        list_of_bodies = [] of String
+        raw = "POST / HTTP/1.1  \r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n" + NEXT_REQUEST
+        bytes = serve_request(raw) do |context|
+          list_of_bodies << (context.request.body.try(&.gets_to_end) || "")
+        end
+        list_of_bodies.should eq ["abc", ""]
+        bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" * 2
+      end
+
       it "at the boundary: dispatches an HTTP/1.0 request framed by Content-Length once and serves the next request" do
         list_of_bodies = [] of String
         raw = http_1_0_head + "Content-Length: 3\r\n\r\nabc" + NEXT_REQUEST

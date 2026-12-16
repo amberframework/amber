@@ -240,7 +240,7 @@ module Amber
         private def normalized_line(bytes : Bytes, length : UInt32) : Bytes?
           if @request_line_pending
             @request_line_pending = false
-            @http_1_0_request = ends_with?(bytes[0, length], HTTP_1_0_SUFFIX)
+            @http_1_0_request = http_1_0_request_line?(bytes[0, length])
             return
           end
           return if length == 0 || length > @field_limit
@@ -299,10 +299,19 @@ module Amber
           length > name.size && line[name.size] == ':'.ord && same_letters?(line[0, name.size], name)
         end
 
-        # Whether *bytes* ends with *suffix*. A request line Crystal accepts
-        # ends with its version, so this names the version exactly.
-        private def ends_with?(bytes : Bytes, suffix : Bytes) : Bool
-          bytes.size >= suffix.size && bytes[bytes.size - suffix.size, suffix.size] == suffix
+        # Whether *line* (without its line ending) names HTTP/1.0 the way
+        # Crystal's parser reads it (stdlib `HTTP::Request.parse_request_line`,
+        # Crystal 1.22.0 to 1.22.3): the version is the last SP-separated
+        # token, and any SP after it is skipped, so `POST / HTTP/1.0 ` is
+        # HTTP/1.0. A line Crystal refuses (other trailing bytes, a missing
+        # part) gets its own 400 whatever this answers.
+        private def http_1_0_request_line?(line : Bytes) : Bool
+          stop = line.size
+          while stop > 0 && line[stop - 1] == ' '.ord
+            stop -= 1
+          end
+          suffix = HTTP_1_0_SUFFIX
+          stop >= suffix.size && line[stop - suffix.size, suffix.size] == suffix
         end
 
         # Compares ASCII letters in any case with *lowercase*.
