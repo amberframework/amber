@@ -8,8 +8,13 @@ module Amber::Router::Cookies
     # The cookie values this request carries, by name, after any change
     # this response made.
     getter cookies : Hash(String, String)
+    # The key that signs and encrypts cookies in `#signed` and `#encrypted`.
     getter secret : String
+    # The request's host name without its port, or `nil` when the request
+    # had no single `Host` header.
     property host : String?
+    # Whether the request came over HTTPS; a secure cookie is written only
+    # when this is `true`.
     property secure : Bool = false
 
     # Starts an empty store for *host*. *secret* signs and encrypts cookies;
@@ -81,16 +86,26 @@ module Amber::Router::Cookies
       @cookies.each_value
     end
 
-    # The value of the cookie *name*, or `nil` when there is none.
+    # The value of the cookie *name* as stored (still URI-encoded when
+    # `#set` wrote it), or `nil` when there is none.
     def [](name : String) : String?
       get(name)
     end
 
-    # The value of the cookie *name*, or `nil` when there is none.
+    # The value of the cookie *name* as stored (still URI-encoded when
+    # `#set` wrote it), or `nil` when there is none.
     def get(name : String) : String?
       @cookies[name]?
     end
 
+    # Sets the cookie *name* to *value* on this response. Both are
+    # URI-encoded first. The cookie is checked before anything is queued:
+    # `__Secure-` and `__Host-` prefix rules, an encoded value of at most
+    # `MAX_COOKIE_SIZE` bytes, `SameSite=None` only with *secure*, and Path,
+    # Domain and extension values of at most 1024 bytes; a failed check
+    # raises and queues nothing. The cookie is queued for `#write` when its
+    # value differs from the request's, when *expires* is given, or when it
+    # was already queued.
     def set(name : String, value : String, path : String = "/",
             expires : Time? = nil, domain : String? = nil,
             secure : Bool = false, http_only : Bool = false,

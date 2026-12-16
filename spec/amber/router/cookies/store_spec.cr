@@ -2,13 +2,18 @@ require "../../../spec_helper"
 
 describe Amber::Router::Cookies::Store do
   describe "public signatures" do
-    it "declares a type for every parameter and a return type on every public method" do
+    it "declares a type for every parameter, a return type and a doc comment on every public method" do
       untyped = [] of String
       {% for method in Amber::Router::Cookies::Store.methods.select { |method| method.visibility == :public && method.name != "initialize" } %}
-        # A `property` setter (`name=`) returns its argument and leaves its
-        # return type out; its argument type is still checked below. `[]=`
-        # is written by hand, so it must declare one.
-        {% if method.return_type.is_a?(Nop) && (method.name == "[]=" || !method.name.ends_with?("=")) %}
+        {% if method.doc.empty? %}
+          untyped << {{ "#{method.name} has no doc comment" }}
+        {% end %}
+        # A `property` setter (`name=` beside a `name` getter) returns its
+        # argument and leaves its return type out; its argument type is
+        # still checked below. Every other method, `[]=` and `==` included,
+        # must declare a return type.
+        {% property_setter = method.name.ends_with?("=") && method.name != "[]=" && method.name != "==" && Amber::Router::Cookies::Store.methods.any? { |getter| getter.name.stringify == method.name.stringify[0..-2] } %}
+        {% if method.return_type.is_a?(Nop) && !property_setter %}
           untyped << {{ "#{method.name} returns an undeclared type" }}
         {% end %}
         {% for arg in method.args %}
@@ -22,6 +27,9 @@ describe Amber::Router::Cookies::Store do
           {% if arg.restriction.is_a?(Nop) %}
             untyped << {{ "self.#{method.name}(#{arg.name}) has no type" }}
           {% end %}
+        {% end %}
+        {% if method.doc.empty? %}
+          untyped << {{ "self.#{method.name} has no doc comment" }}
         {% end %}
       {% end %}
       untyped.should be_empty
