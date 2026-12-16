@@ -287,6 +287,12 @@ describe Contributing::CitedLinesInDocument do
         MARKDOWN
     end
 
+    it "names a definition whose own cite label its anchor does not match, with no link using it" do
+      problems_in("[src/amber/example.cr:2]: ../src/amber/example.cr#L3").should eq [
+        "src/amber/example.cr:2: the link's anchor #L3 names other lines",
+      ]
+    end
+
     it "reports a definition whose own cite label is past the file's end" do
       problems_in("[src/amber/example.cr:4]: ../src/amber/example.cr#L4").should eq [
         "src/amber/example.cr:4: the file has 3 lines",
