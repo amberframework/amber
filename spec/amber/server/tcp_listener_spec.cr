@@ -80,6 +80,43 @@ describe Amber::Server::TCPListener do
       end
     end
 
+    it "takes an Int32 backlog positionally, as TCPServer.open does" do
+      backlog = 128
+      Amber::Server::TCPListener.open("127.0.0.1", 0, 128) do |listener|
+        listener.listen_backlog.should eq 128_u16
+      end
+      Amber::Server::TCPListener.open("127.0.0.1", 0, backlog) do |listener|
+        listener.listen_backlog.should eq 128_u16
+      end
+      Amber::Server::TCPListener.open(0, backlog, false) do |listener|
+        listener.listen_backlog.should eq 128_u16
+      end
+    end
+
+    context "at the boundary: backlog 0, Int32 65535 and port 0" do
+      it "keeps each backlog" do
+        {0, 65_535}.each do |backlog|
+          Amber::Server::TCPListener.open("127.0.0.1", 0, backlog) do |listener|
+            listener.listen_backlog.should eq backlog.to_u16
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: backlog -1 and 65536, port -1 and 65536" do
+      it "raises ArgumentError with the whole message before binding" do
+        {-1, 65_536}.each do |backlog|
+          error = expect_raises(ArgumentError) { Amber::Server::TCPListener.open("127.0.0.1", 0, backlog) { } }
+          error.message.should eq "TCPListener backlog must be between 0 and 65535, got #{backlog}"
+        end
+        {-1, 65_536}.each do |port|
+          error = expect_raises(ArgumentError) { Amber::Server::TCPListener.open("127.0.0.1", port) { } }
+          error.message.should eq "TCPListener port must be between 0 and 65535, got #{port}"
+          error.should_not be_a OverflowError
+        end
+      end
+    end
+
     context "just past the boundary: the block raises" do
       it "closes the listener and lets the error through" do
         opened = nil
@@ -114,11 +151,24 @@ describe Amber::Server::TCPListener do
       end
     end
 
-    context "just past the boundary: port 65536" do
-      it "raises OverflowError before binding" do
-        error = expect_raises(OverflowError) { Amber::Server::TCPListener.new(65_536) }
-        error.message.should eq "Arithmetic overflow"
-        error.message.should_not be_nil
+    it "takes an Int32 backlog positionally, as TCPServer.new(port) does" do
+      listener = Amber::Server::TCPListener.new(0, 128)
+      begin
+        listener.listen_backlog.should eq 128_u16
+      ensure
+        listener.close
+      end
+    end
+
+    context "just past the boundary: port 65536 and -1, backlog 65536" do
+      it "raises ArgumentError with the whole message before binding" do
+        {65_536, -1}.each do |port|
+          error = expect_raises(ArgumentError) { Amber::Server::TCPListener.new(port) }
+          error.message.should eq "TCPListener port must be between 0 and 65535, got #{port}"
+          error.should_not be_a OverflowError
+        end
+        error = expect_raises(ArgumentError) { Amber::Server::TCPListener.new(0, 65_536) }
+        error.message.should eq "TCPListener backlog must be between 0 and 65535, got 65536"
       end
     end
   end
@@ -136,6 +186,28 @@ describe Amber::Server do
         response.body.should eq "over the listener"
       ensure
         server.close
+      end
+    end
+
+    context "at the boundary: port 0 (any free port)" do
+      it "binds a free port" do
+        server = HTTP::Server.new { |context| context.response.print "ok" }
+        begin
+          Amber::Server.bind_tcp_listener(server, "127.0.0.1", 0, false, true).port.should be > 0
+        ensure
+          server.close
+        end
+      end
+    end
+
+    context "just past the boundary: port -1 and 65536" do
+      it "raises ArgumentError naming server.port before anything binds" do
+        server = HTTP::Server.new { |context| context.response.print "ok" }
+        {-1, 65_536}.each do |port|
+          error = expect_raises(ArgumentError) { Amber::Server.bind_tcp_listener(server, "127.0.0.1", port, false, true) }
+          error.message.should eq "server.port must be between 0 and 65535 to bind, got #{port}"
+          error.should_not be_a OverflowError
+        end
       end
     end
   end

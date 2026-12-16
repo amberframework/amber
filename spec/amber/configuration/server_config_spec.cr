@@ -290,6 +290,46 @@ module Amber::Configuration
         end
       end
 
+      describe "server.port" do
+        it "is 3000 by default and writes back as YAML" do
+          ServerConfig.new.port.should eq 3_000
+          ServerConfig.from_yaml(ServerConfig.from_yaml("port: 8080").to_yaml).port.should eq 8_080
+        end
+
+        {1, 65_535}.each do |port|
+          context "at the boundary: #{port} in YAML" do
+            it "reads it and validates" do
+              config = ServerConfig.from_yaml("port: #{port}")
+              config.validate!
+              config.port.should eq port
+            end
+          end
+        end
+
+        {"0", "-1", "65536"}.each do |port|
+          context "just past the boundary: #{port} in YAML" do
+            it "raises with the whole message" do
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.from_yaml("port: #{port}") }
+              error.message.should eq "server.port must be between 1 and 65535, got #{port}"
+            end
+          end
+        end
+
+        context "just past the boundary: 0, -1 and 65536 set in code" do
+          it "raises with the whole message from validate! and check_connection_settings!" do
+            {0, -1, 65_536}.each do |port|
+              config = ServerConfig.new
+              config.port = port
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+              error.message.should eq "server.port must be between 1 and 65535, got #{port}"
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { config.check_connection_settings! }
+              error.message.should eq "server.port must be between 1 and 65535, got #{port}"
+              error.should_not be_a OverflowError
+            end
+          end
+        end
+      end
+
       describe "server.listen_backlog" do
         it "is a UInt16, 4,096 by default" do
           ServerConfig.new.listen_backlog.should be_a UInt16
@@ -578,6 +618,29 @@ module Amber::Configuration
             expect_raises(Amber::Exceptions::ConfigurationError, /server\.request_slots\.buffer_bytesize/) do
               config.validate!
             end
+          end
+        end
+      end
+    end
+
+    describe ".port_within_range" do
+      it "returns 3000 as an Int32" do
+        ServerConfig.port_within_range(3_000_i64).should eq 3_000
+      end
+
+      context "at the boundary: 1 and 65535" do
+        it "returns each" do
+          ServerConfig.port_within_range(1_i64).should eq 1
+          ServerConfig.port_within_range(65_535_i64).should eq 65_535
+        end
+      end
+
+      context "just past the boundary: 0, -1 and 65536" do
+        it "raises with the whole message" do
+          {0_i64, -1_i64, 65_536_i64}.each do |port|
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.port_within_range(port) }
+            error.message.should eq "server.port must be between 1 and 65535, got #{port}"
+            error.should_not be_a OverflowError
           end
         end
       end

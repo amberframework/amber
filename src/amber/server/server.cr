@@ -353,10 +353,13 @@ module Amber
     # Binds *server* to *host*:*port* over plain HTTP on a `TCPListener`, which
     # sets `TCP_NODELAY` on each accepted connection when *tcp_nodelay* is true,
     # with a listen backlog of *listen_backlog*. Returns the address it listens
-    # on.
-    # collar: none, the backlog's range (1 to 65535) is decided by `ServerConfig.listen_backlog_within_range`, collared in server_config_spec.cr; listen_backlog_spec.cr and tcp_listener_spec.cr ".bind_tcp_listener" drive the bind with a backlog
+    # on. *port* runs from 0 (any free port) to 65535; anything else raises
+    # `ArgumentError` before anything binds.
     def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool,
                                listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
+      unless port.in?(0..UInt16::MAX.to_i32)
+        raise ArgumentError.new("server.port must be between 0 and 65535 to bind, got #{port}")
+      end
       listener = TCPListener.new(host, port.to_u16, backlog: listen_backlog, reuse_port: reuse_port)
       listener.tcp_nodelay = tcp_nodelay
       begin

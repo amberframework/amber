@@ -255,7 +255,7 @@ module Amber::Configuration
         config.host = v
       end
       if v = ENV["AMBER_SERVER_PORT"]?
-        config.port = v.to_i
+        config.port = ServerConfig.port_within_range(v.to_i64)
       end
       if v = ENV["AMBER_SERVER_PORT_REUSE"]?
         config.port_reuse = parse_bool(v)
