@@ -194,7 +194,7 @@ end
 | `scheduler_interval` | `5.seconds` | How often the scheduler promotes delayed jobs (at most one day) |
 | `is_work_stealing_enabled` / `work_stealing_enabled` | `false` | Enable idle-server job processing |
 | `is_auto_start_enabled` | `false` | Auto-start workers when Amber server starts |
-| `max_retained_jobs` | `1000` | The most completed jobs, and separately the most dead jobs, the memory adapter keeps (1 to 10000; the oldest are forgotten) |
+| `max_retained_jobs` | `1000` | The most completed jobs, and separately the most dead and the most failed jobs, the memory adapter keeps (1 to 10000; the oldest are forgotten) |
 
 ### YAML Configuration
 
@@ -301,9 +301,14 @@ Limitations: job data is lost when the application restarts.
 
 The memory adapter is process-local. It keeps at most `jobs.max_retained_jobs`
 (default 1000, at most 10000) completed jobs and, separately, at most that many
-dead jobs: when one more finishes, the oldest of that kind is forgotten, so
-`dead_jobs` and `all_jobs` list the newest. Amber imposes no queue or payload
-memory caps on pending jobs. It cannot share work
+dead jobs and that many failed jobs: when one more of a kind is recorded, the
+oldest of that kind is forgotten, so `dead_jobs` and `all_jobs` list the newest.
+It holds at most `max_pending_jobs` jobs waiting to run, queued and scheduled
+together (default 100000, 1 to 1000000, set with
+`Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 20_000_u32)`). Past
+that, `enqueue` and `schedule` raise `Amber::Jobs::PendingJobsLimitError` for a
+new job; a worker's retry of a job the adapter already holds is still
+accepted. Amber imposes no cap on payload size. It cannot share work
 between application processes. Use it for development, tests, and deliberately
 small single-process deployments where lost jobs and application-memory growth
 are acceptable. A durable adapter must define its own payload-size, queue-size,
