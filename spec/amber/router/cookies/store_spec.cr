@@ -5,7 +5,9 @@ describe Amber::Router::Cookies::Store do
     it "declares a type for every parameter and a return type on every public method" do
       untyped = [] of String
       {% for method in Amber::Router::Cookies::Store.methods.select { |method| method.visibility == :public && method.name != "initialize" } %}
-        {% if method.return_type.is_a?(Nop) %}
+        # A setter (`name=`) returns its argument, so `property` leaves its
+        # return type out; its argument type is still checked below.
+        {% if method.return_type.is_a?(Nop) && !method.name.ends_with?("=") %}
           untyped << {{ "#{method.name} returns an undeclared type" }}
         {% end %}
         {% for arg in method.args %}
