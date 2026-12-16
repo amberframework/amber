@@ -4,7 +4,10 @@ module Amber::Testing
   # copy of it is still stored (a retry `schedule` stored before it raised,
   # or a job still waiting in its queue). A custom adapter runs it in its own
   # spec, against a fresh, empty adapter for each check
-  # (docs/decisions/0063-a-dead-job-leaves-no-stored-copy.md).
+  # (docs/decisions/0063-a-dead-job-leaves-no-stored-copy.md). The checks
+  # schedule retries one second in the past and read them back at once, so
+  # the adapter accepts a past time and reads its own writes; a retry due
+  # later is not checked, since it cannot be read back without waiting.
   #
   # ```
   # require "amber/testing"
