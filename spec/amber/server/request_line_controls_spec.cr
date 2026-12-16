@@ -129,7 +129,7 @@ describe "HTTP/2 request pseudo-header bytes on Crystal #{Crystal::VERSION}" do
     { {"GET", "/request-line/a\vb"}, {"GET", "/request-line/a\fb"}, {"GET", "/request-line/a\tb"},
      {"GET", "/request-line/a\x1Fb"}, {"GET", "/request-line/a b"}, {"GET", "/request-line/a\x7Fb"},
      {"GET", "/request-line/a\x80b"}, {"GE\vT", "/request-line/a"}, {"GE\x1FT", "/request-line/a"},
-     {"G(T", "/request-line/a"}, {"GE\x7FT", "/request-line/a"}, {"GE\x80T", "/request-line/a"} }.each do |method, path|
+     {"G(T", "/request-line/a"}, {"G T", "/request-line/a"}, {"GE\x7FT", "/request-line/a"}, {"GE\x80T", "/request-line/a"} }.each do |method, path|
       it "resets :method #{method.inspect} :path #{path.inspect} with PROTOCOL_ERROR and keeps serving" do
         with_h2c_client do |client|
           result = client.response(client.send_request(method, path))
