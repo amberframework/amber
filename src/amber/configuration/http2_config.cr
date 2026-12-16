@@ -75,40 +75,56 @@ module Amber::Configuration
     # `Mica::HTTP2::ConnectionLimits` holds.
     LARGEST_BYTE_COUNT = 2_147_483_647_u32
 
-    # Returns the byte count written for *setting* in the YAML or in its
+    # Returns the byte count written for *setting* in its
     # `AMBER_SERVER_HTTP2_*` variable as a `UInt32`, or raises
-    # `Amber::Exceptions::ConfigurationError` naming *setting* when *written*
-    # is not a whole number from *smallest* to `LARGEST_BYTE_COUNT`.
+    # `Amber::Exceptions::ConfigurationError` naming *setting* and *written*
+    # when *written* is not a whole number from *smallest* to
+    # `LARGEST_BYTE_COUNT`.
     #
-    # *written* is the text as written, so a negative number, one too large
-    # for any integer type, or one that is not a number at all is refused with
-    # the setting's name and the text itself. Digit separators (`1_000`) and
-    # the prefixes `0x`, `0o` and `0b` are accepted.
+    # *written* is the variable's text. It is read as a plain decimal number,
+    # as the other `AMBER_SERVER_HTTP2_*` variables are, so a negative number,
+    # one too large for any integer type, or text such as `0x10` or `1_000`
+    # is refused with the setting's name and the text itself.
     def self.check_written_byte_count!(setting : String, written : String, smallest : UInt32) : UInt32
-      count = written.to_i64?(underscore: true, prefix: true)
+      check_byte_count!(setting, written.to_i64?, written, smallest)
+    end
+
+    # Reads the byte count *node* gives for *setting*: a scalar, or the scalar
+    # an alias points to, read as YAML reads any integer setting (digit
+    # separators, `0x` and `0o`, and a leading `0` for octal). The count is
+    # checked against this setting's own range, so an alias of another
+    # setting's smaller value is refused too, and a number too large for an
+    # `Int64` is refused with `Amber::Exceptions::ConfigurationError` naming
+    # *setting*. Raises `YAML::ParseException` naming *setting* for a list or
+    # a map.
+    def self.read_written_byte_count(node : YAML::Nodes::Node, setting : String, smallest : UInt32) : UInt32
+      scalar = node.is_a?(YAML::Nodes::Alias) ? node.value : node
+      unless scalar.is_a?(YAML::Nodes::Scalar)
+        node.raise "Expected a number of bytes for server.http2.#{setting}, not #{(scalar || node).class.name}"
+      end
+      count = begin
+        Int64.new(YAML::ParseContext.new, scalar)
+      rescue YAML::ParseException
+        nil
+      end
+      check_byte_count!(setting, count, scalar.value, smallest)
+    end
+
+    # Returns *count* as a `UInt32`, or raises
+    # `Amber::Exceptions::ConfigurationError` with `byte_count_error` when it
+    # is nil (*written* is not a number) or outside *smallest* to
+    # `LARGEST_BYTE_COUNT`.
+    private def self.check_byte_count!(setting : String, count : Int64?, written : String, smallest : UInt32) : UInt32
       unless count && smallest <= count <= LARGEST_BYTE_COUNT
         raise Amber::Exceptions::ConfigurationError.new(byte_count_error(setting, written, smallest))
       end
       count.to_u32
     end
 
-    # The refusal for *written*, the text given for *setting*, when it is not
-    # a whole number from *smallest* to `LARGEST_BYTE_COUNT`. :nodoc:
+    # The message `check_written_byte_count!`, `read_written_byte_count` and
+    # `validate!` raise for *written*, the text given for *setting*. :nodoc:
     def self.byte_count_error(setting : String, written : String, smallest : UInt32) : String
       "server.http2.#{setting} must be between #{smallest} and #{LARGEST_BYTE_COUNT}, got #{written}"
-    end
-
-    # Reads the byte count *node* gives for *setting*: the text of a scalar,
-    # or of the scalar an alias points to, checked by
-    # `check_written_byte_count!` against this setting's own range, so an
-    # alias of another setting's smaller value is refused too. Raises
-    # `YAML::ParseException` naming *setting* for a list or a map.
-    def self.read_written_byte_count(node : YAML::Nodes::Node, setting : String, smallest : UInt32) : UInt32
-      written = node.is_a?(YAML::Nodes::Alias) ? node.value : node
-      unless written.is_a?(YAML::Nodes::Scalar)
-        node.raise "Expected a number of bytes for server.http2.#{setting}, not #{(written || node).class.name}"
-      end
-      check_written_byte_count!(setting, written.value, smallest)
     end
 
     # Reads `initial_window_size` (1 to `LARGEST_BYTE_COUNT`).

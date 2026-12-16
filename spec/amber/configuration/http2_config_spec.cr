@@ -373,6 +373,12 @@ module Amber::Configuration
 
   describe HTTP2Config do
     describe ".read_written_byte_count" do
+      it "reads a scalar as YAML reads integers: octal 0100000, hex 0x10000 and 1_048_576" do
+        HTTP2Config.from_yaml("initial_window_size: 0100000\n").initial_window_size.should eq 32_768_u32
+        HTTP2Config.from_yaml("initial_window_size: 0x10000\n").initial_window_size.should eq 65_536_u32
+        HTTP2Config.from_yaml("initial_window_size: 1_048_576\n").initial_window_size.should eq 1_048_576_u32
+      end
+
       it "reads a scalar, and an alias of a count read before" do
         config = HTTP2Config.from_yaml("initial_window_size: &window 1048576\nconnection_window_size: *window\n")
         config.initial_window_size.should eq 1_048_576_u32
@@ -406,9 +412,8 @@ module Amber::Configuration
 
   describe HTTP2Config do
     describe ".check_written_byte_count!" do
-      it "returns 65535, and 1_048_576 written with separators, as a UInt32" do
+      it "returns 65535, written as plain decimal text, as a UInt32" do
         HTTP2Config.check_written_byte_count!("initial_window_size", "65535", 1_u32).should eq 65_535_u32
-        HTTP2Config.check_written_byte_count!("initial_window_size", "1_048_576", 1_u32).should eq 1_048_576_u32
       end
 
       context "at the boundary: the smallest given and 2147483647" do
@@ -418,9 +423,9 @@ module Amber::Configuration
         end
       end
 
-      context "just past the boundary: one below the smallest and 2147483648, and text no Int64 holds" do
+      context "just past the boundary: one below the smallest and 2147483648, text no Int64 holds, and text that is not plain decimal" do
         it "raises ConfigurationError naming the setting and the text as written" do
-          {"65534", "2147483648", "9223372036854775808", "-9223372036854775809", "12abc", ""}.each do |written|
+          {"65534", "2147483648", "9223372036854775808", "-9223372036854775809", "12abc", "", "0x10000", "1_048_576"}.each do |written|
             expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.connection_window_size must be between 65535 and 2147483647, got #{written}") do
               HTTP2Config.check_written_byte_count!("connection_window_size", written, 65_535_u32)
             end
@@ -641,7 +646,12 @@ module Amber::Configuration
   end
 
   describe "AMBER_SERVER_HTTP2_* byte counts" do
-    it "reads 1048576 into all three" do
+    it "reads 1048576 into all three, as decimal like the other AMBER_SERVER_HTTP2_* variables" do
+      with_http2_env({
+        "AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS" => "0x10",
+      }) do
+        expect_raises(ArgumentError, %(Invalid Int32: "0x10")) { EnvOverride.apply_all(AppConfig.new) }
+      end
       with_http2_env({
         "AMBER_SERVER_HTTP2_INITIAL_WINDOW_SIZE"    => "1048576",
         "AMBER_SERVER_HTTP2_CONNECTION_WINDOW_SIZE" => "1048576",
@@ -665,14 +675,14 @@ module Amber::Configuration
       end
     end
 
-    context "just past the boundary: 2147483648, -1 and 9223372036854775808" do
+    context "just past the boundary: 2147483648, -1 and 9223372036854775808, and 0x10, which the other AMBER_SERVER_HTTP2_* variables refuse too" do
       it "raises ConfigurationError naming the setting and the number as written" do
         {
           {"INITIAL_WINDOW_SIZE", "initial_window_size", 1},
           {"CONNECTION_WINDOW_SIZE", "connection_window_size", 65_535},
           {"MAX_HEADER_LIST_BYTES", "max_header_list_bytes", 1},
         }.each do |variable, setting, smallest|
-          {"2147483648", "-1", "9223372036854775808"}.each do |written|
+          {"2147483648", "-1", "9223372036854775808", "0x10"}.each do |written|
             with_http2_env({"AMBER_SERVER_HTTP2_#{variable}" => written}) do
               expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.#{setting} must be between #{smallest} and 2147483647, got #{written}") do
                 EnvOverride.apply_all(AppConfig.new)
