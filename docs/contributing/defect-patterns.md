@@ -71,7 +71,7 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 **Why:** RFC 9112 sections 6.3 and 9.3 frame a message by its head. Bytes past the declared length are read as the next response on a kept-alive connection (RFC 9110 section 8.6).
 
 **Seen in:**
-- #1962, fixed by #1973: extra bytes were sent raw. Now `src/amber/server/slot_output.cr:173` raises `ResponseLengthExceeded` (v2-dev, decision 0017).
+- #1962, fixed by #1973: extra bytes were sent raw. Now `src/amber/server/slot_output.cr:206` raises `ResponseLengthExceeded` (v2-dev, decision 0017).
 - #1883: a header change after commit changed the framing of a fixed-length response ([`src/amber/server/slot_output.cr:120`](https://github.com/amberframework/amber/blob/fe55cebdbe428351cfb6f593c71ab196c34822a1/src/amber/server/slot_output.cr#L120)), and a reset could reopen a committed response.
 
 **How to check:** a spec commits the head, then changes a header, resets, or writes one byte more, and asserts the exact wire bytes and that the connection closes.
