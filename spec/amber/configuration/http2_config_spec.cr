@@ -48,14 +48,14 @@ module Amber::Configuration
         config = HTTP2Config.new
         config.header_table_size = 65_537
         error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
-        error.message.to_s.should contain "server.http2.header_table_size"
+        error.message.should eq "Configuration errors:\n  - server.http2.header_table_size must be between 0 and 65536, got 65537"
       end
 
       it "refuses a negative size" do
         config = HTTP2Config.new
         config.header_table_size = -1
         error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
-        error.message.to_s.should contain "server.http2.header_table_size"
+        error.message.should eq "Configuration errors:\n  - server.http2.header_table_size must be between 0 and 65536, got -1"
       end
 
       it "keeps the preset's 4,096 when unset" do
@@ -242,9 +242,12 @@ module Amber::Configuration
         config.idle_timeout_seconds = 0.0
         error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
         error.list_of_errors.size.should eq 3
-        error.message.to_s.should contain "server.http2.limits"
-        error.message.to_s.should contain "server.http2.max_concurrent_streams"
-        error.message.to_s.should contain "server.http2.idle_timeout_seconds"
+        error.message.should eq <<-MESSAGE.chomp
+          Configuration errors:
+            - server.http2.limits must be one of public_server, internal_server, got "everyone"
+            - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0
+            - server.http2.idle_timeout_seconds must be positive, got 0.0
+          MESSAGE
       end
 
       context "at the boundary: one day" do
@@ -650,7 +653,8 @@ module Amber::Configuration
       with_http2_env({
         "AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS" => "0x10",
       }) do
-        expect_raises(ArgumentError, %(Invalid Int32: "0x10")) { EnvOverride.apply_all(AppConfig.new) }
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+        error.message.should eq %(AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS must be a whole number between -2147483648 and 2147483647, got "0x10")
       end
       with_http2_env({
         "AMBER_SERVER_HTTP2_INITIAL_WINDOW_SIZE"    => "1048576",

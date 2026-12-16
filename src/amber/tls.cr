@@ -62,10 +62,10 @@ module Amber
       def self.bind_listener(server : HTTP::Server, host : String, port : Int32, key_file : String, cert_file : String, reuse_port : Bool,
                              tcp_nodelay : Bool = true,
                              list_of_alpn_protocols : Array(String) = (server.is_a?(Amber::HTTP2::DualProtocolServer) && server.config.enabled? ? LIST_OF_ALPN_PROTOCOLS : LIST_OF_HTTP1_ALPN_PROTOCOLS), *,
-                             listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG,
+                             listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG,
                              ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : Socket::IPAddress
         context = server_context(key_file, cert_file, list_of_alpn_protocols, ssl_settings: ssl_settings)
-        tcp_server = TCPServer.new(host, port, backlog: listen_backlog, reuse_port: reuse_port)
+        tcp_server = TCPServer.new(host, port, backlog: listen_backlog.to_i32, reuse_port: reuse_port)
         tls_server = ::Beryl::TLS::Server.new(tcp_server, context)
         tls_server.tcp_nodelay = tcp_nodelay
         server.bind(tls_server)

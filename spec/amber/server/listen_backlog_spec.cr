@@ -44,6 +44,24 @@ describe "server.listen_backlog" do
       server.close
     end
   end
+
+  context "at the boundary: 65535 (UInt16::MAX)" do
+    it "binds the listener with that backlog, which the kernel keeps up to somaxconn" do
+      server = HTTPServerThatRecordsListener.new(&.response.print("ok"))
+      address = Amber::Server.bind_tcp_listener(server, "127.0.0.1", 0, false, true, listen_backlog: UInt16::MAX)
+      begin
+        listener = server.listener
+        fail "Expected the bound HTTP listener" unless listener.is_a?(Amber::Server::TCPListener)
+        listener.listen_backlog.should eq(65_535_u16)
+        somaxconn = ListenBacklogReader.somaxconn
+        fail "somaxconn could not be read" unless somaxconn && somaxconn >= 0
+        expected = expected_observation({65_535, somaxconn}.min.to_u16, signed: {{ flag?(:darwin) }})
+        ListenBacklogReader.backlog_of(listener).should eq(expected), "port #{address.port}"
+      ensure
+        server.close
+      end
+    end
+  end
 end
 
 describe ListenBacklogReader do

@@ -63,10 +63,12 @@ module Amber::Router
       end
     end
 
-    # Returns parsed URL-encoded form parameters, reusing the cached body parse.
-    # Schema request parsing uses this after routing has inspected `_method`.
+    # Returns a copy of the parsed URL-encoded form fields, reusing the
+    # cached body parse. Schema request parsing uses this after routing has
+    # inspected `_method`. Like `#multipart_form_params`, a change to the
+    # copy leaves `#[]` and `#fetch_all` on what the client sent.
     def form_params : HTTP::Params
-      form
+      form.clone
     end
 
     # Whether the request body is URL-encoded form data.
@@ -97,10 +99,14 @@ module Amber::Router
       !!self.[key.to_s]?
     end
 
-    # Returns every value sent for *key* across query, multipart, or form params.
+    # Returns every value sent for *key*. A route parameter comes first and
+    # alone, as `#[]` reads it first; otherwise the query values, else the
+    # multipart or URL-encoded form values. A JSON body is not read.
     def fetch_all(key : Types::Key) : Array(String)
       _key = key.to_s
-      if query.has_key?(_key)
+      if route_value = route[_key]?
+        [route_value]
+      elsif query.has_key?(_key)
         query.fetch_all(_key)
       elsif content_type?(MULTIPART_FORM)
         multipart_entries.fetch_all(_key)

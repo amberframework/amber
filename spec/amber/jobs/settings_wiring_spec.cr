@@ -213,7 +213,7 @@ end
 # starts the jobs system, so an example listens on nothing.
 private class ServerThatStopsBeforeListening < Amber::Server
   def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool,
-                             listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
+                             listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
     raise ListenerStepReached.new("start reached its listener step")
   end
 end

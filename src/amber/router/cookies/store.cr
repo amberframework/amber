@@ -29,13 +29,12 @@ module Amber::Router::Cookies
       cookies
     end
 
-    def self.build(request, secret)
+    # Builds the cookie store for *request*, reading its `Cookie` headers and
+    # taking the host (without its port) and the HTTPS flag from it. *secret*
+    # signs and encrypts cookies; Amber passes `Amber.settings.secret_key_base`.
+    def self.build(request : HTTP::Request, secret : String) : Store
       headers = request.headers
-      host = {% if compare_versions(Crystal::VERSION, "0.36.0-0") >= 0 %}
-               request.hostname
-             {% else %}
-               request.host
-             {% end %}
+      host = request.hostname
       secure = request.https?
       new(host, secret, secure).tap do |store|
         store.update(from_headers(headers))

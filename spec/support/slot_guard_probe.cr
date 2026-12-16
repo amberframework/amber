@@ -8,7 +8,7 @@
 require "../../src/amber/server/request_slot_pool"
 
 if ARGV[0]? == "cap"
-  requested_count = ARGV[1].to_i
+  requested_count = ARGV[1].to_u16
   STDOUT.puts "count #{Amber::Server::RequestSlotPool.new(requested_count, 4096).count}"
   exit
 end

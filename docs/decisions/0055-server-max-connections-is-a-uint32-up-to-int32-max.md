@@ -33,4 +33,4 @@ Date: 2026-12-16. Pull request: the one that closes #2115. Issue: #2115.
 
 ## Cost
 - Code that sets `max_connections` from an `Int32` variable must convert it (`value.to_u32`). Integer literals still work, because Crystal casts a literal to the parameter's type.
-- A non-number in `AMBER_SERVER_MAX_CONNECTIONS` now raises `Invalid Int64: <value>` where it raised `Invalid Int32: <value>`.
+- A non-number in `AMBER_SERVER_MAX_CONNECTIONS` raises `Amber::Exceptions::ConfigurationError` `AMBER_SERVER_MAX_CONNECTIONS must be a whole number between 0 and 2147483647, got "<value>"` (#2152; before that, `ArgumentError` `Invalid Int64: <value>`).

@@ -248,7 +248,7 @@ module Amber
 
     # The line the server logs at start for its connection limit, listen
     # backlog and HTTP/1.1 deadlines.
-    def self.describe_connection_settings(max_connections : UInt32, listen_backlog : Int32, timeouts : ConnectionTimeouts) : String
+    def self.describe_connection_settings(max_connections : UInt32, listen_backlog : UInt16, timeouts : ConnectionTimeouts) : String
       limit = max_connections == 0 ? "none" : max_connections.to_s
       keep_alive = describe_timeout(timeouts.keep_alive)
       request_head = describe_timeout(timeouts.request_head)
@@ -353,10 +353,14 @@ module Amber
     # Binds *server* to *host*:*port* over plain HTTP on a `TCPListener`, which
     # sets `TCP_NODELAY` on each accepted connection when *tcp_nodelay* is true,
     # with a listen backlog of *listen_backlog*. Returns the address it listens
-    # on.
+    # on. *port* runs from 0 (any free port) to 65535; anything else raises
+    # `ArgumentError` before anything binds.
     def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool,
-                               listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
-      listener = TCPListener.new(host, port, backlog: listen_backlog, reuse_port: reuse_port)
+                               listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
+      unless port.in?(0..UInt16::MAX.to_i32)
+        raise ArgumentError.new("server.port must be between 0 and 65535 to bind, got #{port}")
+      end
+      listener = TCPListener.new(host, port.to_u16, backlog: listen_backlog, reuse_port: reuse_port)
       listener.tcp_nodelay = tcp_nodelay
       begin
         server.bind(listener)
@@ -387,7 +391,7 @@ module Amber
     # created with `UNIX_SOCKET_MODE`, so no connection is accepted under a
     # wider mode first, with a listen backlog of *listen_backlog*.
     def self.bind_unix_socket(server : HTTP::Server, socket_path : String, lock_timeout : Time::Span = UNIX_SOCKET_LOCK_TIMEOUT,
-                              listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::UNIXAddress
+                              listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::UNIXAddress
       {% if flag?(:win32) %}
         raise Socket::BindError.new("server.unix_socket is not supported on Windows")
       {% else %}
@@ -483,10 +487,11 @@ module Amber
     # Binds with a process umask that leaves the socket file at
     # `UNIX_SOCKET_MODE`, then restores the umask. The umask is
     # process-wide; this runs once, at start, before requests are served.
-    private def self.bind_unix_socket_with_mode(server : HTTP::Server, socket_path : String, listen_backlog : Int32) : Socket::UNIXAddress
+    # collar: none, private; the backlog's range is `ServerConfig.listen_backlog_within_range`'s, and unix_socket_listener_spec.cr ".bind_unix_socket" drives it
+    private def self.bind_unix_socket_with_mode(server : HTTP::Server, socket_path : String, listen_backlog : UInt16) : Socket::UNIXAddress
       previous_umask = LibC.umask(0o777 & ~UNIX_SOCKET_MODE)
       begin
-        unix_server = UNIXServer.new(socket_path, backlog: listen_backlog)
+        unix_server = UNIXServer.new(socket_path, backlog: listen_backlog.to_i32)
         begin
           server.bind(unix_server)
         rescue error
