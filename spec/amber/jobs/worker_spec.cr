@@ -581,16 +581,24 @@ end
 
 # A memory adapter whose `schedule` raises *error*, the way a database or
 # Redis adapter can when its connection drops while a worker retries a job.
+# With *record_error*, `record_dead_job` raises it too.
 class RetryRaisingMemoryAdapter < Amber::Jobs::MemoryQueueAdapter
   getter schedule_calls : UInt8 = 0_u8
 
-  def initialize(@error : Exception)
+  def initialize(@error : Exception, @record_error : Exception? = nil)
     super()
   end
 
   def schedule(envelope : Amber::Jobs::JobEnvelope, at : Time) : Nil
     @schedule_calls += 1
     raise @error
+  end
+
+  def record_dead_job(envelope : Amber::Jobs::JobEnvelope, error : String) : Nil
+    if record_error = @record_error
+      raise record_error
+    end
+    super
   end
 end
 
@@ -663,8 +671,19 @@ describe "Amber::Jobs::Worker retry whose adapter's schedule raises (#2194)" do
         worker.process_next_job.should be_true
 
         adapter.dead_jobs.first.last_error.should eq "Exception: boom; its retry was refused: IO::Error"
-        error = expect_raises(IO::Error) { adapter.schedule(failed, Time.utc) }
-        error.message.should eq ""
+      end
+
+      it "raises JobLostError naming the job and both errors when recording it dead fails too" do
+        record_error = IO::Error.new("still down")
+        adapter = RetryRaisingMemoryAdapter.new(IO::Error.new("connection reset"), record_error)
+        worker = Amber::Jobs::Worker.new(adapter: adapter)
+
+        failed = failing_envelope("boom", 0)
+        adapter.enqueue(failed)
+        error = expect_raises(Amber::Jobs::JobLostError) { worker.process_next_job }
+        error.message.should eq "Job #{failed.id} (FailingTestJob) is lost: its retry was refused (connection reset) and recording it dead failed (still down)"
+        error.cause.should be record_error
+        adapter.dead_size.should eq 0
       end
     end
   end
