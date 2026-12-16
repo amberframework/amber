@@ -38,11 +38,13 @@ module Amber::Schema
       # whatever it leaves unread through the same cap; a longer body is
       # answered with 400 `parameter_limit_exceeded`. A parser that raises
       # `Amber::Schema::RequestParseError` is answered with that error as
-      # raised. A defect in the parser (`NilAssertionError`, `IndexError`,
-      # `KeyError`, `TypeCastError`, `OverflowError`, `DivisionByZeroError`,
-      # `NotImplementedError`) and an `IO::Error` from the
-      # body other than `IO::EOFError` are raised as they are, so the server
-      # answers them as its own error. Any other exception is answered with
+      # raised. `NilAssertionError`, `IndexError`, `KeyError`,
+      # `TypeCastError`, `OverflowError`, `DivisionByZeroError` and
+      # `NotImplementedError` are treated as a defect in the parser and
+      # raised as they are, so the server answers them as its own error; a
+      # parser that finds a field missing or malformed raises its own error
+      # instead. Any other exception, an `IO::Error` from the body included,
+      # is answered with
       # 400 `invalid_request_body`, and the response includes the
       # exception's message, so raise messages a client may read (a parse
       # position, not a file path or a secret). Media types without a
@@ -166,13 +168,13 @@ module Amber::Schema
         raise SchemaDefinitionError.new("Failed to parse request: #{ex.message}")
       end
 
-      # Whether *ex* is a fault of the server rather than of the client's
-      # bytes: an `IO::Error` other than an early end of the body (a reset
-      # connection, a key service that is down), or a stdlib error that only
-      # a defect in the code raises. Decision record 0047.
+      # Whether *ex* is treated as a fault of the server rather than of the
+      # client's bytes: a COSE key provider that failed, or one of the
+      # stdlib errors Amber treats as a defect in the code that raised it.
+      # An `IO::Error` is not one: reading the client's body raises it for
+      # bad framing and for a dropped connection alike. Decision record 0047.
       private def self.server_fault?(ex : Exception) : Bool
-        return false if ex.is_a?(IO::EOFError)
-        ex.is_a?(IO::Error) || ex.is_a?(NilAssertionError) || ex.is_a?(IndexError) ||
+        ex.is_a?(COSE::KeyProviderError) || ex.is_a?(NilAssertionError) || ex.is_a?(IndexError) ||
           ex.is_a?(KeyError) || ex.is_a?(TypeCastError) || ex.is_a?(OverflowError) ||
           ex.is_a?(DivisionByZeroError) || ex.is_a?(NotImplementedError)
       end
@@ -223,11 +225,9 @@ module Amber::Schema
       end
 
       # Runs an application-registered parser, reporting its failure to
-      # parse as a malformed request body. A defect in the parser itself (a
-      # `NilAssertionError`, for example) or an `IO::Error` other than an
-      # early end of the body is raised as it is and answered as a server
-      # error, since the client's bytes did not cause it (decision record
-      # 0047). The parser reads
+      # parse as a malformed request body. An error treated as a defect in
+      # the parser (a `NilAssertionError`, for example) is raised as it is
+      # and answered as a server error (decision record 0047). The parser reads
       # the body through a `BoundedIO` capped at `max_document_body_bytes`,
       # and whatever it leaves unread is drained through the same cap, so a
       # parser that stops early cannot accept a body over the limit.
