@@ -108,17 +108,20 @@ jobs:
       (contains(github.event.comment.body, '/claim') || contains(github.event.comment.body, '/release'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # One repository-wide queue, never canceled: every /claim and /release
-    # gets its answer, and the daily sweep, which writes to every claimed
-    # issue, never runs beside a claim. Claims are a few a day, so the queue
-    # stays short (decision 0043).
+    # One queue per issue, never canceled: every /claim and /release gets
+    # its answer, two claims on one issue run in order, and a claim waits
+    # only for earlier claims on its own issue. After a claim, the job sets
+    # the statuses again on the holder's open pull requests that close the
+    # issue, so it reads pull requests and writes statuses (decision 0053).
     concurrency:
-      group: contributor-process-claims
+      group: contributor-process-claims-${{ github.event.issue.number }}
       queue: max
       cancel-in-progress: false
     permissions:
       contents: read
       issues: write
+      pull-requests: read
+      statuses: write
     steps:
       - name: Check out the trusted contributor program
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -238,8 +241,10 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Its own queue: a sweep never runs beside another sweep. It reads each
+    # issue's timeline again just before it releases a claim (decision 0053).
     concurrency:
-      group: contributor-process-claims
+      group: contributor-process-claims-sweep
       queue: max
       cancel-in-progress: false
     permissions:
