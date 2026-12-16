@@ -104,7 +104,8 @@ module Amber::Router
         form = request.form_params?.should be_a(HTTP::Params)
         form["title"] = "changed"
         request.params["title"].should eq "sent"
-        request.form_params?.should be(form)
+        cached = request.form_params?.should be_a(HTTP::Params)
+        cached["title"].should eq "changed"
       end
     end
 
