@@ -16,7 +16,7 @@ class CiSpecParts
     "crystal-1.22.1" => {"output" => "test_parts", "parts" => 3,
                          "steps" => %w[contract orphaned-reads format]},
     "crystal-alpha" => {"output" => "alpha_parts", "parts" => 2,
-                        "steps" => %w[contract h2spec format]}
+                        "steps" => %w[contract h2spec format http2-mt]}
   }.freeze
   # Spec paths reach a shell word list, so only these characters may appear.
   SAFE_PATH = %r{\Aspec/[A-Za-z0-9_./-]+_spec\.cr\z}

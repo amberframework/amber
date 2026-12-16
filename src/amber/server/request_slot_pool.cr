@@ -74,8 +74,8 @@ module Amber
       # per HTTP/1.1 connection the server holds plus 1,024 for HTTP/2
       # streams writing at once, at most `MAX_COUNT`; 2,048 when
       # *max_connections* is 0 (no limit).
-      def self.count_for(max_connections : Int32) : Int32
-        return 2_048 if max_connections <= 0
+      def self.count_for(max_connections : UInt32) : Int32
+        return 2_048 if max_connections == 0
         {max_connections.to_i64 + 1_024, MAX_COUNT.to_i64}.min.to_i32
       end
 

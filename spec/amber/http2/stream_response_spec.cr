@@ -47,7 +47,7 @@ module Amber::HTTP2
           response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
           response.retire
           response.retire.should be_nil
-          expect_raises(IO::Error) { response.print "late" }
+          expect_raises(IO::Error, /\AClosed stream\z/) { response.print "late" }
         end
       end
     end
@@ -74,7 +74,7 @@ module Amber::HTTP2
           lease.enter(generation)
           lease.leave(generation)
           response.writes_in_flight?.should be_false
-          expect_raises(IO::Error) { lease.enter(generation + 1) }
+          expect_raises(IO::Error, /\AClosed stream\z/) { lease.enter(generation + 1) }
         end
       end
     end
@@ -97,7 +97,7 @@ module Amber::HTTP2
         it "raises IO::Error" do
           response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
           response.retire
-          expect_raises(IO::Error) do
+          expect_raises(IO::Error, /\AClosed stream: this response's request has finished\z/) do
             response.reset
           end
         end
@@ -122,7 +122,7 @@ module Amber::HTTP2
         it "raises IO::Error" do
           response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
           response.retire
-          expect_raises(IO::Error) do
+          expect_raises(IO::Error, /\AClosed stream: this response's request has finished\z/) do
             response.upgrade { |_io| }
           end
         end
@@ -147,7 +147,7 @@ module Amber::HTTP2
         it "raises IO::Error" do
           response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
           response.retire
-          expect_raises(IO::Error) do
+          expect_raises(IO::Error, /\AClosed stream: this response's request has finished\z/) do
             response.respond_with_status(:ok)
           end
         end
@@ -206,7 +206,7 @@ module Amber::HTTP2
           pool.give_back(finished)
           taken = pool.take(spec_stream(3))
           taken.print "next"
-          expect_raises(IO::Error) { late.counted_call { late.reset_output } }
+          expect_raises(IO::Error, /\AClosed stream\z/) { late.counted_call { late.reset_output } }
           output.@out_count.should eq 4
         end
       end
@@ -232,7 +232,7 @@ module Amber::HTTP2
         it "raises IO::Error" do
           response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
           response.retire
-          expect_raises(IO::Error) { response.upgrade_handler = ->(_io : IO) { } }
+          expect_raises(IO::Error, /\AClosed stream: this response's request has finished\z/) { response.upgrade_handler = ->(_io : IO) { } }
         end
       end
     end
@@ -242,7 +242,7 @@ module Amber::HTTP2
         response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
         # The spec stream has no live connection, so the end it sends fails:
         # the close ran.
-        expect_raises(HTTP::Server::ClientError) { response.close_unless_busy }
+        expect_raises(HTTP::Server::ClientError, "Error while writing data to the client") { response.close_unless_busy }
         response.closed?.should be_true
       end
 
@@ -297,7 +297,7 @@ module Amber::HTTP2
         it "raises IO::Error" do
           response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
           response.retire
-          expect_raises(IO::Error) { response.close_unless_busy_with { } }
+          expect_raises(IO::Error, /\AClosed stream: this response's request has finished\z/) { response.close_unless_busy_with { } }
         end
       end
     end
@@ -319,7 +319,7 @@ module Amber::HTTP2
           response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
           handle = response.output.as(StreamResponse::OutputHandle)
           handle.release
-          expect_raises(IO::Error) { handle.counted_call { } }
+          expect_raises(IO::Error, /\AClosed stream\z/) { handle.counted_call { } }
         end
       end
 
@@ -331,7 +331,7 @@ module Amber::HTTP2
           late = StreamResponse::OutputHandle.new(output, output.lease, output.lease.generation)
           pool.give_back(finished)
           pool.take(spec_stream(3))
-          expect_raises(IO::Error) { late.counted_call { } }
+          expect_raises(IO::Error, /\AClosed stream\z/) { late.counted_call { } }
         end
       end
     end
@@ -394,7 +394,7 @@ module Amber::HTTP2
           response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
           handle = response.output.as(StreamResponse::OutputHandle)
           handle.release
-          expect_raises(IO::Error) { handle.reset_output }
+          expect_raises(IO::Error, /\AClosed stream\z/) { handle.reset_output }
         end
       end
     end
@@ -413,8 +413,8 @@ module Amber::HTTP2
         it "raises IO::Error and copies nothing" do
           response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
           output = pooled_output_of(response)
-          expect_raises(IO::Error) { output.write("raw".to_slice) }
-          expect_raises(IO::Error) { output.write(Bytes.new(8192, 1_u8)) }
+          expect_raises(IO::Error, /\AClosed stream\z/) { output.write("raw".to_slice) }
+          expect_raises(IO::Error, /\AClosed stream\z/) { output.write(Bytes.new(8192, 1_u8)) }
           output.@out_count.should eq 0
         end
       end
@@ -425,7 +425,7 @@ module Amber::HTTP2
           first = output.bind_for(spec_stream(1)).should_not be_nil
           output.lease.release(output, first)
           output.bind_for(spec_stream(3)).should_not be_nil
-          expect_raises(IO::Error) { output.counted_call(first) { output.write("late".to_slice) } }
+          expect_raises(IO::Error, /\AClosed stream\z/) { output.counted_call(first) { output.write("late".to_slice) } }
           output.@out_count.should eq 0
         end
       end
@@ -455,7 +455,7 @@ module Amber::HTTP2
         it "raises IO::Error and copies nothing" do
           response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
           output = pooled_output_of(response)
-          expect_raises(IO::Error) { output.write_byte(1_u8) }
+          expect_raises(IO::Error, /\AClosed stream\z/) { output.write_byte(1_u8) }
           output.@out_count.should eq 0
         end
       end
@@ -467,7 +467,7 @@ module Amber::HTTP2
         output = pooled_output_of(response)
         # The spec stream has no live connection, so the end it sends fails:
         # the close ran.
-        expect_raises(HTTP::Server::ClientError) do
+        expect_raises(HTTP::Server::ClientError, "Error while writing data to the client") do
           output.counted_call(output.lease.generation) { output.close }
         end
       end
@@ -484,7 +484,7 @@ module Amber::HTTP2
         it "raises IO::Error and leaves it open" do
           response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
           output = pooled_output_of(response)
-          expect_raises(IO::Error) { output.close }
+          expect_raises(IO::Error, /\AClosed stream\z/) { output.close }
           output.closed?.should be_false
         end
       end
@@ -570,7 +570,7 @@ module Amber::HTTP2
           output.lease.release(output, generation).should be_false
           output.bind_for(spec_stream(3)).should be_nil
           output.lease.leave(generation)
-          expect_raises(IO::Error) { output.lease.enter(generation) }
+          expect_raises(IO::Error, /\AClosed stream\z/) { output.lease.enter(generation) }
         end
       end
     end
@@ -582,13 +582,13 @@ module Amber::HTTP2
 
       context "at the boundary: the same size" do
         it "still raises, since the size belongs to the lease" do
-          expect_raises(ArgumentError) { StreamResponse::PooledStreamOutput.new(nil, 4096).buffer_size = 4096 }
+          expect_raises(ArgumentError, "A pooled HTTP/2 output's buffer size is fixed") { StreamResponse::PooledStreamOutput.new(nil, 4096).buffer_size = 4096 }
         end
       end
 
       context "just past the boundary: another size" do
         it "raises" do
-          expect_raises(ArgumentError) { StreamResponse::PooledStreamOutput.new(nil, 4096).buffer_size = 8192 }
+          expect_raises(ArgumentError, "A pooled HTTP/2 output's buffer size is fixed") { StreamResponse::PooledStreamOutput.new(nil, 4096).buffer_size = 8192 }
         end
       end
     end
@@ -621,8 +621,8 @@ module Amber::HTTP2
           handle = finished.output.as(StreamResponse::OutputHandle)
           pool.give_back(finished)
           taken = pool.take(spec_stream(3))
-          expect_raises(IO::Error) { handle.write("late".to_slice) }
-          expect_raises(IO::Error) { handle.flush }
+          expect_raises(IO::Error, /\AClosed stream\z/) { handle.write("late".to_slice) }
+          expect_raises(IO::Error, /\AClosed stream\z/) { handle.flush }
           handle.writes_in_flight?.should be_false
           taken.closed?.should be_false
         end
@@ -655,8 +655,8 @@ module Amber::HTTP2
           handle = finished.output.as(StreamResponse::OutputHandle)
           pool.give_back(finished)
           taken = pool.take(spec_stream(3))
-          expect_raises(IO::Error) { handle.write("late".to_slice) }
-          expect_raises(IO::Error) { handle.flush }
+          expect_raises(IO::Error, /\AClosed stream\z/) { handle.write("late".to_slice) }
+          expect_raises(IO::Error, /\AClosed stream\z/) { handle.flush }
           handle.writes_in_flight?.should be_false
           taken.closed?.should be_false
         end
@@ -689,8 +689,8 @@ module Amber::HTTP2
           handle = finished.output.as(StreamResponse::OutputHandle)
           pool.give_back(finished)
           taken = pool.take(spec_stream(3))
-          expect_raises(IO::Error) { handle.write("late".to_slice) }
-          expect_raises(IO::Error) { handle.flush }
+          expect_raises(IO::Error, /\AClosed stream\z/) { handle.write("late".to_slice) }
+          expect_raises(IO::Error, /\AClosed stream\z/) { handle.flush }
           handle.writes_in_flight?.should be_false
           taken.closed?.should be_false
         end
@@ -723,8 +723,8 @@ module Amber::HTTP2
           handle = finished.output.as(StreamResponse::OutputHandle)
           pool.give_back(finished)
           taken = pool.take(spec_stream(3))
-          expect_raises(IO::Error) { handle.write("late".to_slice) }
-          expect_raises(IO::Error) { handle.flush }
+          expect_raises(IO::Error, /\AClosed stream\z/) { handle.write("late".to_slice) }
+          expect_raises(IO::Error, /\AClosed stream\z/) { handle.flush }
           handle.writes_in_flight?.should be_false
           taken.closed?.should be_false
         end
@@ -757,8 +757,8 @@ module Amber::HTTP2
           handle = finished.output.as(StreamResponse::OutputHandle)
           pool.give_back(finished)
           taken = pool.take(spec_stream(3))
-          expect_raises(IO::Error) { handle.write("late".to_slice) }
-          expect_raises(IO::Error) { handle.flush }
+          expect_raises(IO::Error, /\AClosed stream\z/) { handle.write("late".to_slice) }
+          expect_raises(IO::Error, /\AClosed stream\z/) { handle.flush }
           handle.writes_in_flight?.should be_false
           taken.closed?.should be_false
         end
@@ -774,27 +774,27 @@ module Amber::HTTP2
 
       context "at the boundary: a write" do
         it "raises" do
-          expect_raises(IO::Error) { StreamResponse::ReleasedOutput.new.print "x" }
+          expect_raises(IO::Error, /\AClosed stream\z/) { StreamResponse::ReleasedOutput.new.print "x" }
         end
       end
 
       context "just past the boundary: a reset that would reopen it" do
         it "raises" do
-          expect_raises(IO::Error) { StreamResponse::ReleasedOutput.new.reset }
+          expect_raises(IO::Error, /\AClosed stream\z/) { StreamResponse::ReleasedOutput.new.reset }
         end
       end
     end
 
     describe "#stage_headers" do
       it "raises, so no finished response stages header fields in the shared list" do
-        expect_raises(IO::Error) do
+        expect_raises(IO::Error, /\AClosed stream\z/) do
           StreamResponse::ReleasedOutput::INSTANCE.stage_headers(spec_stream(1), ::HTTP::Status::OK, ::HTTP::Headers{"x-request-of" => "a"})
         end
       end
 
       context "at the boundary: headers with no fields" do
         it "raises" do
-          expect_raises(IO::Error) do
+          expect_raises(IO::Error, /\AClosed stream\z/) do
             StreamResponse::ReleasedOutput::INSTANCE.stage_headers(spec_stream(1), ::HTTP::Status::NO_CONTENT, ::HTTP::Headers.new)
           end
         end
@@ -802,7 +802,7 @@ module Amber::HTTP2
 
       context "just past the boundary: an output made apart from the shared one" do
         it "raises" do
-          expect_raises(IO::Error) do
+          expect_raises(IO::Error, /\AClosed stream\z/) do
             StreamResponse::ReleasedOutput.new.stage_headers(spec_stream(1), ::HTTP::Status::OK, ::HTTP::Headers{"x-request-of" => "a"})
           end
         end
@@ -837,7 +837,7 @@ module Amber::HTTP2
           # Bind it behind the pool's back, as a stray holder would.
           output.lease.bind?(output).should_not be_nil
           pooled_output_of(pool.take(spec_stream(3))).should_not be(output)
-          expect_raises(Amber::Server::RequestSlotLease::AlreadyReturnedError) do
+          expect_raises(Amber::Server::RequestSlotLease::AlreadyReturnedError, "Request slot already released") do
             generation = output.lease.generation
             output.lease.leave(generation)
             output.lease.release(output, generation)
@@ -876,7 +876,7 @@ module Amber::HTTP2
           pool.give_back(response)
           pool.idle_count.should eq 0
           lease.leave(generation)
-          expect_raises(IO::Error) { lease.enter(generation) }
+          expect_raises(IO::Error, /\AClosed stream\z/) { lease.enter(generation) }
         end
       end
     end
@@ -903,7 +903,7 @@ describe Amber::Server do
       it "says request slots are off, and a pool of 0 slots cannot be built" do
         settings = Amber::Configuration::RequestSlotsConfig.new
         Amber::Server.describe_request_slots(settings, nil).should start_with("Request slots: off")
-        expect_raises(ArgumentError) { Amber::Server::RequestSlotPool.new(0, 4096) }
+        expect_raises(ArgumentError, "Request slot count must be between 1 and 16384, got 0") { Amber::Server::RequestSlotPool.new(0, 4096) }
       end
     end
   end

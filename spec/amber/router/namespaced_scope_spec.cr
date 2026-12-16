@@ -218,7 +218,7 @@ module Amber::Router
       context "just past the boundary: block raises inside draw or namespace" do
         it "restores router.scope via ensure so subsequent routes stay unprefixed" do
           router = Router.new
-          expect_raises(Amber::Router::ParamConstraints::UnknownPresetError) do
+          expect_raises(Amber::Router::ParamConstraints::UnknownPresetError, "Unknown route parameter constraint :no_such_preset. Known presets: :numeric, :uuid, :slug, :alpha, :alnum, :hex") do
             router.draw :web do
               namespace "/broken" do
                 get "/items/:id", ScopeSnapshotPetsController, :show, {"id" => :no_such_preset}
@@ -228,7 +228,7 @@ module Amber::Router
 
           router.scope.to_s.should eq("")
 
-          expect_raises(Amber::Router::ParamConstraints::UnknownPresetError) do
+          expect_raises(Amber::Router::ParamConstraints::UnknownPresetError, "Unknown route parameter constraint :no_such_preset. Known presets: :numeric, :uuid, :slug, :alpha, :alnum, :hex") do
             router.draw :web, "/broken_draw" do
               get "/items/:id", ScopeSnapshotPetsController, :show, {"id" => :no_such_preset}
             end

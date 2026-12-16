@@ -28,17 +28,17 @@ describe "max_nesting_depth across key shapes" do
     it "rejects a key deeper than the limit: #{shape}" do
       limits = limits_with_depth(4)
 
-      error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+      error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_nesting_depth limit of 4.") do
         Amber::Schema::Parser::JSONParser.parse_params(HTTP::Params.parse("#{URI.encode_www_form(key)}=1"), limits)
       end
       error.limit_name.should eq "max_nesting_depth"
 
-      error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+      error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_nesting_depth limit of 4.") do
         Amber::Schema::Parser::QueryParser.parse_params_to_nested(HTTP::Params.parse("#{URI.encode_www_form(key)}=1"), limits)
       end
       error.limit_name.should eq "max_nesting_depth"
 
-      expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+      expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_nesting_depth limit of 4.") do
         Amber::Router::Parsers::ParamBudget.new(limits).check_key_shape!(key)
       end
     end

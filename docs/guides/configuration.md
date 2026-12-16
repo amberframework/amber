@@ -259,7 +259,7 @@ Validation rules:
   `gc_initial_heap_mib` when both are set
 - `gc_pause_target_ms` must be 0 or more
 - `listen_backlog` must be between 1 and 65535
-- `max_connections` must be 0 (no limit) or more
+- `max_connections` must be between 0 (no limit) and 2147483647 (`Int32::MAX`)
 - `keep_alive_timeout_seconds`, `keep_alive_timeout_under_pressure_seconds`,
   `request_head_timeout_seconds`, `request_body_timeout_seconds` and
   `write_timeout_seconds` must be 0 (none) or more
@@ -783,6 +783,7 @@ jobs:
   polling_interval_seconds: 1.0  # Worker poll interval (default: 1.0)
   scheduler_interval_seconds: 5.0  # Scheduler interval (default: 5.0)
   auto_start: false            # Auto-start on server boot (default: false)
+  max_retained_jobs: 1000      # Completed jobs, and dead jobs, the memory adapter keeps (1 to 10000; default: 1000)
 ```
 
 ### MailerConfig
@@ -1029,6 +1030,7 @@ The naming convention is `AMBER_{SECTION}_{KEY}`:
 | `AMBER_JOBS_POLLING_INTERVAL_SECONDS` | `jobs.polling_interval_seconds` |
 | `AMBER_JOBS_SCHEDULER_INTERVAL_SECONDS` | `jobs.scheduler_interval_seconds` |
 | `AMBER_JOBS_AUTO_START` | `jobs.auto_start` |
+| `AMBER_JOBS_MAX_RETAINED_JOBS` | `jobs.max_retained_jobs` |
 | `AMBER_MAILER_ADAPTER` | `mailer.adapter` |
 | `AMBER_MAILER_DEFAULT_FROM` | `mailer.default_from` |
 | `AMBER_MAILER_SMTP_HOST` | `mailer.smtp.host` |

@@ -342,7 +342,7 @@ module Amber
           Amber::Server.router.get_socket_handler(tenant_b).should be list_of_handlers.last
 
           tenant_c = HTTP::Request.new("GET", "/constrained-shared-socket", HTTP::Headers{"X-Socket-Tenant" => "c"})
-          expect_raises(Amber::Exceptions::RouteNotFound) { Amber::Server.router.get_socket_handler(tenant_c) }
+          expect_raises(Amber::Exceptions::RouteNotFound, /\AThe request was not found\. GET - \/constrained-shared-socket\z/) { Amber::Server.router.get_socket_handler(tenant_c) }
         end
 
         it "holds a socket to every enclosing block" do
@@ -355,7 +355,7 @@ module Amber
           end
 
           inner_only = HTTP::Request.new("GET", "/nested-constrained-socket", HTTP::Headers{"X-Inner" => "yes"})
-          expect_raises(Amber::Exceptions::RouteNotFound) { Amber::Server.router.get_socket_handler(inner_only) }
+          expect_raises(Amber::Exceptions::RouteNotFound, /\AThe request was not found\. GET - \/nested-constrained-socket\z/) { Amber::Server.router.get_socket_handler(inner_only) }
 
           both = HTTP::Request.new("GET", "/nested-constrained-socket", HTTP::Headers{"X-Inner" => "yes", "X-Outer" => "yes"})
           Amber::Server.router.get_socket_handler(both).should be_a(Amber::WebSockets::Server::Handler)

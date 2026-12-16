@@ -85,12 +85,11 @@ describe Amber::Server::RequestSlotPool do
     it "sizes the pool from the connection limit plus 1,024 for HTTP/2 streams, at most 16,384" do
       Amber::Server::RequestSlotPool.count_for(3_000).should eq 4_024
       Amber::Server::RequestSlotPool.count_for(20_000).should eq 16_384
-      Amber::Server::RequestSlotPool.count_for(Int32::MAX).should eq 16_384
+      Amber::Server::RequestSlotPool.count_for(2_147_483_647_u32).should eq 16_384
     end
 
-    it "gives 2,048 slots with no connection limit (0 or below)" do
+    it "gives 2,048 slots with no connection limit (0)" do
       Amber::Server::RequestSlotPool.count_for(0).should eq 2_048
-      Amber::Server::RequestSlotPool.count_for(-1).should eq 2_048
       Amber::Server::RequestSlotPool.count_for(1).should eq 1_025
     end
 

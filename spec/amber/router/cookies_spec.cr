@@ -193,7 +193,7 @@ module Amber::Router
     it "raises cookie overflow error" do
       cookies = new_cookie_store
 
-      expect_raises(Exceptions::CookieOverflow) do
+      expect_raises(Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") do
         cookies.encrypted["user_name"] = "long" * 2000
       end
     end

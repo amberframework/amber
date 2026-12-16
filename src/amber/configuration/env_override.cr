@@ -287,7 +287,7 @@ module Amber::Configuration
         config.listen_backlog = v.to_i
       end
       if v = ENV["AMBER_SERVER_MAX_CONNECTIONS"]?
-        config.max_connections = v.to_i
+        config.max_connections = ServerConfig.max_connections_within_range(v.to_i64)
       end
       if v = ENV["AMBER_SERVER_GC_FREE_SPACE_DIVISOR"]?
         config.gc_free_space_divisor = v.to_i
@@ -471,6 +471,12 @@ module Amber::Configuration
       end
       if v = ENV["AMBER_JOBS_AUTO_START"]?
         config.auto_start = parse_bool(v)
+      end
+      if v = ENV["AMBER_JOBS_MAX_RETAINED_JOBS"]?
+        # `to_i64` keeps a negative number, or one above 65535, for the range
+        # check to name in its refusal; parsing straight to `UInt16` would
+        # fail without naming the setting.
+        config.max_retained_jobs = JobsConfig.check_written_max_retained_jobs!(v.to_i64)
       end
     end
 
