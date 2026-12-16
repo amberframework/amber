@@ -193,7 +193,7 @@ module Amber::Router
     it "raises cookie overflow error" do
       cookies = new_cookie_store
 
-      expect_raises(Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") do
+      expect_raises(Exceptions::CookieOverflow, "Cookie name and encoded value exceed 4096 bytes together") do
         cookies.encrypted["user_name"] = "long" * 2000
       end
     end
@@ -224,22 +224,45 @@ module Amber::Router
   end
 end
 
-# RFC 6265 section 6.1 describes browser capacity. Amber bounds each
-# encoded value and keeps each distinct Set-Cookie field separate.
+# draft-ietf-httpbis-rfc6265bis-22 section 5.6 step 5: a browser ignores a
+# cookie whose name and value together exceed 4096 octets. Amber bounds the
+# encoded name plus the sent value, and keeps each Set-Cookie field separate.
 describe Amber::Router::Cookies::Store do
+  overflow = "Cookie name and encoded value exceed 4096 bytes together"
+
+  it "states the limit as a UInt16 and the refusal as one message" do
+    Amber::Router::Cookies::MAX_COOKIE_SIZE.should eq 4096_u16
+    Amber::Router::Cookies::MAX_COOKIE_SIZE.should be_a UInt16
+    Amber::Router::Cookies::COOKIE_OVERFLOW_MESSAGE.should eq overflow
+  end
+
   it "checks the plain value after encoding and retains the last accepted write" do
     jar = Amber::Router::Cookies::Store.new
     jar.set("a", "")
     jar.get("a").should eq ""
-    jar.set("a", "x" * 4093 + "/")
-    encoded = "x" * 4093 + "%2F"
+    jar.set("a", "x" * 4092 + "/")
+    encoded = "x" * 4092 + "%2F"
     jar.get("a").should eq encoded
-    expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.set("a", "x" * 4094 + "/") }
-    expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.set("a", "x" * 4097) }
+    expect_raises(Amber::Exceptions::CookieOverflow, overflow) { jar.set("a", "x" * 4093 + "/") }
+    expect_raises(Amber::Exceptions::CookieOverflow, overflow) { jar.set("a", "x" * 4096) }
     jar.get("a").should eq encoded
     headers = HTTP::Headers.new
     jar.write(headers)
     headers.get("Set-Cookie").should eq ["a=#{encoded}; path=/"]
+  end
+
+  it "counts the cookie name: amber.session holds 4083 value bytes, and a name alone holds 4096" do
+    jar = Amber::Router::Cookies::Store.new
+    jar.set("amber.session", "v" * 4083)
+    jar.get("amber.session").should eq "v" * 4083
+    expect_raises(Amber::Exceptions::CookieOverflow, overflow) { jar.set("amber.session", "v" * 4084) }
+    jar.get("amber.session").should eq "v" * 4083
+    jar.set("n" * 4096, "")
+    jar.get("n" * 4096).should eq ""
+    expect_raises(Amber::Exceptions::CookieOverflow, overflow) { jar.set("n" * 4097, "") }
+    expect_raises(Amber::Exceptions::CookieOverflow, overflow) { jar.set("n" * 4096, "v") }
+    expect_raises(Amber::Exceptions::CookieOverflow, overflow) { jar["n" * 4096] = HTTP::Cookie.new("n" * 4096, "v") }
+    jar.get("n" * 4096).should eq ""
   end
 
   it "checks the final sizes of signed, encrypted and permanent values" do
@@ -248,18 +271,30 @@ describe Amber::Router::Cookies::Store do
     jar.has_cookies_to_write?.should be_true
     jar.signed.set("a", "s" * 3036)
     jar.cookies["a"].bytesize.should eq 4094
-    expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.signed.set("a", "s" * 3037) }
+    expect_raises(Amber::Exceptions::CookieOverflow, overflow) { jar.signed.set("a", "s" * 3037) }
     jar.signed.get("a").should eq "s" * 3036
-    jar.encrypted.set("b", "e" * 3028)
-    jar.cookies["b"].bytesize.should eq 4096
-    expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.encrypted.set("b", "e" * 3029) }
-    jar.encrypted.get("b").should eq "e" * 3028
-    jar.permanent.set("c", "p" * 4096)
-    expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.permanent.set("c", "p" * 4097) }
-    jar.get("c").should eq "p" * 4096
+    jar.encrypted.set("b", "e" * 3025)
+    jar.cookies["b"].bytesize.should eq 4092
+    expect_raises(Amber::Exceptions::CookieOverflow, overflow) { jar.encrypted.set("b", "e" * 3026) }
+    jar.encrypted.get("b").should eq "e" * 3025
+    jar.permanent.set("c", "p" * 4095)
+    expect_raises(Amber::Exceptions::CookieOverflow, overflow) { jar.permanent.set("c", "p" * 4096) }
+    jar.get("c").should eq "p" * 4095
     headers = HTTP::Headers.new
     jar.write(headers)
     headers.get("Set-Cookie").size.should eq 3
+  end
+
+  it "recomputes the signed and encrypted input edges for the amber.session name" do
+    jar = Amber::Router::Cookies::Store.new
+    jar.signed.set("amber.session", "s" * 3027)
+    jar.cookies["amber.session"].bytesize.should eq 4082
+    expect_raises(Amber::Exceptions::CookieOverflow, overflow) { jar.signed.set("amber.session", "s" * 3028) }
+    jar.signed.get("amber.session").should eq "s" * 3027
+    jar.encrypted.set("amber.session", "e" * 3016)
+    jar.cookies["amber.session"].bytesize.should eq 4080
+    expect_raises(Amber::Exceptions::CookieOverflow, overflow) { jar.encrypted.set("amber.session", "e" * 3017) }
+    jar.encrypted.get("amber.session").should eq "e" * 3016
   end
 
   it "emits each name once across the 50-cookie browser minimum and drains both queues" do
