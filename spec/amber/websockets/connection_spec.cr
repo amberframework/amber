@@ -54,14 +54,18 @@ describe Amber::WebSockets::Connection do
       list_of_messages = Array.new(2_000) { |index| %({"kind":"position","body":"[#{index},2,3]","pad":"#{"p" * 400}"}) }
       wire = client_wire(list_of_messages)
       byte_count = 0
-      connection = server_connection(wire)
-      connection.on_text_bytes { |payload| byte_count += payload.size }
-      bytes_before = GC.stats.total_bytes
-      connection.run
-      allocated = GC.stats.total_bytes - bytes_before
-      byte_count.should eq list_of_messages.sum(&.bytesize)
+      # The least of `AllocationHelper::MEASUREMENT_SAMPLES` runs, each on a
+      # fresh connection over the same wire, so another fiber's allocation
+      # during one run is left out.
+      list_of_run_bytes = Array.new(AllocationHelper::MEASUREMENT_SAMPLES) do
+        wire.rewind
+        connection = server_connection(wire)
+        connection.on_text_bytes { |payload| byte_count += payload.size }
+        bytes_allocated_by { connection.run }
+      end
+      byte_count.should eq list_of_messages.sum(&.bytesize) * AllocationHelper::MEASUREMENT_SAMPLES
       # A String per message would be more than 2,000 x 450 bytes.
-      allocated.should be < 100_000
+      list_of_run_bytes.min.should be < 100_000
     end
 
     it "still gives a handler set with #on_message its String" do

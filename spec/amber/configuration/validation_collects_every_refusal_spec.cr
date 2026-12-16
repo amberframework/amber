@@ -190,6 +190,16 @@ module Amber::Configuration
                                   "  - server.gc_max_heap_mib must be 0 or more, got -1\n" \
                                   "  - server.write_timeout_seconds must be 0 (none) or more, got -1"
         end
+
+        it "reports a port set in code next to a listen_backlog of 0, the port first" do
+          config = ServerConfig.new
+          config.port = 0
+          config.listen_backlog = 0
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { config.check_connection_settings! }
+          error.message.should eq "Configuration errors:\n" \
+                                  "  - server.port must be between 1 and 65535, got 0\n" \
+                                  "  - server.listen_backlog must be between 1 and 65535, got 0"
+        end
       end
     end
 

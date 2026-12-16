@@ -372,6 +372,99 @@ describe "a request body whose read fails" do
         end
       end
 
+      # RFC 9112 §7.1.1 and RFC 9110 §5.6.4: BWS may sit around "=", and a
+      # chunk-ext-val is a token or a quoted-string (qdtext: HTAB, SP, 0x21,
+      # 0x23-0x5B, 0x5D-0x7E, obs-text; quoted-pair: "\" then HTAB, SP,
+      # VCHAR or obs-text) (#2141). Each line goes out as bytes. BWS is SP or
+      # HTAB only, so VT and FF beside "=" are refused.
+      {"3;e = 1".to_slice, "3;e\t=\t1".to_slice, "3;e=\"\"".to_slice, "3;e=\"a b\"".to_slice,
+       "3;e=\"a\\\"b\"".to_slice, Bytes[0x33, 0x3B, 0x65, 0x3D, 0x22, 0x80, 0xFF, 0x22],
+       Bytes[0x33, 0x3B, 0x65, 0x3D, 0x22, 0x09, 0x21, 0x23, 0x5B, 0x5D, 0x7E, 0x22],
+       "3; e=1".to_slice, "3;\te=1".to_slice, "3;a=1;b=\"x\"".to_slice,
+       Bytes[0x33, 0x3B, 0x65, 0x3D, 0x22, 0x5C, 0x09, 0x5C, 0x20, 0x5C, 0x80, 0x5C, 0xFF, 0x22]}.each do |size|
+        # The name shows the line as text: `String#inspect` escapes control
+        # bytes, DEL and bytes above 0x7F.
+        describe "at the boundary: chunk extension #{String.new(size).inspect}" do
+          it "reads abc and serves the next request on the same connection" do
+            NEXT_REQUEST_RUNS.set(0)
+            with_server(read_failure_pipeline, timeouts) do |port|
+              chunked_body = IO::Memory.new
+              chunked_body.write(size)
+              chunked_body << "\r\nabc\r\n0\r\n\r\n"
+              received, _ = post_chunked(port, chunked_body.to_slice)
+              received.should contain("read:abc")
+              received.scan("HTTP/1.1 200 ").size.should eq 2
+              NEXT_REQUEST_RUNS.get.should eq 1
+            end
+          end
+        end
+      end
+
+      {"3;e=\"ab".to_slice => "an unterminated quoted-string", "3;e=".to_slice => "\"=\" with no value",
+       Bytes[0x33, 0x3B, 0x65, 0x3D, 0x22, 0x61, 0x7F, 0x22] => "DEL inside a quoted-string",
+       Bytes[0x33, 0x3B, 0x65, 0x3D, 0x22, 0x61, 0x1F, 0x22] => "US inside a quoted-string",
+       Bytes[0x33, 0x3B, 0x65, 0x3D, 0x22, 0x5C, 0x7F, 0x22] => "DEL after a backslash in a quoted-string",
+       "3;e=\"a\"b".to_slice => "text after the closing quote",
+       Bytes[0x33, 0x3B, 0x65, 0x3D, 0x22, 0x5C, 0x1F, 0x22] => "US after a backslash in a quoted-string",
+       "3;e\v=1".to_slice => "VT before \"=\"", "3;e=\v1".to_slice => "VT after \"=\"",
+       "3;e\f=1".to_slice => "FF before \"=\"", "3;e=\f1".to_slice => "FF after \"=\""}.each do |size, reason|
+        describe "just past the boundary: #{reason} (#{String.new(size).inspect})" do
+          it "raises IO::Error \"Invalid HTTP chunked content: invalid chunk line\" before any chunk data, again on the next read, and closes the connection" do
+            NEXT_REQUEST_RUNS.set(0)
+            with_server(read_failure_pipeline, timeouts) do |port|
+              chunked_body = IO::Memory.new
+              chunked_body.write(size)
+              chunked_body << "\r\nabc\r\n0\r\n\r\n"
+              received, has_server_closed = post_chunked(port, chunked_body.to_slice)
+              first_error, second_error = recorded_read_failure
+              first_error.class.should eq IO::Error
+              first_error.message.should eq "Invalid HTTP chunked content: invalid chunk line"
+              second_error.should be(first_error)
+              received.scan("HTTP/1.1 ").size.should eq 1
+              has_server_closed.should be_true
+              NEXT_REQUEST_RUNS.get.should eq 0
+            end
+          end
+        end
+      end
+
+      # The trailer section's cap: `ChunkedContent`'s default 16,384 bytes
+      # (HTTP::MAX_HEADERS_SIZE), field lines counted without their CRLF,
+      # in Crystal 1.22.3's reader and Amber's copy alike (#2141).
+      {[16_384] => "one trailer line of", [8_192, 8_192] => "two trailer lines totaling"}.each do |sizes, shape|
+        describe "at the boundary: #{shape} 16384 bytes" do
+          it "reads abc and serves the next request on the same connection" do
+            NEXT_REQUEST_RUNS.set(0)
+            with_server(read_failure_pipeline, timeouts) do |port|
+              trailer = sizes.map_with_index { |size, index| "X#{index}: #{"a" * (size - 4)}\r\n" }.join
+              received, _ = post_chunked(port, "3\r\nabc\r\n0\r\n#{trailer}\r\n")
+              received.should contain("read:abc")
+              received.scan("HTTP/1.1 200 ").size.should eq 2
+              NEXT_REQUEST_RUNS.get.should eq 1
+            end
+          end
+        end
+      end
+
+      {[16_385] => "one trailer line of", [8_192, 8_193] => "two trailer lines totaling"}.each do |sizes, shape|
+        describe "just past the boundary: #{shape} 16385 bytes" do
+          it "raises IO::Error \"Invalid HTTP chunked content: invalid trailer\", again on the next read, and closes the connection" do
+            NEXT_REQUEST_RUNS.set(0)
+            with_server(read_failure_pipeline, timeouts) do |port|
+              trailer = sizes.map_with_index { |size, index| "X#{index}: #{"a" * (size - 4)}\r\n" }.join
+              received, has_server_closed = post_chunked(port, "3\r\nabc\r\n0\r\n#{trailer}\r\n")
+              first_error, second_error = recorded_read_failure
+              first_error.class.should eq IO::Error
+              first_error.message.should eq "Invalid HTTP chunked content: invalid trailer"
+              second_error.should be(first_error)
+              received.scan("HTTP/1.1 ").size.should eq 1
+              has_server_closed.should be_true
+              NEXT_REQUEST_RUNS.get.should eq 0
+            end
+          end
+        end
+      end
+
       describe "just past the boundary: chunk data with no CRLF after it" do
         it "raises the same error on the read after the failed one, and closes the connection" do
           NEXT_REQUEST_RUNS.set(0)
