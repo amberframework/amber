@@ -73,24 +73,30 @@ describe "Amber::Schema::COSE Encrypt0 envelope limits (RFC 9052)" do
 
     # `open_into` reads the protected header into a 16-byte stack buffer and
     # a longer one into its own heap buffer. Both sides of that switch hold a
-    # legal `{1: 24}`, each sealed under its own header bytes.
-    it "opens 16-byte and 17-byte encodings of {1: 24} on either side of the stack buffer" do
+    # legal `{1: 24}` (map head 9 bytes, key 5 bytes, value 2 or 3 bytes),
+    # each sealed under its own header bytes.
+    it "opens a 16-byte encoding of {1: 24}, which fills the stack buffer" do
       local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 6_u8), "k")
       message = Amber::Schema::COSE::Encrypt0Message.new("k", StaticArray(UInt8, 12).new(4_u8), Bytes.empty)
-      # Map head 9 bytes, key 5 bytes, value 2 or 3 bytes.
       header16 = Bytes[0xbb, 0, 0, 0, 0, 0, 0, 0, 1, 0x1a, 0, 0, 0, 1, 0x18, 24]
-      header17 = Bytes[0xbb, 0, 0, 0, 0, 0, 0, 0, 1, 0x1a, 0, 0, 0, 1, 0x19, 0, 24]
       header16.size.should eq(16)
-      header17.size.should eq(17)
       sealed16 = seal_under_header(header16, message, local_provider, "sixteen".to_slice)
-      sealed17 = seal_under_header(header17, message, local_provider, "seventeen".to_slice)
       wire16 = envelope_with_headers(header16, [4_u8, 5_u8], message, sealed16)
-      wire17 = envelope_with_headers(header17, [4_u8, 5_u8], message, sealed17)
       Amber::Schema::COSE.decrypt0(IO::Memory.new(wire16), local_provider).should eq("sixteen".to_slice)
+      # The tag authenticates these header bytes only.
+      expect_invalid_encrypt0(envelope_with_headers(message.protected_bytes, [4_u8, 5_u8], message, sealed16), local_provider)
+    end
+
+    it "opens a 17-byte encoding of {1: 24}, the first read into its own buffer" do
+      local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 6_u8), "k")
+      message = Amber::Schema::COSE::Encrypt0Message.new("k", StaticArray(UInt8, 12).new(4_u8), Bytes.empty)
+      header17 = Bytes[0xbb, 0, 0, 0, 0, 0, 0, 0, 1, 0x1a, 0, 0, 0, 1, 0x19, 0, 24]
+      header17.size.should eq(17)
+      sealed17 = seal_under_header(header17, message, local_provider, "seventeen".to_slice)
+      wire17 = envelope_with_headers(header17, [4_u8, 5_u8], message, sealed17)
       Amber::Schema::COSE.decrypt0(IO::Memory.new(wire17), local_provider).should eq("seventeen".to_slice)
-      # Each tag authenticates its own header bytes only.
-      expect_invalid_encrypt0(envelope_with_headers(header17, [4_u8, 5_u8], message, sealed16), local_provider)
-      expect_invalid_encrypt0(envelope_with_headers(header16, [4_u8, 5_u8], message, sealed17), local_provider)
+      # The tag authenticates these header bytes only.
+      expect_invalid_encrypt0(envelope_with_headers(message.protected_bytes, [4_u8, 5_u8], message, sealed17), local_provider)
     end
 
     it "retains the 64-byte ID and its message across the 65th byte and a key addition" do
