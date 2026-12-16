@@ -378,6 +378,58 @@ class FloorBuildReachTest < Minitest::Test
     assert_equal [[2, "enum Mode", nil], [7, "def fast? : Bool", nil], [10, "constant MAX", nil]], plants(text)
   end
 
+  def test_a_multi_line_statement_that_only_reads_the_version_is_skipped_and_a_split_condition_is_refused
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        {%
+          raise "needs Crystal 1.22, got \#{Crystal::VERSION}"
+        %}
+        patched
+      {% end %}
+    CRYSTAL
+    assert_equal [[5, "code: patched", nil]], plants(text)
+    split_unless = "{%-\n  unless Crystal::VERSION == \"1.20.0\" %}\nx\n{% end %}\n"
+    assert_equal %(line 1: write a 1.22 check on one line, as {% if compare_versions(Crystal::VERSION, "1.22.N") < 0 %} or >= 0; ) +
+                 "got a tag that runs to line 2", refusal(split_unless)
+  end
+
+  def test_a_class_or_struct_alone_in_a_region_gets_a_type_plant_and_no_first_line_plant
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        class Store
+          include Enumerable(Int32)
+        end
+        private abstract struct HTTP::Slot
+        end
+      {% end %}
+    CRYSTAL
+    assert_equal [[2, "class Store", nil], [5, "struct HTTP::Slot", nil]], plants(text)
+    targets = FloorBuildReach.targets_in("src/a.cr", text)
+    assert_equal [%w[Store class], %w[HTTP::Slot struct]], targets.map { |target| [target.constant, target.type_keyword] }
+    assert_equal "  class Store_AMBER_FLOOR_PROBE_1\n", FloorBuildReach.planted("  class Store\n", 1, 1, "Store", "class")
+  end
+
+  def test_a_class_in_a_region_with_a_def_gets_no_plant_of_its_own
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        class Store
+          def size : Int32
+            1
+          end
+        end
+      {% end %}
+    CRYSTAL
+    assert_equal [[4, "def size : Int32", nil]], plants(text)
+  end
+
+  def test_a_regex_literal_hides_nothing_after_it_and_a_division_is_no_regex
+    assert_equal "line 2: write one constant definition per line; got R = /\"/; MAP = 1", refusal(in_region(%(  R = /"/; MAP = 1)))
+    assert_equal [[2, "constant X", nil]], plants(in_region(%(  X = /"#/)))
+    assert_equal [[2, "constant X", nil]], plants(in_region(%(  X = /a\\/"b/)))
+    assert_equal [[2, "constant MAX", nil]], plants(in_region(%(  ratio = total / count; MAX = 3)))
+    assert_equal [[2, "constant MAX", nil]], plants(in_region(%(  MAX = size / 2 # LIMIT = 3)))
+  end
+
   def test_a_type_plant_renames_the_type_and_is_reached_only_by_a_use
     text = "  record Point, x : Int32\n  Point.new(1)\n"
     assert_equal "  record Point_AMBER_FLOOR_PROBE_2, x : Int32\n  Point.new(1)\n",
