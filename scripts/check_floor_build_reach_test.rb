@@ -679,6 +679,17 @@ class FloorBuildReachTest < Minitest::Test
       FloorBuildReach.targets_in("src/a.cr", region, FloorBuildReach.definitions_in("src/a.cr" => region, "src/b.cr" => "module Web\n  class Server\n  end\nend\n"))
     end
     assert_equal "line 2: class Server reopens a type defined at src/b.cr:2; give its region a `def`, or define the type first in the region", error.message
+    error = assert_raises(ArgumentError) do
+      FloorBuildReach.targets_in("src/a.cr", region, FloorBuildReach.definitions_in("src/b.cr" => "class Web::Server\nend\n"))
+    end
+    assert_equal "line 2: class Server reopens a type defined at src/b.cr:1; give its region a `def`, or define the type first in the region", error.message
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, "src"))
+      File.write(File.join(root, "src/a.cr"), region)
+      File.write(File.join(root, "src/b.cr"), "struct Server\nend\n")
+      error = assert_raises(ArgumentError) { FloorBuildReach.targets(root) }
+      assert_equal "line 2: class Server reopens a type defined at src/b.cr:1; give its region a `def`, or define the type first in the region", error.message
+    end
     same_file = "class Server\nend\n#{region}"
     error = assert_raises(ArgumentError) { FloorBuildReach.targets_in("src/a.cr", same_file) }
     assert_equal "line 4: class Server reopens a type defined at src/a.cr:1; give its region a `def`, or define the type first in the region", error.message
@@ -725,7 +736,7 @@ class FloorBuildReachTest < Minitest::Test
       "  getter a : {{ NAME.id }}?",
       "  {% a = parse_type(PATH) %}",
       "  getter a : {{ \"Amber::Po\".id }}int?",
-      "  def make : {{ NAME.id }}",
+      "  abstract def make : {{ NAME.id }}",
     ].each do |line|
       text = "record Point, x : Int32\nclass Holder\n#{line}\nend\n"
       error = assert_raises(ArgumentError, line) { FloorBuildReach.planted(text, 1, 5, "Point", "record", 1..4) }

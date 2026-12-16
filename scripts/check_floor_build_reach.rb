@@ -338,7 +338,7 @@ module FloorBuildReach
     found = Hash.new { |hash, name| hash[name] = [] }
     texts.each do |path, text|
       text.lines.each_with_index do |line, index|
-        definition = ANY_DEFINITION_LINE.match(code_only(line))
+        definition = ANY_DEFINITION_LINE.match(line)
         found[definition[1].split("::").last] << [path, index + 1] if definition
       end
     end
