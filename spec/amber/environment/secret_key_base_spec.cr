@@ -4,8 +4,12 @@ require "../../spec_helper"
 private module AppWithoutASettingsFile
   include Amber::Environment
 
+  # Loads its settings as a test-environment app with no settings file.
+  # The environment is pinned because other specs leave `AMBER_ENV` set to
+  # names (such as "production") that refuse a missing file (#2128).
   def self.load_settings : Amber::Environment::Settings
     @@settings = nil
+    @@env = Amber::Environment::Env.new("test")
     self.path = "./no_such_settings_directory/"
     settings
   end
