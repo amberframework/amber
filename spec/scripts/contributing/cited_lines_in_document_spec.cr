@@ -22,6 +22,10 @@ private def problems_in(document : String) : Array(String)
   list_of_problems
 end
 
+private def unreadable_link_problem(label : String) : String
+  %(#{label}: the link's target or title cannot be read (write the title in double quotes, holding no " or \\))
+end
+
 describe Contributing::CitedLinesInDocument do
   context "at the boundary: the first and the last line of a file" do
     it "accepts line 1 and the last line, with or without a final newline" do
@@ -227,6 +231,264 @@ describe Contributing::CitedLinesInDocument do
     it "checks two cite links on one line" do
       problems_in(%([src/amber/example.cr:1](../src/amber/example.cr#L1) and [src/amber/example.cr:2](../src/amber/example.cr#L3))).should eq [
         "src/amber/example.cr:2: the link's anchor #L3 names other lines",
+      ]
+    end
+  end
+
+  context "a reference-style cite link" do
+    it "accepts a full reference whose definition names the label's lines and carries its title" do
+      problems_in(<<-MARKDOWN).should be_empty
+        See [src/amber/example.cr:2-3][two] here.
+
+        [two]: ../src/amber/example.cr#L2-L3 "line two"
+        MARKDOWN
+    end
+
+    it "accepts a collapsed reference and a definition whose own label is the cite" do
+      problems_in(<<-MARKDOWN).should be_empty
+        See [src/amber/example.cr:3][] here.
+
+        [src/amber/example.cr:3]: ../src/amber/example.cr#L3 "line three"
+        MARKDOWN
+    end
+
+    it "matches a reference whatever its letter case and spacing" do
+      problems_in(<<-MARKDOWN).should be_empty
+        See [src/amber/example.cr:1][Line  One].
+
+        [line one]: ../src/amber/example.cr#L1
+        MARKDOWN
+    end
+
+    it "names a definition whose anchor ends one line past the label's range" do
+      problems_in(<<-MARKDOWN).should eq ["src/amber/example.cr:2-3: the link's anchor #L2-L4 names other lines"]
+        See [src/amber/example.cr:2-3][two].
+
+        [two]: ../src/amber/example.cr#L2-L4
+        MARKDOWN
+    end
+
+    it "names a definition whose target is another file and whose title is not on the line" do
+      problems_in(<<-MARKDOWN).should eq [
+        See [src/amber/example.cr:1][one].
+
+        [one]: ../src/amber/other.cr#L1 "line two"
+        MARKDOWN
+        "src/amber/example.cr:1: the link's target ../src/amber/other.cr#L1 names another file",
+        %(src/amber/example.cr:1: the link's title "line two" is not on that line),
+      ]
+    end
+
+    it "reports a definition whose title is in single quotes as unreadable" do
+      problems_in(<<-MARKDOWN).should eq [unreadable_link_problem("src/amber/example.cr:2")]
+        See [src/amber/example.cr:2][two].
+
+        [two]: ../src/amber/example.cr#L2 'line two'
+        MARKDOWN
+    end
+
+    it "names a definition whose own cite label its anchor does not match, with no link using it" do
+      problems_in("[src/amber/example.cr:2]: ../src/amber/example.cr#L3").should eq [
+        "src/amber/example.cr:2: the link's anchor #L3 names other lines",
+      ]
+    end
+
+    it "reports a definition whose own cite label is past the file's end" do
+      problems_in("[src/amber/example.cr:4]: ../src/amber/example.cr#L4").should eq [
+        "src/amber/example.cr:4: the file has 3 lines",
+      ]
+    end
+
+    it "reports a reference with no definition" do
+      problems_in("See [src/amber/example.cr:2][missing].").should eq [
+        "src/amber/example.cr:2: the link's reference [missing] has no definition",
+      ]
+    end
+
+    it "reports a collapsed reference with no definition" do
+      problems_in("See [src/amber/example.cr:2][].").should eq [
+        "src/amber/example.cr:2: the link's reference [src/amber/example.cr:2] has no definition",
+      ]
+    end
+
+    it "reads no definition inside a fenced code block, with backticks or tildes" do
+      problems_in(<<-MARKDOWN).should eq [
+        ```markdown
+        [two]: ../src/amber/example.cr#L2
+        ```
+        ~~~
+        [src/amber/example.cr:3]: ../src/amber/other.cr#L3
+        ```
+        ~~~
+        See [src/amber/example.cr:2][two].
+        MARKDOWN
+        "src/amber/example.cr:2: the link's reference [two] has no definition",
+      ]
+    end
+
+    it "skips a cite link and its definition inside one fence, and a fenced link with no definition" do
+      problems_in(<<-MARKDOWN).should be_empty
+        ```markdown
+        See [src/amber/example.cr:2][two] and [src/amber/example.cr:3][missing].
+        Inline [src/amber/example.cr:2](../src/amber/other.cr#L9).
+
+        [two]: ../src/amber/example.cr#L2
+        ```
+        MARKDOWN
+    end
+
+    it "keeps a fence open on a fence line with an info string and closes it on a bare one" do
+      problems_in(<<-MARKDOWN).should eq [
+        ```crystal
+        [two]: ../src/amber/example.cr#L2
+        ```ruby
+        [src/amber/example.cr:2](../src/amber/other.cr#L2)
+        ```
+        See [src/amber/example.cr:2][two].
+        MARKDOWN
+        "src/amber/example.cr:2: the link's reference [two] has no definition",
+      ]
+    end
+
+    it "reads a line of three backticks with a backtick after them as text, and checks the links after it" do
+      problems_in(<<-MARKDOWN).should eq ["src/amber/example.cr:2: the link's target ../src/amber/other.cr#L2 names another file"]
+        ```x``` is inline code
+        [src/amber/example.cr:2](../src/amber/other.cr#L2)
+        MARKDOWN
+    end
+
+    it "opens a tilde fence whose info string holds a backtick" do
+      problems_in("~~~ `x`\n[src/amber/example.cr:2](../src/amber/other.cr#L2)\n~~~\n").should be_empty
+    end
+
+    it "treats everything after a fence that never closes as code" do
+      problems_in("```\n[src/amber/example.cr:2](../src/amber/other.cr#L2)\n").should be_empty
+    end
+
+    it "reads a definition after a fenced code block closes" do
+      problems_in(<<-MARKDOWN).should be_empty
+        ```
+        code
+        ```
+        See [src/amber/example.cr:2][two].
+
+        [two]: ../src/amber/example.cr#L2
+        MARKDOWN
+    end
+
+    it "reports a reference not closed on the label's line" do
+      problems_in("See [src/amber/example.cr:2][two\nmore].").should eq [
+        "src/amber/example.cr:2: the link's reference cannot be read (close it on the label's line)",
+      ]
+    end
+  end
+
+  context "a label with the backtick before the colon" do
+    it "accepts an anchor on the label's line" do
+      problems_in(%([`src/amber/example.cr`:2](../src/amber/example.cr#L2 "line two"))).should be_empty
+    end
+
+    it "names an anchor one line past the label" do
+      problems_in(%([`src/amber/example.cr`:2](../src/amber/example.cr#L3))).should eq [
+        "src/amber/example.cr:2: the link's anchor #L3 names other lines",
+      ]
+    end
+
+    it "names a label line one past the file's end" do
+      problems_in(%([`src/amber/example.cr`:4](../src/amber/example.cr#L4))).should eq [
+        "src/amber/example.cr:4: the file has 3 lines",
+      ]
+    end
+  end
+
+  context "a GitHub target" do
+    it "accepts a blob URL into this repository in any letter case of scheme, host and names, and with no scheme" do
+      problems_in(<<-MARKDOWN).should be_empty
+        [src/amber/example.cr:2](HTTPS://GitHub.com/AmberFramework/Amber/blob/0123abc/src/amber/example.cr#L2)
+        [src/amber/example.cr:3](//github.com/amberframework/amber/blob/v2-dev/src/amber/example.cr#L3)
+        [src/amber/example.cr:1](http://github.com/amberframework/amber/blob/v2-dev/src/amber/example.cr#L1)
+        MARKDOWN
+    end
+
+    it "names a blob URL whose ref has a slash, since its path cannot be told from the ref" do
+      problems_in(%([src/amber/example.cr:2](https://github.com/amberframework/amber/blob/fix/2191-a/src/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target https://github.com/amberframework/amber/blob/fix/2191-a/src/amber/example.cr#L2 names another file",
+      ]
+    end
+
+    it "names a blob URL into another path of this repository with the same ending" do
+      problems_in(%([src/amber/example.cr:2](https://github.com/amberframework/amber/blob/v2-dev/lib/x/src/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target https://github.com/amberframework/amber/blob/v2-dev/lib/x/src/amber/example.cr#L2 names another file",
+      ]
+    end
+
+    it "names a URL into this repository that is not a blob" do
+      problems_in(%([src/amber/example.cr:2](https://github.com/amberframework/amber/tree/v2-dev/src/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target https://github.com/amberframework/amber/tree/v2-dev/src/amber/example.cr#L2 names another file",
+      ]
+    end
+
+    it "names a scheme-relative URL into a fork" do
+      problems_in(%([src/amber/example.cr:2](//github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target //github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2 names another repository",
+      ]
+    end
+
+    it "names an upper-case scheme into a fork" do
+      problems_in(%([src/amber/example.cr:2](HTTPS://github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target HTTPS://github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2 names another repository",
+      ]
+    end
+
+    it "names another scheme on this repository's path and a scheme with no //" do
+      problems_in(<<-MARKDOWN).should eq [
+        [src/amber/example.cr:2](ftp://github.com/amberframework/amber/blob/v2-dev/src/amber/example.cr#L2)
+        [src/amber/example.cr:3](mailto:src/amber/example.cr#L3)
+        MARKDOWN
+        "src/amber/example.cr:2: the link's target ftp://github.com/amberframework/amber/blob/v2-dev/src/amber/example.cr#L2 names another repository",
+        "src/amber/example.cr:3: the link's target mailto:src/amber/example.cr#L3 names another repository",
+      ]
+    end
+
+    it "names a backslash-led fork URL as another repository" do
+      problems_in(<<-MARKDOWN).should eq [
+        [src/amber/example.cr:2](\\\\github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2)
+        [src/amber/example.cr:3](/\\github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L3)
+        MARKDOWN
+        "src/amber/example.cr:2: the link's target \\\\github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2 names another repository",
+        "src/amber/example.cr:3: the link's target /\\github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L3 names another repository",
+      ]
+    end
+
+    it "accepts a backslash-led blob URL into this repository" do
+      problems_in(%([src/amber/example.cr:2](\\\\github.com/amberframework/amber/blob/v2-dev/src/amber/example.cr#L2))).should be_empty
+    end
+
+    it "names a scheme-relative fork URL given through a reference definition" do
+      problems_in(<<-MARKDOWN).should eq [
+        See [src/amber/example.cr:2][fork].
+
+        [fork]: //github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2
+        MARKDOWN
+        "src/amber/example.cr:2: the link's target //github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2 names another repository",
+      ]
+    end
+
+    it "names a blob URL into a fork" do
+      problems_in(%([src/amber/example.cr:2](https://github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target https://github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2 names another repository",
+      ]
+    end
+
+    it "names a blob URL into another repository of the organization" do
+      problems_in(%([src/amber/example.cr:2](https://github.com/amberframework/mica/blob/main/src/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target https://github.com/amberframework/mica/blob/main/src/amber/example.cr#L2 names another repository",
+      ]
+    end
+
+    it "names a URL on another host" do
+      problems_in(%([src/amber/example.cr:2](http://example.com/src/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target http://example.com/src/amber/example.cr#L2 names another repository",
       ]
     end
   end
