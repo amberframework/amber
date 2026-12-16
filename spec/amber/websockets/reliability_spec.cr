@@ -561,7 +561,7 @@ module Amber
             binding = WebSockets::ReliabilityChannel
             payload = WebSockets::Decoders::JsonDecoder.new.decode(%({"topic":"room:1"}))
             adapter.storage.subscribe("other") { |_, _| calls << "other" }
-            failure = expect_raises(IO::Error) do
+            failure = expect_raises(IO::Error, "WebSocket listener installation retired for room") do
               adapter.register_channel_once(binding, "room") do |pending|
                 pending.active?.should be_false
                 adapter.storage.subscriber_count("room").should eq 0_u8

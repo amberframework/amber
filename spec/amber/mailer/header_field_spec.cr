@@ -83,8 +83,14 @@ describe "Amber::Mailer message headers" do
   end
 
   it "refuses an address that is empty or holds a space or an angle bracket" do
-    {"", "   ", "alice smith@example.com", "alice@example.com> <bob@example.com", "Alice <>"}.each do |address|
-      expect_raises(Amber::Mailer::InvalidEmailError) do
+    {
+      ""                                    => "A To address holds no address",
+      "   "                                 => "A To address holds no address",
+      "alice smith@example.com"             => "A To address is not one address of the form name@domain",
+      "alice@example.com> <bob@example.com" => "A To address is not one address of the form name@domain",
+      "Alice <>"                            => "A To address is not one address of the form name@domain",
+    }.each do |address, message|
+      expect_raises(Amber::Mailer::InvalidEmailError, message) do
         email_with(to: [address]).to_mime
       end
     end
