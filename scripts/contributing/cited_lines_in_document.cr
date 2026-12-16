@@ -25,6 +25,14 @@ module Contributing
     # a link such as `[src/amber/a.cr:3-5](../src/amber/a.cr#L3-L5 "title")`.
     LINKED_CITATION = /\[`?((?:src\/amber|spec\/|docs\/|scripts\/)[\w.\/-]*\.(?:cr|md|yml|rb|sh|c)):(\d+)(?:-\d+)?`?\]\([^)\s#]*#L(\d+)(?:-L\d+)?(?:\s+"([^"]*)")?\)/
 
+    # A short cite such as `request_loop.cr:566`: a bare Crystal file name,
+    # then lines as in `CITATION`. It names the file of that name whose full
+    # path its table row or paragraph gives.
+    SHORT_CITATION = /(?:\A|[^\w\/.-])(\w+\.cr):(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)/
+
+    # A full path that a short cite can resolve to, cited or not.
+    FULL_PATH = /(?:\A|[^\w\/.-])((?:src\/amber|spec\/|docs\/|scripts\/)[\w.\/-]*\.cr)/
+
     getter list_of_problems : Array(String) = [] of String
 
     @line_count_by_path = {} of String => UInt32?
@@ -39,6 +47,7 @@ module Contributing
         next unless list_of_seen_citations.add?("#{path}:#{lines}")
         check(path, lines)
       end
+      blocks_of(document).each { |block| check_short_citations(block, list_of_seen_citations) }
       list_of_seen_links = Set(String).new
       document.scan(LINKED_CITATION) do |match|
         next unless list_of_seen_links.add?(match[0])
@@ -62,6 +71,44 @@ module Contributing
       return unless cited_line
       unless cited_line.includes?(title)
         @list_of_problems << "#{path}:#{label_line}: the link's title \"#{title}\" is not on that line"
+      end
+    end
+
+    # The table rows and paragraphs of *document*: each line that starts a
+    # table row (`|`) alone, and each run of other non-blank lines together.
+    private def blocks_of(document : String) : Array(String)
+      list_of_blocks = [] of String
+      list_of_paragraph_lines = [] of String
+      document.each_line do |line|
+        if line.blank? || line.lstrip.starts_with?('|')
+          list_of_blocks << list_of_paragraph_lines.join('\n') unless list_of_paragraph_lines.empty?
+          list_of_paragraph_lines.clear
+          list_of_blocks << line unless line.blank?
+        else
+          list_of_paragraph_lines << line
+        end
+      end
+      list_of_blocks << list_of_paragraph_lines.join('\n') unless list_of_paragraph_lines.empty?
+      list_of_blocks
+    end
+
+    # Checks each short cite in *block* as a cite of the full path of the
+    # same name in *block*: the nearest one before it, else the first after.
+    private def check_short_citations(block : String, list_of_seen_citations : Set(String)) : Nil
+      list_of_full_paths = [] of Tuple(Int32, String)
+      block.scan(FULL_PATH) { |match| list_of_full_paths << {match.byte_begin(1), match[1]} }
+      block.scan(SHORT_CITATION) do |match|
+        name = match[1]
+        lines = match[2]
+        list_of_named_paths = list_of_full_paths.select { |(_, full_path)| File.basename(full_path) == name }
+        if list_of_named_paths.empty?
+          @list_of_problems << "#{name}:#{lines}: names no file in its row or paragraph"
+          next
+        end
+        short_start = match.byte_begin(1)
+        _, path = list_of_named_paths.reverse.find { |(start, _)| start < short_start } || list_of_named_paths.first
+        next unless list_of_seen_citations.add?("#{path}:#{lines}")
+        check(path, lines)
       end
     end
 
