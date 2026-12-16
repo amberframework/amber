@@ -63,6 +63,12 @@ private def with_client(list_of_answers : Array(String), & : Amber::HTTP2::Clien
   end
 end
 
+# The reason phrase length that makes `HTTP/1.1 200 <reason>` plus CRLF take
+# *line_bytesize* bytes.
+private def status_line_reason_bytesize(line_bytesize : UInt16) : UInt16
+  line_bytesize - "HTTP/1.1 200 \r\n".bytesize
+end
+
 private EARLY_HINTS = "HTTP/1.1 103 Early Hints\nLink: </style.css>; rel=preload\n\n"
 private CONTINUE    = "HTTP/1.1 100 Continue\n\n"
 
@@ -173,6 +179,36 @@ describe Amber::HTTP2::Client::HTTP1Session do
       it "raises InvalidResponseError" do
         with_client([EARLY_HINTS * 6 + "HTTP/1.1 200 OK\nContent-Length: 1\n\nA", "HTTP/1.1 200 OK\nContent-Length: 1\n\nB"]) do |client, server|
           expect_raises(Amber::HTTP2::Client::InvalidResponseError, "The server sent more than 5 interim (1xx) responses before its final response") do
+            client.get("/first")
+          end
+          # The session is closed: the next request opens a new connection.
+          client.get("/second").body.should eq "B"
+          server.accepted_count.get.should eq 2
+        end
+      end
+    end
+
+    context "at the boundary: a status line of STATUS_LINE_MAX_BYTES (4,096) bytes, CRLF included" do
+      it "reads the response and keeps the connection" do
+        reason = "r" * status_line_reason_bytesize(4_096_u16)
+        answers = ["HTTP/1.1 200 #{reason}\nContent-Length: 1\n\nA", "HTTP/1.1 200 OK\nContent-Length: 1\n\nB"]
+        with_client(answers) do |client, server|
+          first = client.get("/first")
+          first.status_code.should eq 200
+          first.status_message.should eq reason
+          first.body.should eq "A"
+          client.get("/second").body.should eq "B"
+          server.accepted_count.get.should eq 1
+        end
+      end
+    end
+
+    context "far past the boundary: a status line of 4,200 bytes" do
+      it "raises InvalidResponseError and closes the session" do
+        reason = "r" * status_line_reason_bytesize(4_200_u16)
+        answers = ["HTTP/1.1 200 #{reason}\nContent-Length: 1\n\nA", "HTTP/1.1 200 OK\nContent-Length: 1\n\nB"]
+        with_client(answers) do |client, server|
+          expect_raises(Amber::HTTP2::Client::InvalidResponseError, "The HTTP/1.1 status line is longer than 4096 bytes") do
             client.get("/first")
           end
           # The session is closed: the next request opens a new connection.
