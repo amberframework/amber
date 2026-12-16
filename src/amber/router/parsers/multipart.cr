@@ -173,16 +173,26 @@ module Amber::Router::Parsers
 
       bounded_body = BoundedIO.new(body, limits.max_multipart_body_bytes, "max_multipart_body_bytes")
       bounded_body.begin_segment(limits.max_part_header_bytes, "max_part_header_bytes")
+      is_in_callers_block = false
       begin
         MIME::Multipart.parse(bounded_body, boundary) do |headers, io|
           upload = Part.new(headers, io)
           bounded_body.end_segment
+          is_in_callers_block = true
           yield upload
+          is_in_callers_block = false
           bounded_body.begin_segment(limits.max_part_header_bytes, "max_part_header_bytes")
         end
-      rescue ex : HTTP::FormData::Error | MIME::Multipart::Error | ArgumentError | Time::Format::Error | IO::EOFError
-        # Malformed framing or part metadata, such as `size=bogus`, is the
-        # client's error.
+      rescue ex : ArgumentError
+        # The stdlib header reader and `Part.new` (for `size=bogus`) raise
+        # `ArgumentError` for the client's malformed headers. One the
+        # caller's block raises, such as a fault while storing an upload, is
+        # the server's and is raised as it is.
+        raise ex if is_in_callers_block
+        raise Amber::Exceptions::BadRequest.new("The multipart body is malformed: #{ex.message}")
+      rescue ex : HTTP::FormData::Error | MIME::Multipart::Error | IO::EOFError
+        # Malformed framing or part metadata, or a body that ends early
+        # (also while the caller reads a part), is the client's error.
         raise Amber::Exceptions::BadRequest.new("The multipart body is malformed: #{ex.message}")
       end
       bounded_body.end_segment
