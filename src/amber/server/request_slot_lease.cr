@@ -260,6 +260,7 @@ module Amber
       # wrote on the lease is retired. Every read of `#buffer` happens inside
       # a counted call, which the compare-and-set to generation 0 shuts out.
       # :nodoc:
+      # collar: none, a :nodoc: method whose only change is its zero size's type; request_slot_lease_spec.cr "#free_the_buffer_unless_bound" drives it at both edges
       def free_the_buffer_unless_bound : Bool
         current = @word.get
         return false unless current & (RELEASED_BIT | WRITER_MASK) == RELEASED_BIT
