@@ -1,0 +1,159 @@
+# Compiled and run by spec/amber/http2/tls_protocol_shutdown_spec.cr. It
+# serves `Amber::HTTP2::DualProtocolServer` on Amber's TLS 1.3 listener
+# (Beryl) with a one-connection limit, connects a client that is still
+# choosing its protocol, closes the server, and prints what it observed
+# (decision 0068, #1942):
+#
+# - `no_hello`: TCP connected, no ClientHello sent (the server's first read
+#   waits inside the handshake);
+# - `http1_silent`: handshake done offering only `http/1.1`, no HTTP bytes;
+# - `h2_silent`: handshake done choosing `h2`, no preface.
+#
+# Each runs with deadlines off and on. Then one case runs
+# `REPEATED_CLOSES` times on fresh servers, to show that descriptors and
+# heap stay bounded across repeated close.
+#
+# Only the files these need are required, so the build stays small. Each
+# result is printed as `key=value`.
+require "../../../src/amber/exceptions/configuration_error"
+require "../../../src/amber/configuration/http2_config"
+require "../../../src/amber/http2"
+require "../../../src/amber/server/ssl"
+require "../../../src/amber/tls"
+require "../../support/fixture_cleanup"
+
+# The directory make_spec_chain.sh wrote the chain into.
+chain_directory = ARGV[0]
+ca_file = File.join(chain_directory, "ca.pem")
+chain_file = File.join(chain_directory, "localhost_chain.pem")
+key_file = File.join(chain_directory, "localhost_private_key.pem")
+
+# Fresh servers in the repeated-close run. The first `WARM_UP_CLOSES` let
+# the collector and the TLS caches reach their working size; the growth is
+# measured over the rest.
+REPEATED_CLOSES = 30_u8
+WARM_UP_CLOSES  = 10_u8
+
+private class CountingHandler
+  include HTTP::Handler
+
+  getter calls = Atomic(UInt32).new(0_u32)
+
+  def call(context : HTTP::Server::Context)
+    calls.add(1_u32)
+    context.response.print "unexpected"
+  end
+end
+
+def open_descriptor_count : UInt32
+  Dir.children("/dev/fd").size.to_u32
+end
+
+# Waits up to 5 s for *condition*, then reports whether it holds.
+def eventually(&condition : -> Bool) : Bool
+  deadline = Time.instant + 5.seconds
+  until condition.call
+    return false if Time.instant > deadline
+    sleep 5.milliseconds
+  end
+  true
+end
+
+# How the client side ended once the server closed: `eof`, `reset`, or the
+# error class and message for anything else (a read timeout included).
+def client_outcome(client : IO) : String
+  byte = client.read_byte
+  byte ? "byte" : "eof"
+rescue error : IO::Error
+  error.message.to_s.includes?("Connection reset by peer") ? "reset" : "#{error.class}: #{error.message}"
+rescue error : ::Beryl::TLS::Error
+  "#{error.class}: #{error.message}"
+end
+
+def tls_client(tcp_socket : TCPSocket, ca_file : String, list_of_alpn_protocols : Array(String)) : ::Beryl::TLS::Socket::Client
+  context = ::Beryl::TLS::Context::Client.new
+  context.ca_certificates = ca_file
+  context.alpn_protocols = list_of_alpn_protocols
+  ::Beryl::TLS::Socket::Client.new(tcp_socket, context, sync_close: true, hostname: "localhost")
+end
+
+# Runs one case on a fresh server and returns its results, keyed by name.
+def run_case(name : String, deadlines : Bool, ca_file : String, chain_file : String, key_file : String) : Hash(String, String)
+  results = {} of String => String
+  timeouts = deadlines ? Amber::Server::ConnectionTimeouts.new(request_head: 1.hour) : Amber::Server::ConnectionTimeouts.new
+  limit = Amber::Server::ConnectionLimit.new(1_u32)
+  handler = CountingHandler.new
+  server = Amber::HTTP2::DualProtocolServer.new(handler, Amber::Configuration::HTTP2Config.new,
+    connection_limit: limit, timeouts: timeouts)
+  pending = server.@pending_protocol_reads
+  address = Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 0, key_file, chain_file, false)
+  listen_done = Channel(Nil).new(1)
+  spawn(name: "tls protocol shutdown listener") do
+    server.listen
+  ensure
+    listen_done.send(nil)
+  end
+
+  tcp_socket = TCPSocket.new("127.0.0.1", address.port)
+  # A client the server never closes fails with a read timeout.
+  tcp_socket.read_timeout = 3.seconds
+  client = case name
+           when "no_hello"     then tcp_socket
+           when "http1_silent" then tls_client(tcp_socket, ca_file, ["http/1.1"])
+           else                     tls_client(tcp_socket, ca_file, ["h2", "http/1.1"])
+           end
+  begin
+    if client.is_a?(::Beryl::TLS::Socket::Client)
+      results["alpn"] = client.alpn_protocol.to_s
+    end
+    eventually { pending.size == 1_u32 && limit.open_connection_count == 1 }
+    results["pending_before_close"] = pending.size.to_s
+    results["slots_before_close"] = limit.open_connection_count.to_s
+    server.close
+    results["pending_after_close"] = eventually { pending.size == 0_u32 } ? "0" : pending.size.to_s
+    results["slots_after_close"] = eventually { limit.open_connection_count == 0 } ? "0" : limit.open_connection_count.to_s
+    results["client"] = client_outcome(client)
+    results["handler_calls"] = handler.calls.get.to_s
+    results["http2_connections"] = server.http2_connection_count.to_s
+    select
+    when listen_done.receive
+      results["listen_returned"] = "true"
+    when timeout(5.seconds)
+      results["listen_returned"] = "false"
+    end
+  ensure
+    FixtureCleanup.close(client)
+    server.close unless server.closed?
+  end
+  results
+end
+
+{false, true}.each do |deadlines|
+  {"no_hello", "http1_silent", "h2_silent"}.each do |name|
+    descriptors_before = open_descriptor_count
+    results = run_case(name, deadlines, ca_file, chain_file, key_file)
+    results["descriptors_left"] = (open_descriptor_count.to_i64 - descriptors_before.to_i64).to_s
+    results.each { |key, value| STDOUT.puts "#{name}_deadlines_#{deadlines}_#{key}=#{value}" }
+  end
+end
+
+descriptors_at_warm_up = 0_u32
+heap_at_warm_up = 0_u64
+list_of_repeat_failures = [] of String
+REPEATED_CLOSES.times do |index|
+  results = run_case("h2_silent", false, ca_file, chain_file, key_file)
+  unless results["pending_after_close"] == "0" && results["slots_after_close"] == "0" && results["listen_returned"] == "true"
+    list_of_repeat_failures << "#{index}: #{results}"
+  end
+  if index + 1 == WARM_UP_CLOSES
+    GC.collect
+    descriptors_at_warm_up = open_descriptor_count
+    heap_at_warm_up = GC.stats.heap_size
+  end
+end
+GC.collect
+STDOUT.puts "repeat_closes=#{REPEATED_CLOSES}"
+STDOUT.puts "repeat_failures=#{list_of_repeat_failures.join(" | ")}"
+STDOUT.puts "repeat_descriptor_growth=#{open_descriptor_count.to_i64 - descriptors_at_warm_up.to_i64}"
+STDOUT.puts "repeat_heap_growth_bytes=#{GC.stats.heap_size.to_i64 - heap_at_warm_up.to_i64}"
+STDOUT.puts "done=true"
