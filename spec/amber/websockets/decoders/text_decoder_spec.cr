@@ -1,7 +1,7 @@
 require "../../../spec_helper"
 
 module Amber
-  describe WebSockets::Decoders::TextDecoder do
+  describe Amber::WebSockets::Decoders::TextDecoder do
     describe "#decode" do
       it "wraps plain text in a message structure" do
         decoder = WebSockets::Decoders::TextDecoder.new

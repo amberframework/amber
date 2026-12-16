@@ -8,7 +8,7 @@ private struct JsonDecoderSpecChat
 end
 
 module Amber
-  describe WebSockets::Decoders::JsonDecoder do
+  describe Amber::WebSockets::Decoders::JsonDecoder do
     describe "#decode" do
       it "decodes a well-formed message into a Message" do
         decoder = WebSockets::Decoders::JsonDecoder.new

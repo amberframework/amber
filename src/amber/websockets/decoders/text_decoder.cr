@@ -19,8 +19,8 @@ module Amber
       # ```
       # decoder = Amber::WebSockets::Decoders::TextDecoder.new
       # decoded = decoder.decode("hello world")
-      # decoded.event                   # => "message"
-      # decoded.payload_as(String)      # => "hello world"
+      # decoded.event              # => "message"
+      # decoded.payload_as(String) # => "hello world"
       #
       # encoded = decoder.encode({"event" => "message", "payload" => "hello"})
       # # => "{\"event\":\"message\",\"payload\":\"hello\"}"

@@ -76,6 +76,7 @@ module Amber::WebSockets
       include JSON::Serializable
 
       # Converts malformed JSON into the established decoder failure.
+      # collar: none, Message.parse and ChannelDelivery call it; message_spec.cr and channel_delivery_spec.cr cover each refusal
       def self.decode(input : String, wire_input : String = input) : self
         if input.blank?
           raise Decoders::DecoderError.new("Failed to decode JSON message: empty input", wire_input)
@@ -108,12 +109,14 @@ module Amber::WebSockets
       @topic_present : Bool = false
 
       # Returns a string only when the field was present and well formed.
+      # collar: none, ChannelDelivery#event reads it; channel_delivery_spec.cr and reliability_spec.cr cover absent and wrong-typed events
       def event : String?
         return unless @event_present
         @event || raise TypeCastError.new("WebSocket event must be a string")
       end
 
       # Distinguishes an invalid topic from an omitted one.
+      # collar: none, ChannelDelivery#topic reads it; channel_delivery_spec.cr and reliability_spec.cr cover absent and wrong-typed topics
       def topic : String?
         return unless @topic_present
         @topic || raise TypeCastError.new("WebSocket topic must be a string")
@@ -121,6 +124,7 @@ module Amber::WebSockets
 
       # Raises `Decoders::DecoderError` unless *field* (`"event"` or
       # `"topic"`) is present as a string.
+      # collar: none, Message.parse calls it; message_spec.cr ".parse" covers each missing and wrong-typed field
       def require_string!(field : String, wire_input : String) : Nil
         present, value = field == "event" ? {@event_present, @event} : {@topic_present, @topic}
         unless present

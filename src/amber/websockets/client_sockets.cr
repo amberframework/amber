@@ -226,6 +226,7 @@ module Amber
       # Tells the other server processes, when a pub/sub adapter is
       # configured. A failing adapter is logged: it never fails the request
       # that ended the session.
+      # collar: none, end_connections_of_session calls it; authorization_boundaries_spec.cr covers the announcement, its event and digest, and ignored announcements
       private def announce_session_end(digest : String) : Nil
         if pubsub_adapter = Amber::Server.instance.adapter_based_pubsub
           pubsub_adapter.publish(SESSION_ENDED_TOPIC, "amber", Message.new(SESSION_ENDED_EVENT, SESSION_ENDED_TOPIC, digest))

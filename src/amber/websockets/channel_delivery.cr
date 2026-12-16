@@ -27,6 +27,7 @@ module Amber::WebSockets
 
     # Runs a custom decoder. It owns its wire format, so a plain
     # `DecoderError` names the text the socket received.
+    # collar: none, ChannelDelivery.new calls it; channel_delivery_spec.cr covers the rewritten and the original decoder errors
     protected def self.decode_with(decoder : Decoders::Decoder, input : String) : Message
       decoder.decode(input)
     rescue error : Decoders::DecoderError
@@ -46,6 +47,7 @@ module Amber::WebSockets
 
     # The whole message. Callers read it only after `#topic` has returned
     # the topic, so the default decoder's text holds a string event and topic.
+    # collar: none, request_join and publish_to read it; channel_delivery_spec.cr "#message" and reliability_spec.cr cover both decoders
     def message : Message
       decoded = @decoded
       return decoded if decoded.is_a?(Message)

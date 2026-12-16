@@ -16,6 +16,21 @@ module Amber
           Amber::WebSockets::ChannelDelivery.new(Amber::WebSockets::Decoders::JsonDecoder.new, raw).message.to_json.should eq raw
           Amber::WebSockets::ChannelDelivery.new(Amber::WebSockets::TokenDecoder.new, "deliver-token").message.to_json.should eq raw
         end
+
+        context "at the boundary: an empty topic" do
+          it "is a message on the empty topic" do
+            delivery = Amber::WebSockets::ChannelDelivery.new(Amber::WebSockets::Decoders::JsonDecoder.new, %({"event":"message","topic":""}))
+            delivery.message.topic.should eq ""
+          end
+        end
+
+        context "just past the boundary: the default decoder's text has no topic" do
+          it "leaves the topic nil, so no operation reads the message" do
+            delivery = Amber::WebSockets::ChannelDelivery.new(Amber::WebSockets::Decoders::JsonDecoder.new, %({"event":"message"}))
+            delivery.topic.should be_nil
+            expect_raises(JSON::SerializableError, "Missing JSON attribute: topic") { delivery.message }
+          end
+        end
       end
 
       context "at the boundary: a routing field is absent" do

@@ -1,7 +1,7 @@
 require "../../../spec_helper"
 
 module Amber
-  describe WebSockets::Decoders::BinaryDecoder do
+  describe Amber::WebSockets::Decoders::BinaryDecoder do
     describe "#encode and #decode" do
       it "round-trips a Hash through encode and decode" do
         decoder = WebSockets::Decoders::BinaryDecoder.new
@@ -31,6 +31,12 @@ module Amber
     end
 
     describe "#decode: event and topic" do
+      it "reads event and topic into the Message" do
+        decoder = WebSockets::Decoders::BinaryDecoder.new
+        decoded = decoder.decode(decoder.encode({"topic" => "room:1", "event" => "join"}))
+        {decoded.event, decoded.topic}.should eq({"join", "room:1"})
+      end
+
       context "at the boundary: the smallest message" do
         it "accepts an empty event and topic" do
           decoded = WebSockets::Decoders::BinaryDecoder.new.decode(WebSockets::Decoders::BinaryDecoder.new.encode({"event" => "", "topic" => ""}))
@@ -150,17 +156,29 @@ module Amber
       end
     end
 
-    describe "#encode with a Message" do
-      it "writes event, topic, payload and the other fields as strings" do
+    describe "#encode" do
+      it "writes a Message's event, topic, payload and other fields as strings" do
         decoder = WebSockets::Decoders::BinaryDecoder.new
         message = WebSockets::Message.parse(%|{"event":"test","topic":"room:1","payload":"value","data":"x"}|)
 
         decoder.encode(message).should eq decoder.encode({"event" => "test", "topic" => "room:1", "payload" => "value", "data" => "x"})
       end
 
-      it "leaves out a null payload" do
-        decoder = WebSockets::Decoders::BinaryDecoder.new
-        decoder.encode(WebSockets::Message.new("test", "room:1")).should eq decoder.encode({"event" => "test", "topic" => "room:1"})
+      context "at the boundary: a Message without a payload" do
+        it "leaves the payload out" do
+          decoder = WebSockets::Decoders::BinaryDecoder.new
+          decoder.encode(WebSockets::Message.new("test", "room:1")).should eq decoder.encode({"event" => "test", "topic" => "room:1"})
+        end
+      end
+
+      context "just past the boundary: a frame larger than max_frame_bytes" do
+        it "encodes it, and decode refuses it with FrameTooLargeError" do
+          decoder = WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 29)
+          encoded = decoder.encode(WebSockets::Message.new("", ""))
+          expect_raises(WebSockets::Decoders::FrameTooLargeError, "Failed to decode binary message: frame exceeds 29 bytes") do
+            decoder.decode(encoded)
+          end
+        end
       end
     end
 
