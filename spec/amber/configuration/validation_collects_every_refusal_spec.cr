@@ -136,7 +136,7 @@ module Amber::Configuration
           config = ServerConfig.new
           config.unix_socket = "/nonexistent/amber-2181/app.sock"
           config.process_count = 1
-          config.validate!
+          config.validate!.should be_nil
         end
 
         context "at the boundary: process_count 0 with a UNIX socket" do
