@@ -112,17 +112,17 @@ module Amber::Configuration
 
     # Returns *count* as a `UInt32`, or raises
     # `Amber::Exceptions::ConfigurationError` with `byte_count_error` when it
-    # is nil (*written* is not a number) or outside *smallest* to
-    # `LARGEST_BYTE_COUNT`.
-    private def self.check_byte_count!(setting : String, count : Int64?, written : String, smallest : UInt32) : UInt32 # count can be negative: the parsed text, before the range check
+    # is nil (*written* is not a number, or one too large for an `Int64`) or
+    # outside *smallest* to `LARGEST_BYTE_COUNT`.
+    private def self.check_byte_count!(setting : String, count : Int64?, written : String, smallest : UInt32) : UInt32 # count can be negative: the number parsed from the text, before the range check
       unless count && smallest <= count <= LARGEST_BYTE_COUNT
         raise Amber::Exceptions::ConfigurationError.new(byte_count_error(setting, written, smallest))
       end
       count.to_u32
     end
 
-    # The message `check_written_byte_count!`, `read_written_byte_count` and
-    # `validate!` raise for *written*, the text given for *setting*. :nodoc:
+    # Builds the refusal message for *written*, the text or number given for
+    # *setting*. `check_byte_count!` and `validate!` raise it. :nodoc:
     def self.byte_count_error(setting : String, written : String, smallest : UInt32) : String
       "server.http2.#{setting} must be between #{smallest} and #{LARGEST_BYTE_COUNT}, got #{written}"
     end
