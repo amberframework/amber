@@ -84,7 +84,8 @@ module Amber::Support
     # `Amber::Exceptions::InvalidSignature` with one message per check:
     # `BLANK_MESSAGE_REFUSAL`, `NO_SEPARATOR_REFUSAL`, `NO_DATA_REFUSAL`,
     # `NO_DIGEST_REFUSAL`, `DIGEST_MISMATCH_REFUSAL` or
-    # `DATA_NOT_BASE64_REFUSAL`.
+    # `DATA_NOT_BASE64_REFUSAL`. An `ArgumentError` from decoding that does
+    # not mention invalid Base64 is raised unchanged, as `verified` does.
     def verify_raw(signed_message : String) : Bytes
       parts = data_and_digest(signed_message)
       raise Exceptions::InvalidSignature.new(shape_refusal(signed_message)) unless parts
