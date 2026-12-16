@@ -78,6 +78,19 @@ describe AllocationHelper do
       end
     end
 
+    context "with its default calls per sample" do
+      it "passes and returns 0 for a block that allocates nothing" do
+        expect_allocation_under(1_u64, "nothing") { 1 + 1 }.should eq 0_u64
+      end
+
+      it "fails a 1-byte ceiling for one 16-byte object per call" do
+        failure = expect_raises(Spec::AssertionFailed) do
+          expect_allocation_under(1_u64, "one small object") { SixteenByteObject.new(1) }
+        end
+        failure.message.should match(/\Aone small object allocated [1-9]\d* bytes per call; its ceiling is 1\z/)
+      end
+    end
+
     it "appends the measurement to the file AMBER_ALLOCATION_RECORD names" do
       previous = ENV[AllocationHelper::ALLOCATION_RECORD_ENV]?
       record = File.tempfile("allocation-record", ".tsv")

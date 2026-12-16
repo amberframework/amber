@@ -87,17 +87,17 @@ module Amber::Configuration
     end
 
     # Sets the seconds between queue polls. Raises
-    # `Amber::Exceptions::ConfigurationError` above `MAX_INTERVAL_SECONDS`;
-    # `validate!` refuses 0 and below.
+    # `Amber::Exceptions::ConfigurationError` at 0 or below and above
+    # `MAX_INTERVAL_SECONDS`, with the message `validate!` gives.
     def polling_interval_seconds=(seconds : Float64) : Float64
-      @polling_interval_seconds = IntervalLimit.check!("jobs.polling_interval_seconds", seconds)
+      @polling_interval_seconds = IntervalLimit.check_positive!("jobs.polling_interval_seconds", seconds)
     end
 
     # Sets the seconds between scheduler ticks. Raises
-    # `Amber::Exceptions::ConfigurationError` above `MAX_INTERVAL_SECONDS`;
-    # `validate!` refuses 0 and below.
+    # `Amber::Exceptions::ConfigurationError` at 0 or below and above
+    # `MAX_INTERVAL_SECONDS`, with the message `validate!` gives.
     def scheduler_interval_seconds=(seconds : Float64) : Float64
-      @scheduler_interval_seconds = IntervalLimit.check!("jobs.scheduler_interval_seconds", seconds)
+      @scheduler_interval_seconds = IntervalLimit.check_positive!("jobs.scheduler_interval_seconds", seconds)
     end
 
     def polling_interval : Time::Span
@@ -119,13 +119,10 @@ module Amber::Configuration
       check_interval!("jobs.scheduler_interval_seconds", @scheduler_interval_seconds)
     end
 
+    # The YAML loader sets the intervals without the setters, so `validate!`
+    # checks them with the setters' check.
     private def check_interval!(setting : String, seconds : Float64) : Nil
-      unless seconds > 0
-        raise Amber::Exceptions::ConfigurationError.new(
-          "#{setting} must be a positive number of seconds, got #{seconds}"
-        )
-      end
-      IntervalLimit.check!(setting, seconds)
+      IntervalLimit.check_positive!(setting, seconds)
     end
   end
 end

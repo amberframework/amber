@@ -513,9 +513,20 @@ describe "Amber::HTTP2::Client request lifecycle" do
 
   describe "#close" do
     it "returns at once while a request is blocked writing its body, which then fails" do
+      head_read = Channel(Nil).new(1)
+      server_released = Channel(Nil).new(1)
       server = serving_raw_http1 do |socket|
         read_request_head(socket)
-        sleep 3.seconds
+        head_read.send(nil)
+        # Reads nothing more and holds the socket until the spec lets go, so
+        # the client's body write blocks. The 60 s bound only ends a run
+        # whose spec stopped early; it is far above every wait below
+        # (300 ms plus two 5 s failure bounds), so nothing the client does
+        # within them can be rescued by the server letting go on its own.
+        select
+        when server_released.receive
+        when timeout(60.seconds)
+        end
       end
       client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port)
       outcome = Channel(String).new(1)
@@ -525,19 +536,34 @@ describe "Amber::HTTP2::Client request lifecycle" do
       rescue error : Amber::HTTP2::Client::Error
         outcome.send(error.class.name)
       end
+      select
+      when head_read.receive
+      when timeout(5.seconds)
+        fail "the request head never reached the server"
+      end
+      # Setup, not a check: time for the 64 MB body to fill the socket
+      # buffers, so the write is blocked when `close` runs.
       sleep 300.milliseconds
-      started_at = Time.instant
-      client.close
-      # A close that waited for the blocked write would return only when the
-      # server lets go of the socket, about 2.7 s from here (it holds it 3 s);
-      # 1 s keeps that apart from a loaded runner's slow but prompt close.
-      (Time.instant - started_at).should be < 1.second
+      close_returned = Channel(Nil).new(1)
+      spawn do
+        client.close
+        close_returned.send(nil)
+      end
+      # Both must happen while the server still holds the socket: a close
+      # that waited for the blocked write would return only once the server
+      # lets go, which it does only after these checks.
+      select
+      when close_returned.receive
+      when timeout(5.seconds)
+        fail "close waited for the blocked write"
+      end
       select
       when result = outcome.receive
         result.should eq "Amber::HTTP2::Client::ConnectionLostError"
-      when timeout(1.second)
+      when timeout(5.seconds)
         fail "the blocked request did not end after close"
       end
+      server_released.send(nil)
       server.close
     end
   end

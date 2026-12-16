@@ -315,6 +315,58 @@ module Amber::Configuration
         end
       end
 
+      describe "AMBER_SERVER_PORT" do
+        {"1" => 1, "65535" => 65_535}.each do |value, port|
+          context "at the boundary: #{value}" do
+            it "sets server.port" do
+              with_env({"AMBER_SERVER_PORT" => value}) do
+                config = AppConfig.new
+                EnvOverride.apply_all(config)
+                config.server.port.should eq port
+              end
+            end
+          end
+        end
+
+        {"0", "-1", "65536", "70000"}.each do |value|
+          context "just past the boundary: #{value}" do
+            it "raises with the whole message" do
+              with_env({"AMBER_SERVER_PORT" => value}) do
+                config = AppConfig.new
+                error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(config) }
+                error.message.should eq "server.port must be between 1 and 65535, got #{value}"
+              end
+            end
+          end
+        end
+      end
+
+      describe "AMBER_SERVER_LISTEN_BACKLOG" do
+        {"1" => 1_u16, "65535" => 65_535_u16}.each do |value, listen_backlog|
+          context "at the boundary: #{value}" do
+            it "sets server.listen_backlog" do
+              with_env({"AMBER_SERVER_LISTEN_BACKLOG" => value}) do
+                config = AppConfig.new
+                EnvOverride.apply_all(config)
+                config.server.listen_backlog.should eq listen_backlog
+              end
+            end
+          end
+        end
+
+        {"0", "-1", "65536"}.each do |value|
+          context "just past the boundary: #{value}" do
+            it "raises with the whole message" do
+              with_env({"AMBER_SERVER_LISTEN_BACKLOG" => value}) do
+                config = AppConfig.new
+                error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(config) }
+                error.message.should eq "server.listen_backlog must be between 1 and 65535, got #{value}"
+              end
+            end
+          end
+        end
+      end
+
       describe "AMBER_SERVER_MAX_CONNECTIONS" do
         {"0" => 0_u32, "2147483647" => 2_147_483_647_u32}.each do |value, max_connections|
           context "at the boundary: #{value}" do

@@ -235,16 +235,6 @@ module Amber::Configuration
         config.validate!
       end
 
-      it "rejects a listen_backlog outside 1 to 65535" do
-        {0, 65_536}.each do |listen_backlog|
-          config = ServerConfig.new
-          config.listen_backlog = listen_backlog
-          expect_raises(Amber::Exceptions::ConfigurationError, /listen_backlog must be between 1 and 65535/) do
-            config.validate!
-          end
-        end
-      end
-
       describe "server.max_connections" do
         it "is a UInt32 whose largest value is Int32::MAX" do
           ServerConfig.new.max_connections.should be_a UInt32
@@ -300,10 +290,61 @@ module Amber::Configuration
         end
       end
 
+      describe "server.port" do
+        it "is 3000 by default and writes back as YAML" do
+          ServerConfig.new.port.should eq 3_000
+          ServerConfig.from_yaml(ServerConfig.from_yaml("port: 8080").to_yaml).port.should eq 8_080
+        end
+
+        {1, 65_535}.each do |port|
+          context "at the boundary: #{port} in YAML" do
+            it "reads it and validates" do
+              config = ServerConfig.from_yaml("port: #{port}")
+              config.validate!
+              config.port.should eq port
+            end
+          end
+        end
+
+        {"0", "-1", "65536"}.each do |port|
+          context "just past the boundary: #{port} in YAML" do
+            it "raises with the whole message" do
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.from_yaml("port: #{port}") }
+              error.message.should eq "server.port must be between 1 and 65535, got #{port}"
+            end
+          end
+        end
+
+        context "just past the boundary: 0, -1 and 65536 set in code" do
+          it "raises with the whole message from validate! and check_connection_settings!" do
+            {0, -1, 65_536}.each do |port|
+              config = ServerConfig.new
+              config.port = port
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+              error.message.should eq "server.port must be between 1 and 65535, got #{port}"
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { config.check_connection_settings! }
+              error.message.should eq "server.port must be between 1 and 65535, got #{port}"
+              error.should_not be_a OverflowError
+            end
+          end
+        end
+      end
+
       describe "server.listen_backlog" do
-        {1, 65_535}.each do |listen_backlog|
+        it "is a UInt16, 4,096 by default" do
+          ServerConfig.new.listen_backlog.should be_a UInt16
+          ServerConfig.new.listen_backlog.should eq 4_096_u16
+        end
+
+        {1_u16, 65_535_u16}.each do |listen_backlog|
           context "at the boundary: #{listen_backlog}" do
-            it "validates" do
+            it "reads it from YAML and validates" do
+              config = ServerConfig.from_yaml("listen_backlog: #{listen_backlog}")
+              config.validate!
+              config.listen_backlog.should eq listen_backlog
+            end
+
+            it "validates it set in code" do
               config = ServerConfig.new
               config.listen_backlog = listen_backlog
               config.validate!
@@ -312,14 +353,23 @@ module Amber::Configuration
           end
         end
 
-        {0, 65_536}.each do |listen_backlog|
-          context "just past the boundary: #{listen_backlog}" do
+        {"0", "-1", "65536"}.each do |listen_backlog|
+          context "just past the boundary: #{listen_backlog} in YAML" do
             it "raises with the whole message" do
-              config = ServerConfig.new
-              config.listen_backlog = listen_backlog
-              error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+              error = expect_raises(Amber::Exceptions::ConfigurationError) do
+                ServerConfig.from_yaml("listen_backlog: #{listen_backlog}")
+              end
               error.message.should eq "server.listen_backlog must be between 1 and 65535, got #{listen_backlog}"
             end
+          end
+        end
+
+        context "just past the boundary: 0 set in code" do
+          it "raises with the whole message" do
+            config = ServerConfig.new
+            config.listen_backlog = 0
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+            error.message.should eq "server.listen_backlog must be between 1 and 65535, got 0"
           end
         end
       end
@@ -562,12 +612,93 @@ module Amber::Configuration
 
       context "just past the boundary: server.request_slots one byte outside its buffer range" do
         it "raises ConfigurationError naming server.request_slots.buffer_bytesize" do
-          {4_095, 1_048_577}.each do |buffer_bytesize|
+          {4_095_u32, 1_048_577_u32}.each do |buffer_bytesize|
             config = ServerConfig.new
             config.request_slots.buffer_bytesize = buffer_bytesize
             expect_raises(Amber::Exceptions::ConfigurationError, /server\.request_slots\.buffer_bytesize/) do
               config.validate!
             end
+          end
+        end
+      end
+    end
+
+    describe ".port_within_range" do
+      it "returns 3000 as an Int32" do
+        ServerConfig.port_within_range(3_000_i64).should eq 3_000
+      end
+
+      context "at the boundary: 1 and 65535" do
+        it "returns each" do
+          ServerConfig.port_within_range(1_i64).should eq 1
+          ServerConfig.port_within_range(65_535_i64).should eq 65_535
+        end
+      end
+
+      context "just past the boundary: 0, -1 and 65536" do
+        it "raises with the whole message" do
+          {0_i64, -1_i64, 65_536_i64}.each do |port|
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.port_within_range(port) }
+            error.message.should eq "server.port must be between 1 and 65535, got #{port}"
+            error.should_not be_a OverflowError
+          end
+        end
+      end
+    end
+
+    describe ".listen_backlog_within_range" do
+      it "returns 4,096 as a UInt16" do
+        ServerConfig.listen_backlog_within_range(4_096_i64).should eq 4_096_u16
+      end
+
+      context "at the boundary: 1 and 65535" do
+        it "returns each" do
+          ServerConfig.listen_backlog_within_range(1_i64).should eq 1_u16
+          ServerConfig.listen_backlog_within_range(65_535_i64).should eq 65_535_u16
+        end
+      end
+
+      context "just past the boundary: 0" do
+        it "raises with the whole message" do
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.listen_backlog_within_range(0_i64) }
+          error.message.should eq "server.listen_backlog must be between 1 and 65535, got 0"
+        end
+      end
+
+      context "just past the boundary: 65536" do
+        it "raises with the whole message" do
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.listen_backlog_within_range(65_536_i64) }
+          error.message.should eq "server.listen_backlog must be between 1 and 65535, got 65536"
+        end
+      end
+    end
+
+    describe ServerConfig::ListenBacklogConverter do
+      describe ".to_yaml" do
+        it "writes the backlog as a plain YAML integer" do
+          config = ServerConfig.new
+          config.listen_backlog = 1_024_u16
+          config.to_yaml.should contain "\nlisten_backlog: 1024\n"
+        end
+
+        context "at the boundary: 1 and 65535" do
+          it "reads back what it wrote" do
+            {1_u16, 65_535_u16}.each do |listen_backlog|
+              config = ServerConfig.new
+              config.listen_backlog = listen_backlog
+              ServerConfig.from_yaml(config.to_yaml).listen_backlog.should eq listen_backlog
+            end
+          end
+        end
+
+        context "just past the boundary: 0 set in code" do
+          it "writes it, and reading it back raises with the whole message" do
+            config = ServerConfig.new
+            config.listen_backlog = 0_u16
+            yaml = config.to_yaml
+            yaml.should contain "listen_backlog: 0"
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.from_yaml(yaml) }
+            error.message.should eq "server.listen_backlog must be between 1 and 65535, got 0"
           end
         end
       end
@@ -648,7 +779,7 @@ module Amber::Configuration
 
       context "just past the boundary: invalid request_slots buffer_bytesize or count" do
         it "raises ConfigurationError for buffer_bytesize 0 or 4,095 and count 0" do
-          {0, RequestSlotsConfig::MIN_BUFFER_BYTESIZE - 1}.each do |buffer_bytesize|
+          {0_u32, RequestSlotsConfig::MIN_BUFFER_BYTESIZE - 1}.each do |buffer_bytesize|
             config = ServerConfig.new
             config.request_slots.buffer_bytesize = buffer_bytesize
             expect_raises(Amber::Exceptions::ConfigurationError, /server\.request_slots\.buffer_bytesize/) do

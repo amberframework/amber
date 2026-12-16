@@ -128,16 +128,17 @@ module Amber::Configuration
       # replaced there cost about 350 bytes a request.
       it "allocates nothing" do
         config = SecurityHeadersConfig.new
-        call_count = 10_000
         value_bytes = 0_i64
         500.times { config.each_header { |_header_name, value| value_bytes += value.bytesize } }
 
-        bytes_before = GC.stats.total_bytes
-        call_count.times { config.each_header { |_header_name, value| value_bytes += value.bytesize } }
-        allocated = GC.stats.total_bytes - bytes_before
+        # The least of `AllocationHelper::MEASUREMENT_SAMPLES` samples of
+        # 10,000 calls each, so another fiber's allocation is left out.
+        bytes_per_call = bytes_allocated_per_call(10_000) do
+          config.each_header { |_header_name, value| value_bytes += value.bytesize }
+        end
 
         value_bytes.should be > 0
-        (allocated / call_count).should be < 1
+        bytes_per_call.should eq 0
       end
     end
 

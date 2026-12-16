@@ -27,6 +27,17 @@ module Amber::Support
     # byte-for-byte compatible.
     private EMPTY_MESSAGE = "."
 
+    # The messages `verify` and `verify_raw` raise
+    # `Amber::Exceptions::InvalidSignature` with, one for each check. None
+    # quotes the token, its digest or the secret: the token can hold a
+    # user's cookie value, and the digest is derived from the secret.
+    BLANK_MESSAGE_REFUSAL   = "Signed message refused: it is blank"
+    NO_SEPARATOR_REFUSAL    = "Signed message refused: it has no -- separator between its data and its digest"
+    NO_DATA_REFUSAL         = "Signed message refused: it has no data before its -- separator"
+    NO_DIGEST_REFUSAL       = "Signed message refused: it has no digest after its -- separator"
+    DIGEST_MISMATCH_REFUSAL = "Signed message refused: its digest does not match its data under the current or any previous secret"
+    DATA_NOT_BASE64_REFUSAL = "Signed message refused: its data is not valid Base64"
+
     getter secret : String
     getter previous_secrets : Array(String)
 
@@ -61,13 +72,23 @@ module Amber::Support
       raise error
     end
 
-    def verify(signed_message) : String
-      verified(signed_message) || raise(Exceptions::InvalidSignature.new)
+    # Returns the message inside *signed_message* as text. Raises
+    # `Amber::Exceptions::InvalidSignature` with the message of the check
+    # that refused it, as `verify_raw` does.
+    def verify(signed_message : String) : String
+      String.new(verify_raw(signed_message))
     end
 
+    # Returns the message inside *signed_message* as bytes when it was signed
+    # under the secret or one of *previous_secrets*. Raises
+    # `Amber::Exceptions::InvalidSignature` with one message per check:
+    # `BLANK_MESSAGE_REFUSAL`, `NO_SEPARATOR_REFUSAL`, `NO_DATA_REFUSAL`,
+    # `NO_DIGEST_REFUSAL`, `DIGEST_MISMATCH_REFUSAL` or
+    # `DATA_NOT_BASE64_REFUSAL`. An `ArgumentError` from decoding that does
+    # not mention invalid Base64 is raised unchanged, as `verified` does.
     def verify_raw(signed_message : String) : Bytes
       parts = data_and_digest(signed_message)
-      raise(Exceptions::InvalidSignature.new) unless parts
+      raise Exceptions::InvalidSignature.new(shape_refusal(signed_message)) unless parts
 
       data, digest = parts
       if valid_message?(data, digest)
@@ -82,10 +103,14 @@ module Amber::Support
             return decode(data)
           end
         end
-        raise(Exceptions::InvalidSignature.new)
+        raise Exceptions::InvalidSignature.new(DIGEST_MISMATCH_REFUSAL)
       end
     rescue Base64::Error
-      raise(Exceptions::InvalidSignature.new)
+      raise Exceptions::InvalidSignature.new(DATA_NOT_BASE64_REFUSAL)
+    rescue error : ArgumentError
+      message = error.message
+      raise error unless message && message.includes?("invalid base64")
+      raise Exceptions::InvalidSignature.new(DATA_NOT_BASE64_REFUSAL)
     end
 
     # Returns a signed message. The empty string has a distinct, nonempty
@@ -151,6 +176,18 @@ module Amber::Support
       return if data.empty? || digest.empty?
 
       {data, digest}
+    end
+
+    # Names the shape check *signed_message* fails, for a message
+    # `data_and_digest` could not split.
+    private def shape_refusal(signed_message : String) : String
+      return BLANK_MESSAGE_REFUSAL if signed_message.blank?
+
+      separator_index = signed_message.index(SEPARATOR)
+      return NO_SEPARATOR_REFUSAL unless separator_index
+      return NO_DATA_REFUSAL if separator_index.zero?
+
+      NO_DIGEST_REFUSAL
     end
 
     private def try_previous_secrets(data : String, digest : String) : String?
