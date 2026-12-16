@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/captured_log_messages"
 
 private def jobs_settings_from_yaml(jobs_yaml : String) : Amber::Configuration::JobsConfig
   Amber::Configuration::AppConfig.from_yaml("jobs:\n#{jobs_yaml}").jobs
@@ -379,6 +380,50 @@ describe "Amber::Jobs.stop" do
       Amber::Jobs.start
       Amber::Jobs.running?.should be_true
       Amber::Jobs.number_of_running_workers.should eq(1)
+    end
+  end
+end
+
+# Records that it ran, for the one-day interval spec.
+class DayIntervalTestJob < Amber::Jobs::Job
+  include JSON::Serializable
+
+  @@run_signal = Channel(Nil).new(1)
+
+  def initialize
+  end
+
+  def perform
+    @@run_signal.send(nil)
+  end
+
+  def self.run_signal : Channel(Nil)
+    @@run_signal
+  end
+end
+
+Amber::Jobs.register(DayIntervalTestJob)
+
+describe "Amber::Jobs with one-day intervals, the longest accepted" do
+  it "runs a job and stops the worker and the scheduler at once" do
+    app_config = Amber::Configuration::AppConfig.from_yaml("jobs:\n  queues: [one_day_queue]\n  polling_interval_seconds: 86400\n  scheduler_interval_seconds: 86400\n")
+    CapturedLogMessages.capture("amber.jobs.*", :info) do |messages|
+      with_jobs_settings(app_config) do
+        Amber::Jobs.configuration.polling_interval.should eq 1.day
+        Amber::Jobs.configuration.scheduler_interval.should eq 1.day
+        DayIntervalTestJob.new.enqueue(queue: "one_day_queue")
+        Amber::Jobs.start
+
+        select
+        when DayIntervalTestJob.run_signal.receive
+        when timeout(5.seconds)
+          fail "the job did not run within 5 seconds"
+        end
+
+        Amber::Jobs.stop
+        messages.logged_within?("Job worker stopped (queues: one_day_queue)", 5.seconds).should be_true
+        messages.logged_within?("Job scheduler stopped (interval 1.00:00:00)", 5.seconds).should be_true
+      end
     end
   end
 end

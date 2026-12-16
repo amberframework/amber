@@ -24,6 +24,8 @@ module Amber::Jobs
     getter adapter : QueueAdapter
     getter interval : Time::Span
     getter? is_running : Bool = false
+    # Holds one wakeup from `stop` for the fiber waiting between ticks.
+    @stop_signal = Channel(Nil).new(1)
 
     def initialize(@adapter : QueueAdapter, @interval : Time::Span = 5.seconds)
     end
@@ -45,18 +47,31 @@ module Amber::Jobs
           rescue ex
             Log.error(exception: ex) { "Error in job scheduler tick" }
           end
-          sleep @interval
+          wait_for_next_tick
         end
 
-        Log.info { "Job scheduler stopped" }
+        Log.info { "Job scheduler stopped (interval #{@interval})" }
       end
     end
 
     # Stops the scheduler.
     #
-    # The scheduler will finish its current sleep cycle and then stop.
+    # A scheduler waiting for its next tick stops at once rather than at the
+    # end of the wait, which can be as long as a day.
     def stop : Nil
       @is_running = false
+      select
+      when @stop_signal.send(nil)
+      else
+      end
+    end
+
+    # Waits `interval`, or until `stop` ends the wait.
+    private def wait_for_next_tick : Nil
+      select
+      when @stop_signal.receive
+      when timeout(@interval)
+      end
     end
 
     # Performs a single scheduler tick.
