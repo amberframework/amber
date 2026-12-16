@@ -10,7 +10,9 @@ Date: 2026-12-15. Pull request: #2104. Issue: #2008 (with #2007 and #2009).
 
 `RequestParseError` and `HTTP::Server::ClientError` still pass through untouched, and `Amber::Exceptions::BadRequest` (a limit) still becomes its 400. `IO::EOFError`, a body that ends early, is the client's fault and stays a 400.
 
-The same rule holds for Amber's own readers in this pull request: CBOR and COSE decoding raise their own `DecodeError` / `COSE::Error` for faults in the client's bytes and nothing else is rewrapped, and the multipart reader answers 400 only for `HTTP::FormData::Error`, `MIME::Multipart::Error` and `IO::EOFError`, plus `Part.new`'s `ArgumentError` for a `size` outside the UInt64 grammar.
+`ParserRegistry.parse_request_once`, which wraps every other error as `SchemaDefinitionError` (answered as a 400 by the controller), raises the same two kinds as they are (`server_fault?`), so a CBOR or COSE body whose connection fails reaches `Amber::Pipe::Error` too.
+
+The same rule holds for Amber's own readers in this pull request: CBOR and COSE decoding raise their own `DecodeError` / `COSE::Error` for faults in the client's bytes and nothing else is rewrapped, and the multipart reader answers 400 for `HTTP::FormData::Error`, `MIME::Multipart::Error` and `IO::EOFError`, and for an `ArgumentError` from the stdlib header reader or `Part.new` (`size=bogus`), but raises an `ArgumentError` from the caller's block as it is.
 
 ## Why
 A 400 tells the client its body is malformed and logs nothing as a server error. Turning a parser bug or a failed connection into a 400 blames the client and hides the fault from the operator (#1957 was the same shape in the request head reader). A registered parser has no error class of its own to raise: the documented example (`Mica::XML::Fields.read`) raises Mica's errors for malformed XML, so naming one "parse error" class would turn every existing XML reader's malformed-body answer into a 500. Naming the classes only a defect raises keeps those readers working and still separates a bug from bad input.
