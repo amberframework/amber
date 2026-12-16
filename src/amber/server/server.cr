@@ -172,7 +172,7 @@ module Amber
     end
 
     # See `.build_request_slot_pool`.
-    def build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : Int32) : RequestSlotPool?
+    def build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : UInt32) : RequestSlotPool?
       self.class.build_request_slot_pool(request_slots, max_connections)
     end
 
@@ -180,7 +180,7 @@ module Amber
     # on, sized from *max_connections* unless `count` is set, and starts its
     # trim fiber. Returns `nil` with request slots off. Each process (every
     # cluster worker included) maps its own.
-    def self.build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : Int32) : RequestSlotPool?
+    def self.build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : UInt32) : RequestSlotPool?
       unless request_slots.enabled?
         Log.info { describe_request_slots(request_slots, nil) }
         return nil
@@ -205,7 +205,7 @@ module Amber
     end
 
     # See `.effective_max_connections`.
-    def effective_max_connections(max_connections : Int32) : Int32
+    def effective_max_connections(max_connections : UInt32) : UInt32
       self.class.effective_max_connections(max_connections)
     end
 
@@ -214,8 +214,8 @@ module Amber
     # enough, the limit shrinks to the files available, with one warning, so
     # accepts never fail with "Too many open files".
     # collar: none, reads and raises this process's real open file limit; the lowering and its warning are `.fit_connections_to`'s, collared in connection_limit_spec.cr ".fit_connections_to"
-    def self.effective_max_connections(max_connections : Int32) : Int32
-      return 0 unless max_connections > 0
+    def self.effective_max_connections(max_connections : UInt32) : UInt32
+      return 0_u32 if max_connections == 0
 
       files_besides = RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS
       open_file_limit = RaiseOpenFileLimit.new(max_connections.to_i64 + files_besides).perform
@@ -224,7 +224,7 @@ module Amber
 
     # `.connections_fitting`, logging one warning when it lowers
     # *max_connections* to fit *open_file_limit*.
-    def self.fit_connections_to(max_connections : Int32, open_file_limit : Int64) : Int32
+    def self.fit_connections_to(max_connections : UInt32, open_file_limit : Int64) : UInt32
       fitting_connections = connections_fitting(max_connections, open_file_limit)
       if fitting_connections < max_connections
         Log.warn { "server.max_connections lowered from #{max_connections} to #{fitting_connections} to fit the open file limit of #{open_file_limit}; raise LimitNOFILE to allow more" }
@@ -237,18 +237,18 @@ module Amber
     # a smaller limit) for the rest of the server, so a low limit still
     # leaves most of its files to connections instead of collapsing to one.
     # A negative *open_file_limit* means the platform has no such limit.
-    def self.connections_fitting(max_connections : Int32, open_file_limit : Int64) : Int32
+    def self.connections_fitting(max_connections : UInt32, open_file_limit : Int64) : UInt32
       return max_connections if open_file_limit < 0
 
       files_besides = {RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS.to_i64, open_file_limit // 4}.min
       room = {open_file_limit - files_besides, 1_i64}.max
-      {max_connections.to_i64, room}.min.to_i32
+      {max_connections.to_i64, room}.min.to_u32
     end
 
     # The line the server logs at start for its connection limit, listen
     # backlog and HTTP/1.1 deadlines.
-    def self.describe_connection_settings(max_connections : Int32, listen_backlog : Int32, timeouts : ConnectionTimeouts) : String
-      limit = max_connections > 0 ? max_connections.to_s : "none"
+    def self.describe_connection_settings(max_connections : UInt32, listen_backlog : Int32, timeouts : ConnectionTimeouts) : String
+      limit = max_connections == 0 ? "none" : max_connections.to_s
       keep_alive = describe_timeout(timeouts.keep_alive)
       request_head = describe_timeout(timeouts.request_head)
       request_body = describe_timeout(timeouts.request_body)

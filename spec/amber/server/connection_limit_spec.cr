@@ -299,8 +299,23 @@ describe Amber::Server::ConnectionLimit do
     end
   end
 
-  it "refuses a limit below 1" do
-    expect_raises(ArgumentError, /at least 1/) { Amber::Server::ConnectionLimit.new(0) }
+  describe ".new" do
+    {1_u32, 2_147_483_647_u32}.each do |max_connections|
+      context "at the boundary: #{max_connections}" do
+        it "keeps the limit" do
+          Amber::Server::ConnectionLimit.new(max_connections).max_connections.should eq max_connections
+        end
+      end
+    end
+
+    {0_u32, 2_147_483_648_u32}.each do |max_connections|
+      context "just past the boundary: #{max_connections}" do
+        it "raises with the whole message" do
+          error = expect_raises(ArgumentError) { Amber::Server::ConnectionLimit.new(max_connections) }
+          error.message.should eq "max_connections must be between 1 and 2147483647, got #{max_connections}"
+        end
+      end
+    end
   end
 end
 
@@ -1011,9 +1026,9 @@ describe Amber::Server::ConnectionReaper do
       end
     end
 
-    context "at the boundary: the largest limit, Int32::MAX" do
+    context "at the boundary: the largest limit, 2147483647" do
       it "answers without overflowing, and the scan goes on" do
-        limit = Amber::Server::ConnectionLimit.new(Int32::MAX)
+        limit = Amber::Server::ConnectionLimit.new(2_147_483_647_u32)
         reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 1.hour, keep_alive_under_pressure: 1.second), connection_limit: limit)
         limit.take_slot.should be_true
         reaper.under_pressure?.should be_false
@@ -1675,7 +1690,7 @@ describe Amber::Server do
     it "checks the connection settings again, so a value changed after loading stops it" do
       server_settings = Amber.settings.server
       original_max_connections = server_settings.max_connections
-      server_settings.max_connections = -1
+      server_settings.max_connections = 2_147_483_648_u32
       outcome = Channel(Exception?).new(1)
       begin
         spawn do
@@ -1714,12 +1729,17 @@ describe Amber::Server do
       Amber::Server.connections_fitting(3_000, 100_i64).should eq 75
     end
 
-    context "at the boundary: the largest limit, Int32::MAX" do
+    context "at the boundary: the largest limit, 2147483647" do
       it "keeps it with no open file limit and lowers it to fit the largest one" do
-        Amber::Server.connections_fitting(Int32::MAX, -1_i64).should eq Int32::MAX
-        Amber::Server.connections_fitting(Int32::MAX, Int64::MAX).should eq Int32::MAX
-        Amber::Server.connections_fitting(Int32::MAX, Int32::MAX.to_i64).should eq Int32::MAX - 256
+        Amber::Server.connections_fitting(2_147_483_647_u32, -1_i64).should eq 2_147_483_647_u32
+        Amber::Server.connections_fitting(2_147_483_647_u32, Int64::MAX).should eq 2_147_483_647_u32
+        Amber::Server.connections_fitting(2_147_483_647_u32, 2_147_483_647_i64).should eq 2_147_483_391_u32
       end
+    end
+
+    it "returns a UInt32" do
+      Amber::Server.connections_fitting(3_000, 1_024_i64).should be_a UInt32
+      Amber::Server.instance.effective_max_connections(0).should be_a UInt32
     end
   end
 
@@ -1742,7 +1762,7 @@ describe Amber::Server do
 
     context "just past the boundary: one open file less" do
       it "lowers the limit by one and logs the lowering once" do
-        fitted = 0
+        fitted = 0_u32
         logs = Log.capture("amber.server") do
           fitted = Amber::Server.fit_connections_to(3_000, 3_255_i64)
         end

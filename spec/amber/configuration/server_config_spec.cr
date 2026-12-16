@@ -235,11 +235,9 @@ module Amber::Configuration
         config.validate!
       end
 
-      it "rejects a negative max_connections" do
-        config = ServerConfig.new
-        config.max_connections = -1
-        expect_raises(Amber::Exceptions::ConfigurationError, /max_connections must be 0/) do
-          config.validate!
+      it "rejects a negative max_connections in YAML" do
+        expect_raises(Amber::Exceptions::ConfigurationError, /max_connections must be between 0/) do
+          ServerConfig.from_yaml("max_connections: -1")
         end
       end
 
@@ -254,9 +252,20 @@ module Amber::Configuration
       end
 
       describe "server.max_connections" do
-        {0, 1, Int32::MAX}.each do |max_connections|
+        it "is a UInt32 whose largest value is Int32::MAX" do
+          ServerConfig.new.max_connections.should be_a UInt32
+          ServerConfig::LARGEST_MAX_CONNECTIONS.should eq 2_147_483_647_u32
+        end
+
+        {0_u32, 1_u32, 2_147_483_647_u32}.each do |max_connections|
           context "at the boundary: #{max_connections}" do
-            it "validates" do
+            it "reads it from YAML and validates" do
+              config = ServerConfig.from_yaml("max_connections: #{max_connections}")
+              config.validate!
+              config.max_connections.should eq max_connections
+            end
+
+            it "validates it set in code" do
               config = ServerConfig.new
               config.max_connections = max_connections
               config.validate!
@@ -265,13 +274,35 @@ module Amber::Configuration
           end
         end
 
-        context "just past the boundary: -1" do
+        {"-1", "2147483648"}.each do |max_connections|
+          context "just past the boundary: #{max_connections} in YAML" do
+            it "raises with the whole message" do
+              error = expect_raises(Amber::Exceptions::ConfigurationError) do
+                ServerConfig.from_yaml("max_connections: #{max_connections}")
+              end
+              error.message.should eq "server.max_connections must be between 0 (no limit) and 2147483647, got #{max_connections}"
+            end
+          end
+        end
+
+        context "just past the boundary: 2147483648 set in code" do
           it "raises with the whole message" do
             config = ServerConfig.new
-            config.max_connections = -1
+            config.max_connections = 2_147_483_648_u32
             error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
-            error.message.should eq "server.max_connections must be 0 (no limit) or more, got -1"
+            error.message.should eq "server.max_connections must be between 0 (no limit) and 2147483647, got 2147483648"
           end
+        end
+
+        context "missing from YAML" do
+          it "is 0, no limit" do
+            ServerConfig.from_yaml("listen_backlog: 1024").max_connections.should eq 0_u32
+          end
+        end
+
+        it "writes the value back as YAML" do
+          config = ServerConfig.from_yaml("max_connections: 3000")
+          ServerConfig.from_yaml(config.to_yaml).max_connections.should eq 3_000_u32
         end
       end
 
@@ -394,8 +425,8 @@ module Amber::Configuration
       it "checks connection settings changed after loading, through check_connection_settings!" do
         config = ServerConfig.new
         config.validate!
-        config.max_connections = -3
-        expect_raises(Amber::Exceptions::ConfigurationError, /max_connections must be 0/) do
+        config.max_connections = 2_147_483_648_u32
+        expect_raises(Amber::Exceptions::ConfigurationError, /max_connections must be between 0/) do
           config.check_connection_settings!
         end
       end

@@ -166,7 +166,40 @@ module Amber::Configuration
     # 61 KiB (37 KiB of it is plain HTTP's), the droplet has room for about
     # 3,900 to 4,300 of them, and a server that held 4,500 was killed for
     # running out of memory a few minutes later (Round 28, AC1).
-    DEFAULT_MAX_CONNECTIONS = 0
+    DEFAULT_MAX_CONNECTIONS = 0_u32
+
+    # The largest `server.max_connections`: `Int32::MAX`. The connection
+    # limit holds one slot per connection in a `Channel`, whose capacity is
+    # an `Int32`, and neither Linux nor macOS lets one process hold more open
+    # files than that. See decision 0055.
+    LARGEST_MAX_CONNECTIONS = Int32::MAX.to_u32
+
+    # Reads `server.max_connections` from YAML as a whole number from 0 to
+    # `LARGEST_MAX_CONNECTIONS`, so a negative or too large value is refused
+    # with the setting's own message instead of a YAML type error.
+    module MaxConnectionsConverter
+      def self.from_yaml(context : YAML::ParseContext, node : YAML::Nodes::Node) : UInt32
+        ServerConfig.max_connections_within_range(Int64.new(context, node))
+      end
+
+      def self.to_yaml(value : UInt32, yaml : YAML::Nodes::Builder) : Nil
+        value.to_yaml(yaml)
+      end
+    end
+
+    # Returns *value* as a `server.max_connections`, or raises
+    # `Amber::Exceptions::ConfigurationError` when it is below 0 or above
+    # `LARGEST_MAX_CONNECTIONS`. The YAML converter, the
+    # `AMBER_SERVER_MAX_CONNECTIONS` override and `check_connection_settings!`
+    # read through it.
+    def self.max_connections_within_range(value : Int64) : UInt32
+      unless value.in?(0_i64..LARGEST_MAX_CONNECTIONS.to_i64)
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.max_connections must be between 0 (no limit) and #{LARGEST_MAX_CONNECTIONS}, got #{value}"
+        )
+      end
+      value.to_u32
+    end
 
     # How many connections the kernel queues for the server before it accepts
     # them. See `DEFAULT_LISTEN_BACKLOG`.
@@ -176,8 +209,10 @@ module Amber::Configuration
     # HTTP, TLS and `unix_socket` together. At the limit the server stops
     # accepting: new connections wait in the listen backlog until an open one
     # closes, so memory stays bounded instead of growing until the kernel
-    # kills the process. 0 removes the limit. See `DEFAULT_MAX_CONNECTIONS`.
-    property max_connections : Int32 = DEFAULT_MAX_CONNECTIONS
+    # kills the process. 0 removes the limit; the largest is
+    # `LARGEST_MAX_CONNECTIONS`. See `DEFAULT_MAX_CONNECTIONS`.
+    @[YAML::Field(converter: Amber::Configuration::ServerConfig::MaxConnectionsConverter)]
+    property max_connections : UInt32 = DEFAULT_MAX_CONNECTIONS
 
     # 150 seconds: how long an idle HTTP/1.1 keep-alive connection stays open
     # when an app does not set `server.keep_alive_timeout_seconds`.
@@ -437,11 +472,8 @@ module Amber::Configuration
         )
       end
 
-      unless @max_connections >= 0
-        raise Amber::Exceptions::ConfigurationError.new(
-          "server.max_connections must be 0 (no limit) or more, got #{@max_connections}"
-        )
-      end
+      # A value set in `config/settings.cr` can be past the largest.
+      self.class.max_connections_within_range(@max_connections.to_i64)
 
       unless @keep_alive_timeout_seconds >= 0
         raise Amber::Exceptions::ConfigurationError.new(

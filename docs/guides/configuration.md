@@ -259,7 +259,7 @@ Validation rules:
   `gc_initial_heap_mib` when both are set
 - `gc_pause_target_ms` must be 0 or more
 - `listen_backlog` must be between 1 and 65535
-- `max_connections` must be 0 (no limit) or more
+- `max_connections` must be between 0 (no limit) and 2147483647 (`Int32::MAX`)
 - `keep_alive_timeout_seconds`, `keep_alive_timeout_under_pressure_seconds`,
   `request_head_timeout_seconds`, `request_body_timeout_seconds` and
   `write_timeout_seconds` must be 0 (none) or more
