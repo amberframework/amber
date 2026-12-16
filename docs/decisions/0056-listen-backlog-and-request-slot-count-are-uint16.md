@@ -15,7 +15,7 @@ Date: 2026-12-16. Pull request: the one that closes #2137. Issue: #2137. Follows
   - The slot count's largest, 16384, leaves room for `MAX_COUNT` to grow fourfold.
 - The kernels hold the backlog in far less than `UInt32`:
   - `listen(2)` takes an `int`.
-  - Linux caps it at `net.core.somaxconn` (`net/socket.c`, `__sys_listen`: `if ((unsigned int)backlog > somaxconn) backlog = somaxconn;`).
+  - Linux caps it at `net.core.somaxconn` (`net/socket.c`, `__sys_listen_socket`, which `__sys_listen` calls: `if ((unsigned int)backlog > somaxconn) backlog = somaxconn;`).
   - macOS replaces anything at or below 0, or above `kern.ipc.somaxconn`, with `kern.ipc.somaxconn` (`bsd/kern/uipc_socket.c`, `solisten`). It then stores the queue limit in a `short so_qlimit` (`bsd/sys/socketvar.h`).
   - So a backlog past 65535 could never take effect, and `UInt32` would only widen a type past every value the server can use.
 - The slot pool builds an `Array(RequestSlot)` of `count` slots and a region of `count` strides. Both take the count widened to `Int32` or `UInt64` at that one place.

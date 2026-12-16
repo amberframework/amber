@@ -51,6 +51,77 @@ describe Amber::Server::TCPListener do
     listener.close
     listener.accept?.should be_nil
   end
+
+  describe ".open" do
+    it "yields a listener on the host and port, returns the block's value and closes the listener" do
+      opened = nil
+      port = Amber::Server::TCPListener.open("127.0.0.1", 0) do |listener|
+        opened = listener
+        listener.listen_backlog.should eq Socket::SOMAXCONN.to_u16
+        listener.local_address.port
+      end
+      port.should be > 0
+      opened.should_not be_nil
+      opened.try(&.closed?).should be_true
+    end
+
+    it "listens on every interface when given only a port" do
+      Amber::Server::TCPListener.open(0) do |listener|
+        listener.local_address.address.should eq "::"
+        listener.local_address.port.should be > 0
+      end
+    end
+
+    context "at the boundary: backlog 65535 (UInt16::MAX)" do
+      it "keeps the requested backlog" do
+        Amber::Server::TCPListener.open("127.0.0.1", 0, backlog: UInt16::MAX) do |listener|
+          listener.listen_backlog.should eq 65_535_u16
+        end
+      end
+    end
+
+    context "just past the boundary: the block raises" do
+      it "closes the listener and lets the error through" do
+        opened = nil
+        open_and_raise = -> { Amber::Server::TCPListener.open("127.0.0.1", 0) { |listener| opened = listener; raise ArgumentError.new("from the block") } }
+        error = expect_raises(ArgumentError) { open_and_raise.call }
+        error.message.should eq "from the block"
+        opened.should_not be_nil
+        opened.try(&.closed?).should be_true
+      end
+    end
+  end
+
+  describe ".new(port)" do
+    it "listens on every interface with the default backlog" do
+      listener = Amber::Server::TCPListener.new(0)
+      begin
+        listener.local_address.address.should eq "::"
+        listener.listen_backlog.should eq Socket::SOMAXCONN.to_u16
+      ensure
+        listener.close
+      end
+    end
+
+    context "at the boundary: backlog 65535 (UInt16::MAX)" do
+      it "keeps the requested backlog" do
+        listener = Amber::Server::TCPListener.new(0, backlog: UInt16::MAX)
+        begin
+          listener.listen_backlog.should eq 65_535_u16
+        ensure
+          listener.close
+        end
+      end
+    end
+
+    context "just past the boundary: port 65536" do
+      it "raises OverflowError before binding" do
+        error = expect_raises(OverflowError) { Amber::Server::TCPListener.new(65_536) }
+        error.message.should eq "Arithmetic overflow"
+        error.message.should_not be_nil
+      end
+    end
+  end
 end
 
 describe Amber::Server do
