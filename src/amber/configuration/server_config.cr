@@ -518,11 +518,11 @@ module Amber::Configuration
       Amber::Exceptions::ConfigurationError.raise_collected(list_of_refusals)
     end
 
-    # Raises `Amber::Exceptions::ConfigurationError` listing every
+    # Raises `Amber::Exceptions::ConfigurationError` listing every port,
     # connection, collector, TLS or request-slot setting outside its range; a
-    # single refusal keeps its own message.
-    # `validate!` runs it when the settings load, and `Amber::Server#start`
-    # and `BuildHTTPServer#perform` run it again, so a value changed in
+    # single refusal keeps its own message. `validate!` runs the same checks
+    # when the settings load, and `Amber::Server#start` and
+    # `BuildHTTPServer#perform` run this method, so a value changed in
     # `config/settings.cr` is checked too.
     def check_connection_settings! : Nil
       list_of_refusals = [] of Amber::Exceptions::ConfigurationError
