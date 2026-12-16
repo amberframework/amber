@@ -375,11 +375,16 @@ describe "a request body whose read fails" do
       # RFC 9112 §7.1.1 and RFC 9110 §5.6.4: BWS may sit around "=", and a
       # chunk-ext-val is a token or a quoted-string (qdtext: HTAB, SP, 0x21,
       # 0x23-0x5B, 0x5D-0x7E, obs-text; quoted-pair: "\" then HTAB, SP,
-      # VCHAR or obs-text) (#2141). Each line goes out as bytes.
+      # VCHAR or obs-text) (#2141). Each line goes out as bytes. BWS is SP or
+      # HTAB only, so VT and FF beside "=" are refused.
       {"3;e = 1".to_slice, "3;e\t=\t1".to_slice, "3;e=\"\"".to_slice, "3;e=\"a b\"".to_slice,
        "3;e=\"a\\\"b\"".to_slice, Bytes[0x33, 0x3B, 0x65, 0x3D, 0x22, 0x80, 0xFF, 0x22],
-       Bytes[0x33, 0x3B, 0x65, 0x3D, 0x22, 0x09, 0x21, 0x23, 0x5B, 0x5D, 0x7E, 0x22]}.each do |size|
-        describe "at the boundary: chunk extension #{size.inspect}" do
+       Bytes[0x33, 0x3B, 0x65, 0x3D, 0x22, 0x09, 0x21, 0x23, 0x5B, 0x5D, 0x7E, 0x22],
+       "3; e=1".to_slice, "3;\te=1".to_slice, "3;a=1;b=\"x\"".to_slice,
+       Bytes[0x33, 0x3B, 0x65, 0x3D, 0x22, 0x5C, 0x09, 0x5C, 0x20, 0x5C, 0x80, 0x5C, 0xFF, 0x22]}.each do |size|
+        # The name shows the line as text: `String#inspect` escapes control
+        # bytes, DEL and bytes above 0x7F.
+        describe "at the boundary: chunk extension #{String.new(size).inspect}" do
           it "reads abc and serves the next request on the same connection" do
             NEXT_REQUEST_RUNS.set(0)
             with_server(read_failure_pipeline, timeouts) do |port|
@@ -399,8 +404,11 @@ describe "a request body whose read fails" do
        Bytes[0x33, 0x3B, 0x65, 0x3D, 0x22, 0x61, 0x7F, 0x22] => "DEL inside a quoted-string",
        Bytes[0x33, 0x3B, 0x65, 0x3D, 0x22, 0x61, 0x1F, 0x22] => "US inside a quoted-string",
        Bytes[0x33, 0x3B, 0x65, 0x3D, 0x22, 0x5C, 0x7F, 0x22] => "DEL after a backslash in a quoted-string",
-       "3;e=\"a\"b".to_slice => "text after the closing quote"}.each do |size, reason|
-        describe "just past the boundary: #{reason} (#{size.inspect})" do
+       "3;e=\"a\"b".to_slice => "text after the closing quote",
+       Bytes[0x33, 0x3B, 0x65, 0x3D, 0x22, 0x5C, 0x1F, 0x22] => "US after a backslash in a quoted-string",
+       "3;e\v=1".to_slice => "VT before \"=\"", "3;e=\v1".to_slice => "VT after \"=\"",
+       "3;e\f=1".to_slice => "FF before \"=\"", "3;e=\f1".to_slice => "FF after \"=\""}.each do |size, reason|
+        describe "just past the boundary: #{reason} (#{String.new(size).inspect})" do
           it "raises IO::Error \"Invalid HTTP chunked content: invalid chunk line\" before any chunk data, again on the next read, and closes the connection" do
             NEXT_REQUEST_RUNS.set(0)
             with_server(read_failure_pipeline, timeouts) do |port|
