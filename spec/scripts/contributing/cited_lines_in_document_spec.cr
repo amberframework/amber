@@ -311,6 +311,32 @@ describe Contributing::CitedLinesInDocument do
       ]
     end
 
+    it "reads no definition inside a fenced code block, with backticks or tildes" do
+      problems_in(<<-MARKDOWN).should eq [
+        ```markdown
+        [two]: ../src/amber/example.cr#L2
+        ```
+        ~~~
+        [src/amber/example.cr:3]: ../src/amber/other.cr#L3
+        ```
+        ~~~
+        See [src/amber/example.cr:2][two].
+        MARKDOWN
+        "src/amber/example.cr:2: the link's reference [two] has no definition",
+      ]
+    end
+
+    it "reads a definition after a fenced code block closes" do
+      problems_in(<<-MARKDOWN).should be_empty
+        ```
+        code
+        ```
+        See [src/amber/example.cr:2][two].
+
+        [two]: ../src/amber/example.cr#L2
+        MARKDOWN
+    end
+
     it "reports a reference not closed on the label's line" do
       problems_in("See [src/amber/example.cr:2][two\nmore].").should eq [
         "src/amber/example.cr:2: the link's reference cannot be read (close it on the label's line)",
@@ -337,8 +363,62 @@ describe Contributing::CitedLinesInDocument do
   end
 
   context "a GitHub target" do
-    it "accepts a blob URL into this repository at a ref with a slash" do
-      problems_in(%([src/amber/example.cr:2](https://github.com/amberframework/amber/blob/fix/2191-a/src/amber/example.cr#L2))).should be_empty
+    it "accepts a blob URL into this repository in any letter case of scheme, host and names, and with no scheme" do
+      problems_in(<<-MARKDOWN).should be_empty
+        [src/amber/example.cr:2](HTTPS://GitHub.com/AmberFramework/Amber/blob/0123abc/src/amber/example.cr#L2)
+        [src/amber/example.cr:3](//github.com/amberframework/amber/blob/v2-dev/src/amber/example.cr#L3)
+        [src/amber/example.cr:1](http://github.com/amberframework/amber/blob/v2-dev/src/amber/example.cr#L1)
+        MARKDOWN
+    end
+
+    it "names a blob URL whose ref has a slash, since its path cannot be told from the ref" do
+      problems_in(%([src/amber/example.cr:2](https://github.com/amberframework/amber/blob/fix/2191-a/src/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target https://github.com/amberframework/amber/blob/fix/2191-a/src/amber/example.cr#L2 names another file",
+      ]
+    end
+
+    it "names a blob URL into another path of this repository with the same ending" do
+      problems_in(%([src/amber/example.cr:2](https://github.com/amberframework/amber/blob/v2-dev/lib/x/src/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target https://github.com/amberframework/amber/blob/v2-dev/lib/x/src/amber/example.cr#L2 names another file",
+      ]
+    end
+
+    it "names a URL into this repository that is not a blob" do
+      problems_in(%([src/amber/example.cr:2](https://github.com/amberframework/amber/tree/v2-dev/src/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target https://github.com/amberframework/amber/tree/v2-dev/src/amber/example.cr#L2 names another file",
+      ]
+    end
+
+    it "names a scheme-relative URL into a fork" do
+      problems_in(%([src/amber/example.cr:2](//github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target //github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2 names another repository",
+      ]
+    end
+
+    it "names an upper-case scheme into a fork" do
+      problems_in(%([src/amber/example.cr:2](HTTPS://github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target HTTPS://github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2 names another repository",
+      ]
+    end
+
+    it "names another scheme on this repository's path and a scheme with no //" do
+      problems_in(<<-MARKDOWN).should eq [
+        [src/amber/example.cr:2](ftp://github.com/amberframework/amber/blob/v2-dev/src/amber/example.cr#L2)
+        [src/amber/example.cr:3](mailto:src/amber/example.cr#L3)
+        MARKDOWN
+        "src/amber/example.cr:2: the link's target ftp://github.com/amberframework/amber/blob/v2-dev/src/amber/example.cr#L2 names another repository",
+        "src/amber/example.cr:3: the link's target mailto:src/amber/example.cr#L3 names another repository",
+      ]
+    end
+
+    it "names a scheme-relative fork URL given through a reference definition" do
+      problems_in(<<-MARKDOWN).should eq [
+        See [src/amber/example.cr:2][fork].
+
+        [fork]: //github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2
+        MARKDOWN
+        "src/amber/example.cr:2: the link's target //github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2 names another repository",
+      ]
     end
 
     it "names a blob URL into a fork" do
