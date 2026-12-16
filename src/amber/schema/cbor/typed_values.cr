@@ -36,7 +36,11 @@ module Amber::Schema::CBOR
     {% elsif T == Float64 %}
       reader.read_float_after(initial)
     {% elsif T == Float32 %}
-      reader.read_float_after(initial).to_f32
+      # A finite number outside the Float32 range is the client's fault;
+      # `Float64#to_f32` would raise `OverflowError` for it.
+      float = reader.read_float_after(initial)
+      raise DecodeError.new("number exceeds Float32") unless Float32::MIN <= float <= Float32::MAX
+      float.to_f32
     {% elsif T == JSON::Any %}
       reader.read_json_after(initial, depth)
     {% elsif T < Array %}

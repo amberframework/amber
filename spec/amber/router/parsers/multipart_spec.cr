@@ -180,6 +180,49 @@ module Amber::Router::Parsers
         end
       end
 
+      context "an error the caller's block raises (#2009)" do
+        it "raises an ArgumentError from the block as it is, not as a malformed body" do
+          request = disposition_request("form-data; name=a")
+          error = expect_raises(ArgumentError, "collector failed") do
+            Multipart.each_part(request, Amber::Configuration::ParamsConfig.new) do |_part|
+              raise ArgumentError.new("collector failed")
+            end
+          end
+          error.should_not be_a(Amber::Exceptions::BadRequest)
+        end
+
+        it "still answers a body that ends inside a part with 400" do
+          headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=field"}
+          request = HTTP::Request.new("POST", "/", headers, "--field\r\nContent-Disposition: form-data; name=a\r\n\r\npay")
+          expect_raises(Amber::Exceptions::BadRequest, "The multipart body is malformed: Failed to parse multipart message: EOF reading delimiter") do
+            request.params.multipart_form_params
+          end
+        end
+      end
+
+      context "at the boundary: a size of 18446744073709551615 (UInt64::MAX)" do
+        it "reads the declared size" do
+          request = disposition_request("form-data; name=a; filename=f; size=#{UInt64::MAX}")
+          sizes = [] of UInt64?
+          Multipart.each_part(request, Amber::Configuration::ParamsConfig.new) do |part|
+            sizes << part.size
+            part.body.skip_to_end
+          end
+          sizes.should eq [UInt64::MAX]
+        end
+      end
+
+      context "just past the boundary: a size of 18446744073709551616, or outside the grammar" do
+        it "answers 400 with the header reader's message" do
+          {"18446744073709551616", "bogus"}.each do |size|
+            request = disposition_request("form-data; name=a; filename=f; size=#{size}")
+            expect_raises(Amber::Exceptions::BadRequest, %(The multipart body is malformed: Invalid UInt64: "#{size}")) do
+              request.params.multipart_form_params
+            end
+          end
+        end
+      end
+
       it "traces text, a quoted filename and the next field in order with their original headers" do
         first = %q(FORM-DATA; NAME="a;b")
         second = %q(form-data; FILENAME="r\";s.txt"; NAME=doc; size=1)

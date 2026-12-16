@@ -986,6 +986,87 @@ describe Amber::Server::ConnectionReaper do
     reaper.under_pressure?.should be_false
   end
 
+  describe "#under_pressure?" do
+    it "counts 90 percent of max_connections as pressure" do
+      Amber::Server::ConnectionReaper::PRESSURE_PERCENT.should eq 90
+    end
+
+    context "at the boundary: 90 of 100 connections open, the fewest that count as pressure" do
+      it "is under pressure" do
+        limit = Amber::Server::ConnectionLimit.new(100)
+        reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive_under_pressure: 1.second), connection_limit: limit)
+        90.times { limit.take_slot.should be_true }
+        limit.open_connection_count.should eq 90
+        reaper.under_pressure?.should be_true
+      end
+    end
+
+    context "just past the boundary: 89 of 100 connections open" do
+      it "is not under pressure" do
+        limit = Amber::Server::ConnectionLimit.new(100)
+        reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive_under_pressure: 1.second), connection_limit: limit)
+        89.times { limit.take_slot.should be_true }
+        limit.open_connection_count.should eq 89
+        reaper.under_pressure?.should be_false
+      end
+    end
+
+    context "at the boundary: the largest limit, Int32::MAX" do
+      it "answers without overflowing, and the scan goes on" do
+        limit = Amber::Server::ConnectionLimit.new(Int32::MAX)
+        reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 1.hour, keep_alive_under_pressure: 1.second), connection_limit: limit)
+        limit.take_slot.should be_true
+        reaper.under_pressure?.should be_false
+        io = IO::Memory.new
+        reaper.register(io, io)
+        reaper.close_connections_past_deadline(Time.instant + 2.hours)
+        wait_until("the scan under the largest limit did not close the connection past its deadline within 10 s") { io.closed? }
+      end
+    end
+  end
+
+  # collar: none, a fixed default with no input range; the examples pin its value and when the first scan runs
+  describe "#interval" do
+    it "is 250 ms by default" do
+      Amber::Server::ConnectionReaper::DEFAULT_INTERVAL.should eq 250.milliseconds
+      Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 1.second)).interval.should eq Amber::Server::ConnectionReaper::DEFAULT_INTERVAL
+    end
+
+    it "is the default on every server Amber builds" do
+      limited = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, Amber::Server::ConnectionLimit.new(2), every_timeout(1.second))
+      (limited.reaper || fail "no reaper").interval.should eq Amber::Server::ConnectionReaper::DEFAULT_INTERVAL
+      built = Amber::Server.instance.build_http_server(Amber::Configuration::ServerConfig.new)
+      (built.reaper || fail "no reaper").interval.should eq Amber::Server::ConnectionReaper::DEFAULT_INTERVAL
+    end
+
+    # Margins: the reaper's fiber sleeps one interval before its first scan,
+    # and a sleep never ends early, so a connection past its deadline is open
+    # at every moment before DEFAULT_INTERVAL (checked every 10 ms until
+    # then); it must be closed within DEFAULT_INTERVAL plus 2 s, for a loaded
+    # runner.
+    it "scans first one interval after start: an expired connection is open before it and closed after it" do
+      reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 1.nanosecond))
+      io = IO::Memory.new
+      deadline = reaper.register(io, io)
+      wait_until("the 1 ns head deadline did not pass within 10 s") { deadline.past_deadline?(Time.instant) }
+      started = Time.instant
+      reaper.start
+      begin
+        loop do
+          closed = io.closed?
+          # Read after closed?, so a close seen here happened before this instant.
+          break unless Time.instant - started < Amber::Server::ConnectionReaper::DEFAULT_INTERVAL
+          closed.should be_false
+          sleep 10.milliseconds
+        end
+        wait_until("the reaper did not close the expired connection within DEFAULT_INTERVAL + 2 s", Amber::Server::ConnectionReaper::DEFAULT_INTERVAL + 2.seconds) { io.closed? }
+        deadline.expired?.should be_true
+      ensure
+        reaper.stop
+      end
+    end
+  end
+
   it "never closes a connection that has been handed off" do
     reaper = Amber::Server::ConnectionReaper.new(every_timeout(1.millisecond))
     io = IO::Memory.new
@@ -1108,6 +1189,228 @@ describe Amber::Server::ConnectionReaper do
     deadline.note_bytes_arrived
     deadline.state.should eq Amber::Server::ConnectionDeadline::State::ReadingHead
     deadline.past_deadline?(Time.instant + 1.second).should be_true
+  end
+end
+
+# A deadline made at a known moment: the instants read just before and just
+# after `ConnectionDeadline.new` bracket the `Time.instant` it read, so a
+# timeout *T* puts the deadline no earlier than `before + T` and no later
+# than `after + T`. `past_deadline?` is strict (the deadline before *now*),
+# so it is false at `before + T` and true one nanosecond past `after + T`.
+private def deadline_made_now(timeouts : Amber::Server::ConnectionTimeouts) : {Amber::Server::ConnectionDeadline, Time::Instant, Time::Instant}
+  epoch = Time.instant
+  before = Time.instant
+  deadline = Amber::Server::ConnectionDeadline.new(IO::Memory.new, timeouts, epoch)
+  {deadline, before, Time.instant}
+end
+
+# Runs the block and returns the instants read just before and just after it.
+private def bracketed(&) : {Time::Instant, Time::Instant}
+  before = Time.instant
+  yield
+  {before, Time.instant}
+end
+
+# Far past any deadline these specs set: a connection not past its deadline
+# then has none.
+private FAR_FUTURE = 1000.days
+
+describe Amber::Server::ConnectionDeadline do
+  describe "keep-alive idle deadline (server.keep_alive_timeout_seconds)" do
+    context "at the boundary: a connection awaiting its next request when the keep-alive timeout runs out" do
+      it "is not past its deadline at the timeout and is one nanosecond after it" do
+        keep_alive = 10.seconds
+        deadline, _, _ = deadline_made_now(Amber::Server::ConnectionTimeouts.new(keep_alive: keep_alive, request_head: 1.hour))
+        deadline.start_handling_request
+        before, after = bracketed { deadline.await_next_request }
+        deadline.state.should eq Amber::Server::ConnectionDeadline::State::AwaitingNextRequest
+        deadline.past_deadline?(before + keep_alive - 1.millisecond).should be_false
+        deadline.past_deadline?(before + keep_alive).should be_false
+        deadline.past_deadline?(after + keep_alive + 1.nanosecond).should be_true
+      end
+    end
+
+    context "just past the boundary: keep-alive 0 with request head 0" do
+      it "leaves the idle connection with no deadline" do
+        timeouts = Amber::Server::ConnectionTimeouts.from_seconds(0, 0, request_body_seconds: 30, write_seconds: 30)
+        timeouts.keep_alive.should be_nil
+        deadline, _, _ = deadline_made_now(timeouts)
+        deadline.start_handling_request
+        deadline.await_next_request
+        deadline.past_deadline?(Time.instant + FAR_FUTURE).should be_false
+      end
+    end
+
+    context "just past the boundary: keep-alive 0 with a request head timeout" do
+      it "falls back to the request head timeout for the idle wait, as ConnectionTimeouts documents" do
+        request_head = 10.seconds
+        deadline, _, _ = deadline_made_now(Amber::Server::ConnectionTimeouts.from_seconds(0, 10))
+        deadline.start_handling_request
+        before, after = bracketed { deadline.await_next_request }
+        deadline.past_deadline?(before + request_head).should be_false
+        deadline.past_deadline?(after + request_head + 1.nanosecond).should be_true
+      end
+    end
+  end
+
+  describe "request head deadline (server.request_head_timeout_seconds)" do
+    context "at the boundary: a new connection's head when the head timeout runs out" do
+      it "is not past its deadline at the timeout and is one nanosecond after it" do
+        request_head = 10.seconds
+        deadline, before, after = deadline_made_now(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour, request_head: request_head))
+        deadline.state.should eq Amber::Server::ConnectionDeadline::State::ReadingHead
+        deadline.past_deadline?(before + request_head - 1.millisecond).should be_false
+        deadline.past_deadline?(before + request_head).should be_false
+        deadline.past_deadline?(after + request_head + 1.nanosecond).should be_true
+      end
+    end
+
+    context "at the boundary: a later request's head, from its first byte" do
+      it "is not past its deadline at the timeout and is one nanosecond after it" do
+        request_head = 10.seconds
+        deadline, _, _ = deadline_made_now(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour, request_head: request_head))
+        deadline.start_handling_request
+        deadline.await_next_request
+        before, after = bracketed { deadline.note_bytes_arrived }
+        deadline.state.should eq Amber::Server::ConnectionDeadline::State::ReadingHead
+        deadline.past_deadline?(before + request_head).should be_false
+        deadline.past_deadline?(after + request_head + 1.nanosecond).should be_true
+      end
+    end
+
+    context "just past the boundary: request head 0 with every other timeout set" do
+      it "sets no deadline on a later request's head" do
+        timeouts = Amber::Server::ConnectionTimeouts.from_seconds(60, 0, request_body_seconds: 30, write_seconds: 30)
+        timeouts.request_head.should be_nil
+        deadline, _, _ = deadline_made_now(timeouts)
+        deadline.start_handling_request
+        deadline.await_next_request
+        deadline.note_bytes_arrived
+        deadline.state.should eq Amber::Server::ConnectionDeadline::State::ReadingHead
+        deadline.past_deadline?(Time.instant + FAR_FUTURE).should be_false
+      end
+    end
+  end
+
+  describe "request body deadline (server.request_body_timeout_seconds)" do
+    context "at the boundary: a body read when the body timeout runs out" do
+      it "is not past its deadline at the timeout and is one nanosecond after it" do
+        request_body = 10.seconds
+        deadline, _, _ = deadline_made_now(Amber::Server::ConnectionTimeouts.new(request_body: request_body))
+        before, after = bracketed { deadline.start_handling_request }
+        deadline.reading_body do
+          deadline.state.should eq Amber::Server::ConnectionDeadline::State::ReadingBody
+          deadline.past_deadline?(before + request_body - 1.millisecond).should be_false
+          deadline.past_deadline?(before + request_body).should be_false
+          deadline.past_deadline?(after + request_body + 1.nanosecond).should be_true
+        end
+      end
+    end
+
+    context "just past the boundary: request body 0 with every other timeout set" do
+      it "sets no deadline on a body read" do
+        timeouts = Amber::Server::ConnectionTimeouts.from_seconds(60, 10, request_body_seconds: 0, write_seconds: 30)
+        timeouts.request_body.should be_nil
+        deadline, _, _ = deadline_made_now(timeouts)
+        deadline.start_handling_request
+        deadline.reading_body do
+          deadline.state.should eq Amber::Server::ConnectionDeadline::State::ReadingBody
+          deadline.past_deadline?(Time.instant + FAR_FUTURE).should be_false
+        end
+      end
+    end
+  end
+
+  describe "response write deadline (server.write_timeout_seconds) and PROGRESS_BYTES" do
+    it "is 64 KiB" do
+      Amber::Server::ConnectionDeadline::PROGRESS_BYTES.should eq 65_536
+    end
+
+    context "at the boundary: the client has accepted one byte less than PROGRESS_BYTES" do
+      it "leaves the deadline at the first write's" do
+        write = 10.seconds
+        deadline, _, _ = deadline_made_now(Amber::Server::ConnectionTimeouts.new(write: write))
+        deadline.start_handling_request
+        _, first_write_after = bracketed { deadline.writing_response(1) { } }
+        sleep 50.milliseconds
+        deadline.writing_response(65_534) { }
+        deadline.writing_response(0) do
+          deadline.past_deadline?(first_write_after + write + 1.nanosecond).should be_true
+        end
+      end
+    end
+
+    context "just past the boundary: the client has accepted exactly PROGRESS_BYTES" do
+      it "extends the deadline once, to the write timeout after the last write" do
+        write = 10.seconds
+        deadline, _, _ = deadline_made_now(Amber::Server::ConnectionTimeouts.new(write: write))
+        deadline.start_handling_request
+        _, first_write_after = bracketed { deadline.writing_response(1) { } }
+        sleep 50.milliseconds
+        deadline.writing_response(65_534) { }
+        before, after = bracketed { deadline.writing_response(1) { } }
+        deadline.writing_response(0) do
+          # Moved from the first write's deadline (at most first_write_after + write)
+          # to the write timeout after the 65,536th byte, and no further.
+          deadline.past_deadline?(first_write_after + write + 25.milliseconds).should be_false
+          deadline.past_deadline?(before + write).should be_false
+          deadline.past_deadline?(after + write + 1.nanosecond).should be_true
+        end
+      end
+    end
+
+    context "at the boundary: one byte less than PROGRESS_BYTES more after an extension" do
+      it "counts afresh from the extension: 65,535 more bytes leave the extended deadline, and the next byte extends it again" do
+        write = 10.seconds
+        deadline, _, _ = deadline_made_now(Amber::Server::ConnectionTimeouts.new(write: write))
+        deadline.start_handling_request
+        deadline.writing_response(1) { }
+        _, extended_after = bracketed { deadline.writing_response(65_535) { } }
+        sleep 50.milliseconds
+        deadline.writing_response(65_535) { }
+        deadline.writing_response(0) do
+          deadline.past_deadline?(extended_after + write + 1.nanosecond).should be_true
+        end
+        before, after = bracketed { deadline.writing_response(1) { } }
+        deadline.writing_response(0) do
+          deadline.past_deadline?(extended_after + write + 25.milliseconds).should be_false
+          deadline.past_deadline?(before + write).should be_false
+          deadline.past_deadline?(after + write + 1.nanosecond).should be_true
+        end
+      end
+    end
+
+    context "just past the boundary: write 0 with every other timeout set" do
+      it "sets no deadline on a response write" do
+        timeouts = Amber::Server::ConnectionTimeouts.from_seconds(60, 10, request_body_seconds: 30, write_seconds: 0)
+        timeouts.write.should be_nil
+        deadline, _, _ = deadline_made_now(timeouts)
+        deadline.start_handling_request
+        deadline.writing_response(65_536) { }
+        deadline.writing_response(0) do
+          deadline.state.should eq Amber::Server::ConnectionDeadline::State::WritingResponse
+          deadline.past_deadline?(Time.instant + FAR_FUTURE).should be_false
+        end
+      end
+    end
+  end
+
+  context "at the boundary: every timeout at the largest setting, Int32::MAX seconds" do
+    it "sets each deadline that far ahead, past no instant before it" do
+      largest = Int32::MAX
+      timeouts = Amber::Server::ConnectionTimeouts.from_seconds(largest, largest, request_body_seconds: largest, write_seconds: largest)
+      span = largest.seconds
+      deadline, before, _ = deadline_made_now(timeouts)
+      # Nanoseconds this far out round to a few hundred: margins of a second.
+      deadline.past_deadline?(before + span - 1.second).should be_false
+      deadline.past_deadline?(Time.instant + span + 1.second).should be_true
+      deadline.start_handling_request
+      deadline.reading_body { deadline.past_deadline?(before + span - 1.second).should be_false }
+      deadline.writing_response(1) { deadline.past_deadline?(before + span - 1.second).should be_false }
+      deadline.await_next_request
+      deadline.past_deadline?(before + span - 1.second).should be_false
+      deadline.past_deadline?(Time.instant + span + 1.second).should be_true
+    end
   end
 end
 
@@ -1409,6 +1712,45 @@ describe Amber::Server do
       Amber::Server.connections_fitting(3_000, 1_024_i64).should eq 768
       Amber::Server.connections_fitting(3_000, 256_i64).should eq 192
       Amber::Server.connections_fitting(3_000, 100_i64).should eq 75
+    end
+
+    context "at the boundary: the largest limit, Int32::MAX" do
+      it "keeps it with no open file limit and lowers it to fit the largest one" do
+        Amber::Server.connections_fitting(Int32::MAX, -1_i64).should eq Int32::MAX
+        Amber::Server.connections_fitting(Int32::MAX, Int64::MAX).should eq Int32::MAX
+        Amber::Server.connections_fitting(Int32::MAX, Int32::MAX.to_i64).should eq Int32::MAX - 256
+      end
+    end
+  end
+
+  describe ".fit_connections_to" do
+    it "keeps a limit the open file limit has plenty of room for, and logs nothing" do
+      logs = Log.capture("amber.server") do
+        Amber::Server.fit_connections_to(3_000, 524_288_i64).should eq 3_000
+      end
+      logs.empty
+    end
+
+    context "at the boundary: an open file limit with room for every connection and the 256 other files" do
+      it "keeps the limit and logs nothing" do
+        logs = Log.capture("amber.server") do
+          Amber::Server.fit_connections_to(3_000, 3_256_i64).should eq 3_000
+        end
+        logs.empty
+      end
+    end
+
+    context "just past the boundary: one open file less" do
+      it "lowers the limit by one and logs the lowering once" do
+        fitted = 0
+        logs = Log.capture("amber.server") do
+          fitted = Amber::Server.fit_connections_to(3_000, 3_255_i64)
+        end
+        fitted.should_not eq 3_000
+        fitted.should eq 2_999
+        logs.check(:warn, "server.max_connections lowered from 3000 to 2999 to fit the open file limit of 3255; raise LimitNOFILE to allow more")
+        logs.empty
+      end
     end
   end
 end

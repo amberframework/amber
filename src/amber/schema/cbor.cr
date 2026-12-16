@@ -23,16 +23,19 @@ module Amber::Schema::CBOR
   # Decodes a CBOR map from *io*. With *max_document_body_bytes*, a body
   # longer than that raises `Amber::Exceptions::ParameterLimitExceeded`,
   # checked before any declared length is allocated.
-  # `HTTP::Server::ClientError` goes through untouched (see
+  # Every fault in the client's bytes, and an `IO::Error` while reading
+  # them, raises `DecodeError`; any other error is raised as it is, so it
+  # is answered as a server error rather than a 400.
+  # `HTTP::Server::ClientError` goes through untouched too (see
   # `Amber::Pipe::Error#call`).
   def decode_object(io : IO, max_document_body_bytes : Int32? = nil) : Hash(String, JSON::Any)
     reader = Reader.new(io, document_limit: max_document_body_bytes)
     value = reader.read_json
     reader.finish!
     value.as_h? || raise DecodeError.new("request body must be a map")
-  rescue ex : DecodeError | Amber::Exceptions::ParameterLimitExceeded | HTTP::Server::ClientError
-    raise ex
-  rescue ex
+  rescue ex : IO::Error
+    # A failure reading the client's bytes (bad chunked framing, a body
+    # that ends early, a dropped connection) is the client's.
     raise DecodeError.new(ex.message || "malformed document")
   end
 
