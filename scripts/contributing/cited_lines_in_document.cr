@@ -41,7 +41,8 @@ module Contributing
 
     # A fenced code block's opening or closing line: up to three spaces,
     # three or more backticks or tildes, then an info string (`crystal`),
-    # which only an opening line may carry. Links and definitions inside a
+    # which only an opening line may carry and which, after backticks,
+    # holds no backtick. Links and definitions inside a
     # fence are code.
     CODE_FENCE = /\A {0,3}(`{3,}|~{3,})(.*)\z/
 
@@ -57,10 +58,6 @@ module Contributing
     # The start of an absolute target: a URL scheme (`https:`, `ftp:`,
     # `mailto:`) or a scheme-relative `//`.
     ABSOLUTE_TARGET = /\A(?:[A-Za-z][A-Za-z0-9+.\-]*:|\/\/)/
-
-    # Browsers read a backslash in a URL as a slash, so `\\github.com/...`
-    # and `/\github.com/...` are scheme-relative too: targets are compared
-    # with every backslash turned into a slash.
 
     # An absolute target's scheme (when it has one), host, owner, repository
     # and the rest of its path (`https://github.com/amberframework/amber/blob/...`).
@@ -134,6 +131,9 @@ module Contributing
       line_start = 0
       document.each_line(chomp: false) do |line|
         fence_match = CODE_FENCE.match(line.chomp)
+        # A backtick fence's info string holds no backtick (CommonMark 4.5),
+        # so "```x``` is inline code" is a paragraph line, not a fence.
+        fence_match = nil if fence_match && fence_match[1].starts_with?('`') && fence_match[2].includes?('`')
         open_fence = opened_fence
         if open_fence.nil?
           if fence_match
@@ -232,7 +232,10 @@ module Contributing
     # absolute one is a GitHub URL into this repository (scheme `https`,
     # `http` or none, host and names in any letter case) whose path after
     # `blob/` and one ref segment is exactly the label's; any other scheme,
-    # host or repository is another repository.
+    # host or repository is another repository. Browsers read a backslash
+    # in a URL as a slash, so `\\github.com/...` and `/\github.com/...` are
+    # scheme-relative too: the target is compared with every backslash
+    # turned into a slash.
     private def check_target_path(label : String, path : String, target : String, written_path : String) : Nil
       target_path = written_path.gsub('\\', '/')
       if ABSOLUTE_TARGET.matches?(target_path)

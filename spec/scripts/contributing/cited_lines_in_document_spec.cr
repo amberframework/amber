@@ -350,6 +350,17 @@ describe Contributing::CitedLinesInDocument do
       ]
     end
 
+    it "reads a line of three backticks with a backtick after them as text, and checks the links after it" do
+      problems_in(<<-MARKDOWN).should eq ["src/amber/example.cr:2: the link's target ../src/amber/other.cr#L2 names another file"]
+        ```x``` is inline code
+        [src/amber/example.cr:2](../src/amber/other.cr#L2)
+        MARKDOWN
+    end
+
+    it "opens a tilde fence whose info string holds a backtick" do
+      problems_in("~~~ `x`\n[src/amber/example.cr:2](../src/amber/other.cr#L2)\n~~~\n").should be_empty
+    end
+
     it "treats everything after a fence that never closes as code" do
       problems_in("```\n[src/amber/example.cr:2](../src/amber/other.cr#L2)\n").should be_empty
     end
