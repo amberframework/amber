@@ -12,6 +12,11 @@ class Amber::HTTP2::Client
     @connection_lock.synchronize { @list_of_http1_waiters.size }
   end
 
+  # The HTTP/2 connection requests share, if one is open.
+  def spec_abandon_http2_connection : Connection?
+    @connection_lock.synchronize { @connection }
+  end
+
   # The idle HTTP/1.1 sessions, oldest first.
   def spec_abandon_idle_sessions : Array(HTTP1Session)
     @connection_lock.synchronize { @list_of_idle_sessions.dup }
@@ -343,6 +348,8 @@ describe "Amber::HTTP2::Client abandon" do
     serving_abandon_spec(upstream) do |port|
       client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, read_timeout: 30.seconds)
       client.get("/quick").body.should eq "quick"
+      shared_connection = client.spec_abandon_http2_connection
+      shared_connection.should_not be_nil
       abandon = Channel(Nil).new
       outcome = exec_in_background(client, "/held", abandon)
       receive_within_spec_limit(upstream.arrival_channel, "the held request never reached the upstream")
@@ -351,8 +358,12 @@ describe "Amber::HTTP2::Client abandon" do
       error.should be_a(Amber::HTTP2::Client::AbandonedError)
       # Reset while the upstream still holds the stream.
       upstream.held_answer_count.should eq 0
+      # The next request runs on the same HTTP/2 connection: only the
+      # abandoned stream was reset, the connection was neither closed nor
+      # replaced.
       client.get("/quick").body.should eq "quick"
       client.protocol.should eq Amber::HTTP2::Client::Protocol::HTTP2
+      client.spec_abandon_http2_connection.same?(shared_connection).should be_true
       client.close
     end
   end

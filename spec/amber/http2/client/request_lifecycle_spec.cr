@@ -518,11 +518,14 @@ describe "Amber::HTTP2::Client request lifecycle" do
       server = serving_raw_http1 do |socket|
         read_request_head(socket)
         head_read.send(nil)
-        # Reads nothing more and holds the socket until the spec lets go
-        # (10 s at most), so the client's body write blocks.
+        # Reads nothing more and holds the socket until the spec lets go, so
+        # the client's body write blocks. The 60 s bound only ends a run
+        # whose spec stopped early; it is far above every wait below
+        # (300 ms plus two 5 s failure bounds), so nothing the client does
+        # within them can be rescued by the server letting go on its own.
         select
         when server_released.receive
-        when timeout(10.seconds)
+        when timeout(60.seconds)
         end
       end
       client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port)
@@ -548,8 +551,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
       end
       # Both must happen while the server still holds the socket: a close
       # that waited for the blocked write would return only once the server
-      # lets go, which it does only after these checks (or after 10 s, twice
-      # the 5 s failure bounds).
+      # lets go, which it does only after these checks.
       select
       when close_returned.receive
       when timeout(5.seconds)
