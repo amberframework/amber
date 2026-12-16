@@ -23,6 +23,9 @@ describe "Amber.env= with a missing environment file (#2128)" do
     it "refuses #{environment}, leaving the environment and settings as they were" do
       with_empty_settings_directory do |directory|
         earlier_settings = Amber.settings
+        # Other specs build `Env.new` with their own names, which writes
+        # AMBER_ENV, so the check is that a refused switch leaves it alone.
+        earlier_variable = ENV["AMBER_ENV"]?
         expect_raises(Amber::Exceptions::EnvironmentFileMissing,
           "Environment file missing for #{environment}: Amber looked for #{directory}/#{environment}.yml " \
           "and #{directory}/.#{environment}.enc. Outside development and test Amber does not start on default settings; " \
@@ -30,7 +33,7 @@ describe "Amber.env= with a missing environment file (#2128)" do
           Amber.env = environment
         end
         Amber.env.to_s.should eq("test")
-        ENV["AMBER_ENV"].should eq("test")
+        ENV["AMBER_ENV"]?.should eq(earlier_variable)
         Amber.settings.same?(earlier_settings).should be_true
       end
     end
