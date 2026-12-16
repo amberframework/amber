@@ -160,9 +160,14 @@ module Amber::Router
       raise Amber::Exceptions::BadRequest.new(refusal) unless reader.kind.eof?
       document
     rescue error : ::JSON::ParseException
-      if reader && reader.kind.eof? && callback_parse_failure?(type, body, error)
-        raise error
-      end
+      # Only a JSON::Serializable type runs application callbacks; every
+      # other reader's ParseException (NamedTuple, Hash, Array, scalars)
+      # is the client's input.
+      {% if T <= ::JSON::Serializable %}
+        if reader && reader.kind.eof? && callback_parse_failure?(type, body, error)
+          raise error
+        end
+      {% end %}
       raise Amber::Exceptions::BadRequest.new(refusal)
     end
 
@@ -171,11 +176,6 @@ module Amber::Router
     # Preserve the latter only after verifying the complete wire object.
     private def self.callback_parse_failure?(type : T.class, body : String, error : ::JSON::ParseException) : Bool forall T
       return false if error.is_a?(::JSON::SerializableError) && error.klass == type.to_s
-      # The stdlib's NamedTuple reader reports a missing key as a plain
-      # ParseException after the closing brace.
-      {% if T < ::NamedTuple %}
-        return false if error.message.try(&.starts_with?("Missing json attribute: "))
-      {% end %}
       replay = JSONRequestObject.pull_parser(body)
       return false unless replay.kind.begin_object?
       replay.skip

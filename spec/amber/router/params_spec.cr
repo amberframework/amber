@@ -100,6 +100,7 @@ module Amber::Router
       context "just past the boundary: a value that is not one JSON document of the type" do
         {
           "an impossible calendar day"        => %({"at":"2026-02-29T00:00:00Z","id":"00000000-0000-0000-0000-000000000001"}),
+          "a time that does not parse"        => %({"at":"nope","id":"00000000-0000-0000-0000-000000000001"}),
           "a 35-character UUID"               => %({"at":"2026-02-28T00:00:00Z","id":"00000000-0000-0000-0000-00000000001"}),
           "a second document after the first" => %({"at":"2026-02-28T00:00:00Z","id":"00000000-0000-0000-0000-000000000001"}, {}),
         }.each do |description, json|
@@ -116,6 +117,7 @@ module Amber::Router
       context "at the boundary: a NamedTuple with every key" do
         it "accepts a value that names each key" do
           params_spec_query_params(params_spec_address_query(%({"city":"Concord","floor":2}))).json("address", NamedTuple(city: String, floor: UInt8)).should eq({city: "Concord", floor: 2_u8})
+          params_spec_query_params(params_spec_address_query(%({"city":"x"}))).json("address", NamedTuple(city: String)).should eq({city: "x"})
         end
       end
 
@@ -128,6 +130,14 @@ module Amber::Router
             end
             error.status_code.should eq 400
           end
+        end
+
+        it "refuses {} for NamedTuple(city: String) with a 400 BadRequest" do
+          params = params_spec_query_params(params_spec_address_query(%({})))
+          error = expect_raises(Amber::Exceptions::BadRequest, %(Parameter "address" is not JSON of the expected shape)) do
+            params.json("address", NamedTuple(city: String))
+          end
+          error.status_code.should eq 400
         end
       end
 
