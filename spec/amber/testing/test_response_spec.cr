@@ -9,8 +9,8 @@ private struct TestResponseSpecPerson
   getter age : UInt8
 end
 
-private TEST_RESPONSE_SPEC_AGE_OVERFLOW = "Expected UInt8 but was Int at line 1, column 26\n  parsing TestResponseSpecPerson#age at line 1, column 19"
-private TEST_RESPONSE_SPEC_AGE_AS_TEXT  = "Expected Int but was String at line 1, column 26\n  parsing TestResponseSpecPerson#age at line 1, column 19"
+private TEST_RESPONSE_SPEC_AGE_OVERFLOW = "Can't read UInt8 at line 1, column 26\n  parsing TestResponseSpecPerson#age at line 1, column 19"
+private TEST_RESPONSE_SPEC_AGE_AS_TEXT  = "Expected Int but was String at line 1, column 34\n  parsing TestResponseSpecPerson#age at line 1, column 19"
 
 describe Amber::Testing::TestResponse do
   describe "#successful?" do
@@ -143,7 +143,7 @@ describe Amber::Testing::TestResponse do
 
     it "refuses a body missing a required field" do
       response = Amber::Testing::TestResponse.new(200, %({"name": "Alice"}), HTTP::Headers.new)
-      expect_raises(JSON::SerializableError, "Missing JSON attribute: age\n  parsing TestResponseSpecPerson at line 1, column 1") do
+      expect_raises(JSON::SerializableError, "Missing JSON attribute: age\n  parsing TestResponseSpecPerson#age at line 1, column 1") do
         response.json(TestResponseSpecPerson)
       end
     end
@@ -157,7 +157,7 @@ describe Amber::Testing::TestResponse do
 
     it "refuses an empty body" do
       response = Amber::Testing::TestResponse.new(204, "", HTTP::Headers.new)
-      expect_raises(JSON::ParseException, "Unexpected EOF at line 1, column 1") do
+      expect_raises(JSON::SerializableError, "Expected BeginObject but was EOF at line 1, column 1\n  parsing TestResponseSpecPerson at line 0, column 0") do
         response.json(TestResponseSpecPerson)
       end
     end

@@ -116,7 +116,7 @@ module AssertionsSpec
 
       it "refuses a body missing the required field" do
         response = Amber::Testing::TestResponse.new(200, %({}), HTTP::Headers.new)
-        expect_raises(JSON::SerializableError, "Missing JSON attribute: status\n  parsing AssertionsSpec::StatusReply at line 1, column 1") do
+        expect_raises(JSON::SerializableError, "Missing JSON attribute: status\n  parsing AssertionsSpec::StatusReply#status at line 1, column 1") do
           AssertionsSpec.assert_json_body(response, StatusReply)
         end
       end
@@ -130,7 +130,7 @@ module AssertionsSpec
 
       it "refuses an empty body" do
         response = Amber::Testing::TestResponse.new(200, "", HTTP::Headers.new)
-        expect_raises(JSON::ParseException, "Unexpected EOF at line 1, column 1") do
+        expect_raises(JSON::SerializableError, "Expected BeginObject but was EOF at line 1, column 1\n  parsing AssertionsSpec::StatusReply at line 0, column 0") do
           AssertionsSpec.assert_json_body(response, StatusReply)
         end
       end

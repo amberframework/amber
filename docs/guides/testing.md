@@ -94,8 +94,9 @@ response.server_error?   # => false (5xx)
 # Body
 response.body            # => "{"status":"ok"}"
 
-# JSON parsing into a type the test names (raises JSON::ParseException on an
-# empty or invalid body, JSON::SerializableError on a missing or wrong-typed field)
+# JSON parsing into a type the test names (an empty or invalid body, a missing
+# field or a wrong-typed field raises JSON::ParseException; for a
+# JSON::Serializable type, its subclass JSON::SerializableError)
 struct StatusReply
   include JSON::Serializable
   getter status : String

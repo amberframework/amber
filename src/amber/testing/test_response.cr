@@ -25,9 +25,10 @@ module Amber::Testing
     # Parses the response body into *type*, a type the test names (usually a
     # `JSON::Serializable` struct describing the endpoint's response).
     #
-    # Raises `JSON::ParseException` when the body is empty or not JSON, and
-    # `JSON::SerializableError` (a `JSON::ParseException`) when a required
-    # field is missing or a field has the wrong type.
+    # Raises `JSON::ParseException` when the body is empty or not JSON, or
+    # when a required field is missing or a field has the wrong type; for a
+    # `JSON::Serializable` type it is the subclass `JSON::SerializableError`,
+    # whose message names the field.
     #
     # ```
     # struct NoteReply

@@ -9,7 +9,7 @@ Date: 2026-12-16. Pull requests: #2170 (controller, router, testing, contract) a
 
 | Method | Outcome |
 |---|---|
-| `Amber::Testing::TestResponse#json : JSON::Any` | typed: `#json(type : T.class) : T`. An empty or non-JSON body raises `JSON::ParseException`; a missing or wrong-typed field raises `JSON::SerializableError`. |
+| `Amber::Testing::TestResponse#json : JSON::Any` | typed: `#json(type : T.class) : T`. An empty or non-JSON body, a missing field or a wrong-typed field raises `JSON::ParseException`; for a `JSON::Serializable` type it is the subclass `JSON::SerializableError`, whose message names the field. |
 | `Amber::Testing::Assertions#assert_json_body(response) : JSON::Any` | typed: `#assert_json_body(response, type : T.class) : T`, raising as `TestResponse#json` does. |
 | `Amber::Contract.describe_schema_boundaries(schema_class, valid_payload : Hash(String, JSON::Any))` | typed: `valid_payload : JSON::Serializable`. A payload whose JSON is not an object raises `ArgumentError`. The internal `SchemaBoundaryCase#value` is `Int64 \| String`. |
 | `Amber::Router::Params#json(key) : JSON::Any` | typed: `#json(key, type : T.class) : T`. A missing or empty parameter raises `Amber::Exceptions::BadRequest` `Parameter "<key>" has no JSON value`; text that is not JSON or does not fit the type raises `BadRequest` `Parameter "<key>" is not JSON of the expected shape`. Both answer 400 (the old method raised a bare `Exception`, a 500). `Params.parse_json_value(key, value, type)` is the shared parser. |
