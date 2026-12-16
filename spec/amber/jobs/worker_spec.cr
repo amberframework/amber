@@ -569,7 +569,11 @@ describe "Amber::Jobs::Worker retry refused by the memory adapter's pending cap 
         dead = adapter.dead_jobs.first
         dead.id.should eq failed.id
         dead.status.should eq Amber::Jobs::JobEnvelope::Status::Dead
-        dead.last_error.should eq "Exception: boom; its retry was refused: The memory job adapter already holds 2 pending jobs (max_pending_jobs), so it refused PendingCapCrowdingJob job #{failed.id}"
+        refusal = "The memory job adapter already holds 2 pending jobs (max_pending_jobs), so it refused PendingCapCrowdingJob job #{failed.id}"
+        dead.last_error.should eq "Exception: boom; its retry was refused: #{refusal}"
+
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.schedule(failed, 1.minute.from_now) }
+        error.message.should eq refusal
       end
     end
   end
