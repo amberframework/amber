@@ -40,5 +40,12 @@ describe ClosedPortHelper do
         end
       end
     end
+
+    context "just past the boundary: port 0" do
+      it "fails the example, since port 0 names no listener" do
+        failure = expect_raises(Spec::AssertionFailed) { expect_nothing_listening_on(0_u16) }
+        failure.message.should eq "port 0 names no listener: give the port the listener was bound to"
+      end
+    end
   end
 end
