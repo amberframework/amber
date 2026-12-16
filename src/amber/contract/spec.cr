@@ -238,7 +238,7 @@ module Amber::Contract
         list_of_cases.each do |boundary_case|
           context "#{boundary_case.accepted? ? "at the boundary" : "just past the boundary"}: #{boundary_case.description}" do
             payload = valid_fields.dup
-            payload[field_name] = JSON::Any.new(boundary_case.value)
+            payload[field_name] = JSON::Any.new(boundary_case.value) # JSON::Any: one field of the Schema's input map
             if boundary_case.accepted?
               it "accepts it" do
                 schema_class.new(payload).validate.success?.should be_true
