@@ -103,14 +103,14 @@ module Amber::Jobs
       configuration.polling_interval = jobs_settings.polling_interval
       configuration.scheduler_interval = jobs_settings.scheduler_interval
       configuration.is_auto_start_enabled = jobs_settings.auto_start
-      configuration.max_retained_jobs = jobs_settings.max_retained_jobs.to_i64
+      configuration.max_retained_jobs = jobs_settings.max_retained_jobs
       configuration
     end
 
     # Sets how many completed jobs, and how many dead jobs, the memory adapter
     # keeps. Raises `Amber::Exceptions::ConfigurationError` below 1 or above
     # `MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT`.
-    def max_retained_jobs=(count : Int64) : UInt16
+    def max_retained_jobs=(count : UInt16) : UInt16
       @max_retained_jobs = Amber::Configuration::JobsConfig.check_max_retained_jobs!(count)
     end
 

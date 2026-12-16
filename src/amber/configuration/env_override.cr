@@ -473,7 +473,9 @@ module Amber::Configuration
         config.auto_start = parse_bool(v)
       end
       if v = ENV["AMBER_JOBS_MAX_RETAINED_JOBS"]?
-        config.max_retained_jobs = v.to_i64
+        # `to_i64` keeps a negative or oversized number for the range check
+        # to name, instead of failing to parse it as a `UInt16`.
+        config.max_retained_jobs = JobsConfig.max_retained_jobs_from_text(v.to_i64)
       end
     end
 

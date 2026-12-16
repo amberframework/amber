@@ -130,11 +130,34 @@ module Amber::Configuration
         end
       end
 
-      context "just past the boundary: 0, 10001 and -1" do
+      context "just past the boundary: 0, 10001, -1 and 70000" do
         it "raises ConfigurationError naming the setting and the range" do
-          ["0", "10001", "-1"].each do |value|
+          ["0", "10001", "-1", "70000"].each do |value|
             expect_raises(Amber::Exceptions::ConfigurationError, "jobs.max_retained_jobs must be between 1 and 10000, got #{value}") do
               JobsConfig.from_yaml("max_retained_jobs: #{value}\n")
+            end
+          end
+        end
+      end
+    end
+
+    describe ".max_retained_jobs_from_text" do
+      it "returns 250 as a UInt16" do
+        JobsConfig.max_retained_jobs_from_text(250).should eq 250_u16
+      end
+
+      context "at the boundary: 1 and 10000" do
+        it "returns both" do
+          JobsConfig.max_retained_jobs_from_text(1).should eq 1_u16
+          JobsConfig.max_retained_jobs_from_text(10_000).should eq 10_000_u16
+        end
+      end
+
+      context "just past the boundary: 0 and 10001, and numbers no UInt16 holds" do
+        it "raises ConfigurationError naming the setting, the range and the number as written" do
+          [0_i64, 10_001_i64, -1_i64, 70_000_i64].each do |written|
+            expect_raises(Amber::Exceptions::ConfigurationError, "jobs.max_retained_jobs must be between 1 and 10000, got #{written}") do
+              JobsConfig.max_retained_jobs_from_text(written)
             end
           end
         end
@@ -149,7 +172,7 @@ module Amber::Configuration
       context "at the boundary: 1 and 10000" do
         it "returns both" do
           JobsConfig.check_max_retained_jobs!(1).should eq 1_u16
-          JobsConfig.check_max_retained_jobs!(Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT.to_i64).should eq 10_000_u16
+          JobsConfig.check_max_retained_jobs!(Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT).should eq 10_000_u16
         end
       end
 

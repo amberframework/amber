@@ -37,7 +37,7 @@ module Amber::Configuration
     # `Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT`.
     module RetainedJobsConverter
       def self.from_yaml(context : YAML::ParseContext, node : YAML::Nodes::Node) : UInt16
-        JobsConfig.check_max_retained_jobs!(Int64.new(context, node))
+        JobsConfig.max_retained_jobs_from_text(Int64.new(context, node))
       end
 
       def self.to_yaml(value : UInt16, yaml : YAML::Nodes::Builder) : Nil
@@ -45,18 +45,34 @@ module Amber::Configuration
       end
     end
 
-    # Returns *count* as a `UInt16`, or raises
-    # `Amber::Exceptions::ConfigurationError` naming `jobs.max_retained_jobs`
-    # when it is below 1 or above
-    # `Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT`.
-    def self.check_max_retained_jobs!(count : Int64) : UInt16
+    # Returns the number written for `max_retained_jobs` in the YAML or in
+    # `AMBER_JOBS_MAX_RETAINED_JOBS` as a `UInt16`, or raises
+    # `Amber::Exceptions::ConfigurationError` naming the setting when it is
+    # below 1 or above `Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT`.
+    #
+    # *written* is an `Int64` because it holds the number as written, before
+    # the range check: it may be negative or larger than a `UInt16`, and the
+    # refusal must name it rather than fail to parse.
+    def self.max_retained_jobs_from_text(written : Int64) : UInt16
       limit = Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT
-      unless 1 <= count <= limit
-        raise Amber::Exceptions::ConfigurationError.new(
-          "jobs.max_retained_jobs must be between 1 and #{limit}, got #{count}"
-        )
+      unless 1 <= written <= limit
+        raise Amber::Exceptions::ConfigurationError.new(max_retained_jobs_error(written))
       end
-      count.to_u16
+      written.to_u16
+    end
+
+    # Returns *count*, or raises `Amber::Exceptions::ConfigurationError`
+    # naming `jobs.max_retained_jobs` when it is 0 or above
+    # `Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT`.
+    def self.check_max_retained_jobs!(count : UInt16) : UInt16
+      unless 1 <= count <= Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT
+        raise Amber::Exceptions::ConfigurationError.new(max_retained_jobs_error(count))
+      end
+      count
+    end
+
+    private def self.max_retained_jobs_error(written : Int64 | UInt16) : String
+      "jobs.max_retained_jobs must be between 1 and #{Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT}, got #{written}"
     end
 
     # Two sections are equal when every setting is.
@@ -67,7 +83,7 @@ module Amber::Configuration
 
     # Sets `max_retained_jobs`. Raises `Amber::Exceptions::ConfigurationError`
     # below 1 or above `Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT`.
-    def max_retained_jobs=(count : Int64) : UInt16
+    def max_retained_jobs=(count : UInt16) : UInt16
       @max_retained_jobs = self.class.check_max_retained_jobs!(count)
     end
 
