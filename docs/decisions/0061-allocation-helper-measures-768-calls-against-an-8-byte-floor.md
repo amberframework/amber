@@ -20,7 +20,7 @@ Probe (`bytes_allocated_per_call`'s method: one warm-up call, the least of 5 sam
 | 768 | 10 / 10 | 15 / 16 | 15 / 16 |
 | 1000 | 8 / 16 | 10 / 16 | 12 / 16 |
 
-Run time of the 19 caller files: RUNTIME_LINE
+Run time of the 19 caller files (crystal-alpha, one build each, 3 runs each on m4-mini-01; unverified): 38.56 s, 40.39 s, 37.32 s at 1000 calls; 28.63 s, 28.06 s, 28.98 s at 768. #2189 measured 3.26 s to 3.34 s at the old 64.
 
 ## Rejected
 - Keeping 1000: costs about a third more run time than 768 and catches nothing more at the 8-byte ceiling; its least reading (8 on crystal-alpha) sits closer to that ceiling than 768's (10).
