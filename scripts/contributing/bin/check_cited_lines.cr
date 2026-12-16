@@ -1,7 +1,8 @@
 # Checks every `path:line` citation in the Markdown files named on the
 # command line against the checkout in the current directory, so run it
 # from the repository root. Exits 1 when any citation has a problem (a file
-# that is gone, a line past its end, line 0, a reversed range), printing one
+# that is gone, a line past its end, line 0, a reversed range, a short
+# `name.cr:N` cite whose row or paragraph names no such file), printing one
 # line each, and 2 when no file is named or a named file is missing. Rule
 # amber-review/citations-match-head in docs/contributing/review_rules.yml.
 #

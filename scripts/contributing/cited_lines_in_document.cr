@@ -8,7 +8,10 @@ module Contributing
   # A citation is a path under src/amber, spec/, docs/ or scripts/ ending
   # in a known extension, then `:` and a line (`:42`), a range (`:42-50`)
   # or a comma list of either (`:42,50-52`). Other `src/` paths, such as
-  # `src/http/common.cr`, name Crystal's stdlib and are left alone.
+  # `src/http/common.cr`, name Crystal's stdlib and are left alone. A short
+  # cite (`request_loop.cr:566`) is checked as a cite of the full path of
+  # that file name in its table row or paragraph, and reported when the
+  # row or paragraph names no such file.
   #
   # A Markdown link whose label is a citation and whose target carries an
   # `#L` anchor (`[spec/a_spec.cr:12](../spec/a_spec.cr#L12 "example name")`)
