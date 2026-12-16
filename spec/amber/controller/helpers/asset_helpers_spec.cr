@@ -194,7 +194,7 @@ module Amber::Controller::Helpers
 
         it "stores nothing for an asset missing from the manifest" do
           2.times do
-            expect_raises(Amber::Assets::MissingAsset) { controller.stylesheet_link_tag("stylesheets/missing.css") }
+            expect_raises(Amber::Assets::MissingAsset, %(Asset "stylesheets/missing.css" is missing from the asset manifest. Add the file under app/assets and rebuild assets.)) { controller.stylesheet_link_tag("stylesheets/missing.css") }
           end
           Amber::Assets.manifest.rendered_tags.size.should eq 0
         end

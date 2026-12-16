@@ -91,7 +91,7 @@ module Amber::Router::Parsers
       Amber::Schema::Parser::ParserRegistry.register("application/x-amber-query-test", "query")
       request = HTTP::Request.new("GET", "/?#{query}", HTTP::Headers{"Content-Type" => "application/x-amber-query-test"})
 
-      error = expect_raises(Amber::Schema::RequestParseError) do
+      error = expect_raises(Amber::Schema::RequestParseError, "Request parameters exceed the max_params limit of 1000.") do
         Amber::Schema::Parser::ParserRegistry.parse_request(request)
       end
       error.code.should eq "parameter_limit_exceeded"
@@ -491,21 +491,21 @@ module Amber::Router::Parsers
       request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}, "a[33]=x")
       request.params.form_params["a[33]"]?.should eq "x"
 
-      expect_raises(Amber::Schema::RequestParseError) do
+      expect_raises(Amber::Schema::RequestParseError, "Request parameters exceed the max_array_index_gap limit of 32.") do
         Amber::Schema::Parser::ParserRegistry.parse_request(request)
       end
-      expect_raises(Amber::Schema::RequestParseError) { request.form_params? }
-      expect_raises(Amber::Schema::RequestParseError) { request.params["a[33]"]? }
+      expect_raises(Amber::Schema::RequestParseError, "Request parameters exceed the max_array_index_gap limit of 32.") { request.form_params? }
+      expect_raises(Amber::Schema::RequestParseError, "Request parameters exceed the max_array_index_gap limit of 32.") { request.params["a[33]"]? }
     end
 
     it "raises the same schema error on a repeated parse" do
       request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/json"}, %({"title":"seventeen"}))
       request.param_budget = ParamBudget.new(limits_with(&.max_document_body_bytes = 16))
 
-      first = expect_raises(Amber::Schema::RequestParseError) do
+      first = expect_raises(Amber::Schema::RequestParseError, "Request parameters exceed the max_document_body_bytes limit of 16.") do
         Amber::Schema::Parser::ParserRegistry.parse_request(request)
       end
-      second = expect_raises(Amber::Schema::RequestParseError) do
+      second = expect_raises(Amber::Schema::RequestParseError, "Request parameters exceed the max_document_body_bytes limit of 16.") do
         Amber::Schema::Parser::ParserRegistry.parse_request(request)
       end
       second.should be(first)
@@ -541,7 +541,7 @@ module Amber::Router::Parsers
         Amber::Schema::Parser::ParserRegistry.parse_request(request, RequestBudgetSchema)
       end
       first.code.should eq "invalid_request_body"
-      second = expect_raises(Amber::Schema::RequestParseError) do
+      second = expect_raises(Amber::Schema::RequestParseError, "Invalid JSON request body") do
         Amber::Schema::Parser::ParserRegistry.parse_request(request, RequestBudgetSchema)
       end
       second.should be(first)
@@ -663,7 +663,7 @@ module Amber::Router::Parsers
       body.rewind
 
       allocated_before = GC.stats.total_bytes
-      expect_raises(Amber::Schema::CBOR::DecodeError) do
+      expect_raises(Amber::Schema::CBOR::DecodeError, /\AInvalid CBOR: nesting exceeds 32\z/) do
         Amber::Schema::CBOR.decode_object(body)
       end
       (GC.stats.total_bytes - allocated_before).should be < 262_144
@@ -874,7 +874,7 @@ module Amber::Router::Parsers
 
       request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/json"}, %({"a":"123456789"}))
       request.param_budget = ParamBudget.new(config)
-      error = expect_raises(Amber::Schema::RequestParseError) do
+      error = expect_raises(Amber::Schema::RequestParseError, "Request parameters exceed the max_document_body_bytes limit of 16.") do
         Amber::Schema::Parser::ParserRegistry.parse_request(request)
       end
       error.http_status.should eq 400
@@ -935,7 +935,7 @@ describe "RFC 7578 multipart input" do
         error.status_code.should eq 400
         expected = boundary.empty? ? "The multipart request has no boundary in its Content-Type." : "Invalid multipart boundary."
         error.message.should eq expected
-        expect_raises(Amber::Exceptions::BadRequest) { request.params.files }.should be(error)
+        expect_raises(Amber::Exceptions::BadRequest, expected) { request.params.files }.should be(error)
       end
     end
   end

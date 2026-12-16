@@ -181,7 +181,7 @@ module Amber::Schema::Parser
           limits = Amber::Configuration::ParamsConfig.new
           limits.max_nesting_depth = 4
 
-          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_nesting_depth limit of 4.") do
             JSONParser.parse_params(HTTP::Params.parse("a[b][c][d][]=x"), limits)
           end
           error.limit_name.should eq("max_nesting_depth")
@@ -280,7 +280,7 @@ module Amber::Schema::Parser
           boundary = "B1563Big"
           body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"big.txt\"\r\n\r\n12345\r\n--#{boundary}--\r\n"
 
-          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_file_bytes limit of 4.") do
             HTTP::FormData.parse(IO::Memory.new(body), boundary) do |part|
               params = {"doc" => part} of String => String | Array(String) | HTTP::FormData::Part
               JSONParser.parse_multipart(params, limits)
@@ -298,7 +298,7 @@ module Amber::Schema::Parser
             {"a[b][c][d]" => ["x"]} of String => String | Array(String),
             {"a.b.c.d" => ["x"]} of String => String | Array(String),
           ].each do |params|
-            error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+            error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_nesting_depth limit of 4.") do
               JSONParser.parse_multipart(params, limits)
             end
             error.limit_name.should eq("max_nesting_depth")
@@ -307,7 +307,7 @@ module Amber::Schema::Parser
           boundary = "B1563ReqLimit"
           deep_body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"a[b][c][d][]\"\r\n\r\nx\r\n--#{boundary}--\r\n"
           deep_req = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, deep_body)
-          req_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          req_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_nesting_depth limit of 4.") do
             JSONParser.parse_multipart(deep_req, limits)
           end
           req_error.limit_name.should eq("max_nesting_depth")
@@ -381,7 +381,7 @@ module Amber::Schema::Parser
           "invalid": true,
         })
 
-        expect_raises(SchemaDefinitionError) do
+        expect_raises(SchemaDefinitionError, "Schema definition error: Invalid JSON: unexpected token '}' at line 5, column 9") do
           JSONParser.parse_string(json)
         end
       end
