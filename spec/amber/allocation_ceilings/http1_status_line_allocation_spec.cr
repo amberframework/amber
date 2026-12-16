@@ -17,8 +17,11 @@ require "../../spec_helper"
 # for those bytes too and fails its ceiling.
 
 # Measured ranges: crystal-alpha 1.22.3 first, Crystal 1.22.1 second.
-private STATUS_LINE_LIMIT_CEILING   =        12_288_u64 # 8,958 to 9,503; 9,164 to 9,391
-private STATUS_LINE_REFUSED_CEILING = 1_073_741_824_u64 # TBD
+# The accepted line costs one more string of its size than a read with
+# `chomp: true` did: the reader keeps the line's end to tell a complete line
+# from a cut one, then drops it.
+private STATUS_LINE_LIMIT_CEILING   = 17_408_u64 # 13,361 to 13,487; 13,343 to 13,538
+private STATUS_LINE_REFUSED_CEILING =  8_192_u64 # 5,923 to 6,107; 6,063 to 6,232
 
 # `HTTP1Session::STATUS_LINE_MAX_BYTES`, written out so these specs also
 # compile against a reader that lacks the constant.
