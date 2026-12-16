@@ -58,7 +58,7 @@ end
 # it is, so `Amber::Pipe::Error` answers it as a server error and logs it
 # (decision record 0047).
 describe Amber::Schema::CBOR do
-  describe ".decode_object" do
+  describe "#decode_object" do
     it "decodes a one-entry map" do
       bytes = Amber::Schema::CBOR.encode({"a" => JSON::Any.new(1_i64)})
       Amber::Schema::CBOR.decode_object(IO::Memory.new(bytes)).should eq({"a" => JSON::Any.new(1_i64)})
@@ -86,7 +86,7 @@ describe Amber::Schema::CBOR do
     end
   end
 
-  describe ".decode_typed" do
+  describe "#decode_typed" do
     it "raises an IO::Error from the connection as it is" do
       error = expect_raises(IO::Error, "Connection reset by peer") do
         Amber::Schema::CBOR.decode_typed(Int32, BodyOnAFailedConnection.new)
@@ -108,7 +108,7 @@ describe Amber::Schema::CBOR do
     end
   end
 
-  describe ".read_typed" do
+  describe "#read_typed" do
     it "reads 1.5 into a Float32 field" do
       Amber::Schema::CBOR.decode_typed(Float32, IO::Memory.new(float64_document(1.5))).should eq 1.5_f32
     end
@@ -133,7 +133,7 @@ describe Amber::Schema::CBOR do
 end
 
 describe Amber::Schema::COSE do
-  describe ".decrypt_object" do
+  describe "#decrypt_object" do
     it "decrypts a sealed map" do
       provider = Amber::Schema::COSE::KeyProvider.new(SPEC_KEY, "spec-key")
       Amber::Schema::COSE.decrypt_object(IO::Memory.new(sealed_message), provider).should eq({"a" => JSON::Any.new(1_i64)})
@@ -172,7 +172,7 @@ describe Amber::Schema::COSE do
     end
   end
 
-  describe ".decrypt0" do
+  describe "#decrypt0" do
     it "opens a sealed plaintext" do
       plaintext = Amber::Schema::CBOR.encode({"a" => JSON::Any.new(1_i64)})
       provider = Amber::Schema::COSE::KeyProvider.new(SPEC_KEY, "spec-key")
