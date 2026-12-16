@@ -8,9 +8,12 @@ module GuideRedisQueueAdapterExample
   # A stand-in for the jgaskins/redis shard (0.16.0) with the shape the
   # guide relies on: `Client` sends single commands and offers WATCH only in
   # its block form, which yields a `Connection`; the watched reads, `unwatch`
-  # and `multi` exist only on that `Connection`. A guide that reads or runs
-  # its MULTI through the client's pool, outside the watching connection,
-  # does not compile here, as its WATCH would not guard anything there.
+  # and `multi` exist only on that `Connection`. A guide that sends a watched
+  # GET or ZRANGE, `unwatch` or its MULTI through the client's pool does not
+  # compile here, as its WATCH would not guard anything there. Commands the
+  # guide also sends unwatched (`hget`, `hset`, `hdel`, `hgetall`, `rpop`,
+  # `llen`, `del`) stay on the client, as on the real one, so a watched
+  # `hget` sent through the client would still compile.
   module Redis
     alias Value = String | Int64 | Nil | Array(Value)
 
