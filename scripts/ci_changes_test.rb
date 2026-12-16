@@ -15,6 +15,7 @@ class CiChangesTest < Minitest::Test
     "linkage" => %w[linkage linkage-macos],
     "regex" => %w[regex-on-mica],
     "lock" => %w[lock-checksums],
+    "floor" => %w[floor-build],
     "macos" => %w[test-macos linkage-macos]
   }.freeze
   # What a pull request or a non-release push can select (decision 0040).
@@ -26,10 +27,14 @@ class CiChangesTest < Minitest::Test
   # the split spec jobs (decision 0042). Pushes and releases run them.
   PUSH_ONLY = %w[test-floor linkage].freeze
   NOT_A_PULL_REQUEST = "github.event_name != 'pull_request' && "
+  # The floor release's build of the library runs on pull requests only;
+  # pushes run the full floor suite instead (decision 0062).
+  PULL_REQUEST_ONLY = %w[floor-build].freeze
+  ONLY_A_PULL_REQUEST = "github.event_name == 'pull_request' && "
   # Each compute job, in workflow order, and every group it needs.
   JOB_GROUPS = {
     "test" => %w[spec], "test-macos" => %w[spec macos], "test-floor" => %w[spec],
-    "crystal-alpha" => %w[spec], "linkage" => %w[linkage], "linkage-macos" => %w[linkage macos],
+    "floor-build" => %w[floor], "crystal-alpha" => %w[spec], "linkage" => %w[linkage], "linkage-macos" => %w[linkage macos],
     "regex-on-mica" => %w[regex], "lock-checksums" => %w[lock]
   }.freeze
 
@@ -42,8 +47,8 @@ class CiChangesTest < Minitest::Test
     assert_equal [], enabled("docs/brand/hero-light.svg")
     assert_equal %w[spec regex], enabled("spec/amber/amber_spec.cr")
     assert_equal %w[spec regex], enabled("spec/support/a.cr", "spec/fixtures/a.txt")
-    assert_equal %w[spec linkage regex], enabled("src/amber/router/router.cr")
-    assert_equal %w[spec linkage], enabled("scripts/linkage/minimal_json_app.cr")
+    assert_equal %w[spec linkage regex floor], enabled("src/amber/router/router.cr")
+    assert_equal %w[spec linkage floor], enabled("scripts/linkage/minimal_json_app.cr")
     assert_equal %w[linkage], enabled("scripts/check_linkage.sh")
     assert_equal %w[regex], enabled("scripts/check_regex_on_mica.sh")
     assert_equal %w[lock], enabled("scripts/install_pinned_minecart.sh")
@@ -60,8 +65,8 @@ class CiChangesTest < Minitest::Test
   def test_no_path_selects_macos
     {
       "spec/support/darwin_listen_backlog.c" => %w[spec regex],
-      "src/amber/server/bridge.m" => %w[spec linkage regex],
-      "src/amber/server/raise_open_file_limit.cr" => %w[spec linkage regex],
+      "src/amber/server/bridge.m" => %w[spec linkage regex floor],
+      "src/amber/server/raise_open_file_limit.cr" => %w[spec linkage regex floor],
       "scripts/check_linkage.sh" => %w[linkage],
       "scripts/contributing/check_issue_is_linked.cr" => GROUPS.keys - %w[macos],
       ".github/workflows/ci.yml" => GROUPS.keys - %w[macos],
@@ -86,7 +91,7 @@ class CiChangesTest < Minitest::Test
       File.write(@dir + "/src/amber/darwin.cr", "{% if flag?(:darwin) %}\nX = 1\n{% end %}\n")
       File.write(@dir + "/src/amber/binding.cr", "lib LibFoo\n  fun foo : Int32\nend\n")
       head = commit
-      assert_equal %w[spec linkage regex], cli(event(base, head, head))
+      assert_equal %w[spec linkage regex floor], cli(event(base, head, head))
       FileUtils.mkdir_p(@dir + "/.github/workflows")
       File.write(@dir + "/.github/workflows/ci.yml", "on: push\n")
       workflow = commit
@@ -120,6 +125,7 @@ class CiChangesTest < Minitest::Test
       assert_includes groups, "spec", path if path.start_with?("src/", "spec/")
       assert_includes groups, "regex", path if path.start_with?("src/", "spec/")
       assert_includes groups, "linkage", path if path.start_with?("src/", "scripts/linkage/")
+      assert_includes groups, "floor", path if path.start_with?("src/", "scripts/linkage/")
       assert_equal WITHOUT_MACOS, groups, path if path.start_with?(".github/workflows/")
     end
   end
@@ -161,7 +167,7 @@ class CiChangesTest < Minitest::Test
 
   def test_complete_requires_exact_keys_and_booleans
     docs = CiChanges.select_for_paths(["docs/a.md"])
-    assert_equal "spec=false\nlinkage=false\nregex=false\nlock=false\nmacos=false\ncomplete=true",
+    assert_equal "spec=false\nlinkage=false\nregex=false\nlock=false\nfloor=false\nmacos=false\ncomplete=true",
                  CiChanges.format_github_output(docs)
     GROUPS.each_key do |key|
       [nil, 0, "", "false", "true"].each do |value|
@@ -169,7 +175,7 @@ class CiChangesTest < Minitest::Test
       end
       incomplete = docs.reject { |k, _| k == key }
       [incomplete, docs.merge("extra" => true), nil].each do |bad|
-        refuses("expected exactly spec, linkage, regex, lock, macos") { CiChanges.format_github_output(bad) }
+        refuses("expected exactly spec, linkage, regex, lock, floor, macos") { CiChanges.format_github_output(bad) }
       end
     end
   end
@@ -305,7 +311,7 @@ class CiChangesTest < Minitest::Test
         "spec only" => [-> { File.write(@dir + "/spec/a_spec.cr", "it \"a\" { }\n") }, %w[spec regex]],
         "docs only" => [-> { File.write(@dir + "/docs/new.md", "new\n") }, []],
         "platform code" => [-> { File.write(@dir + "/src/amber/unix.cr", "{% if flag?(:unix) %}\n{% end %}\n") },
-                            %w[spec linkage regex]]
+                            %w[spec linkage regex floor]]
       }
       cases.each do |name, (change, expected)|
         git("checkout", "-q", "-B", "topic", stale)
@@ -357,15 +363,18 @@ class CiChangesTest < Minitest::Test
       macos = needed.include?("macos")
       guard = macos ? "#{RELEASE_EVENT} && " : ""
       guard = NOT_A_PULL_REQUEST if PUSH_ONLY.include?(id)
+      guard = ONLY_A_PULL_REQUEST if PULL_REQUEST_ONLY.include?(id)
       assert_equal "${{ !cancelled() && #{guard}(needs.changes.result != 'success' || #{selected}) }}", job["if"]
       release = event == "workflow_dispatch" || ref.start_with?("refs/tags/", "refs/heads/release/")
       !canceled && (release || !macos) && !(PUSH_ONLY.include?(id) && event == "pull_request") &&
+        !(PULL_REQUEST_ONLY.include?(id) && event != "pull_request") &&
         (result != "success" || needed.none? { |group| skip.include?(group) })
     end.keys
   end
 
   def test_failed_selection_and_each_missing_or_invalid_field_run_every_job
-    all = JOB_GROUPS.keys
+    # Every job a push or a release can run; the floor build waits for a pull request.
+    all = JOB_GROUPS.keys - PULL_REQUEST_ONLY
     docs = GROUPS.keys.to_h { |group| [group, "false"] }.merge("complete" => "true")
     assert_empty scheduled(docs)
     assert_equal %w[test test-floor crystal-alpha regex-on-mica],
@@ -388,9 +397,15 @@ class CiChangesTest < Minitest::Test
     # Outside a release event no macOS job is scheduled, even when the selection fails.
     linux = all - %w[test-macos linkage-macos]
     everything = docs.transform_values { "true" }
-    # A pull request also leaves out Crystal 1.20.0 and the Linux linkage check.
-    pull_request = linux - PUSH_ONLY
-    assert_equal %w[test crystal-alpha regex-on-mica lock-checksums], pull_request
+    # A pull request also leaves out the full Crystal 1.20.0 run and the Linux
+    # linkage check, and builds the library on Crystal 1.20.0 instead.
+    pull_request = JOB_GROUPS.keys - %w[test-macos linkage-macos] - PUSH_ONLY
+    assert_equal %w[test floor-build crystal-alpha regex-on-mica lock-checksums], pull_request
+    assert_equal %w[floor-build], scheduled(docs.merge("floor" => "true"), event: "pull_request", ref: "refs/pull/1/merge")
+    assert_empty scheduled(docs.merge("floor" => "true"), event: "push", ref: "refs/heads/v2-dev")
+    assert_empty scheduled(docs.merge("floor" => "true"), event: "workflow_dispatch")
+    assert_equal %w[test crystal-alpha regex-on-mica],
+                 scheduled(docs.merge("spec" => "true", "regex" => "true"), event: "pull_request", ref: "refs/pull/1/merge")
     assert_equal pull_request, scheduled({}, result: "failure", event: "pull_request", ref: "refs/pull/1/merge")
     assert_equal pull_request, scheduled(everything, event: "pull_request", ref: "refs/pull/1/merge")
     assert_equal linux, scheduled(everything, event: "push", ref: "refs/heads/v2-dev")
@@ -405,7 +420,8 @@ class CiChangesTest < Minitest::Test
     linkage = "No PCRE2, no OpenSSL with -Dwithout_openssl, no libz with -Dwithout_zlib, on Crystal 1.22.2 on"
     # The split jobs add ", part N of M" on a pull request and nothing otherwise.
     names = ["Crystal 1.22.1 on ubuntu-24.04${{ matrix.part.label }}", "Crystal 1.22.1 on macos-15",
-             "Crystal 1.20.0 on ubuntu-24.04", "crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04${{ matrix.part.label }}",
+             "Crystal 1.20.0 on ubuntu-24.04", "Crystal 1.20.0 builds the library on ubuntu-24.04",
+             "crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04${{ matrix.part.label }}",
              "#{linkage} ubuntu-24.04", "#{linkage} macos-15", "Every regex runs on Mica",
              "shard.lock checksums verified by Minecart"]
     assert_equal JOB_GROUPS.keys.sort, (JOBS.keys - %w[changes macos]).sort
@@ -433,6 +449,22 @@ class CiChangesTest < Minitest::Test
         assert_match(/@[a-f0-9]{40}\z/, step["uses"]) if step["uses"]
       end
     end
+  end
+
+  # The pull-request build uses the push-only floor job's verified tarball and
+  # type-checks the minimal app, which requires src/amber whole.
+  def test_floor_build_uses_the_floor_release_and_builds_the_whole_library
+    floor = JOBS.fetch("floor-build")
+    assert_equal JOBS.fetch("test-floor").fetch("env").slice("CRYSTAL_VERSION", "CRYSTAL_TARBALL", "CRYSTAL_SHA256"),
+                 floor.fetch("env")
+    assert_equal "1.20.0", floor.dig("env", "CRYSTAL_VERSION")
+    assert_equal 15, floor["timeout-minutes"]
+    runs = floor.fetch("steps").map { |step| step["run"] }.compact
+    assert_includes runs.join("\n"), 'echo "$CRYSTAL_SHA256  $archive" | shasum -a 256 -c -'
+    assert_includes runs, "shards install --frozen"
+    assert_equal "crystal build --no-codegen scripts/linkage/minimal_json_app.cr", runs.last
+    entry = File.read(File.join(ROOT, "scripts/linkage/minimal_json_app.cr"))
+    assert_includes entry.lines.map(&:strip), 'require "../../src/amber"'
   end
 
   def test_macos_runs_at_release_time_only
