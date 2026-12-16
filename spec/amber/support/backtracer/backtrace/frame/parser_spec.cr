@@ -3,7 +3,7 @@ require "../../spec_helper"
 describe Backtracer::Backtrace::Frame::Parser do
   describe ".parse" do
     it "fails to parse an empty string" do
-      expect_raises(ArgumentError) { with_frame("", &.itself) }
+      expect_raises(ArgumentError, %(Error parsing line: "")) { with_frame("", &.itself) }
     end
 
     context "when --no-debug flag is set" do
