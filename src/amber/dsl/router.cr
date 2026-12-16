@@ -125,7 +125,8 @@ module Amber::DSL
     # an id.
     macro resources(resource, controller, only = nil, except = nil, constraints = {} of String => Amber::Router::ParamConstraint, file = __FILE__, line = __LINE__, &block)
       {% if block %}
-        namespace "/{{resource.id}}" do
+        {% block_path = (resource.is_a?(StringLiteral) && resource.starts_with?("/")) ? resource : "/#{resource.id}" %}
+        namespace {{block_path}} do
           {{block.body}}
         end
       {% end %}

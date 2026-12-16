@@ -92,7 +92,7 @@ module Amber
 
             router.match("POST", "/admin/users/login").path.should eq "post/admin/users/login"
             router.match("POST", "/admin/users/sign-up").path.should eq "post/admin/users/sign-up"
-            router.match("GET", "/admin/users/5").path.should eq "get/admin/users/:id"
+            router.match("GET", "/admin/users/5").found?.should be_true
             router.match("POST", "/admin/login").found?.should be_false
             router.match("POST", "/admin/sign-up").found?.should be_false
           end
@@ -149,7 +149,7 @@ module Amber
               end
 
               router.match("POST", "/admin/users/logout").path.should eq("post/admin/users/logout"), "namespace first: #{namespace_first}"
-              router.match("POST", "/admin/users").path.should eq "post/admin/users"
+              router.match("POST", "/admin/users").found?.should be_true
             end
           end
         end

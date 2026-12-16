@@ -184,6 +184,19 @@ module Amber::Router
       end
     end
 
+    it "draws a resources block under the resource's path in DSL::SchemaRouter too (#1321)" do
+      router = Router.new
+      draw_with_schema_router(router, :web) do
+        resources "/users", HelloController, only: [:show] do
+          get "/profile", HelloController, :say_hello
+        end
+      end
+
+      router.match("GET", "/users/profile").path.should eq "get/users/profile"
+      router.match("GET", "/users/9").found?.should be_true
+      router.match("GET", "/profile").found?.should be_false
+    end
+
     describe "#draw" do
       it "draws routes under a namespace and retains the prefixed scope" do
         router = Router.new
