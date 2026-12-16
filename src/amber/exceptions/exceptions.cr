@@ -20,6 +20,7 @@ module Amber
       getter yml_path : String
       getter enc_path : String
 
+      # Builds the error for *environment* from the two paths looked for.
       def initialize(@yml_path : String, @enc_path : String, environment : String)
         super("Environment file not found for #{environment}: looked for #{@yml_path} and #{@enc_path}")
       end

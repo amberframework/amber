@@ -42,6 +42,8 @@ module Amber::Exceptions
     getter yml_path : String
     getter enc_path : String
 
+    # Builds the refusal for *environment*, naming both absolute paths the
+    # loader looked for.
     def initialize(@environment : String, @yml_path : String, @enc_path : String)
       super(
         "Environment file missing for #{@environment}: Amber looked for #{@yml_path} and #{@enc_path}. " \
@@ -57,6 +59,7 @@ module Amber::Exceptions
   class AmberRootNotReadable < ConfigurationError
     getter amber_root : String
 
+    # Builds the refusal for the value *amber_root* that `AMBER_ROOT` held.
     def initialize(@amber_root : String)
       super(
         "AMBER_ROOT is #{@amber_root.inspect}, which is not a readable directory. " \
