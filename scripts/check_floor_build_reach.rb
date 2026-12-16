@@ -466,8 +466,6 @@ module FloorBuildReach
     names = [constant]
     indent = lines.fetch(line_number - 1)[/\A[ \t]*/].size
     (line_number - 2).downto(0) do |index|
-      break if indent.zero?
-
       line = lines[index]
       line_indent = line[/\A[ \t]*/].size
       enclosing = NAMESPACE_LINE.match(code_only(line))

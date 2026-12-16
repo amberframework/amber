@@ -571,6 +571,72 @@ class FloorBuildReachTest < Minitest::Test
                  FloorBuildReach.planted("class Store\n  getter root : ::Store?\n  getter io : IO::Store?\nend\n", 1, 3, "Store", "class", 1..4)
   end
 
+  # Outputs for `record Point` under `module Amber` / `module HTTP`, planted
+  # over its region, captured from crystal-alpha 1.22.3 and Crystal 1.20.0
+  # (the same text): no use outside the region, then an outside use.
+  QUALIFIED_SELF_REFERENCES_ONLY = ""
+  QUALIFIED_OUTSIDE_USE = <<~OUTPUT
+    Showing last frame. Use --error-trace for full trace.
+
+    In src/a.cr:11:1
+
+     11 | Amber::HTTP::Point.new(1)
+          ^-----------------
+    Error: undefined constant Amber::HTTP::Point
+  OUTPUT
+
+  def test_a_type_plant_renames_every_suffix_of_its_full_path_and_reads_missed_without_an_outside_use
+    text = <<~CRYSTAL
+      module Amber
+        {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+          module HTTP
+            record Point, x : Int32
+            class Sibling
+              getter a : HTTP::Point?
+              getter b : Amber::HTTP::Point?
+              getter c : ::Amber::HTTP::Point?
+              getter d : ::HTTP::Point?
+              getter e : IO::Point?
+              getter f : Other::Point?
+              getter g : Point?
+            end
+          end
+        {% end %}
+      end
+    CRYSTAL
+    point = FloorBuildReach.targets_in("src/a.cr", text).find { |target| target.constant == "Point" }
+    assert_equal "Amber::HTTP::Point", FloorBuildReach.full_path_of(text.lines, point.line_number, point.constant)
+    nested = <<~CRYSTAL
+      module Amber
+        module Other
+          class Inner
+          end
+        end
+        struct HTTP::Wire
+        end
+        module HTTP
+          class Before
+          end
+          record Point, x : Int32
+        end
+      end
+    CRYSTAL
+    assert_equal "Amber::HTTP::Point", FloorBuildReach.full_path_of(nested.lines, 11, "Point")
+    assert_equal "Point", FloorBuildReach.full_path_of(["record Point, x : Int32\n"], 1, "Point")
+    planted = FloorBuildReach.planted(text, point.line_number, 5, point.constant, point.type_keyword, point.region_lines)
+    assert_equal text.gsub("record Point,", "record Point_AMBER_FLOOR_PROBE_5,")
+                     .gsub(": HTTP::Point?", ": HTTP::Point_AMBER_FLOOR_PROBE_5?")
+                     .gsub(": Amber::HTTP::Point?", ": Amber::HTTP::Point_AMBER_FLOOR_PROBE_5?")
+                     .gsub(": ::Amber::HTTP::Point?", ": ::Amber::HTTP::Point_AMBER_FLOOR_PROBE_5?")
+                     .gsub(": Point?", ": Point_AMBER_FLOOR_PROBE_5?"), planted
+    out = StringIO.new
+    FloorBuildReach.report([[point, FloorBuildReach.reached?(QUALIFIED_SELF_REFERENCES_ONLY, point, 5), "the build passed"]], out)
+    assert_equal "MISSED  src/a.cr:4 record Point (the build passed)\n1 plants, 1 missed\n", out.string
+    out = StringIO.new
+    FloorBuildReach.report([[point, FloorBuildReach.reached?(QUALIFIED_OUTSIDE_USE, point, 5), nil]], out)
+    assert_equal "reached src/a.cr:4 record Point\n1 plants, 0 missed\n", out.string
+  end
+
   def test_one_reached_type_plant_covers_the_other_type_plants_of_its_region
     text = <<~CRYSTAL
       {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
