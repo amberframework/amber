@@ -79,6 +79,23 @@ describe Amber::Schema::CBOR do
       error.should_not be_a(Amber::Schema::RequestParseError)
     end
 
+    context "at the boundary: a document of exactly max_document_body_bytes" do
+      it "decodes it" do
+        bytes = Amber::Schema::CBOR.encode({"a" => JSON::Any.new(1_i64)})
+        Amber::Schema::CBOR.decode_object(IO::Memory.new(bytes), bytes.size).should eq({"a" => JSON::Any.new(1_i64)})
+      end
+    end
+
+    context "just past the boundary: one byte over max_document_body_bytes" do
+      it "refuses it with the limit error, not a decode error" do
+        bytes = Amber::Schema::CBOR.encode({"a" => JSON::Any.new(1_i64)})
+        limit = bytes.size - 1
+        expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_document_body_bytes limit of #{limit}.") do
+          Amber::Schema::CBOR.decode_object(IO::Memory.new(bytes), limit)
+        end
+      end
+    end
+
     it "still answers a truncated document with its decode error" do
       expect_raises(Amber::Schema::CBOR::DecodeError, "unexpected end of input") do
         Amber::Schema::CBOR.decode_object(IO::Memory.new(Bytes[0xa1, 0x61]))
@@ -98,6 +115,20 @@ describe Amber::Schema::CBOR do
       bytes = Amber::Schema::CBOR.encode({"name" => JSON::Any.new("Amber")})
       expect_raises(ArgumentError, "after_initialize failed") do
         Amber::Schema::CBOR.decode_typed(ServerFaultSpecFieldsThatFailAfterDecoding, IO::Memory.new(bytes))
+      end
+    end
+
+    context "at the boundary: a document of exactly max_document_body_bytes" do
+      it "decodes it" do
+        Amber::Schema::CBOR.decode_typed(Int32, IO::Memory.new(Bytes[0x18, 0x64]), 2).should eq 100
+      end
+    end
+
+    context "just past the boundary: one byte over max_document_body_bytes" do
+      it "refuses it with the limit error, not a decode error" do
+        expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_document_body_bytes limit of 1.") do
+          Amber::Schema::CBOR.decode_typed(Int32, IO::Memory.new(Bytes[0x18, 0x64]), 1)
+        end
       end
     end
 
@@ -239,6 +270,35 @@ describe Amber::Schema::Parser::ParserRegistry do
           Amber::Schema::Parser::ParserRegistry.parse_request(request)
         end
         error.http_status.should eq 400
+      end
+    end
+
+    context "at the boundary: a body of exactly max_document_body_bytes" do
+      it "hands the parser every byte" do
+        parser = ->(body : IO) : Hash(String, JSON::Any) { {"body" => JSON::Any.new(body.gets_to_end)} }
+        with_registered_parser("application/x-amber-bounded-parser", parser) do
+          config = Amber::Configuration::ParamsConfig.new
+          config.max_document_body_bytes = 16
+          request = registered_parser_request("application/x-amber-bounded-parser", "x" * 16)
+          request.param_budget = Amber::Router::Parsers::ParamBudget.new(config)
+          Amber::Schema::Parser::ParserRegistry.parse_request(request)["body"].as_s.bytesize.should eq 16
+        end
+      end
+    end
+
+    context "just past the boundary: one byte over max_document_body_bytes" do
+      it "answers 400 parameter_limit_exceeded, not a server error" do
+        parser = ->(body : IO) : Hash(String, JSON::Any) { {"body" => JSON::Any.new(body.gets_to_end)} }
+        with_registered_parser("application/x-amber-bounded-parser", parser) do
+          config = Amber::Configuration::ParamsConfig.new
+          config.max_document_body_bytes = 16
+          request = registered_parser_request("application/x-amber-bounded-parser", "x" * 17)
+          request.param_budget = Amber::Router::Parsers::ParamBudget.new(config)
+          error = expect_raises(Amber::Schema::RequestParseError, "Request parameters exceed the max_document_body_bytes limit of 16.") do
+            Amber::Schema::Parser::ParserRegistry.parse_request(request)
+          end
+          error.code.should eq "parameter_limit_exceeded"
+        end
       end
     end
 
