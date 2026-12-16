@@ -496,3 +496,85 @@ describe "Amber::Jobs::Worker with a backoff strategy that raises" do
     adapter.all_jobs.first.scheduled_at.should be_close(before + 2.seconds, 1.second)
   end
 end
+
+# Fails after doing what other workers would do meanwhile on the memory
+# adapter: it takes `taken` more jobs from the "crowd" queue (each enqueued
+# just before, so the pending count is unchanged), then enqueues `filled`
+# jobs there so the queues stand full when its retry arrives.
+class PendingCapCrowdingJob < Amber::Jobs::Job
+  include JSON::Serializable
+
+  property taken : Int32
+  property filled : Int32
+
+  def initialize(@taken : Int32, @filled : Int32)
+  end
+
+  def perform
+    adapter = Amber::Jobs.adapter
+    @taken.times do
+      adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "WorkerTestJob", payload: %({"value":"crowd"}), queue: "crowd"))
+      adapter.dequeue("crowd")
+    end
+    @filled.times do
+      adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "WorkerTestJob", payload: %({"value":"crowd"}), queue: "crowd"))
+    end
+    raise "boom"
+  end
+end
+
+Amber::Jobs.register(PendingCapCrowdingJob)
+
+describe "Amber::Jobs::Worker retry refused by the memory adapter's pending cap (#2159)" do
+  describe "#process_next_job" do
+    it "schedules the retry of a failed job while the queues have room" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 2_u32)
+      Amber::Jobs.adapter = adapter
+      worker = Amber::Jobs::Worker.new(adapter: adapter)
+
+      failed = PendingCapCrowdingJob.new(taken: 0, filled: 1).enqueue
+      worker.process_next_job
+
+      adapter.scheduled_size.should eq 1
+      adapter.dead_size.should eq 0
+      adapter.all_jobs.find { |job| job.id == failed.id }.try(&.last_error).should eq "Exception: boom"
+    end
+
+    context "at the boundary: as many jobs running as the cap, queues full" do
+      it "lets the retry in past the cap" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 2_u32)
+        Amber::Jobs.adapter = adapter
+        worker = Amber::Jobs::Worker.new(adapter: adapter)
+
+        PendingCapCrowdingJob.new(taken: 1, filled: 2).enqueue
+        worker.process_next_job
+
+        adapter.scheduled_size.should eq 1
+        adapter.size("crowd").should eq 2
+        adapter.dead_size.should eq 0
+      end
+    end
+
+    context "just past the boundary: one more job running than the cap, queues full" do
+      it "records the job dead, naming its error and the refusal, instead of losing it" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 2_u32)
+        Amber::Jobs.adapter = adapter
+        worker = Amber::Jobs::Worker.new(adapter: adapter)
+
+        failed = PendingCapCrowdingJob.new(taken: 2, filled: 2).enqueue
+        worker.process_next_job.should be_true
+
+        adapter.scheduled_size.should eq 0
+        adapter.dead_size.should eq 1
+        dead = adapter.dead_jobs.first
+        dead.id.should eq failed.id
+        dead.status.should eq Amber::Jobs::JobEnvelope::Status::Dead
+        refusal = "The memory job adapter already holds 2 pending jobs (max_pending_jobs), so it refused PendingCapCrowdingJob job #{failed.id}"
+        dead.last_error.should eq "Exception: boom; its retry was refused: #{refusal}"
+
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.schedule(failed, 1.minute.from_now) }
+        error.message.should eq refusal
+      end
+    end
+  end
+end

@@ -7,6 +7,7 @@ require "./helpers/websockets_helper"
 require "./helpers/validations_helper"
 require "./helpers/allocation_helper"
 require "./helpers/permission_helper"
+require "./helpers/closed_port_helper"
 
 module Helpers
   include ControllerHelper
@@ -17,4 +18,5 @@ module Helpers
   include ValidationsHelper
   include AllocationHelper
   include PermissionHelper
+  include ClosedPortHelper
 end

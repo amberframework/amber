@@ -234,8 +234,9 @@ class HTTP::Request
   #
   # Unlike Crystal's version, which reads the whole body into memory, this
   # reuses Amber's bounded parse (`Amber::Router::Params#form_params`), so
-  # the body is read once, every pair is checked against `param_budget`,
-  # and a middleware read and the action's `params` share one result.
+  # the body is read once and every pair is checked against `param_budget`.
+  # The result is this request's own copy: a middleware that changes it
+  # leaves the action's `params` on what the client sent.
   def form_params? : HTTP::Params?
     raise_body_rejection!
     if parsed = @form_params

@@ -34,15 +34,21 @@ module Amber::HTTP2
   # ones, bound under a new generation by the request that takes it, and it
   # comes back here when the connection ends (`#give_back_output`).
   class ResponsePool
-    DEFAULT_CAPACITY = 1024
+    DEFAULT_CAPACITY = 1_024_u16
 
     # Each pooled output's buffer size.
-    getter buffer_bytesize : Int32
+    getter buffer_bytesize : UInt32
 
     @lock = Mutex.new
     @list_of_idle_outputs = [] of StreamResponse::PooledStreamOutput
 
-    def initialize(@capacity : Int32 = DEFAULT_CAPACITY, @buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE)
+    # How many idle outputs the pool keeps at most.
+    getter capacity : UInt16
+
+    # *buffer_bytesize* runs from `Amber::Server::RequestSlotPool::MIN_BUFFER_BYTESIZE`
+    # to `MAX_BUFFER_BYTESIZE`; anything else raises `ArgumentError`.
+    def initialize(@capacity : UInt16 = DEFAULT_CAPACITY, @buffer_bytesize : UInt32 = Amber::Server::RequestSlotPool::DEFAULT_BUFFER_BYTESIZE)
+      Amber::Server::RequestSlotPool.buffer_bytesize_within_range(@buffer_bytesize)
     end
 
     # Returns a new response for *stream*, around an idle output when the

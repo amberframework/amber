@@ -783,7 +783,7 @@ jobs:
   polling_interval_seconds: 1.0  # Worker poll interval (default: 1.0)
   scheduler_interval_seconds: 5.0  # Scheduler interval (default: 5.0)
   auto_start: false            # Auto-start on server boot (default: false)
-  max_retained_jobs: 1000      # Completed jobs, and dead jobs, the memory adapter keeps (1 to 10000; default: 1000)
+  max_retained_jobs: 1000      # Completed, dead and failed jobs (each) the memory adapter keeps (1 to 10000; default: 1000)
 ```
 
 ### MailerConfig

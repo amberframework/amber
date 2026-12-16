@@ -315,6 +315,58 @@ module Amber::Configuration
         end
       end
 
+      describe "AMBER_SERVER_PORT" do
+        {"1" => 1, "65535" => 65_535}.each do |value, port|
+          context "at the boundary: #{value}" do
+            it "sets server.port" do
+              with_env({"AMBER_SERVER_PORT" => value}) do
+                config = AppConfig.new
+                EnvOverride.apply_all(config)
+                config.server.port.should eq port
+              end
+            end
+          end
+        end
+
+        {"0", "-1", "65536", "70000"}.each do |value|
+          context "just past the boundary: #{value}" do
+            it "raises with the whole message" do
+              with_env({"AMBER_SERVER_PORT" => value}) do
+                config = AppConfig.new
+                error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(config) }
+                error.message.should eq "server.port must be between 1 and 65535, got #{value}"
+              end
+            end
+          end
+        end
+      end
+
+      describe "AMBER_SERVER_LISTEN_BACKLOG" do
+        {"1" => 1_u16, "65535" => 65_535_u16}.each do |value, listen_backlog|
+          context "at the boundary: #{value}" do
+            it "sets server.listen_backlog" do
+              with_env({"AMBER_SERVER_LISTEN_BACKLOG" => value}) do
+                config = AppConfig.new
+                EnvOverride.apply_all(config)
+                config.server.listen_backlog.should eq listen_backlog
+              end
+            end
+          end
+        end
+
+        {"0", "-1", "65536"}.each do |value|
+          context "just past the boundary: #{value}" do
+            it "raises with the whole message" do
+              with_env({"AMBER_SERVER_LISTEN_BACKLOG" => value}) do
+                config = AppConfig.new
+                error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(config) }
+                error.message.should eq "server.listen_backlog must be between 1 and 65535, got #{value}"
+              end
+            end
+          end
+        end
+      end
+
       describe "AMBER_SERVER_MAX_CONNECTIONS" do
         {"0" => 0_u32, "2147483647" => 2_147_483_647_u32}.each do |value, max_connections|
           context "at the boundary: #{value}" do
@@ -727,6 +779,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_SPEC_OVERRIDE_TIMEOUT/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "AMBER_SPEC_OVERRIDE_TIMEOUT: value does not fit the field type in the spec_override section"
             error.message.to_s.should_not contain "not-a-number-secret"
           end
         end
@@ -758,6 +811,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_SPEC_OVERRIDE_INTERVAL_SECONDS/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "AMBER_SPEC_OVERRIDE_INTERVAL_SECONDS: value is not a number"
             error.message.to_s.should_not contain "not-a-number"
           end
         end
@@ -817,6 +871,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_SPEC_OVERRIDE_CONVERTED_API_TOKEN/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "AMBER_SPEC_OVERRIDE_CONVERTED_API_TOKEN: value does not fit the field type in the spec_override_converted section"
             error.message.to_s.should_not contain "rejected-override"
             error.cause.should be_nil
           end
@@ -841,6 +896,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /quoting_default/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "The registered default of the spec_override_quoting_default section could not be written as YAML"
             error.message.to_s.should_not contain "spec-quoted-default"
             error.cause.should be_nil
           end
