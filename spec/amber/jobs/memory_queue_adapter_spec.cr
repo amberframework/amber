@@ -1166,13 +1166,6 @@ describe "Amber::Jobs::MemoryQueueAdapter a dead job leaves no stored copy (#219
   end
 end
 
-# A memory adapter that tells how many jobs have a waiting copy on record.
-private class WaitingCopiesMemoryAdapter < Amber::Jobs::MemoryQueueAdapter
-  def waiting_count : Int32
-    @waiting_copy_by_id.size
-  end
-end
-
 describe "Amber::Jobs::MemoryQueueAdapter a job waits at most once (#2216)" do
   describe "#schedule" do
     it "takes the job's queued copy out when the same job is scheduled" do
@@ -1263,7 +1256,7 @@ describe "Amber::Jobs::MemoryQueueAdapter a job waits at most once (#2216)" do
 
     context "at the boundary: the second copy scheduled for later" do
       it "takes it out of the scheduled list" do
-        adapter = WaitingCopiesMemoryAdapter.new
+        adapter = Amber::Jobs::MemoryQueueAdapter.new
         envelope = Amber::Jobs::JobEnvelope.new(job_class: "LaterRetryJob", payload: "{}")
         adapter.enqueue(envelope)
         adapter.schedule(envelope, 1.hour.from_now)
@@ -1271,7 +1264,7 @@ describe "Amber::Jobs::MemoryQueueAdapter a job waits at most once (#2216)" do
 
         adapter.scheduled_size.should eq 0
         adapter.size("default").should eq 0
-        adapter.waiting_count.should eq 0
+        adapter.dead_jobs.map(&.id).should eq [envelope.id]
       end
     end
 
@@ -1306,7 +1299,7 @@ describe "Amber::Jobs::MemoryQueueAdapter a job waits at most once (#2216)" do
 
     context "at the boundary: the second copy scheduled for later" do
       it "takes it out of the scheduled list" do
-        adapter = WaitingCopiesMemoryAdapter.new
+        adapter = Amber::Jobs::MemoryQueueAdapter.new
         envelope = Amber::Jobs::JobEnvelope.new(job_class: "LaterRetryJob", payload: "{}")
         adapter.enqueue(envelope)
         adapter.schedule(envelope, 1.hour.from_now)
@@ -1314,7 +1307,7 @@ describe "Amber::Jobs::MemoryQueueAdapter a job waits at most once (#2216)" do
 
         adapter.scheduled_size.should eq 0
         adapter.size("default").should eq 0
-        adapter.waiting_count.should eq 0
+        adapter.dead_jobs.map(&.id).should eq [envelope.id]
       end
     end
 
@@ -1368,44 +1361,6 @@ describe "Amber::Jobs::MemoryQueueAdapter a job waits at most once (#2216)" do
 
         adapter.scheduled_size.should eq 1
         dequeued_ids(adapter).should eq [envelope.id]
-      end
-    end
-  end
-
-  describe "#clear" do
-    it "forgets the waiting copies of the queue it clears" do
-      adapter = WaitingCopiesMemoryAdapter.new
-      adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "QueuedJob", payload: "{}"))
-      scheduled_copy(adapter, "ScheduledJob", 1.hour.from_now)
-      adapter.clear("default")
-
-      adapter.waiting_count.should eq 0
-    end
-
-    context "at the boundary: another queue's job waits" do
-      it "keeps that job's waiting copy" do
-        adapter = WaitingCopiesMemoryAdapter.new
-        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "QueuedJob", payload: "{}"))
-        other = Amber::Jobs::JobEnvelope.new(job_class: "OtherQueueJob", payload: "{}", queue: "other")
-        adapter.enqueue(other)
-        adapter.clear("default")
-
-        adapter.waiting_count.should eq 1
-        adapter.dequeue("other").try(&.id).should eq other.id
-        adapter.waiting_count.should eq 0
-      end
-    end
-
-    context "just past the boundary: a queue with no jobs" do
-      it "changes nothing, and the cap still refuses one more job" do
-        adapter = WaitingCopiesMemoryAdapter.new(max_pending_jobs: 1_u32)
-        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "QueuedJob", payload: "{}"))
-        adapter.clear("empty")
-        refused = Amber::Jobs::JobEnvelope.new(job_class: "RefusedJob", payload: "{}")
-        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.enqueue(refused) }
-        error.message.should eq pending_limit_message(1_u32, refused)
-
-        adapter.waiting_count.should eq 1
       end
     end
   end

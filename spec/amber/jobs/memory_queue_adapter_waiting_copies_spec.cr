@@ -1,0 +1,54 @@
+require "../../spec_helper"
+
+# Reads how many jobs have a waiting copy on record, which no public method
+# shows: the record keeps one entry per job waiting to run, so a cleared
+# queue must leave none behind (#2216).
+private class WaitingCopiesMemoryAdapter < Amber::Jobs::MemoryQueueAdapter
+  def waiting_count : Int32
+    @waiting_copy_by_id.size
+  end
+end
+
+private def pending_limit_message(cap : UInt32, refused : Amber::Jobs::JobEnvelope) : String
+  "The memory job adapter already holds #{cap} pending jobs (max_pending_jobs), so it refused #{refused.job_class} job #{refused.id}"
+end
+
+describe "Amber::Jobs::MemoryQueueAdapter waiting copies (#2216)" do
+  describe "#clear" do
+    it "forgets the waiting copies of the queue it clears" do
+      adapter = WaitingCopiesMemoryAdapter.new
+      adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "QueuedJob", payload: "{}"))
+      adapter.schedule(Amber::Jobs::JobEnvelope.new(job_class: "ScheduledJob", payload: "{}"), 1.hour.from_now)
+      adapter.clear("default")
+
+      adapter.waiting_count.should eq 0
+    end
+
+    context "at the boundary: another queue's job waits" do
+      it "keeps that job's waiting copy" do
+        adapter = WaitingCopiesMemoryAdapter.new
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "QueuedJob", payload: "{}"))
+        other = Amber::Jobs::JobEnvelope.new(job_class: "OtherQueueJob", payload: "{}", queue: "other")
+        adapter.enqueue(other)
+        adapter.clear("default")
+
+        adapter.waiting_count.should eq 1
+        adapter.dequeue("other").try(&.id).should eq other.id
+        adapter.waiting_count.should eq 0
+      end
+    end
+
+    context "just past the boundary: a queue with no jobs" do
+      it "changes nothing, and the cap still refuses one more job" do
+        adapter = WaitingCopiesMemoryAdapter.new(max_pending_jobs: 1_u32)
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "QueuedJob", payload: "{}"))
+        adapter.clear("empty")
+        refused = Amber::Jobs::JobEnvelope.new(job_class: "RefusedJob", payload: "{}")
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.enqueue(refused) }
+        error.message.should eq pending_limit_message(1_u32, refused)
+
+        adapter.waiting_count.should eq 1
+      end
+    end
+  end
+end
