@@ -46,19 +46,26 @@ module Amber::Configuration
       end
     end
 
+    # Raises `Amber::Exceptions::ConfigurationError` listing every `mailer`
+    # setting it refuses, so one boot reports them all; a single refusal
+    # keeps its own message.
     def validate! : Nil
+      list_of_refusals = [] of Amber::Exceptions::ConfigurationError
+
       if @adapter == "smtp"
         if @smtp.host.empty?
-          raise Amber::Exceptions::ConfigurationError.new(
+          list_of_refusals << Amber::Exceptions::ConfigurationError.new(
             "mailer.smtp.host must be set when mailer adapter is 'smtp'"
           )
         end
         unless @smtp.port.in?(1..65535)
-          raise Amber::Exceptions::ConfigurationError.new(
+          list_of_refusals << Amber::Exceptions::ConfigurationError.new(
             "mailer.smtp.port must be between 1 and 65535, got #{@smtp.port}"
           )
         end
       end
+
+      Amber::Exceptions::ConfigurationError.raise_collected(list_of_refusals)
     end
   end
 end
