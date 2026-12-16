@@ -1017,6 +1017,191 @@ module Amber::Configuration
           end
         end
       end
+
+      describe "a numeric variable whose value is not a number of the setting's type (#2152)" do
+        # Every numeric variable the built-in pass reads, by the type it parses.
+        list_of_int32_variables = %w(
+          AMBER_SERVER_PORT
+          AMBER_SERVER_PROCESS_COUNT
+          AMBER_SERVER_GC_INITIAL_HEAP_MIB
+          AMBER_SERVER_LISTEN_BACKLOG
+          AMBER_SERVER_GC_FREE_SPACE_DIVISOR
+          AMBER_SERVER_GC_MAX_HEAP_MIB
+          AMBER_SERVER_GC_PAUSE_TARGET_MS
+          AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS
+          AMBER_SERVER_KEEP_ALIVE_TIMEOUT_UNDER_PRESSURE_SECONDS
+          AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS
+          AMBER_SERVER_REQUEST_BODY_TIMEOUT_SECONDS
+          AMBER_SERVER_WRITE_TIMEOUT_SECONDS
+          AMBER_SERVER_SSL_SESSION_TICKET_COUNT
+          AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS
+          AMBER_SERVER_HTTP2_MAX_STREAMS_PER_CONNECTION
+          AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE
+          AMBER_SERVER_REQUEST_SLOTS_COUNT
+          AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE
+          AMBER_SESSION_EXPIRES
+          AMBER_SESSION_MAX_AGE_SECONDS
+          AMBER_SESSION_MAX_MEMORY_SESSIONS
+          AMBER_JOBS_WORKERS
+          AMBER_MAILER_SMTP_PORT
+          AMBER_PARAMS_MAX_ARRAY_INDEX
+          AMBER_PARAMS_MAX_ARRAY_INDEX_GAP
+          AMBER_PARAMS_MAX_ARRAY_PADDING
+          AMBER_PARAMS_MAX_PARAMS
+          AMBER_PARAMS_MAX_NESTING_DEPTH
+          AMBER_PARAMS_MAX_KEY_BYTES
+          AMBER_PARAMS_MAX_VALUE_BYTES
+          AMBER_PARAMS_MAX_FORM_BODY_BYTES
+          AMBER_PARAMS_MAX_PART_HEADER_BYTES
+          AMBER_PARAMS_MAX_WEBSOCKET_MESSAGE_BYTES
+          AMBER_PARAMS_MAX_DOCUMENT_BODY_BYTES
+        )
+        list_of_int64_variables = %w(
+          AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES
+          AMBER_PARAMS_MAX_MULTIPART_RESTORE_BYTES
+          AMBER_PARAMS_MAX_FILE_BYTES
+        )
+        list_of_float_variables = %w(
+          AMBER_SERVER_HTTP2_PREFACE_TIMEOUT_SECONDS
+          AMBER_SERVER_HTTP2_IDLE_TIMEOUT_SECONDS
+          AMBER_SERVER_HTTP2_HEADER_TIMEOUT_SECONDS
+          AMBER_SERVER_HTTP2_PING_TIMEOUT_SECONDS
+          AMBER_SERVER_HTTP2_DRAIN_TIMEOUT_SECONDS
+          AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS
+          AMBER_JOBS_POLLING_INTERVAL_SECONDS
+          AMBER_JOBS_SCHEDULER_INTERVAL_SECONDS
+        )
+
+        list_of_int32_variables.each do |variable|
+          it "refuses #{variable}=abc with a ConfigurationError naming the variable" do
+            with_env({variable => "abc"}) do
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+              error.message.should eq %(#{variable} must be a whole number between -2147483648 and 2147483647, got "abc")
+            end
+          end
+        end
+
+        list_of_int64_variables.each do |variable|
+          it "refuses #{variable}=abc with a ConfigurationError naming the variable" do
+            with_env({variable => "abc"}) do
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+              error.message.should eq %(#{variable} must be a whole number between -9223372036854775808 and 9223372036854775807, got "abc")
+            end
+          end
+        end
+
+        list_of_float_variables.each do |variable|
+          it "refuses #{variable}=abc with a ConfigurationError naming the variable" do
+            with_env({variable => "abc"}) do
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+              error.message.should eq %(#{variable} must be a finite number, got "abc")
+            end
+          end
+        end
+
+        describe "an Int32 setting (AMBER_SERVER_LISTEN_BACKLOG)" do
+          {"-2147483648" => Int32::MIN, "2147483647" => Int32::MAX}.each do |written, backlog|
+            context "at the boundary: #{written}" do
+              it "sets server.listen_backlog" do
+                with_env({"AMBER_SERVER_LISTEN_BACKLOG" => written}) do
+                  EnvOverride.apply_all(AppConfig.new).server.listen_backlog.should eq backlog
+                end
+              end
+            end
+          end
+
+          {"-2147483649", "2147483648", "", "12.5", "0x10"}.each do |written|
+            context "past the boundary or not a whole number: #{written.inspect}" do
+              it "raises with the whole message" do
+                with_env({"AMBER_SERVER_LISTEN_BACKLOG" => written}) do
+                  error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+                  error.message.should eq "AMBER_SERVER_LISTEN_BACKLOG must be a whole number between -2147483648 and 2147483647, got #{written.inspect}"
+                end
+              end
+            end
+          end
+        end
+
+        describe "an Int64 setting (AMBER_PARAMS_MAX_FILE_BYTES)" do
+          {"-9223372036854775808" => Int64::MIN, "9223372036854775807" => Int64::MAX}.each do |written, bytes|
+            context "at the boundary: #{written}" do
+              it "sets params.max_file_bytes" do
+                with_env({"AMBER_PARAMS_MAX_FILE_BYTES" => written}) do
+                  EnvOverride.apply_all(AppConfig.new).params.max_file_bytes.should eq bytes
+                end
+              end
+            end
+          end
+
+          {"-9223372036854775809", "9223372036854775808", ""}.each do |written|
+            context "past the boundary or not a whole number: #{written.inspect}" do
+              it "raises with the whole message" do
+                with_env({"AMBER_PARAMS_MAX_FILE_BYTES" => written}) do
+                  error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+                  error.message.should eq "AMBER_PARAMS_MAX_FILE_BYTES must be a whole number between -9223372036854775808 and 9223372036854775807, got #{written.inspect}"
+                end
+              end
+            end
+          end
+        end
+
+        describe "a Float64 setting (AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS)" do
+          {"-1.7976931348623157e308" => -Float64::MAX, "1.7976931348623157e308" => Float64::MAX}.each do |written, seconds|
+            context "at the boundary: #{written}" do
+              it "sets server.request_slots.trim_interval_seconds" do
+                with_env({"AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS" => written}) do
+                  EnvOverride.apply_all(AppConfig.new).server.request_slots.trim_interval_seconds.should eq seconds
+                end
+              end
+            end
+          end
+
+          {"1.8e308", "-1.8e308", "inf", "nan", ""}.each do |written|
+            context "past the boundary or not a finite number: #{written.inspect}" do
+              it "raises with the whole message" do
+                with_env({"AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS" => written}) do
+                  error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+                  error.message.should eq "AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS must be a finite number, got #{written.inspect}"
+                end
+              end
+            end
+          end
+        end
+
+        describe "settings with their own range" do
+          {"AMBER_JOBS_MAX_RETAINED_JOBS" => "1 and 10000", "AMBER_SERVER_MAX_CONNECTIONS" => "0 and 2147483647"}.each do |variable, range|
+            {"abc", "9223372036854775808", ""}.each do |written|
+              it "refuses #{variable}=#{written.inspect} naming the variable and the setting's range" do
+                with_env({variable => written}) do
+                  error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+                  error.message.should eq "#{variable} must be a whole number between #{range}, got #{written.inspect}"
+                end
+              end
+            end
+          end
+
+          {"1" => 1_u16, "10000" => 10_000_u16}.each do |written, count|
+            context "at the boundary: AMBER_JOBS_MAX_RETAINED_JOBS=#{written}" do
+              it "sets jobs.max_retained_jobs" do
+                with_env({"AMBER_JOBS_MAX_RETAINED_JOBS" => written}) do
+                  EnvOverride.apply_all(AppConfig.new).jobs.max_retained_jobs.should eq count
+                end
+              end
+            end
+          end
+
+          {"0", "10001", "9223372036854775807"}.each do |written|
+            context "just past the boundary, or the largest Int64: AMBER_JOBS_MAX_RETAINED_JOBS=#{written}" do
+              it "raises the setting's own range message" do
+                with_env({"AMBER_JOBS_MAX_RETAINED_JOBS" => written}) do
+                  error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+                  error.message.should eq "jobs.max_retained_jobs must be between 1 and 10000, got #{written}"
+                end
+              end
+            end
+          end
+        end
+      end
     end
   end
 end

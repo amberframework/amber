@@ -8,6 +8,11 @@ module Amber::Configuration
     #
     # Environment variables always take highest priority, overriding
     # both YAML file values and compiled-in defaults.
+    #
+    # Raises `Amber::Exceptions::ConfigurationError` naming the variable and
+    # quoting its value when a numeric variable holds text that is not a
+    # number of the setting's type: not a whole number, one past the type's
+    # range, or a float that is not finite.
     def self.apply_all(config : AppConfig) : AppConfig
       # Top-level
       if env_val = ENV["AMBER_NAME"]?
@@ -287,7 +292,8 @@ module Amber::Configuration
         config.listen_backlog = int32_override("AMBER_SERVER_LISTEN_BACKLOG", v)
       end
       if v = ENV["AMBER_SERVER_MAX_CONNECTIONS"]?
-        config.max_connections = ServerConfig.max_connections_within_range(v.to_i64)
+        written = written_whole_number("AMBER_SERVER_MAX_CONNECTIONS", v, 0_i64, ServerConfig::LARGEST_MAX_CONNECTIONS.to_i64)
+        config.max_connections = ServerConfig.max_connections_within_range(written)
       end
       if v = ENV["AMBER_SERVER_GC_FREE_SPACE_DIVISOR"]?
         config.gc_free_space_divisor = int32_override("AMBER_SERVER_GC_FREE_SPACE_DIVISOR", v)
@@ -473,10 +479,10 @@ module Amber::Configuration
         config.auto_start = parse_bool(v)
       end
       if v = ENV["AMBER_JOBS_MAX_RETAINED_JOBS"]?
-        # `to_i64` keeps a negative number, or one above 65535, for the range
-        # check to name in its refusal; parsing straight to `UInt16` would
-        # fail without naming the setting.
-        config.max_retained_jobs = JobsConfig.check_written_max_retained_jobs!(v.to_i64)
+        # A number outside 1 to the limit reaches the setting's own range
+        # check, which names `jobs.max_retained_jobs` as the YAML path does.
+        written = written_whole_number("AMBER_JOBS_MAX_RETAINED_JOBS", v, 1_i64, Amber::Jobs::MemoryQueueAdapter::MAX_RETAINED_JOBS_LIMIT.to_i64)
+        config.max_retained_jobs = JobsConfig.check_written_max_retained_jobs!(written)
       end
     end
 
@@ -635,6 +641,70 @@ module Amber::Configuration
       if v = ENV["AMBER_SERVER_SECRET_KEY_BASE"]?
         settings.secret_key_base = v
       end
+    end
+
+    # Returns *value*, the text of the numeric variable *variable_name*, as an
+    # `Int32`. Raises `Amber::Exceptions::ConfigurationError` naming the
+    # variable and quoting *value* when it is not a whole number in the
+    # `Int32` range.
+    private def self.int32_override(variable_name : String, value : String) : Int32
+      whole_number_override(variable_name, value, Int32::MIN.to_i64, Int32::MAX.to_i64).to_i32
+    end
+
+    # Returns *value*, the text of the numeric variable *variable_name*, as an
+    # `Int64`. Raises `Amber::Exceptions::ConfigurationError` naming the
+    # variable and quoting *value* when it is not a whole number in the
+    # `Int64` range.
+    private def self.int64_override(variable_name : String, value : String) : Int64
+      whole_number_override(variable_name, value, Int64::MIN, Int64::MAX)
+    end
+
+    # Returns *value* read as a decimal whole number from *smallest* to
+    # *largest*. Raises `Amber::Exceptions::ConfigurationError` with
+    # `whole_number_error` when it is not a whole number, is too large for an
+    # `Int64`, or falls outside that range.
+    #
+    # *smallest* and *largest* are `Int64` because they bound settings of
+    # every integer type, signed or not; each caller narrows the result.
+    private def self.whole_number_override(variable_name : String, value : String, smallest : Int64, largest : Int64) : Int64
+      number = written_whole_number(variable_name, value, smallest, largest)
+      unless smallest <= number <= largest
+        raise Amber::Exceptions::ConfigurationError.new(whole_number_error(variable_name, value, smallest, largest))
+      end
+      number
+    end
+
+    # Returns *value* read as a decimal whole number, before any range check:
+    # the result may be negative or past *largest*, for a setting's own check
+    # to name. Raises `Amber::Exceptions::ConfigurationError` with
+    # `whole_number_error` when *value* is not a whole number or is too large
+    # for an `Int64`; *smallest* and *largest* are the setting's range, which
+    # the message states.
+    private def self.written_whole_number(variable_name : String, value : String, smallest : Int64, largest : Int64) : Int64
+      number = value.to_i64?
+      unless number
+        raise Amber::Exceptions::ConfigurationError.new(whole_number_error(variable_name, value, smallest, largest))
+      end
+      number
+    end
+
+    # Names *variable_name* and quotes *value* as written.
+    private def self.whole_number_error(variable_name : String, value : String, smallest : Int64, largest : Int64) : String
+      "#{variable_name} must be a whole number between #{smallest} and #{largest}, got #{value.inspect}"
+    end
+
+    # Returns *value*, the text of the numeric variable *variable_name*, as a
+    # `Float64`. Raises `Amber::Exceptions::ConfigurationError` naming the
+    # variable and quoting *value* when it is not a number or is not finite
+    # (`inf`, `nan`, or a number past `Float64::MAX`).
+    private def self.float_override(variable_name : String, value : String) : Float64
+      number = value.to_f?
+      unless number && number.finite?
+        raise Amber::Exceptions::ConfigurationError.new(
+          "#{variable_name} must be a finite number, got #{value.inspect}"
+        )
+      end
+      number
     end
 
     # Parse a string value as a boolean.
