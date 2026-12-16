@@ -82,4 +82,46 @@ describe Contributing::CitedLinesInDocument do
       problems_in("").should be_empty
     end
   end
+
+  context "a link whose label is a citation" do
+    it "accepts an anchor on the label's line and a title found on that line" do
+      problems_in(%([src/amber/example.cr:2](../src/amber/example.cr#L2 "line two"))).should be_empty
+    end
+
+    it "accepts a range label whose anchor names the range's first line" do
+      problems_in(%([`src/amber/example.cr:2-3`](../src/amber/example.cr#L2-L3))).should be_empty
+    end
+
+    it "accepts the last line of a file with no final newline" do
+      problems_in(%([spec/amber/example_spec.cr:2](../spec/amber/example_spec.cr#L2 "line two"))).should be_empty
+    end
+
+    it "names an anchor one line past the label" do
+      problems_in(%([src/amber/example.cr:2](../src/amber/example.cr#L3 "line two"))).should eq [
+        "src/amber/example.cr:2: the link's anchor #L3 names another line",
+      ]
+    end
+
+    it "names an anchor one line before the label" do
+      problems_in(%([src/amber/example.cr:2](../src/amber/example.cr#L1))).should eq [
+        "src/amber/example.cr:2: the link's anchor #L1 names another line",
+      ]
+    end
+
+    it "names a title that is not on the cited line" do
+      problems_in(%([src/amber/example.cr:1](../src/amber/example.cr#L1 "line two"))).should eq [
+        %(src/amber/example.cr:1: the link's title "line two" is not on that line),
+      ]
+    end
+
+    it "reports only the line count for a label past the file's end" do
+      problems_in(%([src/amber/example.cr:4](../src/amber/example.cr#L4 "line four"))).should eq [
+        "src/amber/example.cr:4: the file has 3 lines",
+      ]
+    end
+
+    it "leaves a link with no anchor to the line check alone" do
+      problems_in(%([src/amber/example.cr:2](../src/amber/example.cr))).should be_empty
+    end
+  end
 end

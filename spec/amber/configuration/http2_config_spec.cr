@@ -653,7 +653,8 @@ module Amber::Configuration
       with_http2_env({
         "AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS" => "0x10",
       }) do
-        expect_raises(ArgumentError, %(Invalid Int32: "0x10")) { EnvOverride.apply_all(AppConfig.new) }
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+        error.message.should eq %(AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS must be a whole number between -2147483648 and 2147483647, got "0x10")
       end
       with_http2_env({
         "AMBER_SERVER_HTTP2_INITIAL_WINDOW_SIZE"    => "1048576",
