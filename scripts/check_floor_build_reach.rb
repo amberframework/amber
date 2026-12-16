@@ -15,7 +15,11 @@
 # code, so a mistake there would merge green (#2190).
 #
 #   ruby scripts/check_floor_build_reach.rb --list
-#   ruby scripts/check_floor_build_reach.rb --compiler /path/to/crystal-1.20.0/bin/crystal
+#   ruby scripts/check_floor_build_reach.rb --compiler /path/to/crystal-1.20.0/bin/crystal [--entry FILE]
+#
+# `--entry` builds another file than the floor build's entry, to see what
+# that file would leave unchecked (`--entry src/amber.cr` misses some). The
+# floor-build job in .github/workflows/ci.yml runs it with the default entry.
 #
 # Exits 0 when every plant fails the build, 1 when a plant is not reached or
 # the clean tree does not build, and 2 on a usage error.
@@ -159,8 +163,8 @@ module FloorBuildReach
     lines.join
   end
 
-  def self.build(compiler, tree, cache)
-    Open3.capture2e({"CRYSTAL_CACHE_DIR" => cache}, compiler, "build", "--no-codegen", ENTRY, chdir: tree)
+  def self.build(compiler, tree, cache, entry)
+    Open3.capture2e({"CRYSTAL_CACHE_DIR" => cache}, compiler, "build", "--no-codegen", entry, chdir: tree)
   end
 
   # Prints one line per plant and a summary; a plant counts as missed when
@@ -185,15 +189,16 @@ module FloorBuildReach
     missed.zero? ? 0 : 1
   end
 
-  def self.run(compiler, out = $stdout)
+  def self.run(compiler, entry = ENTRY, out = $stdout)
     list_of_targets = targets
     Dir.mktmpdir("floor-build-reach") do |scratch|
       tree = File.join(scratch, "tree")
       FileUtils.mkdir_p(File.join(tree, "scripts"))
       %w[src lib shard.yml shard.lock].each { |tree_entry| FileUtils.cp_r(File.join(ROOT, tree_entry), tree) }
       FileUtils.cp_r(File.join(ROOT, File.dirname(ENTRY)), File.join(tree, "scripts"))
+      FileUtils.cp_r(File.join(ROOT, entry), File.join(tree, entry)) unless File.exist?(File.join(tree, entry))
       cache = File.join(scratch, "cache")
-      output, status = build(compiler, tree, cache)
+      output, status = build(compiler, tree, cache, entry)
       unless status.success?
         out.puts "the clean tree does not build:", output.lines.last(5)
         return 1
@@ -202,7 +207,7 @@ module FloorBuildReach
         file = File.join(tree, target.path)
         original = File.read(file)
         File.write(file, planted(original, target.line_number, id))
-        output, status = build(compiler, tree, cache)
+        output, status = build(compiler, tree, cache, entry)
         File.write(file, original)
         reason = status.success? ? "the build passed" : "another error: #{output.lines.last.to_s.strip}"
         [target, output.include?("#{PROBE_PREFIX}#{id}"), reason]
@@ -217,8 +222,10 @@ if $PROGRAM_NAME == __FILE__
     FloorBuildReach.targets.each { |target| puts "#{target.path}:#{target.line_number} #{target.description}" }
   elsif ARGV.size == 2 && ARGV.first == "--compiler"
     exit FloorBuildReach.run(ARGV.last)
+  elsif ARGV.size == 4 && ARGV[0] == "--compiler" && ARGV[2] == "--entry"
+    exit FloorBuildReach.run(ARGV[1], ARGV[3])
   else
-    warn "usage: check_floor_build_reach.rb --list | --compiler PATH_TO_CRYSTAL_1_20"
+    warn "usage: check_floor_build_reach.rb --list | --compiler PATH_TO_CRYSTAL_1_20 [--entry FILE]"
     exit 2
   end
 end
