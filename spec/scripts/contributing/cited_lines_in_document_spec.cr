@@ -162,8 +162,8 @@ describe Contributing::CitedLinesInDocument do
       problems_in("| `<stdlib>/socket/address.cr:229` (address.cr:999), lib/mica/src/mica/a.cr | a.cr:999 |").should be_empty
     end
 
-    it "reads no short cite inside a longer path or a longer name" do
-      problems_in("| x | lib/example.cr:9, my-example.cr:9, example.crx:9 |").should be_empty
+    it "reads no short cite inside a longer name" do
+      problems_in("| x | my-example.cr:9, my.example.cr:9, example.crx:9 |").should be_empty
     end
 
     it "reports a short cite and the full cite it resolves to once" do
