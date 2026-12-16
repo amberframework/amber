@@ -315,6 +315,58 @@ module Amber::Configuration
         end
       end
 
+      describe "AMBER_SERVER_PORT" do
+        {"1" => 1, "65535" => 65_535}.each do |value, port|
+          context "at the boundary: #{value}" do
+            it "sets server.port" do
+              with_env({"AMBER_SERVER_PORT" => value}) do
+                config = AppConfig.new
+                EnvOverride.apply_all(config)
+                config.server.port.should eq port
+              end
+            end
+          end
+        end
+
+        {"0", "-1", "65536", "70000"}.each do |value|
+          context "just past the boundary: #{value}" do
+            it "raises with the whole message" do
+              with_env({"AMBER_SERVER_PORT" => value}) do
+                config = AppConfig.new
+                error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(config) }
+                error.message.should eq "server.port must be between 1 and 65535, got #{value}"
+              end
+            end
+          end
+        end
+      end
+
+      describe "AMBER_SERVER_LISTEN_BACKLOG" do
+        {"1" => 1_u16, "65535" => 65_535_u16}.each do |value, listen_backlog|
+          context "at the boundary: #{value}" do
+            it "sets server.listen_backlog" do
+              with_env({"AMBER_SERVER_LISTEN_BACKLOG" => value}) do
+                config = AppConfig.new
+                EnvOverride.apply_all(config)
+                config.server.listen_backlog.should eq listen_backlog
+              end
+            end
+          end
+        end
+
+        {"0", "-1", "65536"}.each do |value|
+          context "just past the boundary: #{value}" do
+            it "raises with the whole message" do
+              with_env({"AMBER_SERVER_LISTEN_BACKLOG" => value}) do
+                config = AppConfig.new
+                error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(config) }
+                error.message.should eq "server.listen_backlog must be between 1 and 65535, got #{value}"
+              end
+            end
+          end
+        end
+      end
+
       describe "AMBER_SERVER_MAX_CONNECTIONS" do
         {"0" => 0_u32, "2147483647" => 2_147_483_647_u32}.each do |value, max_connections|
           context "at the boundary: #{value}" do
@@ -727,6 +779,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_SPEC_OVERRIDE_TIMEOUT/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "AMBER_SPEC_OVERRIDE_TIMEOUT: value does not fit the field type in the spec_override section"
             error.message.to_s.should_not contain "not-a-number-secret"
           end
         end
@@ -758,6 +811,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_SPEC_OVERRIDE_INTERVAL_SECONDS/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "AMBER_SPEC_OVERRIDE_INTERVAL_SECONDS: value is not a number"
             error.message.to_s.should_not contain "not-a-number"
           end
         end
@@ -817,6 +871,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_SPEC_OVERRIDE_CONVERTED_API_TOKEN/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "AMBER_SPEC_OVERRIDE_CONVERTED_API_TOKEN: value does not fit the field type in the spec_override_converted section"
             error.message.to_s.should_not contain "rejected-override"
             error.cause.should be_nil
           end
@@ -841,6 +896,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /quoting_default/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "The registered default of the spec_override_quoting_default section could not be written as YAML"
             error.message.to_s.should_not contain "spec-quoted-default"
             error.cause.should be_nil
           end
@@ -1021,10 +1077,8 @@ module Amber::Configuration
       describe "a numeric variable whose value is not a number of the setting's type (#2152)" do
         # Every numeric variable the built-in pass reads, by the type it parses.
         list_of_int32_variables = %w(
-          AMBER_SERVER_PORT
           AMBER_SERVER_PROCESS_COUNT
           AMBER_SERVER_GC_INITIAL_HEAP_MIB
-          AMBER_SERVER_LISTEN_BACKLOG
           AMBER_SERVER_GC_FREE_SPACE_DIVISOR
           AMBER_SERVER_GC_MAX_HEAP_MIB
           AMBER_SERVER_GC_PAUSE_TARGET_MS
@@ -1037,8 +1091,6 @@ module Amber::Configuration
           AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS
           AMBER_SERVER_HTTP2_MAX_STREAMS_PER_CONNECTION
           AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE
-          AMBER_SERVER_REQUEST_SLOTS_COUNT
-          AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE
           AMBER_SESSION_EXPIRES
           AMBER_SESSION_MAX_AGE_SECONDS
           AMBER_SESSION_MAX_MEMORY_SESSIONS
@@ -1099,12 +1151,12 @@ module Amber::Configuration
           end
         end
 
-        describe "an Int32 setting (AMBER_SERVER_LISTEN_BACKLOG)" do
-          {"-2147483648" => Int32::MIN, "2147483647" => Int32::MAX}.each do |written, backlog|
+        describe "an Int32 setting (AMBER_SERVER_GC_INITIAL_HEAP_MIB)" do
+          {"-2147483648" => Int32::MIN, "2147483647" => Int32::MAX}.each do |written, mib|
             context "at the boundary: #{written}" do
-              it "sets server.listen_backlog" do
-                with_env({"AMBER_SERVER_LISTEN_BACKLOG" => written}) do
-                  EnvOverride.apply_all(AppConfig.new).server.listen_backlog.should eq backlog
+              it "sets server.gc_initial_heap_mib" do
+                with_env({"AMBER_SERVER_GC_INITIAL_HEAP_MIB" => written}) do
+                  EnvOverride.apply_all(AppConfig.new).server.gc_initial_heap_mib.should eq mib
                 end
               end
             end
@@ -1113,9 +1165,9 @@ module Amber::Configuration
           {"-2147483649", "2147483648", "", "12.5", "0x10"}.each do |written|
             context "just past the boundary, or not a whole number: #{written.inspect}" do
               it "raises with the whole message" do
-                with_env({"AMBER_SERVER_LISTEN_BACKLOG" => written}) do
+                with_env({"AMBER_SERVER_GC_INITIAL_HEAP_MIB" => written}) do
                   error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
-                  error.message.should eq "AMBER_SERVER_LISTEN_BACKLOG must be a whole number between -2147483648 and 2147483647, got #{written.inspect}"
+                  error.message.should eq "AMBER_SERVER_GC_INITIAL_HEAP_MIB must be a whole number between -2147483648 and 2147483647, got #{written.inspect}"
                 end
               end
             end
@@ -1169,7 +1221,14 @@ module Amber::Configuration
         end
 
         describe "settings with their own range" do
-          {"AMBER_JOBS_MAX_RETAINED_JOBS" => "1 and 10000", "AMBER_SERVER_MAX_CONNECTIONS" => "0 and 2147483647"}.each do |variable, range|
+          {
+            "AMBER_JOBS_MAX_RETAINED_JOBS"               => "1 and 10000",
+            "AMBER_SERVER_MAX_CONNECTIONS"               => "0 and 2147483647",
+            "AMBER_SERVER_PORT"                          => "1 and 65535",
+            "AMBER_SERVER_LISTEN_BACKLOG"                => "1 and 65535",
+            "AMBER_SERVER_REQUEST_SLOTS_COUNT"           => "1 and 16384",
+            "AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE" => "4096 and 1048576",
+          }.each do |variable, range|
             {"abc", "9223372036854775808", ""}.each do |written|
               it "refuses #{variable}=#{written.inspect} naming the variable and the setting's range" do
                 with_env({variable => written}) do

@@ -260,7 +260,8 @@ module Amber::Configuration
         config.host = v
       end
       if v = ENV["AMBER_SERVER_PORT"]?
-        config.port = int32_override("AMBER_SERVER_PORT", v)
+        written = written_whole_number("AMBER_SERVER_PORT", v, 1_i64, UInt16::MAX.to_i64)
+        config.port = ServerConfig.port_within_range(written)
       end
       if v = ENV["AMBER_SERVER_PORT_REUSE"]?
         config.port_reuse = parse_bool(v)
@@ -289,7 +290,8 @@ module Amber::Configuration
         config.unix_socket = v.empty? ? nil : v
       end
       if v = ENV["AMBER_SERVER_LISTEN_BACKLOG"]?
-        config.listen_backlog = int32_override("AMBER_SERVER_LISTEN_BACKLOG", v)
+        written = written_whole_number("AMBER_SERVER_LISTEN_BACKLOG", v, 1_i64, UInt16::MAX.to_i64)
+        config.listen_backlog = ServerConfig.listen_backlog_within_range(written)
       end
       if v = ENV["AMBER_SERVER_MAX_CONNECTIONS"]?
         written = written_whole_number("AMBER_SERVER_MAX_CONNECTIONS", v, 0_i64, ServerConfig::LARGEST_MAX_CONNECTIONS.to_i64)
@@ -396,10 +398,12 @@ module Amber::Configuration
         config.enabled = parse_bool(v)
       end
       if v = ENV["AMBER_SERVER_REQUEST_SLOTS_COUNT"]?
-        config.count = int32_override("AMBER_SERVER_REQUEST_SLOTS_COUNT", v)
+        written = written_whole_number("AMBER_SERVER_REQUEST_SLOTS_COUNT", v, 1_i64, Amber::Server::RequestSlotPool::MAX_COUNT.to_i64)
+        config.count = RequestSlotsConfig.count_within_range(written)
       end
       if v = ENV["AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE"]?
-        config.buffer_bytesize = int32_override("AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE", v)
+        written = written_whole_number("AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE", v, RequestSlotsConfig::MIN_BUFFER_BYTESIZE.to_i64, RequestSlotsConfig::MAX_BUFFER_BYTESIZE.to_i64)
+        config.buffer_bytesize = RequestSlotsConfig.buffer_bytesize_within_range(written)
       end
       if v = ENV["AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS"]?
         config.trim_interval_seconds = float_override("AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS", v)

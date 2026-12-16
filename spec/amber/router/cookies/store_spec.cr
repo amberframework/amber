@@ -1,6 +1,26 @@
 require "../../../spec_helper"
 
 describe Amber::Router::Cookies::Store do
+  describe ".build" do
+    it "takes the host name from the request's Host header" do
+      request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "example.com"})
+      Amber::Router::Cookies::Store.build(request, "0" * 64).host.should eq "example.com"
+    end
+
+    context "at the boundary: a Host header with a port" do
+      it "keeps the host name and drops the port" do
+        request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "example.com:3000"})
+        Amber::Router::Cookies::Store.build(request, "0" * 64).host.should eq "example.com"
+      end
+    end
+
+    context "just past the boundary: no Host header" do
+      it "leaves the host unset" do
+        Amber::Router::Cookies::Store.build(HTTP::Request.new("GET", "/"), "0" * 64).host.should be_nil
+      end
+    end
+  end
+
   describe "#set" do
     it "queues a cookie that can be read immediately" do
       jar = Amber::Router::Cookies::Store.new

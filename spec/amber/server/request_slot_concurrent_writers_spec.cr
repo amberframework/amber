@@ -137,7 +137,7 @@ require "../../support/slot_fuzz_records"
         pool = slots ? Amber::Server::RequestSlotPool.new(2, 4096) : nil
         neighbor = pool.try &.list_of_slots[1]
         neighbor.try { |slot| ConcurrentWriters.fill_neighbor(slot) }
-        buffer_bytesize = pool ? pool.buffer_bytesize : 4096
+        buffer_bytesize = pool ? pool.buffer_bytesize : 4_096_u32
         pooled = RecordingPooledStreamOutput.new(nil, buffer_bytesize)
         ConcurrentWriters::ROUNDS.times do |round|
           stream = concurrent_writers_stream(1 + 2 * round)

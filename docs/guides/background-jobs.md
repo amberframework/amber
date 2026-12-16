@@ -190,11 +190,11 @@ end
 | `adapter` | `:memory` | Queue storage backend |
 | `list_of_queues` / `queues` | `["default"]` | Queue names in priority order |
 | `number_of_workers` / `workers` | `1` | Number of worker fibers |
-| `polling_interval` | `1.second` | How often workers check for jobs (at most one day) |
-| `scheduler_interval` | `5.seconds` | How often the scheduler promotes delayed jobs (at most one day) |
+| `polling_interval` | `1.second` | How often workers check for jobs (above zero, at most one day) |
+| `scheduler_interval` | `5.seconds` | How often the scheduler promotes delayed jobs (above zero, at most one day) |
 | `is_work_stealing_enabled` / `work_stealing_enabled` | `false` | Enable idle-server job processing |
 | `is_auto_start_enabled` | `false` | Auto-start workers when Amber server starts |
-| `max_retained_jobs` | `1000` | The most completed jobs, and separately the most dead jobs, the memory adapter keeps (1 to 10000; the oldest are forgotten) |
+| `max_retained_jobs` | `1000` | The most completed jobs, and separately the most dead and the most failed jobs, the memory adapter keeps (1 to 10000; the oldest are forgotten) |
 
 ### YAML Configuration
 
@@ -205,7 +205,9 @@ decimal seconds. The settings are checked when the
 configuration is built: fewer than one worker, a polling or scheduler interval
 that is not above 0 and at most 86400 seconds (one day), or an `adapter` other
 than `memory` raises `Amber::Exceptions::ConfigurationError`. Setting an
-interval longer than one day in code raises it too. `Amber::Jobs.stop` ends a
+interval of zero or less, or longer than one day, in code raises it too, as
+does building an `Amber::Jobs::Worker` or `Amber::Jobs::Scheduler` with one.
+`Amber::Jobs.stop` ends a
 worker or scheduler waiting between polls at once, however long the interval. A
 `max_retained_jobs` below 1 or above 10000 raises it as the YAML loads, and so
 does its setter. A custom adapter is set in code with
@@ -301,9 +303,16 @@ Limitations: job data is lost when the application restarts.
 
 The memory adapter is process-local. It keeps at most `jobs.max_retained_jobs`
 (default 1000, at most 10000) completed jobs and, separately, at most that many
-dead jobs: when one more finishes, the oldest of that kind is forgotten, so
-`dead_jobs` and `all_jobs` list the newest. Amber imposes no queue or payload
-memory caps on pending jobs. It cannot share work
+dead jobs and that many failed jobs: when one more of a kind is recorded, the
+oldest of that kind is forgotten, so `dead_jobs` and `all_jobs` list the newest.
+It holds at most `max_pending_jobs` jobs waiting to run, queued and scheduled
+together (default 100000, 1 to 1000000, set with
+`Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 20_000_u32)`). Past
+that, `enqueue`, `schedule` and `retry_failed` raise
+`Amber::Jobs::PendingJobsLimitError` for a job; a worker's retry of a job it took from the adapter is still accepted
+once, if that job is among the newest `max_pending_jobs` jobs taken and not yet
+reported on. When a retry is refused, the worker records the job dead with its
+error and the refusal, so it appears in `dead_jobs`. Amber imposes no cap on payload size. It cannot share work
 between application processes. Use it for development, tests, and deliberately
 small single-process deployments where lost jobs and application-memory growth
 are acceptable. A durable adapter must define its own payload-size, queue-size,

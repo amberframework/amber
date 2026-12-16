@@ -157,9 +157,9 @@ end
 private def with_h2c_client(handler : HTTP::Handler, &) : Nil
   pool = nil
   if ENV["AMBER_SERVER_REQUEST_SLOTS_ENABLED"]? == "true"
-    pool = Amber::Server::RequestSlotPool.new(64, IO::DEFAULT_BUFFER_SIZE, poison_on_release: true)
+    pool = Amber::Server::RequestSlotPool.new(64, Amber::Server::RequestSlotPool::DEFAULT_BUFFER_BYTESIZE, poison_on_release: true)
   end
-  buffer_bytesize = pool ? pool.buffer_bytesize : IO::DEFAULT_BUFFER_SIZE
+  buffer_bytesize = pool ? pool.buffer_bytesize : Amber::Server::RequestSlotPool::DEFAULT_BUFFER_BYTESIZE
   server = Amber::HTTP2::DualProtocolServer.new(handler, Amber::Configuration::HTTP2Config.new, pool, buffer_bytesize)
   address = server.bind_tcp("127.0.0.1", 0)
   spawn(name: "response body limits server") { server.listen }
