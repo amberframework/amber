@@ -4,7 +4,7 @@ private class SpecSlotOwner
   include Amber::Server::RequestSlotOwner
 end
 
-private def spec_pool(count : UInt16 = 2_u16, poison : Bool = false, buffer_bytesize : Int32 = 4096) : Amber::Server::RequestSlotPool
+private def spec_pool(count : UInt16 = 2_u16, poison : Bool = false, buffer_bytesize : UInt32 = 4_096_u32) : Amber::Server::RequestSlotPool
   Amber::Server::RequestSlotPool.new(count, buffer_bytesize, poison_on_release: poison)
 end
 
@@ -375,7 +375,7 @@ describe Amber::Server::RequestSlotPool do
   describe "#resident_pages" do
     it "counts every page of a slot that was written end to end" do
       page = Amber::Server::RequestSlotPool.page_size
-      pool = spec_pool(count: 1, buffer_bytesize: page * 2)
+      pool = spec_pool(count: 1, buffer_bytesize: (page * 2).to_u32)
       slot = pool.list_of_slots.first
       Slice.new(slot.buffer, pool.buffer_bytesize).fill(1_u8)
       pool.resident_pages(slot).should eq({{ flag?(:unix) ? 2 : nil }})
@@ -384,7 +384,7 @@ describe Amber::Server::RequestSlotPool do
     context "at the boundary: only the slot's last byte written" do
       it "counts its last page alone" do
         page = Amber::Server::RequestSlotPool.page_size
-        pool = spec_pool(count: 1, buffer_bytesize: page * 2)
+        pool = spec_pool(count: 1, buffer_bytesize: (page * 2).to_u32)
         slot = pool.list_of_slots.first
         (slot.buffer + (pool.buffer_bytesize - 1)).value = 1_u8
         pool.resident_pages(slot).should eq({{ flag?(:unix) ? 1 : nil }})
@@ -394,7 +394,7 @@ describe Amber::Server::RequestSlotPool do
     context "just past the boundary: nothing written" do
       it "counts no page" do
         page = Amber::Server::RequestSlotPool.page_size
-        pool = spec_pool(count: 1, buffer_bytesize: page * 2)
+        pool = spec_pool(count: 1, buffer_bytesize: (page * 2).to_u32)
         resident_count = pool.resident_pages(pool.list_of_slots.first)
         resident_count.should_not eq 1
         resident_count.should eq({{ flag?(:unix) ? 0 : nil }})

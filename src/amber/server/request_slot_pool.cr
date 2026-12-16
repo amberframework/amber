@@ -81,13 +81,15 @@ module Amber
 
       # *count* runs from 1 to `MAX_COUNT` (`GUARDED_MAX_COUNT` is used past
       # it under `-Damber_slot_guards`); anything else raises `ArgumentError`.
-      def initialize(count : UInt16, buffer_bytesize : Int32, @poison_on_release : Bool = false)
+      # *buffer_bytesize* is rounded up to whole pages; `server.request_slots`
+      # keeps it from 4,096 to 1,048,576.
+      def initialize(count : UInt16, buffer_bytesize : UInt32, @poison_on_release : Bool = false)
         raise ArgumentError.new("Request slot count must be between 1 and #{MAX_COUNT}, got #{count}") unless count.in?(1_u16..MAX_COUNT)
         if GUARDS_EVERY_SLOT && count > GUARDED_MAX_COUNT
           count = GUARDED_MAX_COUNT
         end
         @count = count
-        @buffer_bytesize = self.class.round_to_pages(buffer_bytesize)
+        @buffer_bytesize = self.class.round_to_pages(buffer_bytesize.to_i32)
         @list_of_slots = Array(RequestSlot).new(count)
         {% if flag?(:unix) %}
           map_region

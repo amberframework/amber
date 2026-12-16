@@ -213,7 +213,7 @@ require "../../spec_helper"
 
       describe "request slots on" do
         it "keeps no spare: every stream gets a fresh slot output" do
-          slot_pool = Amber::Server::RequestSlotPool.new(2, SpareOutputSpec::BUFFER_BYTESIZE)
+          slot_pool = Amber::Server::RequestSlotPool.new(2, SpareOutputSpec::BUFFER_BYTESIZE.to_u32)
           response_pool = ResponsePool.new(buffer_bytesize: SpareOutputSpec::BUFFER_BYTESIZE)
           connection = SpareOutputSpec.connection(response_pool, slot_pool)
           first = connection.take_response(SpareOutputSpec.stream(connection, 1))

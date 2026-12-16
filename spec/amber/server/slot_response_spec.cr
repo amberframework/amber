@@ -21,7 +21,7 @@ require "../../spec_helper"
   private def serve_body_of(first : String, list_of_write_sizes : Array(Int32), *, slots : Bool) : {String, UInt8}
     output = IO::Memory.new
     calls = 0_u8
-    pool = slots ? Amber::Server::RequestSlotPool.new(1, FRAMING_BUFFER_BYTESIZE) : nil
+    pool = slots ? Amber::Server::RequestSlotPool.new(1, FRAMING_BUFFER_BYTESIZE.to_u32) : nil
     processor = Amber::Server::RequestLoop.new(pool, FRAMING_BUFFER_BYTESIZE) do |context|
       calls += 1_u8
       if calls == 1_u8

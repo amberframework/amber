@@ -34,7 +34,7 @@ end
 # request gets an `Amber::Server::SlotResponse` and an HTTP/2 request an
 # `Amber::HTTP2::StreamResponse`, the responses a running application uses.
 private def serving_from_a_slot_pool(handler : HTTP::Handler, &)
-  pool = Amber::Server::RequestSlotPool.new(8, IO::DEFAULT_BUFFER_SIZE)
+  pool = Amber::Server::RequestSlotPool.new(8, IO::DEFAULT_BUFFER_SIZE.to_u32)
   server = Amber::HTTP2::DualProtocolServer.new(handler, Amber::Configuration::HTTP2Config.new, pool, pool.buffer_bytesize)
   address = server.bind_tcp("127.0.0.1", 0)
   spawn(name: "error page spec server") { server.listen }

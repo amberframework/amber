@@ -57,7 +57,7 @@ require "../../support/slot_fuzz_records"
     end
 
     def self.pool(count : UInt16) : Amber::Server::RequestSlotPool
-      Amber::Server::RequestSlotPool.new(count, BUFFER_BYTESIZE, poison_on_release: POISONING)
+      Amber::Server::RequestSlotPool.new(count, BUFFER_BYTESIZE.to_u32, poison_on_release: POISONING)
     end
 
     # Waits until the block returns true; raises `Failure` with *message*

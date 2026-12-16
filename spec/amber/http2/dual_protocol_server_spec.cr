@@ -202,7 +202,7 @@ end
 private def serving_http2(handler : HTTP::Handler, config : Amber::Configuration::HTTP2Config = Amber::Configuration::HTTP2Config.new, &)
   pool = nil
   if ENV["AMBER_SERVER_REQUEST_SLOTS_ENABLED"]? == "true"
-    pool = Amber::Server::RequestSlotPool.new(64, IO::DEFAULT_BUFFER_SIZE, poison_on_release: true)
+    pool = Amber::Server::RequestSlotPool.new(64, IO::DEFAULT_BUFFER_SIZE.to_u32, poison_on_release: true)
   end
   buffer_bytesize = pool ? pool.buffer_bytesize : IO::DEFAULT_BUFFER_SIZE
   server = Amber::HTTP2::DualProtocolServer.new(handler, config, pool, buffer_bytesize)
