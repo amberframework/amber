@@ -1,6 +1,38 @@
 require "../../../spec_helper"
 
 describe Amber::Router::Cookies::Store do
+  describe "public signatures" do
+    it "declares a type for every parameter and a return type on every public method" do
+      untyped = [] of String
+      {% for method in Amber::Router::Cookies::Store.methods.select { |method| method.visibility == :public && method.name != "initialize" } %}
+        {% if method.return_type.is_a?(Nop) %}
+          untyped << {{ "#{method.name} returns an undeclared type" }}
+        {% end %}
+        {% for arg in method.args %}
+          {% if arg.restriction.is_a?(Nop) %}
+            untyped << {{ "#{method.name}(#{arg.name}) has no type" }}
+          {% end %}
+        {% end %}
+      {% end %}
+      {% for method in Amber::Router::Cookies::Store.class.methods.select { |method| method.visibility == :public } %}
+        {% for arg in method.args %}
+          {% if arg.restriction.is_a?(Nop) %}
+            untyped << {{ "self.#{method.name}(#{arg.name}) has no type" }}
+          {% end %}
+        {% end %}
+      {% end %}
+      untyped.should be_empty
+    end
+
+    it "yields each cookie value as a String" do
+      store = Amber::Router::Cookies::Store.new
+      store.set("language", "en")
+      values = [] of String
+      store.each { |value| values << value }
+      values.should eq ["en"]
+    end
+  end
+
   describe ".build" do
     it "declares an HTTP::Request and a String secret, and returns a Store" do
       signature = {{ Amber::Router::Cookies::Store.class.methods.find { |method| method.name == "build" }.args.map(&.restriction.stringify) }}

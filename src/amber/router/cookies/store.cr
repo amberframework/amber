@@ -5,18 +5,24 @@ module Amber::Router::Cookies
   class Store
     include Enumerable(String)
 
-    getter cookies
+    # The cookie values this request carries, by name, after any change
+    # this response made.
+    getter cookies : Hash(String, String)
     getter secret : String
     property host : String?
     property secure : Bool = false
 
-    def initialize(@host = nil, @secret = Random::Secure.urlsafe_base64(32), @secure = false)
+    # Starts an empty store for *host*. *secret* signs and encrypts cookies;
+    # *secure* says the request came over HTTPS, so secure cookies are written.
+    def initialize(@host : String? = nil, @secret : String = Random::Secure.urlsafe_base64(32), @secure : Bool = false)
       @cookies = {} of String => String
       @set_cookies = {} of String => HTTP::Cookie
       @delete_cookies = {} of String => HTTP::Cookie
     end
 
-    def self.from_headers(headers)
+    # Reads every cookie in the `Cookie` headers of *headers*, by name; a
+    # later cookie with the same name replaces an earlier one.
+    def self.from_headers(headers : HTTP::Headers) : Hash(String, HTTP::Cookie)
       cookies = {} of String => HTTP::Cookie
       if values = headers.get?("Cookie")
         values.each do |header|
@@ -41,39 +47,47 @@ module Amber::Router::Cookies
       end
     end
 
-    def permanent
+    # The view of this store that sets cookies expiring 400 days from now (the RFC 6265bis cap).
+    def permanent : PermanentStore
       @permanent ||= PermanentStore.new(self)
     end
 
-    def encrypted
+    # The view of this store that encrypts and signs values with the secret.
+    def encrypted : EncryptedStore
       @encrypted ||= EncryptedStore.new(self, @secret, previous_secrets: Amber.settings.previous_secrets)
     end
 
-    def signed
+    # The view of this store that signs values with the secret.
+    def signed : SignedStore
       @signed ||= SignedStore.new(self, @secret, previous_secrets: Amber.settings.previous_secrets)
     end
 
-    def update(cookies)
+    # Takes each cookie's value from *cookies*, by name, as the request's own.
+    def update(cookies : Hash(String, HTTP::Cookie)) : Nil
       cookies.each do |name, cookie|
         @cookies[name] = cookie.value
       end
     end
 
-    def each(& : T -> _)
+    # Yields each cookie value.
+    def each(& : String -> _) : Nil
       @cookies.values.each do |cookie|
         yield cookie
       end
     end
 
-    def each
+    # An iterator over the cookie values.
+    def each : Iterator(String)
       @cookies.each_value
     end
 
-    def [](name)
+    # The value of the cookie *name*, or `nil` when there is none.
+    def [](name : String) : String?
       get(name)
     end
 
-    def get(name)
+    # The value of the cookie *name*, or `nil` when there is none.
+    def get(name : String) : String?
       @cookies[name]?
     end
 
@@ -81,7 +95,7 @@ module Amber::Router::Cookies
             expires : Time? = nil, domain : String? = nil,
             secure : Bool = false, http_only : Bool = false,
             extension : String? = nil,
-            samesite : HTTP::Cookie::SameSite? = nil)
+            samesite : HTTP::Cookie::SameSite? = nil) : Nil
       name = URI.encode_www_form(name)
       value = URI.encode_www_form(value)
 
@@ -104,11 +118,13 @@ module Amber::Router::Cookies
       value
     end
 
-    def deleted?(name)
+    # Returns `true` when this response expires the cookie *name*.
+    def deleted?(name : String) : Bool
       @delete_cookies.has_key?(name)
     end
 
-    def []=(name, value)
+    # Sets the cookie *name* to *value* with the defaults of `#set`.
+    def []=(name : String, value : String) : Nil
       set(name, value)
     end
 
@@ -181,7 +197,7 @@ module Amber::Router::Cookies
     # Adds a `Set-Cookie` header for every cookie waiting to be set or
     # expired, once: a cookie written here is no longer waiting, so a second
     # call adds nothing for it.
-    def write(headers)
+    def write(headers : HTTP::Headers) : Nil
       return unless has_cookies_to_write?
 
       cookies = [] of String
@@ -192,7 +208,9 @@ module Amber::Router::Cookies
       @delete_cookies.clear
     end
 
-    def write_cookie?(cookie)
+    # Returns `true` when *cookie* may be written on this response: a
+    # secure cookie only over HTTPS.
+    def write_cookie?(cookie : HTTP::Cookie) : Bool
       @secure || !cookie.secure
     end
   end
