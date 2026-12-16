@@ -52,9 +52,9 @@ end
 
 # Answers `/quick` at once. `/held` reports its arrival and holds until
 # released (or 10 s); `/partial` sends its head and part of a body, then
-# holds the same way. `held_answer_count` counts the held requests it has
-# finished answering, so a spec can tell what ended before the upstream let
-# a request go.
+# holds the same way. `held_answer_count` counts the requests other than
+# `/quick` whose handler has ended (answered, or found the client gone), so a
+# spec can tell what ended before the upstream let a request go.
 private class HoldingUpstream
   include HTTP::Handler
 
