@@ -29,8 +29,8 @@ module AllocationHelper
   # cost. The collector also counts small objects by the block of memory it
   # refills them from, so a sample of a few small objects can read 0 or a
   # few KiB: give *calls* enough that one sample allocates well over 8 KiB
-  # when the block allocates at all (1000 calls of a 16-byte object read
-  # 16384 bytes on every sample).
+  # when the block allocates at all (see `DEFAULT_CALLS` for what one
+  # 16-byte object per call reads on each compiler).
   #
   # Raises `ArgumentError` when *calls* is below 1.
   def bytes_allocated_per_call(calls : Int32, &) : UInt64
@@ -48,9 +48,19 @@ module AllocationHelper
   end
 
   # The calls per sample `expect_allocation_under` measures when its caller
-  # names none: enough that one 16-byte object per call shows in every
-  # sample (see `bytes_allocated_per_call`).
-  DEFAULT_CALLS = 1_000
+  # names none (decision 0061).
+  #
+  # The collector counts small objects by the memory it refills them from,
+  # not one by one, so one 16-byte object per call does not read a steady 16
+  # bytes per call. Probes of that block (the least of 5 samples, 80
+  # readings per count, decision 0061) read: on crystal-alpha, 0 at 384
+  # calls and below, 15 to 16 at 512, 10 at 768; on Crystal 1.22.1 and
+  # 1.20.0, 10 at 384, 15 to 16 at 512 and 768. 768 calls allocate 12,288
+  # bytes per sample, more than one 8 KiB refill, so every reading at 768
+  # was at least 10 bytes per call. A ceiling therefore catches a new
+  # 16-byte object per call at 8 bytes; at 16 it would let some readings
+  # through.
+  DEFAULT_CALLS = 768
 
   # Measures the block with `bytes_allocated_per_call` and fails the example
   # unless the bytes per call stay below *ceiling*. The failure names
