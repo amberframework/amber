@@ -70,7 +70,7 @@ module FloorBuildReach
   # them compiles on a given Crystal, so one reached plant covers the group).
   # *constant* is the defined name for a constant plant (`MAP`,
   # `HTTP::MAP`), nil for a call.
-  # *type_keyword* is `record`, `alias` or `enum` when *constant* names a
+  # *type_keyword* is `record`, `alias`, `enum`, `class` or `struct` when *constant* names a
   # type that keyword defines, nil otherwise.
   Target = Struct.new(:path, :line_number, :description, :alternative_group, :constant, :type_keyword)
 
@@ -380,7 +380,7 @@ module FloorBuildReach
   # *text* with the call `amber_floor_probe_<id>` on its own line before
   # *line_number*, indented like that line; for a constant target, with the
   # constant's definition renamed so that any use of it fails; for a type
-  # target, with the name after its `record`, `alias` or `enum` renamed.
+  # target, with the name after its `record`, `alias`, `enum`, `class` or `struct` keyword renamed.
   def self.planted(text, line_number, id, constant = nil, type_keyword = nil)
     lines = text.lines
     if type_keyword
