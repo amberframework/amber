@@ -54,58 +54,79 @@ module Amber::Router
     end
 
     describe "#fetch_all for a route parameter (#2160)" do
-      it "answers a route parameter as one value, like #[], over a query value with the same key" do
-        Amber::Server.router.draw :web do
-          get "/params-spec-items/:id", HelloController, :show
+      context "at the boundary: the route alone sends the key" do
+        it "answers the route parameter as one value" do
+          Amber::Server.router.draw :web do
+            get "/params-spec-items/:id", HelloController, :show
+          end
+          params = HTTP::Request.new("GET", "/params-spec-items/7").params
+          params["id"].should eq "7"
+          params.fetch_all("id").should eq ["7"]
         end
-        params = HTTP::Request.new("GET", "/params-spec-items/7?id=9&id=10").params
-        params["id"].should eq "7"
-        params.fetch_all("id").should eq ["7"]
       end
 
-      it "answers a route parameter when nothing else sent the key" do
-        Amber::Server.router.draw :web do
-          get "/params-spec-items/:id", HelloController, :show
+      context "just past the boundary: the query also sends the route's key" do
+        it "answers the route parameter alone, like #[], and no query value" do
+          Amber::Server.router.draw :web do
+            get "/params-spec-items/:id", HelloController, :show
+          end
+          params = HTTP::Request.new("GET", "/params-spec-items/7?id=9&id=10").params
+          params["id"].should eq "7"
+          params.fetch_all("id").should eq ["7"]
+          params.fetch_all("id").should_not contain "9"
         end
-        params = HTTP::Request.new("GET", "/params-spec-items/7").params
-        params.fetch_all("id").should eq ["7"]
       end
 
-      it "keeps every query value for a key the route does not name" do
-        Amber::Server.router.draw :web do
-          get "/params-spec-items/:id", HelloController, :show
+      context "when the route does not name the key" do
+        it "keeps every query value, and answers [] for a key nobody sent" do
+          Amber::Server.router.draw :web do
+            get "/params-spec-items/:id", HelloController, :show
+          end
+          params = HTTP::Request.new("GET", "/params-spec-items/7?tag=a&tag=b").params
+          params.fetch_all("tag").should eq ["a", "b"]
+          params.fetch_all("missing").should eq [] of String
         end
-        params = HTTP::Request.new("GET", "/params-spec-items/7?tag=a&tag=b").params
-        params.fetch_all("tag").should eq ["a", "b"]
-        params.fetch_all("missing").should eq [] of String
       end
     end
 
     describe "#form_params after a caller changes it (#2161)" do
-      it "keeps #[] and #fetch_all on the sent values when the copy is changed" do
-        params = url_encoded_form_post
-        params.form_params["test_form"] = "changed"
-        params.form_params.fetch_all("test_form").should eq ["test1", "test2"]
-        params["test_form"].should eq "test1"
-        params.fetch_all("test_form").should eq ["test1", "test2"]
+      it "returns the fields the client sent" do
+        url_encoded_form_post.form_params["test_form"].should eq "test1"
       end
 
-      it "keeps a field the caller added to or deleted from a copy out of the sent values" do
-        params = url_encoded_form_post
-        params.form_params.add("added", "x")
-        params.form_params.delete("test_form")
-        params["added"]?.should be_nil
-        params.fetch_all("test_form").should eq ["test1", "test2"]
+      context "at the boundary: an unchanged copy" do
+        it "holds every value the client sent" do
+          url_encoded_form_post.form_params.fetch_all("test_form").should eq ["test1", "test2"]
+        end
       end
 
-      it "keeps the action's params on the sent value when a middleware changes request.form_params?" do
-        headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}
-        request = HTTP::Request.new("POST", "/", headers, "title=sent")
-        form = request.form_params?.should be_a(HTTP::Params)
-        form["title"] = "changed"
-        request.params["title"].should eq "sent"
-        cached = request.form_params?.should be_a(HTTP::Params)
-        cached["title"].should eq "changed"
+      context "just past the boundary: one write into the copy" do
+        it "keeps #[] and #fetch_all on the sent values" do
+          params = url_encoded_form_post
+          params.form_params["test_form"] = "changed"
+          params.form_params.fetch_all("test_form").should eq ["test1", "test2"]
+          params["test_form"].should eq "test1"
+          params.fetch_all("test_form").should eq ["test1", "test2"]
+        end
+
+        it "keeps a field the caller added to or deleted from a copy out of the sent values" do
+          params = url_encoded_form_post
+          params.form_params.add("added", "x")
+          params.form_params.delete("test_form")
+          params["added"]?.should be_nil
+          params.fetch_all("added").should be_empty
+          params.fetch_all("test_form").should eq ["test1", "test2"]
+        end
+
+        it "keeps the action's params on the sent value when a middleware changes request.form_params?" do
+          headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}
+          request = HTTP::Request.new("POST", "/", headers, "title=sent")
+          form = request.form_params?.should be_a(HTTP::Params)
+          form["title"] = "changed"
+          request.params["title"].should eq "sent"
+          cached = request.form_params?.should be_a(HTTP::Params)
+          cached["title"].should eq "changed"
+        end
       end
     end
 
