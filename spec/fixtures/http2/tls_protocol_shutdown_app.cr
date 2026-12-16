@@ -121,7 +121,6 @@ def tls_client(tcp_socket : TCPSocket, ca_file : String, list_of_alpn_protocols 
   ::Beryl::TLS::Socket::Client.new(tcp_socket, context, sync_close: true, hostname: "localhost")
 end
 
-# Runs one case on a fresh server and returns its results, keyed by name.
 # Waits until the server's first post-handshake record (its session
 # ticket) reaches *tcp_socket*, without consuming it. Beryl sends the
 # ticket only after it has verified the client's Finished, so its arrival
@@ -132,6 +131,7 @@ rescue IO::TimeoutError
   false
 end
 
+# Runs one case on a fresh server and returns its results, keyed by name.
 def run_case(name : String, deadlines : Bool, ca_file : String, chain_file : String, key_file : String,
              descriptors_before : UInt32) : Hash(String, String)
   results = {} of String => String
