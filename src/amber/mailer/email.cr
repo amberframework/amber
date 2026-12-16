@@ -16,14 +16,28 @@ module Amber::Mailer
   #
   # The attachment keeps its own copy of *content*, so a caller that reuses
   # its buffer afterwards does not change the bytes that are sent. The
-  # content is set once, at construction.
+  # content is set once, at construction, and is read-only: writing into
+  # `content` raises, so every copy of this struct (an email already built,
+  # one `MemoryAdapter` recorded) keeps the same bytes.
   struct Attachment
     property filename : String
     getter content : Bytes
     property mime_type : String
 
     def initialize(@filename : String, content : Bytes, @mime_type : String = "application/octet-stream")
-      @content = content.dup
+      @content = read_only(content.dup)
+    end
+
+    # :nodoc:
+    # Takes *owned_content* without copying it. Only for bytes nobody else
+    # can write to, such as the slice of a String `Base#attach_file` just
+    # read.
+    def initialize(@filename : String, *, owned_content : Bytes, @mime_type : String)
+      @content = read_only(owned_content)
+    end
+
+    private def read_only(bytes : Bytes) : Bytes
+      Bytes.new(bytes.to_unsafe, bytes.size, read_only: true)
     end
   end
 
