@@ -323,7 +323,7 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
       waiting_socket << "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
       waiting_socket.flush
       waiting_socket.read_timeout = 300.milliseconds
-      expect_raises(IO::TimeoutError) { waiting_socket.gets }
+      expect_raises(IO::TimeoutError, "Read timed out") { waiting_socket.gets }
 
       list_of_sockets.first.close
       waiting_socket.read_timeout = 5.seconds
@@ -1091,9 +1091,9 @@ describe Amber::Server::ConnectionReaper do
     deadline.expire
     # Each call on its own body: once one raises, that body stays failed and
     # raises the same error again (see request_body_with_deadline_spec.cr).
-    expect_raises(HTTP::Server::ClientError) { body.read(Bytes.new(4)) }
-    expect_raises(HTTP::Server::ClientError) { Amber::Server::RequestBodyWithDeadline.new(IO::Memory.new, deadline).peek }
-    expect_raises(HTTP::Server::ClientError) { Amber::Server::RequestBodyWithDeadline.new(IO::Memory.new, deadline).skip(1) }
+    expect_raises(HTTP::Server::ClientError, "Request body cut short at the connection's deadline") { body.read(Bytes.new(4)) }
+    expect_raises(HTTP::Server::ClientError, "Request body cut short at the connection's deadline") { Amber::Server::RequestBodyWithDeadline.new(IO::Memory.new, deadline).peek }
+    expect_raises(HTTP::Server::ClientError, "Request body not received before the connection's deadline") { Amber::Server::RequestBodyWithDeadline.new(IO::Memory.new, deadline).skip(1) }
     # A read into an empty buffer asks for nothing and still returns 0.
     Amber::Server::RequestBodyWithDeadline.new(IO::Memory.new, deadline).read(Bytes.empty).should eq 0
   end
@@ -1104,7 +1104,7 @@ describe Amber::Server::ConnectionReaper do
     deadline = reaper.register(io, io)
     deadline.start_handling_request
     sleep 5.milliseconds
-    expect_raises(HTTP::Server::ClientError) { deadline.reading_body { 0 } }
+    expect_raises(HTTP::Server::ClientError, "Request body not received within #{1.millisecond}") { deadline.reading_body { 0 } }
     deadline.expired?.should be_true
     # Closed before the read returns, with no other fiber run: the server
     # writes its answer right after this read, and that answer must not go out.
@@ -1507,7 +1507,7 @@ describe Amber::Server::RequestProcessorWithDeadlines do
           fail "the connection was not ended at its write deadline"
         end
         logs.check(:debug, /past its deadline/)
-        expect_raises(Spec::AssertionFailed) { logs.check(:debug, /past its deadline/) }
+        expect_raises(Spec::AssertionFailed, "expected Debug matching /past its deadline/") { logs.check(:debug, /past its deadline/) }
       end
     ensure
       reaper.stop
@@ -1544,7 +1544,7 @@ describe Amber::Server::RequestProcessorWithDeadlines do
           fail "the connection was not ended at its body deadline"
         end
         logs.check(:debug, /past its deadline/)
-        expect_raises(Spec::AssertionFailed) { logs.check(:debug, /past its deadline/) }
+        expect_raises(Spec::AssertionFailed, "expected Debug matching /past its deadline/") { logs.check(:debug, /past its deadline/) }
       end
     ensure
       reaper.stop

@@ -197,7 +197,7 @@ require "../../spec_helper"
         waiting_socket = unbuffered_client(port)
         list_of_sockets << waiting_socket
         waiting_socket.read_timeout = 300.milliseconds
-        expect_raises(IO::TimeoutError) { upgrade_to_web_socket(waiting_socket) }
+        expect_raises(IO::TimeoutError, "Read timed out") { upgrade_to_web_socket(waiting_socket) }
 
         # Closing one WebSocket gives back its connection slot exactly once:
         # the waiting connection is served and the count is 2 again, not 1.

@@ -200,7 +200,7 @@ describe Amber::Server::BuildHTTPServer do
       socket << "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
       socket.flush
       socket.read_timeout = 500.milliseconds
-      expect_raises(IO::TimeoutError) { socket.read_byte }
+      expect_raises(IO::TimeoutError, "Read timed out") { socket.read_byte }
 
       holding_socket.close
       socket.read_timeout = 5.seconds
