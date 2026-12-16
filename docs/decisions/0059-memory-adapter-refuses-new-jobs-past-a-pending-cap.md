@@ -1,6 +1,6 @@
 # 0059. The memory job adapter refuses a new job once 100000 wait, set by its constructor, and caps failed jobs at max_retained_jobs
 
-Date: 2026-12-16. Pull request: #2160. Issue: #2159.
+Date: 2026-12-16. Pull request: #2165. Issue: #2159.
 
 ## What was chosen
 `Amber::Jobs::MemoryQueueAdapter` holds at most `max_pending_jobs` jobs waiting to run, its queues and its scheduled list counted together. The limit is a constructor argument, `MemoryQueueAdapter.new(max_pending_jobs: n)`, a `UInt32` from 1 to 1000000 (`MAX_PENDING_JOBS_LIMIT`), 100000 by default (`DEFAULT_MAX_PENDING_JOBS`); 0 and 1000001 raise `ArgumentError` "max_pending_jobs must be between 1 and 1000000, got <n>". At the cap, `enqueue` and `schedule` raise `Amber::Jobs::PendingJobsLimitError` "The memory job adapter already holds <cap> pending jobs (max_pending_jobs), so it refused <job class> job <id>" for a job the adapter does not track yet. A job it already tracks (a worker's retry, which arrives through `schedule` after `dequeue` took it out) is accepted, so the count passes the cap by at most the jobs running at that moment.
