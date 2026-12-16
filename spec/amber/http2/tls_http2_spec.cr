@@ -1,5 +1,23 @@
 require "file_utils"
 require "../../spec_helper"
+require "../../support/fixture_cleanup"
+
+# An IO whose close raises *error*, for the FixtureCleanup examples.
+private class FailingCloseIO < IO
+  def initialize(@error : Exception)
+  end
+
+  def read(slice : Bytes) : Int32
+    0
+  end
+
+  def write(slice : Bytes) : Nil
+  end
+
+  def close : Nil
+    raise @error
+  end
+end
 
 # Compiles spec/fixtures/http2/tls_http2_app.cr, which requires "amber/tls",
 # and runs it: it serves HTTP/2 and HTTP/1.1 on one TLS 1.3 listener and
@@ -17,6 +35,22 @@ module TLSHTTP2AppProbe
         return value if separator == "=" && line_key == key
       end
     end
+  end
+
+  # The most bytes one handshake may allocate, client and server together,
+  # as the fixture measures it (decision 0067).
+  REVERSED_HANDSHAKE_CEILING = 4_194_304_u64
+  REFUSED_HANDSHAKE_CEILING  = 4_194_304_u64
+
+  # Returns `nil` when *value*, the byte count the fixture printed for
+  # *key*, is at most *ceiling*, and the failure message otherwise,
+  # including when the fixture printed no count.
+  def self.budget_failure(key : String, value : String?, ceiling : UInt64) : String?
+    return "#{key} is missing: the fixture printed no measurement" unless value
+    bytes = value.to_u64?
+    return "#{key}=#{value.inspect} is not a byte count" unless bytes
+    return if bytes <= ceiling
+    "#{key}=#{bytes} is over its ceiling of #{ceiling} bytes"
   end
 
   @@outcome : Outcome? = nil
@@ -76,6 +110,72 @@ describe "HTTP/2 over TLS" do
       outcome = TLSHTTP2AppProbe.outcome
       outcome.value_for("unsupported_alert").should eq("120"), outcome.output
       outcome.value_for("unsupported_message").should eq("the peer sent the alert NoApplicationProtocol"), outcome.output
+    end
+  end
+
+  describe "ALPN handshake allocation (decision 0067)" do
+    {"reversed_handshake_bytes"    => TLSHTTP2AppProbe::REVERSED_HANDSHAKE_CEILING,
+     "unsupported_handshake_bytes" => TLSHTTP2AppProbe::REFUSED_HANDSHAKE_CEILING}.each do |key, ceiling|
+      it "reports #{key} within its ceiling, and a ceiling one byte under the reading fails" do
+        outcome = TLSHTTP2AppProbe.outcome
+        value = outcome.value_for(key) || fail(outcome.output)
+        TLSHTTP2AppProbe.budget_failure(key, value, ceiling).should be_nil, outcome.output
+        measured = value.to_u64
+        measured.should be > 0_u64, outcome.output
+        TLSHTTP2AppProbe.budget_failure(key, value, measured - 1_u64).should eq("#{key}=#{measured} is over its ceiling of #{measured - 1_u64} bytes")
+      end
+    end
+
+    it "samples each handshake five times, each one negotiating h2 or receiving alert 120" do
+      outcome = TLSHTTP2AppProbe.outcome
+      outcome.value_for("reversed_alpn").should eq("h2"), outcome.output
+      outcome.value_for("unsupported_alert").should eq("120"), outcome.output
+      outcome.value_for("reversed_handshake_samples").try(&.split(',').size).should eq(5), outcome.output
+      outcome.value_for("unsupported_handshake_samples").try(&.split(',').size).should eq(5), outcome.output
+    end
+
+    context "at the boundary: a reading equal to its ceiling" do
+      it "passes" do
+        TLSHTTP2AppProbe.budget_failure("reversed_handshake_bytes", "4096", 4096_u64).should be_nil
+      end
+    end
+
+    context "just past the boundary: one byte over, or no reading" do
+      it "fails one byte over the ceiling" do
+        TLSHTTP2AppProbe.budget_failure("reversed_handshake_bytes", "4097", 4096_u64)
+          .should eq("reversed_handshake_bytes=4097 is over its ceiling of 4096 bytes")
+      end
+
+      it "fails when the fixture printed no measurement or not a count" do
+        TLSHTTP2AppProbe.budget_failure("unsupported_handshake_bytes", nil, 4096_u64)
+          .should eq("unsupported_handshake_bytes is missing: the fixture printed no measurement")
+        TLSHTTP2AppProbe.budget_failure("unsupported_handshake_bytes", "", 4096_u64)
+          .should eq("unsupported_handshake_bytes=\"\" is not a byte count")
+      end
+    end
+  end
+
+  describe FixtureCleanup do
+    it "closes and ignores only the IO::Error a peer that left first causes" do
+      FixtureCleanup.close(FailingCloseIO.new(IO::Error.new("Broken pipe")))
+      FixtureCleanup.close(FailingCloseIO.new(Socket::Error.new("Connection reset by peer")))
+      io = IO::Memory.new
+      FixtureCleanup.close(io)
+      io.closed?.should be_true
+    end
+
+    it "propagates any other exception from close" do
+      expect_raises(ArgumentError, "unrelated") do
+        FixtureCleanup.close(FailingCloseIO.new(ArgumentError.new("unrelated")))
+      end
+    end
+
+    it "signals a stop, and ignores only a channel already closed" do
+      channel = Channel(Nil).new(1)
+      FixtureCleanup.signal_stop(channel)
+      channel.receive.should be_nil
+      channel.close
+      FixtureCleanup.signal_stop(channel)
     end
   end
 
