@@ -435,7 +435,8 @@ module FloorBuildReach
   # target, with the type's bare name on *region_lines* renamed, its
   # definition and its uses alike, except on `def` lines and in `def`
   # bodies (`lines_outside_defs`), after refusing any use of the name
-  # behind a namespace in the region (`refuse_qualified_self_reference`).
+  # behind a namespace in the region, a definition written with its
+  # namespace (`class HTTP::Store`) included (`refuse_qualified_self_reference`).
   def self.planted(text, line_number, id, constant = nil, type_keyword = nil, region_lines = line_number..line_number)
     lines = text.lines
     if type_keyword
