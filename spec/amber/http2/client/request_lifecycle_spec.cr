@@ -528,7 +528,10 @@ describe "Amber::HTTP2::Client request lifecycle" do
       sleep 300.milliseconds
       started_at = Time.instant
       client.close
-      (Time.instant - started_at).should be < 100.milliseconds
+      # A close that waited for the blocked write would return only when the
+      # server lets go of the socket, about 2.7 s from here (it holds it 3 s);
+      # 1 s keeps that apart from a loaded runner's slow but prompt close.
+      (Time.instant - started_at).should be < 1.second
       select
       when result = outcome.receive
         result.should eq "Amber::HTTP2::Client::ConnectionLostError"
