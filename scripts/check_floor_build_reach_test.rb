@@ -315,6 +315,15 @@ class FloorBuildReachTest < Minitest::Test
                  refusal(%({% unless Crystal::VERSION == "1.20.0" %}\nx\n{% end %}\n))
   end
 
+  # A file whose only version check reads Crystal::VERSION is still read, so the refusal reaches it.
+  def test_a_file_with_only_a_version_read_is_read
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, "src"))
+      File.write(File.join(root, "src/a.cr"), %({% if Crystal::VERSION.starts_with?("1.21") %}\nx\n{% end %}\n))
+      assert_raises(ArgumentError) { FloorBuildReach.targets(root) }
+    end
+  end
+
   def test_a_version_read_outside_a_condition_and_another_compare_versions_check_are_left_alone
     text = <<~CRYSTAL
       {% if compare_versions(Crystal::VERSION, "1.21.0") >= 0 %}
@@ -368,6 +377,7 @@ class FloorBuildReachTest < Minitest::Test
       assert_equal [[2, "code: #{line.strip}", nil]], plants(in_region(line)), line
     end
     assert_equal [[2, "constant MAX", nil]], plants(in_region("  MAX = \"LIMIT = 3\" # OTHER = 4"))
+    assert_equal [[2, "constant MAX", nil]], plants(in_region("  mark = '#'; quote = '\\''; MAX = 3"))
   end
 
   def test_a_capitalized_assignment_the_check_cannot_plant_is_refused
