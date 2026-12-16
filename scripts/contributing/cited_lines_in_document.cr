@@ -8,7 +8,10 @@ module Contributing
   # A citation is a path under src/amber, spec/, docs/ or scripts/ ending
   # in a known extension, then `:` and a line (`:42`), a range (`:42-50`)
   # or a comma list of either (`:42,50-52`). Other `src/` paths, such as
-  # `src/http/common.cr`, name Crystal's stdlib and are left alone.
+  # `src/http/common.cr`, name Crystal's stdlib and are left alone. A short
+  # cite (`request_loop.cr:566`) is checked as a cite of the full path of
+  # that file name in its table row or paragraph, and reported when the
+  # row or paragraph names no such file.
   #
   # A Markdown link whose label is a citation
   # (`[spec/a_spec.cr:12-14](../spec/a_spec.cr#L12-L14 "example name")`) is
@@ -79,6 +82,20 @@ module Contributing
     # A GitHub line anchor: one line (`L3`) or a range (`L3-L5`).
     LINE_ANCHOR = /\AL(\d+)(?:-L(\d+))?\z/
 
+    # A short cite such as `request_loop.cr:566`: a bare Crystal file name,
+    # then lines as in `CITATION`. It names the file of that name whose full
+    # path its table row or paragraph gives.
+    SHORT_CITATION = /(?:\A|[^\w\/.-])(\w+\.cr):(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)/
+
+    # A path with at least one folder, cited or not, that a short cite of
+    # the same file name resolves to (`src/amber/a.cr`, `lib/mica/src/b.cr`,
+    # `<stdlib>/socket/address.cr`).
+    FULL_PATH = /(?:\A|[^\w\/.<>-])([\w.<>-]*\/[\w.\/-]*\.cr)/
+
+    # The paths whose lines are checked; others, such as Crystal's stdlib or
+    # a shard under `lib/`, are not in this checkout.
+    CHECKED_PATH = /\A(?:src\/amber|spec\/|docs\/|scripts\/)/
+
     getter list_of_problems : Array(String) = [] of String
 
     # A link reference definition: its label as written, and the target
@@ -98,6 +115,7 @@ module Contributing
         next unless list_of_seen_citations.add?("#{path}:#{lines}")
         check(path, lines)
       end
+      blocks_of(document).each { |block| check_short_citations(block) }
       list_of_fenced_ranges = fenced_ranges_in(document)
       link_definition_by_reference = link_definitions_in(document, list_of_fenced_ranges)
       link_definition_by_reference.each_value do |definition|
@@ -284,6 +302,51 @@ module Contributing
       return unless cited_line
       unless cited_line.includes?(title)
         report(%(#{label}: the link's title "#{title}" is not on that line))
+      end
+    end
+
+    # The table rows and paragraphs of *document*: each line that starts a
+    # table row (`|`) alone, and each run of other non-blank lines together.
+    private def blocks_of(document : String) : Array(String)
+      list_of_blocks = [] of String
+      list_of_paragraph_lines = [] of String
+      document.each_line do |line|
+        if line.blank? || line.lstrip.starts_with?('|')
+          list_of_blocks << list_of_paragraph_lines.join('\n') unless list_of_paragraph_lines.empty?
+          list_of_paragraph_lines.clear
+          list_of_blocks << line unless line.blank?
+        else
+          list_of_paragraph_lines << line
+        end
+      end
+      list_of_blocks << list_of_paragraph_lines.join('\n') unless list_of_paragraph_lines.empty?
+      list_of_blocks
+    end
+
+    # Checks each short cite in *block* as a cite of the one full path of
+    # the same file name in *block*, before or after it. A short cite that
+    # matches two different paths there could name either, so it is
+    # reported rather than guessed.
+    private def check_short_citations(block : String) : Nil
+      list_of_full_paths = Set(String).new
+      block.scan(FULL_PATH) { |match| list_of_full_paths << match[1] }
+      block.scan(SHORT_CITATION) do |match|
+        name = match[1]
+        lines = match[2]
+        list_of_named_paths = list_of_full_paths.select { |full_path| File.basename(full_path) == name }
+        if list_of_named_paths.empty?
+          report "#{name}:#{lines}: names no file in its row or paragraph"
+          next
+        end
+        if list_of_named_paths.size > 1
+          report "#{name}:#{lines}: the short cite matches more than one file in its row or paragraph " \
+                 "(#{list_of_named_paths.join(", ")}); write its full path"
+          next
+        end
+        path = list_of_named_paths.first
+        # A problem the full cite of the same lines already gave is not
+        # reported again (`report`).
+        check(path, lines) if CHECKED_PATH.matches?(path)
       end
     end
 

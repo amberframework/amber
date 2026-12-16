@@ -129,6 +129,59 @@ describe Contributing::CitedLinesInDocument do
     end
   end
 
+  context "a short name.cr:N cite, checked against the full path in its row or paragraph" do
+    it "accepts the last line of the file the row names, as one line, a range and a comma list" do
+      problems_in("| x | `src/amber/example.cr:1` | `example.cr:3`, example.cr:2-3, example.cr:1,3 |").should be_empty
+    end
+
+    it "names the file's line count for a short cite one line past its end" do
+      problems_in("| x | `src/amber/example.cr:1` | `example.cr:4` |").should eq ["src/amber/example.cr:4: the file has 3 lines"]
+    end
+
+    it "resolves a short cite against a full path written after it, or with no line" do
+      problems_in("| `example.cr:4` | src/amber/example.cr |").should eq ["src/amber/example.cr:4: the file has 3 lines"]
+    end
+
+    it "resolves a short cite against a full path on an earlier line of its paragraph" do
+      problems_in("The checker reads src/amber/example.cr\nand then example.cr:4.").should eq ["src/amber/example.cr:4: the file has 3 lines"]
+    end
+
+    it "resolves a short cite when its row names the same full path twice" do
+      problems_in("| src/amber/example.cr:1, src/amber/example.cr | example.cr:4 |").should eq ["src/amber/example.cr:4: the file has 3 lines"]
+    end
+
+    it "refuses a short cite whose row names two different files of its name" do
+      problems_in("| src/amber/example.cr, <stdlib>/example.cr | example.cr:3 |").should eq [
+        "example.cr:3: the short cite matches more than one file in its row or paragraph " \
+        "(src/amber/example.cr, <stdlib>/example.cr); write its full path",
+      ]
+    end
+
+    it "names a short cite whose name matches no full path in its row" do
+      problems_in("| x | src/amber/other.cr | `example.cr:1` |").should eq ["example.cr:1: names no file in its row or paragraph"]
+    end
+
+    it "keeps each table row apart from the row above it" do
+      problems_in("| x | src/amber/example.cr:1 |\n| y | example.cr:1 |").should eq ["example.cr:1: names no file in its row or paragraph"]
+    end
+
+    it "keeps each paragraph apart from the one before the blank line" do
+      problems_in("See src/amber/example.cr:1.\n\nThen example.cr:1.").should eq ["example.cr:1: names no file in its row or paragraph"]
+    end
+
+    it "checks no lines of a short cite whose row names it under the stdlib or a shard" do
+      problems_in("| `<stdlib>/socket/address.cr:229` (address.cr:999), lib/mica/src/mica/a.cr | a.cr:999 |").should be_empty
+    end
+
+    it "reads no short cite inside a longer name" do
+      problems_in("| x | my-example.cr:9, my.example.cr:9, example.crx:9 |").should be_empty
+    end
+
+    it "reports a short cite and the full cite it resolves to once" do
+      problems_in("| src/amber/example.cr:4 | example.cr:4 |").should eq ["src/amber/example.cr:4: the file has 3 lines"]
+    end
+  end
+
   context "a range label and its anchor's two ends" do
     it "accepts an anchor naming both ends of the label's range" do
       problems_in(%([src/amber/example.cr:2-3](../src/amber/example.cr#L2-L3 "line two"))).should be_empty
