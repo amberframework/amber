@@ -39,6 +39,10 @@ module Contributing
     # its target and title (`[rfc-9112]: ../spec/a_spec.cr#L12 "title"`).
     LINK_DEFINITION = /\A {0,3}\[([^\]]+)\]:[ \t]*(.*)\z/
 
+    # A fenced code block's opening or closing line: up to three spaces and
+    # three or more backticks or tildes. A definition inside one is code.
+    CODE_FENCE = /\A {0,3}(`{3,}|~{3,})/
+
     # The reference of a full reference link, after its opening bracket and
     # up to the closing one (`[src/amber/a.cr:3][rfc-9112]`). Empty for a
     # collapsed link (`[src/amber/a.cr:3][]`).
@@ -48,9 +52,17 @@ module Contributing
     # its line.
     DEFINITION_TARGET_AND_TITLE = /\A([^\s()]*)(?:[ \t]+"([^"\\]*)")?[ \t]*\z/
 
-    # A link into this repository on GitHub; the capture is the ref and the
-    # path after `blob/`.
-    GITHUB_BLOB = /\Ahttps:\/\/github\.com\/amberframework\/amber\/blob\/(.+)\z/
+    # The start of an absolute target: a URL scheme (`https:`, `ftp:`,
+    # `mailto:`) or a scheme-relative `//`.
+    ABSOLUTE_TARGET = /\A(?:[A-Za-z][A-Za-z0-9+.\-]*:|\/\/)/
+
+    # An absolute target's scheme (when it has one), host, owner, repository
+    # and the rest of its path (`https://github.com/amberframework/amber/blob/...`).
+    URL_PARTS = /\A(?:([A-Za-z][A-Za-z0-9+.\-]*):)?\/\/([^\/]*)\/([^\/]*)\/([^\/]*)(.*)\z/
+
+    # The rest of a GitHub URL into this repository: `/blob/`, one ref
+    # segment (a commit, a tag or a branch with no slash), then the file.
+    BLOB_PATH = /\A\/blob\/[^\/]+\/(.+)\z/
 
     # The rest of a cite link's label: one line or one range, and the closing
     # backtick when the label opened with one.
@@ -103,12 +115,25 @@ module Contributing
 
     UNREADABLE_TARGET_OR_TITLE = %(the link's target or title cannot be read (write the title in double quotes, holding no " or \\))
 
-    # Every link reference definition in *document*, by its reference:
+    # Every link reference definition in *document* outside fenced code
+    # blocks, by its reference:
     # the label with case and runs of white space folded, as CommonMark
     # matches them. The first definition of a reference wins.
     private def link_definitions_in(document : String) : Hash(String, LinkDefinition)
       link_definition_by_reference = {} of String => LinkDefinition
+      fence : String? = nil
       document.each_line do |line|
+        fence_match = CODE_FENCE.match(line)
+        if fence_match
+          opened_fence = fence
+          if opened_fence.nil?
+            fence = fence_match[1]
+          elsif fence_match[1].starts_with?(opened_fence)
+            fence = nil
+          end
+          next
+        end
+        next if fence
         definition = LINK_DEFINITION.match(line)
         next unless definition
         link_definition_by_reference.put_if_absent(reference_of(definition[1])) do
@@ -176,21 +201,34 @@ module Contributing
       check_title(path, label, label_first, link_match[2]?)
     end
 
-    # A relative target names the label's path (or ends with `/` and it); an
-    # absolute one is a GitHub blob URL into this repository whose path after
-    # the ref is the label's.
+    # A relative target names the label's path (or ends with `/` and it). An
+    # absolute one is a GitHub URL into this repository (scheme `https`,
+    # `http` or none, host and names in any letter case) whose path after
+    # `blob/` and one ref segment is exactly the label's; any other scheme,
+    # host or repository is another repository.
     private def check_target_path(label : String, path : String, target : String, target_path : String) : Nil
-      if target_path.starts_with?("http://") || target_path.starts_with?("https://")
-        blob = GITHUB_BLOB.match(target_path)
-        unless blob
+      if ABSOLUTE_TARGET.matches?(target_path)
+        url_parts = URL_PARTS.match(target_path)
+        unless url_parts && this_repository?(url_parts)
           report("#{label}: the link's target #{target} names another repository")
           return
         end
-        target_path = blob[1]
+        blob_path = BLOB_PATH.match(url_parts[5])
+        unless blob_path && blob_path[1] == path
+          report("#{label}: the link's target #{target} names another file")
+        end
+        return
       end
       unless target_path == path || target_path.ends_with?("/#{path}")
         report("#{label}: the link's target #{target} names another file")
       end
+    end
+
+    private def this_repository?(url_parts : Regex::MatchData) : Bool
+      scheme = url_parts[1]?
+      scheme_is_web = scheme.nil? || {"http", "https"}.includes?(scheme.downcase)
+      scheme_is_web && url_parts[2].downcase == "github.com" &&
+        url_parts[3].downcase == "amberframework" && url_parts[4].downcase == "amber"
     end
 
     private def check_anchor(label : String, label_first : UInt32, label_last : UInt32, anchor : String) : Nil
