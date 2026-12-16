@@ -241,8 +241,10 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # Its own queue: a sweep never runs beside another sweep. It reads each
-    # issue's timeline again just before it releases a claim (decision 0053).
+    # Its own queue: a sweep never runs beside another sweep, but it can run
+    # beside a /claim or /release on the same issue. It reads that issue's
+    # timeline again just before it releases a claim, so only a comment
+    # posted in that moment can be missed (decision 0053).
     concurrency:
       group: contributor-process-claims-sweep
       queue: max
