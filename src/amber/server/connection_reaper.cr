@@ -83,12 +83,13 @@ module Amber
       end
 
       # Whether the open connections have reached `PRESSURE_PERCENT` of the
-      # connection limit. Always false without a limit.
+      # connection limit. Always false without a limit. Counted in `Int64`,
+      # so a limit up to `Int32::MAX` cannot overflow the product.
       def under_pressure? : Bool
         limit = @connection_limit
         return false unless limit
 
-        limit.open_connection_count * 100 >= limit.max_connections * PRESSURE_PERCENT
+        limit.open_connection_count.to_i64 * 100 >= limit.max_connections.to_i64 * PRESSURE_PERCENT
       end
     end
   end
