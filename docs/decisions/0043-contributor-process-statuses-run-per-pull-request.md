@@ -1,3 +1,5 @@
+Replaced by 0053 for the claims queue only; the per-pull-request status groups below still stand.
+
 # 0043. Contributor-process status runs queue per pull request
 
 Date: 2026-12-15. Pull request: the one that closes #2094. Issue: #2094.
