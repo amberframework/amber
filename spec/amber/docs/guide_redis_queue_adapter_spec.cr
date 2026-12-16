@@ -531,6 +531,7 @@ describe "The guide's RedisQueueAdapter promotion and requeue (#2257)" do
         error.message.should eq "promote_due_jobs gave up after 5 attempts: a watched key changed before EXEC each time"
 
         client.llen("queue:default").should eq 0
+        scheduled_ids(client).should contain taken.id
       end
     end
   end

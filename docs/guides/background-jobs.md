@@ -355,12 +355,13 @@ end
 # removed from every list and the set by value (LREM, ZREM). A job waits
 # at most once: storing it again removes its id first, from the queue it
 # was stored under (kept in "job_queue:<id>") as well as the one it goes
-# to. Each write that reads before it writes WATCHes what it read, so a
-# concurrent write aborts the MULTI and the method reads again, at most
-# MAX_TRANSACTION_ATTEMPTS times.
+# to. Each method that reads before it writes WATCHes a key that every
+# conflicting write also writes, so a concurrent write aborts the MULTI and
+# the method reads again, in at most MAX_TRANSACTION_ATTEMPTS attempts.
 class RedisQueueAdapter < Amber::Jobs::QueueAdapter
-  # How many times a method reads and retries its MULTI when a watched key
-  # changed before EXEC, before it raises `TransactionConflictError`.
+  # How many attempts (the first one included) a method makes at its MULTI
+  # while a watched key keeps changing before EXEC, before it raises
+  # `TransactionConflictError`.
   MAX_TRANSACTION_ATTEMPTS = 5_u8
 
   # Raised when other clients kept changing a watched key on every attempt.
@@ -492,9 +493,9 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
     @redis.hvals("jobs").map { |data| Amber::Jobs::JobEnvelope.from_json(data) }
   end
 
-  # Runs the block (WATCH, reads, MULTI) until its MULTI runs, which the
-  # block shows by returning EXEC's replies rather than nil, at most
-  # MAX_TRANSACTION_ATTEMPTS times.
+  # Runs the block (WATCH, reads, MULTI) until it returns a list rather
+  # than nil: EXEC's replies, or an empty list when there was nothing to
+  # write. At most MAX_TRANSACTION_ATTEMPTS attempts.
   private def commit_watched(operation : String, & : -> Array(String)?) : Nil
     MAX_TRANSACTION_ATTEMPTS.times do
       return if yield
