@@ -84,9 +84,12 @@ module Amber::Mailer
     # *name*, is one RFC 5322 section 3.6.4 `msg-id` (`<id-left@id-right>`,
     # with no comments or folding whitespace) that fits on one header line:
     # a msg-id holds no space to fold at, so `name: value` must be at most
-    # `LINE_MAX_LENGTH` (998) characters. The shortest is `<a@b>`.
+    # `LINE_MAX_LENGTH` (998) characters. The shortest is `<a@b>`. Text that
+    # is not ASCII, invalid UTF-8 included, is refused with the msg-id message.
     def self.require_message_id(name : String, value : String) : String
-      unless MESSAGE_ID.matches?(value)
+      # A msg-id is ASCII only; checking that first also keeps text that is
+      # not valid UTF-8 away from the regex, which raises on it.
+      unless value.ascii_only? && MESSAGE_ID.matches?(value)
         raise InvalidEmailError.new("Message-ID #{value.inspect} is not one <id-left@id-right> msg-id (RFC 5322 section 3.6.4)")
       end
       longest = LINE_MAX_LENGTH - name.bytesize - 2

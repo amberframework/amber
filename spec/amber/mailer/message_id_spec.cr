@@ -21,7 +21,7 @@ describe Amber::Mailer::HeaderField do
           Amber::Mailer::HeaderField.require_message_id("Message-ID", "<#{"a" * 983}@b>")
         end
         error.message.should eq("Message-ID exceeds the 986 characters that fit on one 998-character header line")
-        {"a@b", "<ab>", ""}.each do |message_id|
+        {"a@b", "<ab>", "", String.new(Bytes[0x3C, 0x61, 0xFF, 0x40, 0x62, 0x3E])}.each do |message_id|
           error = expect_raises(Amber::Mailer::InvalidEmailError) do
             Amber::Mailer::HeaderField.require_message_id("Message-ID", message_id)
           end

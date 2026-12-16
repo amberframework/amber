@@ -653,6 +653,20 @@ describe Amber::Mailer::MimeBuilder do
         end
       end
 
+      it "refuses invalid UTF-8, C0, DEL, NUL and C1 bytes with the msg-id message, through check_headers and delivery_refusal" do
+        {String.new(Bytes[0x3C, 0x61, 0xFF, 0x40, 0x62, 0x3E]), "<a\u001F@b>", "<a@b\u007F>", "<a\0@b>", "<a@b\u0085>"}.each do |message_id|
+          expected = "Message-ID #{message_id.inspect} is not one <id-left@id-right> msg-id (RFC 5322 section 3.6.4)"
+          email = email_with(headers: {"Message-ID" => message_id})
+          error = expect_raises(Amber::Mailer::InvalidEmailError) do
+            Amber::Mailer::MimeBuilder.check_headers(email)
+          end
+          error.message.should eq(expected)
+          refusal = email.delivery_refusal || fail("expected a refusal for #{message_id.inspect}")
+          refusal.is_successful.should be_false
+          refusal.error.should eq("Email was not sent: #{expected}")
+        end
+      end
+
       it "refuses a 987-character ID, one past the one-line room, instead of writing encoded words" do
         message_id = "<#{"a" * 983}@b>"
         message_id.bytesize.should eq(987)
