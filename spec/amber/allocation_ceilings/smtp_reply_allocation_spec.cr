@@ -38,12 +38,12 @@ end
 
 # One reply line of code 250 taking *line_bytesize* bytes, CRLF included;
 # *separator* is `-` when more lines follow and a space on the last one.
-private def reply_line_of(line_bytesize : Int32, separator : Char) : String
+private def reply_line_of(line_bytesize : UInt16, separator : Char) : String
   "250#{separator}#{"x" * (line_bytesize - "250 \r\n".bytesize)}\r\n"
 end
 
 # A reply of *line_count* lines, each *line_bytesize* bytes, CRLF included.
-private def reply_of(line_count : UInt16, line_bytesize : Int32) : String
+private def reply_of(line_count : UInt16, line_bytesize : UInt16) : String
   reply_line_of(line_bytesize, '-') * (line_count - 1_u16) + reply_line_of(line_bytesize, ' ')
 end
 
@@ -66,8 +66,8 @@ private def expect_reply_refusal(adapter : Amber::Mailer::SMTPAdapter, wire : St
   error.message.should eq message
 end
 
-private def line_limit : Int32
-  Amber::Mailer::SMTPAdapter::REPLY_LINE_MAX_BYTES
+private def line_limit : UInt16
+  Amber::Mailer::SMTPAdapter::REPLY_LINE_MAX_BYTES.to_u16
 end
 
 private def lines_limit : UInt16

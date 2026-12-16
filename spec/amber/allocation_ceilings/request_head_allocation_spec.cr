@@ -35,7 +35,7 @@ require "../../spec_helper"
 
   # A GET request whose field lines take *field_bytesize* bytes, each CRLF
   # included: `Host: x` and one padded field.
-  private def request_head_with_fields_of(field_bytesize : Int32) : String
+  private def request_head_with_fields_of(field_bytesize : UInt16) : String
     value = "a" * (field_bytesize - HOST_FIELD.bytesize - PADDED_FIELD_OPENING.bytesize - "\r\n".bytesize)
     "GET / HTTP/1.1\r\n#{HOST_FIELD}#{PADDED_FIELD_OPENING}#{value}\r\n"
   end
@@ -49,8 +49,8 @@ require "../../spec_helper"
     {output.to_s, calls}
   end
 
-  private def field_limit : Int32
-    HTTP::MAX_HEADERS_SIZE
+  private def field_limit : UInt16
+    HTTP::MAX_HEADERS_SIZE.to_u16
   end
 
   describe "Request head allocation ceilings" do

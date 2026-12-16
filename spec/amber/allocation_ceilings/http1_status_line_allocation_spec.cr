@@ -28,13 +28,17 @@ private STATUS_LINE_LIMIT_CEILING = 12_288_u64 # 8,958 to 9,503; 9,164 to 9,391
 private STATUS_LINE_PAST_CEILING  = 17_408_u64 # 13,030 to 13,507; 13,023 to 13,325
 
 # The most bytes the client reads for one status line, CRLF included.
-private STATUS_LINE_LIMIT = 4096
+private STATUS_LINE_LIMIT = 4096_u16
 
 # The opening of every status line, up to where its reason phrase starts.
 private STATUS_LINE_OPENING = "HTTP/1.1 200 "
 
 # 64 KiB of header fields after a status line one byte past the limit.
 private PADDING_FIELDS = "Y: #{"b" * 1_019}\r\n" * 64
+
+# The refusal the pending example expects once the reader refuses a status
+# line past the limit.
+private STATUS_LINE_REFUSAL = "The HTTP/1.1 status line is longer than 4096 bytes"
 
 # A 64 KiB body after a status line at the limit, left unread.
 private BODY = "b" * 65_536
@@ -48,7 +52,7 @@ class Amber::HTTP2::Client::HTTP1Session
 end
 
 # A status line of *line_bytesize* bytes, CRLF included.
-private def status_line_of(line_bytesize : Int32) : String
+private def status_line_of(line_bytesize : UInt16) : String
   "#{STATUS_LINE_OPENING}#{"r" * (line_bytesize - STATUS_LINE_OPENING.bytesize - "\r\n".bytesize)}\r\n"
 end
 
@@ -108,7 +112,7 @@ describe "HTTP/1.1 client status line allocation ceilings" do
     pending "is refused with InvalidResponseError (the reader does not refuse it yet)" do
       with_http1_session do |session|
         raw = status_line_of(STATUS_LINE_LIMIT + 1) + "Content-Length: 2\r\n\r\nok"
-        expect_raises(Amber::HTTP2::Client::InvalidResponseError) { read_head(session, raw) }
+        expect_raises(Amber::HTTP2::Client::InvalidResponseError, STATUS_LINE_REFUSAL) { read_head(session, raw) }
       end
     end
   end
