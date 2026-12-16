@@ -683,6 +683,10 @@ class FloorBuildReachTest < Minitest::Test
       FloorBuildReach.targets_in("src/a.cr", region, FloorBuildReach.definitions_in("src/b.cr" => "class Web::Server\nend\n"))
     end
     assert_equal "line 2: class Server reopens a type defined at src/b.cr:1; give its region a `def`, or define the type first in the region", error.message
+    error = assert_raises(ArgumentError) do
+      FloorBuildReach.targets_in("src/a.cr", region, FloorBuildReach.definitions_in("src/c.cr" => "annotation Server\nend\n"))
+    end
+    assert_equal "line 2: class Server reopens a type defined at src/c.cr:1; give its region a `def`, or define the type first in the region", error.message
     Dir.mktmpdir do |root|
       FileUtils.mkdir_p(File.join(root, "src"))
       File.write(File.join(root, "src/a.cr"), region)
@@ -706,7 +710,7 @@ class FloorBuildReachTest < Minitest::Test
 
   def test_a_percent_literal_or_a_quote_in_an_interpolation_on_a_region_line_is_refused
     percent = "write this percent literal with quotes (\"...\", [\"a\", \"b\"]) or slashes (/.../)"
-    quote = "assign the quoted value to a local on its own line and interpolate the local"
+    quote = "assign the interpolated value to a local on its own line and interpolate the local"
     [
       ["x = %(#); MAX = 3", percent],
       ["NAMES = %w[a b]", percent],
@@ -716,6 +720,8 @@ class FloorBuildReachTest < Minitest::Test
       ["x = [%i(a)]", percent],
       ["label = \"\#{'\"'}\"; MAX = 3", quote],
       ["label = \"\#{h[\"a\"]}\"", quote],
+      ["label = \"\#{ {1 => 2}[1] + h[\"a\"] }\"", quote],
+      ["label = \"rate %(x)\"", percent],
     ].each do |line, message|
       text = "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  #{line}\n{% end %}\n"
       error = assert_raises(ArgumentError, line) { FloorBuildReach.targets_in("src/a.cr", text) }

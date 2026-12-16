@@ -69,14 +69,16 @@ module FloorBuildReach
   SLASH_AND_SECOND_STATEMENT = "a `/` and a `;` share this line; put each statement on its own line"
   # Any line that defines a type or namespace, for the index of where each
   # name is defined (`definitions_in`).
-  ANY_DEFINITION_LINE = /\A\s*(?:private\s+)?(?:abstract\s+)?(?:class|struct|module|enum|lib|record|alias)\s+([A-Z]\w*(?:::[A-Z]\w*)*)/.freeze
+  ANY_DEFINITION_LINE = /\A\s*(?:private\s+)?(?:abstract\s+)?(?:class|struct|module|enum|lib|record|alias|annotation)\s+([A-Z]\w*(?:::[A-Z]\w*)*)/.freeze
   # A percent literal (`%(...)`, `%w[...]`, `%r{...}`) where a value can
   # start, that is, not right after a name, a `)` or a `]`, where `%` is the
   # remainder operator. The line scanners cannot read inside one.
   PERCENT_LITERAL = /(?<![\w)\]])%[qQwWirx]?[(\[{<|]/.freeze
-  # A quote inside an interpolation (`"#{'"'}"`, `"#{h["a"]}"`), which ends
-  # no string, so the line scanners would read the rest of the line wrongly.
-  QUOTE_IN_INTERPOLATION = /#\{[^}]*["']/.freeze
+  # A quote or a nested brace inside an interpolation (`"#{'"'}"`,
+  # `"#{h["a"]}"`, `"#{ {1 => 2}[1] }"`): a quote there ends no string, and
+  # a brace hides where the interpolation ends, so the line scanners would
+  # read the rest of the line wrongly.
+  QUOTE_IN_INTERPOLATION = /#\{[^}]*["'{]/.freeze
   # A `macro` definition, maybe `private`.
   MACRO_LINE = /\A\s*(?:private\s+)?macro\s/.freeze
   # A `def` line, maybe `private`, `protected` or `abstract`. A type
@@ -320,7 +322,8 @@ module FloorBuildReach
   # A percent literal or a quote inside an interpolation hides where a
   # string or comment starts from both line scanners (`code_only`,
   # `refuse_slash_and_second_statement`), so a code line below 1.22 holding
-  # either is refused rather than read wrongly.
+  # either is refused rather than read wrongly. The raw line is read, so a
+  # string or comment holding `%(` or `#{'` is refused too.
   def self.refuse_unreadable_literal(line, index)
     if PERCENT_LITERAL.match?(line)
       raise ArgumentError, "line #{index + 1}: write this percent literal with quotes (\"...\", [\"a\", \"b\"]) " \
@@ -328,7 +331,7 @@ module FloorBuildReach
     end
     return unless QUOTE_IN_INTERPOLATION.match?(line)
 
-    raise ArgumentError, "line #{index + 1}: assign the quoted value to a local on its own line and interpolate the local; " \
+    raise ArgumentError, "line #{index + 1}: assign the interpolated value to a local on its own line and interpolate the local; " \
                          "got #{line.strip}"
   end
 
