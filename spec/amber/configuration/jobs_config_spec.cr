@@ -70,6 +70,19 @@ module Amber::Configuration
         config.adapter = "memory"
         config.adapter_symbol.should eq :memory
       end
+
+      context "just past the boundary: a name Amber cannot build (#1598)" do
+        ["durable", "Memory", "memory ", ""].each do |name|
+          it "refuses #{name.inspect} naming the known adapters instead of running on memory" do
+            config = JobsConfig.new
+            config.adapter = name
+            message = "jobs.adapter #{name.inspect} is unknown; available: memory. Set a custom adapter in code " \
+                      "with `Amber::Jobs.adapter = ...` and leave jobs.adapter out of the settings."
+            error = expect_raises(Amber::Exceptions::ConfigurationError, message) { config.adapter_symbol }
+            error.message.should eq message
+          end
+        end
+      end
     end
 
     describe "#polling_interval" do

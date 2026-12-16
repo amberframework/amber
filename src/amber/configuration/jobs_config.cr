@@ -79,11 +79,12 @@ module Amber::Configuration
       @max_retained_jobs = self.class.check_max_retained_jobs!(count)
     end
 
+    # The adapter `adapter` names. Raises
+    # `Amber::Exceptions::ConfigurationError` naming the known adapters for
+    # any other name, so a misspelled or custom name never runs on memory.
     def adapter_symbol : Symbol
-      case @adapter
-      when "memory" then :memory
-      else               :memory
-      end
+      return :memory if @adapter == "memory"
+      raise Amber::Jobs::Configuration.unknown_adapter_refusal(@adapter)
     end
 
     # Sets the seconds between queue polls. Raises
