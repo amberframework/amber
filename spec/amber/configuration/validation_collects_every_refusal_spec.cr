@@ -127,8 +127,41 @@ module Amber::Configuration
                                   "  - server.ssl.session_ticket_count must be between 0 and 16, got 17\n" \
                                   "  - server.process_count must be at least 1, got 0\n" \
                                   "  - server.secret_key_base must be set in production\n" \
-                                  "  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0\n" \
-                                  "  - server.unix_socket requires server.process_count 1, got 0"
+                                  "  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0"
+        end
+      end
+
+      describe "a UNIX socket with process_count (#2181)" do
+        it "passes with process_count 1" do
+          config = ServerConfig.new
+          config.unix_socket = "/nonexistent/amber-2181/app.sock"
+          config.process_count = 1
+          config.validate!.should be_nil
+        end
+
+        context "at the boundary: process_count 0 with a UNIX socket" do
+          it "raises the process_count refusal once, not the UNIX-socket one too" do
+            config = ServerConfig.new
+            config.unix_socket = "/nonexistent/amber-2181/app.sock"
+            config.process_count = 0
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+            error.message.should eq "server.process_count must be at least 1, got 0"
+          end
+        end
+
+        context "just past the boundary: process_count 2 with a UNIX socket" do
+          it "raises the UNIX-socket refusal" do
+            config = ServerConfig.new
+            config.unix_socket = "/nonexistent/amber-2181/app.sock"
+            config.process_count = 2
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+            error.message.should eq "server.unix_socket requires server.process_count 1, got 2"
+          end
+        end
+
+        it "still refuses process_count 0 when ServerConfig.check_unix_socket! is called on its own" do
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.check_unix_socket!(false, 0) }
+          error.message.should eq "server.unix_socket requires server.process_count 1, got 0"
         end
       end
     end

@@ -497,8 +497,8 @@ module Amber::Configuration
     end
 
     # Raises `Amber::Exceptions::ConfigurationError` when a server listening
-    # on `unix_socket` would also terminate TLS or run more than one process,
-    # listing both when both hold.
+    # on `unix_socket` would also terminate TLS or run a *process_count* other
+    # than 1, listing both when both hold.
     # `Amber::Server#run` calls it with the effective settings before it
     # forks or binds.
     def self.check_unix_socket!(terminates_tls : Bool, process_count : Int32) : Nil
@@ -654,8 +654,11 @@ module Amber::Configuration
       Amber::Exceptions::ConfigurationError.collect(list_of_refusals) { http2.validate! }
 
       if listens_on_unix_socket?
+        # Below 1 the process_count refusal above already names the value, so
+        # the UNIX-socket check is given 1 and does not report it a second time.
+        counted_processes = @process_count >= 1 ? @process_count : 1
         Amber::Exceptions::ConfigurationError.collect(list_of_refusals) do
-          self.class.check_unix_socket!(ssl.is_enabled?, @process_count)
+          self.class.check_unix_socket!(ssl.is_enabled?, counted_processes)
         end
       end
 
