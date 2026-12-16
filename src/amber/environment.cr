@@ -18,14 +18,25 @@ module Amber::Environment
   # `WORKING_DIRECTORY_PATH` when *amber_root* is `nil`.
   #
   # Raises `Amber::Exceptions::AmberRootNotReadable` when *amber_root* is set
-  # (an empty string included) but is not a readable directory.
+  # (an empty string included) but is not a readable directory, including a
+  # path the process cannot look up at all (a parent it may not search, a
+  # symlink loop).
   def self.config_directory(amber_root : String?) : String
     return WORKING_DIRECTORY_PATH if amber_root.nil?
 
-    unless Dir.exists?(amber_root) && File::Info.readable?(amber_root)
+    unless readable_directory?(amber_root)
       raise Amber::Exceptions::AmberRootNotReadable.new(amber_root)
     end
     File.join(File.expand_path(amber_root), "config", "environments")
+  end
+
+  # Returns true when *path* names a directory the process can read. A path
+  # whose lookup fails (`Dir.exists?` raises for errors other than "not
+  # found", such as permission denied on a parent or a symlink loop) is not.
+  private def self.readable_directory?(path : String) : Bool
+    Dir.exists?(path) && File::Info.readable?(path)
+  rescue File::Error
+    false
   end
 
   macro included
@@ -46,8 +57,12 @@ module Amber::Environment
       @@path = path
     end
 
-    # Loads and caches the environment settings. See `load_settings` for an
-    # environment whose files are both missing.
+    # Loads and caches the environment settings from `path`. When both
+    # `<env>.yml` and `.<env>.enc` are missing, `development` and `test` log
+    # one warning naming both paths and use the default settings; any other
+    # environment raises `Amber::Exceptions::EnvironmentFileMissing`. Raises
+    # `Amber::Exceptions::AmberRootNotReadable` when `path` comes from an
+    # unusable `AMBER_ROOT`.
     def self.settings : Amber::Environment::Settings
       @@settings ||= load_settings(env.to_s)
     end

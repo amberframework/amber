@@ -39,10 +39,14 @@ Set `AMBER_ROOT` to the application's root directory when a service manager (sys
 [Service]
 Environment=AMBER_ENV=production
 Environment=AMBER_ROOT=/srv/my_app
+# Only for encrypted settings (.production.enc): the key is not read from AMBER_ROOT.
+EnvironmentFile=/etc/my_app/encryption.env
 ExecStart=/srv/my_app/bin/my_app
 ```
 
-When `AMBER_ROOT` is set but is not a readable directory (an empty value, a path that does not exist, a file, or a directory the process cannot read), the first lookup raises `Amber::Exceptions::AmberRootNotReadable`, a `ConfigurationError`, and the application does not start:
+`AMBER_ROOT` locates the environment files only. An encrypted `.<env>.enc` is still decrypted with `AMBER_ENCRYPTION_KEY`, or else `.encryption_key` in the working directory, so a service started outside the app root that uses encrypted settings sets `AMBER_ENCRYPTION_KEY` (above, through an `EnvironmentFile` holding `AMBER_ENCRYPTION_KEY=...`). Without it, startup stops with `Amber::Exceptions::EncryptionKeyMissing`.
+
+When `AMBER_ROOT` is set but is not a readable directory (an empty value, a path that does not exist, a file, a directory the process cannot read, a path under a directory it may not search, or a symlink loop), the first lookup raises `Amber::Exceptions::AmberRootNotReadable`, a `ConfigurationError`, and the application does not start:
 
 ```text
 AMBER_ROOT is "/srv/my_ap", which is not a readable directory. Set AMBER_ROOT to the application's root directory (the one that holds config/environments), or unset it to look in the working directory.

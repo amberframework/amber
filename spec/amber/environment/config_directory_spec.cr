@@ -72,6 +72,30 @@ describe Amber::Environment do
         end
       end
 
+      it "refuses an AMBER_ROOT under a parent directory the process may not search" do
+        with_directory do |directory|
+          root = File.join(directory, "app")
+          Dir.mkdir(root)
+          File.chmod(directory, 0o000)
+          pending!("running as a user that can search mode 000 directories") if File::Info.readable?(directory)
+          expect_raises(Amber::Exceptions::AmberRootNotReadable, not_readable_message(root)) do
+            Amber::Environment.config_directory(root)
+          end
+        end
+      end
+
+      it "refuses an AMBER_ROOT that is a symlink loop" do
+        with_directory do |directory|
+          first = File.join(directory, "loop1")
+          second = File.join(directory, "loop2")
+          File.symlink(second, first)
+          File.symlink(first, second)
+          expect_raises(Amber::Exceptions::AmberRootNotReadable, not_readable_message(first)) do
+            Amber::Environment.config_directory(first)
+          end
+        end
+      end
+
       it "raises a ConfigurationError, so a caller rescuing configuration errors sees it" do
         error = expect_raises(Amber::Exceptions::ConfigurationError, not_readable_message("")) do
           Amber::Environment.config_directory("")
