@@ -1023,6 +1023,16 @@ describe "Amber::Jobs::MemoryQueueAdapter pending-job cap (#2159)" do
   end
 end
 
+# The ids `dequeue` hands out from "default" after every due job is promoted.
+private def dequeued_ids(adapter : Amber::Jobs::MemoryQueueAdapter) : Array(String)
+  adapter.promote_due_jobs
+  list_of_ids = [] of String
+  while envelope = adapter.dequeue("default")
+    list_of_ids << envelope.id
+  end
+  list_of_ids
+end
+
 # A job envelope stored with `schedule` at *at*, never taken.
 private def scheduled_copy(adapter : Amber::Jobs::MemoryQueueAdapter, job_class : String, at : Time) : Amber::Jobs::JobEnvelope
   envelope = Amber::Jobs::JobEnvelope.new(job_class: job_class, payload: "{}")
@@ -1047,7 +1057,7 @@ describe "Amber::Jobs::MemoryQueueAdapter a dead job leaves no stored copy (#219
 
     context "at the boundary: three stored copies share one scheduled_at" do
       it "takes out only the dead job, first, middle or last among them" do
-        at = 1.hour.from_now
+        at = 1.hour.ago
         3.times do |dead_position|
           adapter = Amber::Jobs::MemoryQueueAdapter.new
           list_of_copies = (0..2).map { |position| scheduled_copy(adapter, "SameTimeJob#{position}", at) }
@@ -1056,14 +1066,14 @@ describe "Amber::Jobs::MemoryQueueAdapter a dead job leaves no stored copy (#219
 
           adapter.scheduled_size.should eq 2
           adapter.dead_jobs.map(&.id).should eq [dead.id]
-          adapter.close
+          dequeued_ids(adapter).sort.should eq list_of_copies.reject(dead).map(&.id).sort
         end
       end
     end
 
     context "just past the boundary: neighbors one nanosecond earlier and later, and a copy already queued" do
       it "leaves both neighbors scheduled" do
-        at = 1.hour.from_now
+        at = 1.hour.ago
         adapter = Amber::Jobs::MemoryQueueAdapter.new
         earlier = scheduled_copy(adapter, "EarlierJob", at - 1.nanosecond)
         dead = scheduled_copy(adapter, "DeadJob", at)
@@ -1071,7 +1081,7 @@ describe "Amber::Jobs::MemoryQueueAdapter a dead job leaves no stored copy (#219
         adapter.record_dead_job(dead, "boom")
 
         adapter.scheduled_size.should eq 2
-        (adapter.all_jobs.map(&.id) & [earlier.id, later.id]).size.should eq 2
+        dequeued_ids(adapter).should eq [earlier.id, later.id]
       end
 
       it "takes a due copy out of its queue, so its place counts free" do
@@ -1104,7 +1114,7 @@ describe "Amber::Jobs::MemoryQueueAdapter a dead job leaves no stored copy (#219
 
     context "at the boundary: a scheduled job sharing its time with another" do
       it "takes out only the job marked dead" do
-        at = 1.hour.from_now
+        at = 1.hour.ago
         adapter = Amber::Jobs::MemoryQueueAdapter.new
         kept = scheduled_copy(adapter, "KeptJob", at)
         dead = scheduled_copy(adapter, "DeadJob", at)
@@ -1112,7 +1122,7 @@ describe "Amber::Jobs::MemoryQueueAdapter a dead job leaves no stored copy (#219
 
         adapter.scheduled_size.should eq 1
         adapter.dead_jobs.map(&.id).should eq [dead.id]
-        adapter.all_jobs.map(&.id).should contain kept.id
+        dequeued_ids(adapter).should eq [kept.id]
       end
     end
 
