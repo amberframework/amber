@@ -1,6 +1,6 @@
 # 0063. A job recorded dead leaves no stored copy behind, so it never runs
 
-Date: 2026-12-16. Pull request: #TBD. Issue: #2196.
+Date: 2026-12-16. Pull request: #2210. Issue: #2196.
 
 ## What was chosen
 When `Amber::Jobs::Worker` retries a failed job and the adapter's `schedule` raises, the worker records the job dead (#2195). Dead is the job's single end state, even when `schedule` stored the retry before it raised (a write that succeeded and a reply that was lost). The adapter contract in `Amber::Jobs::QueueAdapter` now says:
