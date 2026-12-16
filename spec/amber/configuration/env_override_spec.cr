@@ -1203,5 +1203,44 @@ module Amber::Configuration
         end
       end
     end
+
+    describe ".apply_params" do
+      it "sets params.max_params from AMBER_PARAMS_MAX_PARAMS" do
+        with_env({"AMBER_PARAMS_MAX_PARAMS" => "500"}) do
+          config = ParamsConfig.new
+          EnvOverride.apply_params(config)
+          config.max_params.should eq 500
+        end
+      end
+
+      context "at the boundary: AMBER_PARAMS_MAX_PARAMS=2147483647 and AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES=9223372036854775807" do
+        it "sets both" do
+          with_env({"AMBER_PARAMS_MAX_PARAMS" => "2147483647", "AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES" => "9223372036854775807"}) do
+            config = ParamsConfig.new
+            EnvOverride.apply_params(config)
+            config.max_params.should eq Int32::MAX
+            config.max_multipart_body_bytes.should eq Int64::MAX
+          end
+        end
+      end
+
+      context "just past the boundary: AMBER_PARAMS_MAX_PARAMS=2147483648" do
+        it "raises ConfigurationError naming the variable" do
+          with_env({"AMBER_PARAMS_MAX_PARAMS" => "2147483648"}) do
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_params(ParamsConfig.new) }
+            error.message.should eq %(AMBER_PARAMS_MAX_PARAMS must be a whole number between -2147483648 and 2147483647, got "2147483648")
+          end
+        end
+      end
+
+      context "just past the boundary: AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES=9223372036854775808" do
+        it "raises ConfigurationError naming the variable" do
+          with_env({"AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES" => "9223372036854775808"}) do
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_params(ParamsConfig.new) }
+            error.message.should eq %(AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES must be a whole number between -9223372036854775808 and 9223372036854775807, got "9223372036854775808")
+          end
+        end
+      end
+    end
   end
 end
