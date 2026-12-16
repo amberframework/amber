@@ -31,7 +31,7 @@ key_file = File.join(chain_directory, "localhost_private_key.pem")
 # Fresh servers in the repeated-close run. The first `WARM_UP_CLOSES` let
 # the collector and the TLS caches reach their working size; the growth is
 # measured over the rest.
-REPEATED_CLOSES = 30_u8
+REPEATED_CLOSES = 90_u8
 WARM_UP_CLOSES  = 10_u8
 
 private class CountingHandler
@@ -137,8 +137,15 @@ end
   end
 end
 
+# The bytes the collector still holds as live after a full collection.
+def live_heap_bytes : Int64
+  GC.collect
+  stats = GC.stats
+  stats.heap_size.to_i64 - stats.free_bytes.to_i64
+end
+
 descriptors_at_warm_up = 0_u32
-heap_at_warm_up = 0_u64
+live_at_warm_up = 0_i64
 list_of_repeat_failures = [] of String
 REPEATED_CLOSES.times do |index|
   results = run_case("h2_silent", false, ca_file, chain_file, key_file)
@@ -146,14 +153,12 @@ REPEATED_CLOSES.times do |index|
     list_of_repeat_failures << "#{index}: #{results}"
   end
   if index + 1 == WARM_UP_CLOSES
-    GC.collect
     descriptors_at_warm_up = open_descriptor_count
-    heap_at_warm_up = GC.stats.heap_size
+    live_at_warm_up = live_heap_bytes
   end
 end
-GC.collect
 STDOUT.puts "repeat_closes=#{REPEATED_CLOSES}"
 STDOUT.puts "repeat_failures=#{list_of_repeat_failures.join(" | ")}"
 STDOUT.puts "repeat_descriptor_growth=#{open_descriptor_count.to_i64 - descriptors_at_warm_up.to_i64}"
-STDOUT.puts "repeat_heap_growth_bytes=#{GC.stats.heap_size.to_i64 - heap_at_warm_up.to_i64}"
+STDOUT.puts "repeat_live_heap_growth_bytes=#{live_heap_bytes - live_at_warm_up}"
 STDOUT.puts "done=true"

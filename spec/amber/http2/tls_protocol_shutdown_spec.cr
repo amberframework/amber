@@ -79,7 +79,7 @@ describe "TLS connections still choosing a protocol when the listener closes (#1
 
   it "keeps descriptors and heap bounded across repeated closes" do
     outcome = TLSProtocolShutdownProbe.outcome
-    outcome.value_for("repeat_closes").should eq("30"), outcome.output
+    outcome.value_for("repeat_closes").should eq("90"), outcome.output
     outcome.value_for("repeat_failures").should eq(""), outcome.output
     outcome.value_for("repeat_descriptor_growth").should eq("0"), outcome.output
     growth = outcome.value_for("repeat_heap_growth_bytes").try(&.to_i64?) || fail(outcome.output)
