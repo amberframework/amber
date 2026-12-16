@@ -309,7 +309,8 @@ together (default 100000, 1 to 1000000, set with
 that, `enqueue`, `schedule` and `retry_failed` raise
 `Amber::Jobs::PendingJobsLimitError` for a job; a worker's retry of a job it took from the adapter is still accepted
 once, if that job is among the newest `max_pending_jobs` jobs taken and not yet
-reported on. Amber imposes no cap on payload size. It cannot share work
+reported on. When a retry is refused, the worker records the job dead with its
+error and the refusal, so it appears in `dead_jobs`. Amber imposes no cap on payload size. It cannot share work
 between application processes. Use it for development, tests, and deliberately
 small single-process deployments where lost jobs and application-memory growth
 are acceptable. A durable adapter must define its own payload-size, queue-size,
