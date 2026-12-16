@@ -35,8 +35,46 @@ module Amber::Configuration
     # How many slots the pool maps. Unset, the server sizes it when it
     # starts: `server.max_connections` (after the open file limit) plus
     # 1,024 for HTTP/2 streams, at most 16,384; 2,048 with no connection
-    # limit.
-    property count : Int32? = nil
+    # limit. From 1 to `Amber::Server::RequestSlotPool::MAX_COUNT`.
+    @[YAML::Field(converter: Amber::Configuration::RequestSlotsConfig::CountConverter)]
+    property count : UInt16? = nil
+
+    # Reads `server.request_slots.count` from YAML as a whole number from 1
+    # to `Amber::Server::RequestSlotPool::MAX_COUNT`, so a value outside that
+    # is refused with the setting's own message instead of a YAML type
+    # error. See decision 0056.
+    module CountConverter
+      # Reads *node* as an `Int64` (an integer, YAML digit separators, or an
+      # alias of an `Int64`) and returns it through
+      # `RequestSlotsConfig.count_within_range`, which raises
+      # `Amber::Exceptions::ConfigurationError` outside the range. A
+      # non-integer raises `YAML::ParseException`.
+      def self.from_yaml(context : YAML::ParseContext, node : YAML::Nodes::Node) : UInt16
+        RequestSlotsConfig.count_within_range(Int64.new(context, node))
+      end
+
+      # Writes *value* as a plain YAML integer.
+      def self.to_yaml(value : UInt16, yaml : YAML::Nodes::Builder) : Nil
+        value.to_yaml(yaml)
+      end
+    end
+
+    # Returns *value* as a `server.request_slots.count`, or raises
+    # `Amber::Exceptions::ConfigurationError` when it is below 1 or above
+    # `Amber::Server::RequestSlotPool::MAX_COUNT`. The YAML converter and the
+    # `AMBER_SERVER_REQUEST_SLOTS_COUNT` override read through it.
+    def self.count_within_range(value : Int64) : UInt16
+      unless value.in?(1_i64..Amber::Server::RequestSlotPool::MAX_COUNT.to_i64)
+        raise Amber::Exceptions::ConfigurationError.new(count_out_of_range_message(value))
+      end
+      value.to_u16
+    end
+
+    # The message for a `server.request_slots.count` of *value* outside 1 to
+    # `Amber::Server::RequestSlotPool::MAX_COUNT`.
+    def self.count_out_of_range_message(value : Int64) : String
+      "server.request_slots.count must be between 1 and #{Amber::Server::RequestSlotPool::MAX_COUNT}, got #{value}"
+    end
 
     # Each slot's size in bytes, rounded up to whole pages.
     property buffer_bytesize : Int32 = 32_768
@@ -61,8 +99,8 @@ module Amber::Configuration
 
     def validate! : Nil
       list_of_errors = [] of String
-      if (count = @count) && !count.in?(1..Amber::Server::RequestSlotPool::MAX_COUNT)
-        list_of_errors << "server.request_slots.count must be between 1 and #{Amber::Server::RequestSlotPool::MAX_COUNT}, got #{count}"
+      if (count = @count) && !count.in?(1_u16..Amber::Server::RequestSlotPool::MAX_COUNT)
+        list_of_errors << self.class.count_out_of_range_message(count.to_i64)
       end
       unless @buffer_bytesize.in?(MIN_BUFFER_BYTESIZE..MAX_BUFFER_BYTESIZE)
         list_of_errors << "server.request_slots.buffer_bytesize must be between #{MIN_BUFFER_BYTESIZE} and #{MAX_BUFFER_BYTESIZE}, got #{@buffer_bytesize}"

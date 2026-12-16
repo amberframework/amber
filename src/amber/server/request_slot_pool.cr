@@ -24,9 +24,9 @@ module Amber
     # ```
     class RequestSlotPool
       # The most slots one pool holds.
-      MAX_COUNT = 16_384
+      MAX_COUNT = 16_384_u16
       # The most slots with a guard page after every slot (`-Damber_slot_guards`).
-      GUARDED_MAX_COUNT = 1_024
+      GUARDED_MAX_COUNT = 1_024_u16
       # Whether this build puts a guard page after every slot.
       GUARDS_EVERY_SLOT = {{ flag?(:amber_slot_guards) }}
       # Whether the region is mapped with `mmap` (any Unix).
@@ -37,7 +37,7 @@ module Amber
       end
 
       # How many slots the pool holds.
-      getter count : Int32
+      getter count : UInt16
       # Each slot's buffer size, a whole number of pages.
       getter buffer_bytesize : Int32
       # Whether a slot is filled with a marker each time it returns
@@ -74,13 +74,15 @@ module Amber
       # per HTTP/1.1 connection the server holds plus 1,024 for HTTP/2
       # streams writing at once, at most `MAX_COUNT`; 2,048 when
       # *max_connections* is 0 (no limit).
-      def self.count_for(max_connections : UInt32) : Int32
-        return 2_048 if max_connections == 0
-        {max_connections.to_i64 + 1_024, MAX_COUNT.to_i64}.min.to_i32
+      def self.count_for(max_connections : UInt32) : UInt16
+        return 2_048_u16 if max_connections == 0
+        {max_connections.to_i64 + 1_024, MAX_COUNT.to_i64}.min.to_u16
       end
 
-      def initialize(count : Int32, buffer_bytesize : Int32, @poison_on_release : Bool = false)
-        raise ArgumentError.new("Request slot count must be between 1 and #{MAX_COUNT}, got #{count}") unless count.in?(1..MAX_COUNT)
+      # *count* runs from 1 to `MAX_COUNT` (`GUARDED_MAX_COUNT` is used past
+      # it under `-Damber_slot_guards`); anything else raises `ArgumentError`.
+      def initialize(count : UInt16, buffer_bytesize : Int32, @poison_on_release : Bool = false)
+        raise ArgumentError.new("Request slot count must be between 1 and #{MAX_COUNT}, got #{count}") unless count.in?(1_u16..MAX_COUNT)
         if GUARDS_EVERY_SLOT && count > GUARDED_MAX_COUNT
           count = GUARDED_MAX_COUNT
         end
@@ -90,7 +92,7 @@ module Amber
         {% if flag?(:unix) %}
           map_region
         {% else %}
-          count.times do |index|
+          count.to_i32.times do |index|
             @list_of_slots << RequestSlot.new(self, index, GC.malloc_atomic(@buffer_bytesize.to_u32).as(UInt8*), @buffer_bytesize)
           end
         {% end %}
@@ -235,7 +237,7 @@ module Amber
 
           @region = address.as(UInt8*)
           guard(@region)
-          @count.times do |index|
+          @count.to_i32.times do |index|
             buffer = @region + page + index.to_i64 * stride
             @list_of_slots << RequestSlot.new(self, index, buffer, @buffer_bytesize)
             guard(buffer + @buffer_bytesize) if GUARDS_EVERY_SLOT
