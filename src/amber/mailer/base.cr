@@ -163,6 +163,7 @@ module Amber::Mailer
     # Populates the sender from the configuration default if not explicitly set.
     # This method is called automatically by `deliver` but can be used directly
     # to inspect the email before sending.
+    # collar: none, build takes no argument; base_spec.cr "an email owns its parts" pins what it copies
     def build : Email
       effective_from = @sender.empty? ? Configuration.instance.default_from : @sender
 

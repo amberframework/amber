@@ -322,17 +322,39 @@ describe Amber::Mailer::Base do
       delivered.cc.should be_empty
       delivered.bcc.should be_empty
     end
+  end
 
-    it "copies the bytes given to Attachment.new and #content=" do
-      buffer = "abc".to_slice.dup
-      attachment = Amber::Mailer::Attachment.new(filename: "a.txt", content: buffer)
-      buffer[0] = 'x'.ord.to_u8
-      String.new(attachment.content).should eq "abc"
+  describe Amber::Mailer::Attachment do
+    describe "#content=" do
+      context "at the boundary: an empty buffer" do
+        it "keeps empty content" do
+          attachment = Amber::Mailer::Attachment.new(filename: "a.txt", content: Bytes.empty)
+          attachment.content = Bytes.empty
+          attachment.content.should be_empty
+        end
+      end
 
-      replacement = "def".to_slice.dup
-      attachment.content = replacement
-      replacement[0] = 'x'.ord.to_u8
-      String.new(attachment.content).should eq "def"
+      context "just past the boundary: a one-byte buffer the caller changes" do
+        it "keeps the byte it was given" do
+          buffer = Bytes[1_u8]
+          attachment = Amber::Mailer::Attachment.new(filename: "a.txt", content: Bytes.empty)
+          attachment.content = buffer
+          buffer[0] = 2_u8
+          attachment.content.should eq Bytes[1_u8]
+        end
+      end
+
+      it "copies the bytes given to Attachment.new and #content=" do
+        buffer = "abc".to_slice.dup
+        attachment = Amber::Mailer::Attachment.new(filename: "a.txt", content: buffer)
+        buffer[0] = 'x'.ord.to_u8
+        String.new(attachment.content).should eq "abc"
+
+        replacement = "def".to_slice.dup
+        attachment.content = replacement
+        replacement[0] = 'x'.ord.to_u8
+        String.new(attachment.content).should eq "def"
+      end
     end
   end
 end
