@@ -207,8 +207,10 @@ module Amber::HTTP2
     # (`#hand_off_reading`) starts a new reader with the next number.
     @reader_generation = 0
     # IO dispatch can reach both the reader and the tunnel's receive path
-    # from logging alone. Bind the handler entry point when a connection is
-    # built so neither path compiles every handler for a log-only caller.
+    # from logging alone. Both paths serve a stream through this proc, bound
+    # to `#serve_stream` when the connection is built (it reads `@handler`,
+    # which `initialize` sets once), so neither path compiles every handler
+    # for a log-only caller (#1613).
     @serve_stream : Proc(Stream, Nil)
     # Signaled when the last reader stops, for `#perform`, whose own reader
     # may have handed reading off.
