@@ -78,8 +78,9 @@ module Amber::Testing
     end
 
     # Asserts that the response body parses into *type* and returns the
-    # parsed value. A body that is empty, not JSON, missing a required field
-    # or carrying a wrong-typed field raises as `TestResponse#json` does.
+    # parsed value. A body that is empty, not JSON, missing a required field,
+    # carrying a wrong-typed field or holding a `Time` or `UUID` value that
+    # does not convert raises as `TestResponse#json` does.
     def assert_json_body(response : TestResponse, type : T.class) : T forall T
       response.json(type)
     end

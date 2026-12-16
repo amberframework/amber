@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "uuid/json"
 
 # The nested object the JSON body example reads with `params.json`.
 private struct RequestSpecAddress
@@ -12,6 +13,12 @@ private struct NestedExample
 
   def initialize
   end
+end
+
+struct RequestSpecIdentifiedDocument
+  include JSON::Serializable
+
+  getter id : UUID
 end
 
 struct RequestSpecDatedDocument
@@ -133,6 +140,14 @@ module Amber::Router
         failure.message.should eq "Invalid JSON request document."
         expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params.json_as(RequestSpecDatedDocument) }.should be(failure)
         expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.read_document_body }.should be(failure)
+      end
+
+      it "refuses a UUID field that does not convert with HTTP 400" do
+        valid = document_request(%({"id":"00000000-0000-0000-0000-000000000001"}))
+        valid.params.json_as(RequestSpecIdentifiedDocument).id.should eq UUID.new("00000000-0000-0000-0000-000000000001")
+        request = document_request(%({"id":"00000000-0000-0000-0000-00000000001"}))
+        failure = expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") { request.params.json_as(RequestSpecIdentifiedDocument) }
+        failure.status_code.should eq 400
       end
 
       it "replaces a cached field with the same rejection on an impossible calendar day" do

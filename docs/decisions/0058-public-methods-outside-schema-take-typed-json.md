@@ -9,10 +9,10 @@ Date: 2026-12-16. Pull requests: #2170 (controller, router, testing, contract) a
 
 | Method | Outcome |
 |---|---|
-| `Amber::Testing::TestResponse#json : JSON::Any` | typed: `#json(type : T.class) : T`. An empty or non-JSON body, a missing field or a wrong-typed field raises `JSON::ParseException`; for a `JSON::Serializable` type it is the subclass `JSON::SerializableError`, whose message names the field. |
+| `Amber::Testing::TestResponse#json : JSON::Any` | typed: `#json(type : T.class) : T`. It raises the stdlib's own errors: an empty or non-JSON body, a missing field or a wrong-typed field raises `JSON::ParseException` (for a `JSON::Serializable` type, the subclass `JSON::SerializableError`, whose message names the field); a `Time` or `UUID` value that does not convert raises `Time::Format::Error` or `ArgumentError`. |
 | `Amber::Testing::Assertions#assert_json_body(response) : JSON::Any` | typed: `#assert_json_body(response, type : T.class) : T`, raising as `TestResponse#json` does. |
 | `Amber::Contract.describe_schema_boundaries(schema_class, valid_payload : Hash(String, JSON::Any))` | typed: `valid_payload : JSON::Serializable`. A payload whose JSON is not an object raises `ArgumentError`. The internal `SchemaBoundaryCase#value` is `Int64 \| String`. |
-| `Amber::Router::Params#json(key) : JSON::Any` | typed: `#json(key, type : T.class) : T`. A missing or empty parameter raises `Amber::Exceptions::BadRequest` `Parameter "<key>" has no JSON value`; text that is not JSON or does not fit the type raises `BadRequest` `Parameter "<key>" is not JSON of the expected shape`. Both answer 400 (the old method raised a bare `Exception`, a 500). `Params.parse_json_value(key, value, type)` is the shared parser. |
+| `Amber::Router::Params#json(key) : JSON::Any` | typed: `#json(key, type : T.class) : T`. A missing or empty parameter raises `Amber::Exceptions::BadRequest` `Parameter "<key>" has no JSON value`; text that is not valid UTF-8, is not one JSON document (malformed, or followed by more content), does not fit the type, or holds a `Time` or `UUID` value that does not convert raises `BadRequest` `Parameter "<key>" is not JSON of the expected shape`; it decodes through the same path as `Params#json_as`. Both answer 400 (the old method raised a bare `Exception`, a 500). `Params.parse_json_value(key, value, type)` is the shared parser. |
 | `Amber::Controller::SchemaParamsWrapper#json(key) : JSON::Any` | typed: `#json(key, type : T.class) : T`, the same errors through `Params.parse_json_value`. |
 | `Amber::Controller::SchemaParamsWrapper#validated_data : Hash(String, JSON::Any)` | private. Typed values come from the controller's `validated_as(T)`; the wrapper answers strings. |
 | `Amber::Controller::SchemaParamsWrapper.new(validated_data, raw_params, names)` | kept, `:nodoc:`: Amber builds it from `Amber::Schema`'s validated map. |
@@ -34,7 +34,7 @@ Date: 2026-12-16. Pull requests: #2170 (controller, router, testing, contract) a
 
 ## Evidence
 - `spec/amber/testing/test_response_spec.cr` and `spec/amber/testing/assertions_spec.cr`: a typed body is returned; a missing field, a wrong-typed field, a `UInt8` field at 256, an empty body and non-JSON text each raise the exact stdlib error, on crystal-alpha, Crystal 1.22.1 and 1.20.0.
-- `spec/amber/router/params_spec.cr` and `spec/amber/controller/schema_integration_spec.cr`: `params.json` returns the type; a missing, empty, malformed or wrong-shaped value raises `BadRequest` with status 400 and the exact message.
+- `spec/amber/router/params_spec.cr` and `spec/amber/controller/schema_integration_spec.cr`: `params.json` returns the type; a missing, empty, malformed, wrong-shaped or non-UTF-8 value, a second document after the first, an impossible calendar day and a 35-character UUID each raise `BadRequest` with status 400 and the exact message.
 - `spec/amber/contract/endpoint_boundary_contracts_spec.cr`: a typed payload becomes the Schema's map; a payload whose JSON is an array is refused with `ArgumentError`.
 - `spec/amber/router/parsers/param_budget_spec.cr`: `reserve_array_slot!` pads a `UInt8` array with the caller's filler; the limit specs run unchanged on `Array(String?)`.
 - The WebSocket and pub/sub evidence is listed in pull request 2.

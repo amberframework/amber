@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "uuid/json"
 
 # The shape the `#json` examples parse a parameter into.
 private struct ParamsSpecAddress
@@ -6,6 +7,14 @@ private struct ParamsSpecAddress
 
   getter city : String
   getter floor : UInt8
+end
+
+# A shape with the two standard conversions that can refuse a JSON string.
+private struct ParamsSpecVisit
+  include JSON::Serializable
+
+  getter at : Time
+  getter id : UUID
 end
 
 # The params of a GET request whose query string carries *query*.
@@ -80,6 +89,30 @@ module Amber::Router
         end
       end
 
+      context "at the boundary: a Time and a UUID that convert" do
+        it "accepts the last day of February and a 36-character UUID" do
+          visit = params_spec_query_params(URI::Params.encode({"visit" => %({"at":"2026-02-28T00:00:00Z","id":"00000000-0000-0000-0000-000000000001"})})).json("visit", ParamsSpecVisit)
+          visit.at.should eq Time.utc(2026, 2, 28)
+          visit.id.should eq UUID.new("00000000-0000-0000-0000-000000000001")
+        end
+      end
+
+      context "just past the boundary: a value that is not one JSON document of the type" do
+        {
+          "an impossible calendar day"        => %({"at":"2026-02-29T00:00:00Z","id":"00000000-0000-0000-0000-000000000001"}),
+          "a 35-character UUID"               => %({"at":"2026-02-28T00:00:00Z","id":"00000000-0000-0000-0000-00000000001"}),
+          "a second document after the first" => %({"at":"2026-02-28T00:00:00Z","id":"00000000-0000-0000-0000-000000000001"}, {}),
+        }.each do |description, json|
+          it "refuses #{description} with a 400 BadRequest" do
+            params = params_spec_query_params(URI::Params.encode({"visit" => json}))
+            error = expect_raises(Amber::Exceptions::BadRequest, %(Parameter "visit" is not JSON of the expected shape)) do
+              params.json("visit", ParamsSpecVisit)
+            end
+            error.status_code.should eq 400
+          end
+        end
+      end
+
       context "just past the boundary: no value" do
         {"an empty value" => "address=", "a missing parameter" => "other=1"}.each do |description, query|
           it "refuses #{description} with a 400 BadRequest" do
@@ -110,6 +143,16 @@ module Amber::Router
             expect_raises(Amber::Exceptions::BadRequest, %(Parameter "floor" has no JSON value)) do
               Params.parse_json_value(:floor, value, UInt8)
             end
+          end
+        end
+
+        it "refuses a second value after the first and a string that is not UTF-8" do
+          expect_raises(Amber::Exceptions::BadRequest, %(Parameter "floor" is not JSON of the expected shape)) do
+            Params.parse_json_value("floor", "1, 2", UInt8)
+          end
+          invalid_utf8 = String.new(Bytes[0x22, 0xFF, 0x22])
+          expect_raises(Amber::Exceptions::BadRequest, %(Parameter "city" is not JSON of the expected shape)) do
+            Params.parse_json_value("city", invalid_utf8, String)
           end
         end
 

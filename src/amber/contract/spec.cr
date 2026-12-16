@@ -315,7 +315,7 @@ module Amber::Contract
     list_of_cases
   end
 
-  private def self.integer_option(options : Hash(String, JSON::Any), key : String) : Int64?
+  private def self.integer_option(options : Hash(String, JSON::Any), key : String) : Int64? # JSON::Any: an Amber::Schema field's options map
     option = options[key]?
     return nil unless option
     option.as_i64?

@@ -133,6 +133,7 @@ module Amber::Controller
       Amber::Router::Params.parse_json_value(key, self[key]?, type)
     end
 
+    # JSON::Any: one value of Amber::Schema's validated data map
     private def validated_value_as_text(value : JSON::Any) : String?
       raw = value.raw
       if raw.is_a?(String)

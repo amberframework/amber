@@ -137,34 +137,39 @@ module Amber::Router
         body = @request.read_document_body
         raise Amber::Exceptions::BadRequest.new("The JSON request body is empty.") if body.empty?
 
-        decode_document(type, body)
+        self.class.decode_document(type, body, "Invalid JSON request document.")
       end
     end
 
-    # The standard typed reader can finish at a comma. Only EOF completes
-    # the request document, even after a valid first object.
-    private def decode_document(type : T.class, body : String) : T forall T
-      raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless body.valid_encoding?
+    # :nodoc:
+    # Decodes *body*, one JSON document, into *type* for `#json_as` and
+    # `.parse_json_value`, raising `Amber::Exceptions::BadRequest` with
+    # *refusal* for invalid UTF-8, malformed or wrong-shaped JSON, a `Time` or
+    # `UUID` value that does not convert, or content after the document. The
+    # standard typed reader can finish at a comma; only EOF completes the
+    # document, even after a valid first object.
+    def self.decode_document(type : T.class, body : String, refusal : String) : T forall T
+      raise Amber::Exceptions::BadRequest.new(refusal) unless body.valid_encoding?
       reader = JSONRequestObject.pull_parser(body)
       begin
         document = type.new(reader)
       rescue error : ArgumentError | ::Time::Format::Error
-        raise error unless failed_time_conversion?(type, body, reader)
-        raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
+        raise error unless failed_standard_conversion?(type, body, reader)
+        raise Amber::Exceptions::BadRequest.new(refusal)
       end
-      raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless reader.kind.eof?
+      raise Amber::Exceptions::BadRequest.new(refusal) unless reader.kind.eof?
       document
     rescue error : ::JSON::ParseException
       if reader && reader.kind.eof? && callback_parse_failure?(type, body, error)
         raise error
       end
-      raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
+      raise Amber::Exceptions::BadRequest.new(refusal)
     end
 
     # The standard decoder reports a missing attribute after the closing
     # brace. A callback can also fail here while reading a separate input.
     # Preserve the latter only after verifying the complete wire object.
-    private def callback_parse_failure?(type : T.class, body : String, error : ::JSON::ParseException) : Bool forall T
+    private def self.callback_parse_failure?(type : T.class, body : String, error : ::JSON::ParseException) : Bool forall T
       return false if error.is_a?(::JSON::SerializableError) && error.klass == type.to_s
       replay = JSONRequestObject.pull_parser(body)
       return false unless replay.kind.begin_object?
@@ -174,12 +179,13 @@ module Amber::Router
       false
     end
 
-    # Time.new consumes the string before checking the calendar. Replay only
-    # standard conversions and match the position immediately after that
-    # string. A callback that stopped earlier owns its original exception.
-    private def failed_time_conversion?(type : T.class, body : String, failed_reader : ::JSON::PullParser) : Bool forall T
+    # Time.new and UUID.new consume the string before checking its value.
+    # Replay only these standard conversions and match the position
+    # immediately after that string. A callback that stopped earlier owns its
+    # original exception.
+    private def self.failed_standard_conversion?(type : T.class, body : String, failed_reader : ::JSON::PullParser) : Bool forall T
       replay = JSONRequestObject.pull_parser(body)
-      invalid_calendar_field?(type, replay) && replay.location == failed_reader.location
+      invalid_standard_field?(type, replay) && replay.location == failed_reader.location
     rescue ::JSON::ParseException
       # The callback stopped before the malformed remainder was read.
       false
@@ -187,7 +193,7 @@ module Amber::Router
 
     # Each successful step consumes one value. On failure, leave the reader
     # at the same token as the typed decoder, including inside arrays and dictionaries.
-    private def invalid_calendar_field?(type : T.class, reader : ::JSON::PullParser) : Bool forall T
+    private def self.invalid_standard_field?(type : T.class, reader : ::JSON::PullParser) : Bool forall T
       {% if T == ::Time %}
         if reader.kind.string?
           begin
@@ -197,11 +203,20 @@ module Amber::Router
           end
           return false
         end
+      {% elsif T == ::UUID %}
+        if reader.kind.string?
+          begin
+            ::UUID.new(reader)
+          rescue ArgumentError
+            return true
+          end
+          return false
+        end
       {% elsif T < Array %}
         if reader.kind.begin_array?
           element_type = typeof(type.new(reader).first || raise ArgumentError.new)
           reader.read_array do
-            return true if invalid_calendar_field?(element_type, reader)
+            return true if invalid_standard_field?(element_type, reader)
           end
           return false
         end
@@ -209,7 +224,7 @@ module Amber::Router
         if reader.kind.begin_array?
           reader.read_begin_array
           {% for index in 0...T.type_vars.size %}
-            return true if invalid_calendar_field?(type[{{ index }}], reader)
+            return true if invalid_standard_field?(type[{{ index }}], reader)
           {% end %}
           reader.read_end_array
           return false
@@ -218,7 +233,7 @@ module Amber::Router
         if reader.kind.begin_object?
           value_type = typeof(type.new(reader).first_value || raise ArgumentError.new)
           reader.read_object do
-            return true if invalid_calendar_field?(value_type, reader)
+            return true if invalid_standard_field?(value_type, reader)
           end
           return false
         end
@@ -230,7 +245,7 @@ module Amber::Router
               {% unless settings && (settings[:ignore] || settings[:ignore_deserialize] || settings[:converter]) %}
                 {% wire_key = (settings && settings[:key]) || field.name.stringify %}
                 {% for item_type in field.type.union_types %}
-                  {% if item_type == Time || item_type < Array || item_type < ::Tuple || item_type < ::Hash || item_type < ::JSON::Serializable %}
+                  {% if item_type == Time || item_type == ::UUID || item_type < Array || item_type < ::Tuple || item_type < ::Hash || item_type < ::JSON::Serializable %}
                     if key == {{ wire_key }}
                       # Resolve file-private types through their owner without
                       # constructing the object or running application code.
@@ -242,7 +257,7 @@ module Amber::Router
                           reader.on_key!({{ wire_name }}) do
                         {% end %}
                       {% end %}
-                      return true if invalid_calendar_field?(nested_type, reader)
+                      return true if invalid_standard_field?(nested_type, reader)
                       {% if root %}
                         {% for wire_name in roots %}
                           end
@@ -268,8 +283,11 @@ module Amber::Router
     # *type*, usually a `JSON::Serializable` struct.
     #
     # Raises `Amber::Exceptions::BadRequest` (answered with 400) when the
-    # parameter is missing or empty, is not JSON, or lacks a field *type*
-    # requires or carries one of the wrong type.
+    # parameter is missing or empty, is not valid UTF-8, is not one JSON
+    # document (malformed, or followed by more content), nests deeper than
+    # a JSON request body may, lacks a field *type* requires, carries one of
+    # the wrong type, or holds a `Time` or `UUID` value that does not
+    # convert. It decodes as `#json_as` does.
     #
     # ```
     # struct Address
@@ -289,11 +307,7 @@ module Amber::Router
       if value.nil? || value.empty?
         raise Amber::Exceptions::BadRequest.new("Parameter #{key.to_s.inspect} has no JSON value")
       end
-      begin
-        type.from_json(value)
-      rescue JSON::ParseException
-        raise Amber::Exceptions::BadRequest.new("Parameter #{key.to_s.inspect} is not JSON of the expected shape")
-      end
+      decode_document(type, value, "Parameter #{key.to_s.inspect} is not JSON of the expected shape")
     end
 
     def override_method?(key : Types::Key)

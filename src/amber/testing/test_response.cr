@@ -25,10 +25,14 @@ module Amber::Testing
     # Parses the response body into *type*, a type the test names (usually a
     # `JSON::Serializable` struct describing the endpoint's response).
     #
-    # Raises `JSON::ParseException` when the body is empty or not JSON, or
-    # when a required field is missing or a field has the wrong type; for a
-    # `JSON::Serializable` type it is the subclass `JSON::SerializableError`,
-    # whose message names the field.
+    # It reads the body with the stdlib's `from_json`, so a failing test shows
+    # the stdlib's own error: `JSON::ParseException` when the body is empty
+    # or not JSON, or when a required field is missing or a field has the
+    # wrong type (for a `JSON::Serializable` type, the subclass
+    # `JSON::SerializableError`, whose message names the field);
+    # `Time::Format::Error` or `ArgumentError` when a `Time` or `UUID` value
+    # does not convert. Unlike `Amber::Router::Params#json`, it reads a
+    # response the application wrote, not a client's input.
     #
     # ```
     # struct NoteReply
