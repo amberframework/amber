@@ -286,16 +286,20 @@ module FloorBuildReach
     targets = []
     regions_with_a_def = {}
     enum_end = nil
+    enum_start = nil
     marks.each do |index, mark|
       if enum_end
-        enum_end = nil if enum_end.match?(lines[index])
+        enum_end = nil if enum_end.match?(lines[index]) && mark.region == marks[enum_start].region
         next
       end
       type_line = TYPE_LINE.match(code_only(lines[index]))
       if type_line
         # An enum's members (`B = 1`) are not constants to plant; its plant
         # covers them, so its body is passed over up to its `end`.
-        enum_end = /\A#{lines[index][/\A[ \t]*/]}end\b/ if type_line[1] == "enum"
+        if type_line[1] == "enum" && !code_only(lines[index]).match?(/\bend\s*\z/)
+          enum_end = /\A#{lines[index][/\A[ \t]*/]}end\b/
+          enum_start = index
+        end
         regions_with_a_def[mark.region] = true
         targets << Target.new(path, index + 1, "#{type_line[1]} #{type_line[2]}", mark.alternative_group,
                               type_line[2], type_line[1])
@@ -311,6 +315,10 @@ module FloorBuildReach
 
       regions_with_a_def[mark.region] = true
       targets << Target.new(path, body_start(lines, index) + 1, lines[index].strip, mark.alternative_group)
+    end
+    if enum_end
+      raise ArgumentError, "line #{enum_start + 1}: no `end` at the enum's indentation in its region; " \
+                           "indent the enum's `end` like its `enum` line"
     end
     first_mark_of_region = {}
     marks.each { |index, mark| first_mark_of_region[mark.region] ||= [index, mark] }

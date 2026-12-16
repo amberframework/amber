@@ -353,6 +353,14 @@ class FloorBuildReachTest < Minitest::Test
     assert_equal [%w[Point record], %w[Slots alias], %w[Mode enum]], targets.map { |target| [target.constant, target.type_keyword] }
   end
 
+  def test_a_one_line_enum_ends_on_its_line_and_an_enum_with_no_end_at_its_indentation_is_refused
+    one_line = in_region("  enum Mode; Fast; Slow; end\n  MAX = 3")
+    assert_equal [[2, "enum Mode", nil], [3, "constant MAX", nil]], plants(one_line)
+    unended = in_region("  enum Mode\n    Fast = 1\n    end\n  MAX = 3")
+    assert_equal "line 2: no `end` at the enum's indentation in its region; indent the enum's `end` like its `enum` line",
+                 refusal(unended)
+  end
+
   def test_a_type_plant_renames_the_type_and_is_reached_only_by_a_use
     text = "  record Point, x : Int32\n  Point.new(1)\n"
     assert_equal "  record Point_AMBER_FLOOR_PROBE_2, x : Int32\n  Point.new(1)\n",
