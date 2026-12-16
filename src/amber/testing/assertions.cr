@@ -77,9 +77,11 @@ module Amber::Testing
       response.body.should contain(text)
     end
 
-    # Assert that the response body is valid JSON and return the parsed result.
-    def assert_json_body(response : TestResponse) : JSON::Any
-      response.json
+    # Asserts that the response body parses into *type* and returns the
+    # parsed value. A body that is empty, not JSON, missing a required field
+    # or carrying a wrong-typed field raises as `TestResponse#json` does.
+    def assert_json_body(response : TestResponse, type : T.class) : T forall T
+      response.json(type)
     end
 
     # Assert that a specific response header is present with the expected value.
