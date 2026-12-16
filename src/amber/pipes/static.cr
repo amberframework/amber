@@ -294,8 +294,9 @@ module Amber
         modified.to_unix <= date.to_unix
       end
 
-      # The most ranges one request may ask for (see `#serve_file`).
-      MAX_RANGES = 100
+      # The most ranges one request may ask for (see `#serve_file`). Member
+      # counters stop at `MAX_RANGES + 1`, so a `UInt8` holds every count.
+      MAX_RANGES = 100_u8
 
       # Pass only satisfiable ranges to the standard library. Keep its 400
       # for malformed byte syntax and 416 for a fully unsatisfiable set.
@@ -352,12 +353,12 @@ module Amber
         return empty_file_range(bytes) if file_size.zero?
         list_of_ranges = [] of Range(UInt64, UInt64)
         remaining = file_size
-        count = 0_u32
+        count = 0_u8
         excessive = false
         bytes.split(',') do |member|
           token = member.strip(" \t")
           next if token.empty?
-          count += 1_u32
+          count += 1_u8 if count <= MAX_RANGES
           range = byte_range(token, file_size)
           return "bytes=" unless range
           next if range.begin >= file_size
@@ -381,12 +382,12 @@ module Amber
       # Keep that suffix distinct from an explicit byte at offset zero.
       # collar: none, Static#call handles empty files and mixed sets in static_spec.cr.
       private def empty_file_range(bytes : String) : String?
-        count = 0_u32
+        count = 0_u8
         has_suffix = false
         bytes.split(',') do |member|
           token = member.strip(" \t")
           next if token.empty?
-          count += 1_u32
+          count += 1_u8 if count <= MAX_RANGES
           return "bytes=" unless byte_range(token, 0_u64)
           if token.starts_with?('-')
             has_suffix = true if token.each_byte.any? { |byte| '1'.ord <= byte <= '9'.ord }
