@@ -188,10 +188,10 @@ describe Amber::Support::FileEncryptor do
           File.write(empty_key_path, "")
 
           with_temporary_encryptor_env(nil) do
-            expect_raises(Amber::Exceptions::EncryptionKeyMissing) do
+            expect_raises(Amber::Exceptions::EncryptionKeyMissing, "Encryption key not found. Please set it via '#{missing_key_path}' or 'ENV[AMBER_ENCRYPTION_KEY]'.\n\n") do
               Amber::Support::FileEncryptor.encryption_key(missing_key_path)
             end
-            expect_raises(Amber::Exceptions::EncryptionKeyMissing) do
+            expect_raises(Amber::Exceptions::EncryptionKeyMissing, "Encryption key not found. Please set it via '#{empty_key_path}' or 'ENV[AMBER_ENCRYPTION_KEY]'.\n\n") do
               Amber::Support::FileEncryptor.encryption_key(empty_key_path)
             end
           end
@@ -246,7 +246,7 @@ describe Amber::Support::FileEncryptor do
             GC.disable
             begin
               5.times do
-                expect_raises(Exception) do
+                expect_raises(Exception, "Decryption failed with all available secrets") do
                   Amber::Support::FileEncryptor.read_as_string(invalid_path, secret_key)
                 end
               end

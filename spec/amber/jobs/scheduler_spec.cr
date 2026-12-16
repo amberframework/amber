@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/captured_log_messages"
 
 describe Amber::Jobs::Scheduler do
   describe "#initialize" do
@@ -16,6 +17,42 @@ describe Amber::Jobs::Scheduler do
       scheduler = Amber::Jobs::Scheduler.new(adapter: adapter, interval: 10.seconds)
 
       scheduler.interval.should eq(10.seconds)
+    end
+  end
+
+  describe "#start" do
+    it "logs its interval when it starts" do
+      scheduler = Amber::Jobs::Scheduler.new(adapter: Amber::Jobs::MemoryQueueAdapter.new, interval: 50.milliseconds)
+      CapturedLogMessages.capture("amber.jobs.scheduler", :info) do |messages|
+        scheduler.start
+        begin
+          messages.logged_within?("Job scheduler started with 00:00:00.050000000 interval", 5.seconds).should be_true
+        ensure
+          scheduler.stop
+        end
+      end
+    end
+
+    context "at the boundary: a one-day interval, the longest accepted" do
+      it "starts, and stop ends the wait between ticks at once" do
+        scheduler = Amber::Jobs::Scheduler.new(adapter: Amber::Jobs::MemoryQueueAdapter.new, interval: 1.day)
+        CapturedLogMessages.capture("amber.jobs.scheduler", :info) do |messages|
+          scheduler.start
+          messages.logged_within?("Job scheduler started with 1.00:00:00 interval", 5.seconds).should be_true
+
+          scheduler.stop
+          messages.logged_within?("Job scheduler stopped (interval 1.00:00:00)", 5.seconds).should be_true
+        end
+      end
+    end
+
+    context "just past the boundary: one nanosecond past one day" do
+      it "is refused by the configuration Amber::Jobs.start builds the scheduler from" do
+        configuration = Amber::Jobs::Configuration.new
+        error = expect_raises(Amber::Exceptions::ConfigurationError, "jobs.scheduler_interval must be at most 86400 seconds (one day), got 86400.000000001") { configuration.scheduler_interval = 1.day + 1.nanosecond }
+        error.message.should eq "jobs.scheduler_interval must be at most 86400 seconds (one day), got 86400.000000001"
+        configuration.scheduler_interval.should eq 5.seconds
+      end
     end
   end
 

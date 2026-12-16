@@ -2214,3 +2214,62 @@ describe "HTTP/2 wire-level credit and keepalive" do
     end
   end
 end
+
+# Serves every connection to a loopback port with a bare `ServeConnection`
+# under *policy*, handing each server-side connection to
+# *accepted_connections*, for the block, which gets the port.
+private def serving_http2_connections_under(policy : Amber::HTTP2::ConnectionPolicy,
+                                            accepted_connections : Channel(Amber::HTTP2::ServeConnection), &)
+  listener = TCPServer.new("127.0.0.1", 0)
+  spawn(name: "http2 spec listener") do
+    while socket = listener.accept?
+      connection = Amber::HTTP2::ServeConnection.new(socket, HTTP2SpecHandler.new, policy)
+      accepted_connections.send(connection)
+      spawn(name: "http2 spec connection") { connection.perform }
+    end
+  end
+  begin
+    yield listener.local_address.port
+  ensure
+    listener.close
+  end
+end
+
+module Amber::HTTP2
+  describe "a connection with every timeout at one day, the longest accepted" do
+    it "serves requests, and the deadline watchdog queues its day-long next check and keeps watching it" do
+      config = http2_config do |settings|
+        settings.preface_timeout_seconds = 86_400.0
+        settings.idle_timeout_seconds = 86_400.0
+        settings.header_timeout_seconds = 86_400.0
+        settings.ping_timeout_seconds = 86_400.0
+        settings.drain_timeout_seconds = 86_400.0
+      end
+      config.validate!
+      policy = ConnectionPolicy.new(config)
+      policy.idle_timeout.should eq 1.day
+      accepted_connections = Channel(ServeConnection).new(1)
+      serving_http2_connections_under(policy, accepted_connections) do |port|
+        client = h2c_client(port)
+        begin
+          client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+          connection = SpecSignal.receive_or_fail(accepted_connections, "the server's HTTP/2 connection")
+          # The watchdog's looks at the inline serve pass within about 100 ms;
+          # the next one it queues is a day-long timeout away, added to
+          # `Time.instant` in `DeadlineWatchdog#check`. A raise there would
+          # end the watchdog fiber and drop the connection from its queue.
+          settled = eventually do
+            next_due_at = connection.watchdog_due_at
+            !next_due_at.nil? && next_due_at - Time.instant > 1.hour && DeadlineWatchdog::INSTANCE.watches?(connection)
+          end
+          settled || fail "the watchdog never queued a day-long check of the connection"
+          DeadlineWatchdog::INSTANCE.watches?(connection).should be_true
+          client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+          client.list_of_goaways.should be_empty
+        ensure
+          client.close
+        end
+      end
+    end
+  end
+end

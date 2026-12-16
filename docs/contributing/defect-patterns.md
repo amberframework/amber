@@ -119,7 +119,7 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 **Why:** in Crystal, classes such as `HTTP::Cookie`, `HTTP::Headers`, `Array`, `Hash` and `Bytes` are passed by reference. If the store keeps the caller's object, a later change through the caller's variable skips every check.
 
 **Seen in:**
-- #1895: `Store#[]=` now queues its own copy of the cookie (`src/amber/router/cookies/store.cr:120`, v2-dev).
+- #1895: `Store#[]=` now queues its own copy of the cookie (`src/amber/router/cookies/store.cr:126`, v2-dev).
 - #1901: hash mutations and the ordered upload list gave different answers ([`src/amber/schema/parsers/query_parser.cr:129-132`](https://github.com/amberframework/amber/blob/9473716aeea88094fe51ef293528a14daa41cc9e/src/amber/schema/parsers/query_parser.cr#L129-L132)).
 
 **How to check:** a spec changes the caller's object after the call and asserts the written output is unchanged.

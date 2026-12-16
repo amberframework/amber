@@ -156,7 +156,7 @@ require "../../spec_helper"
         it "raises IO::Error" do
           response = spec_slot_response
           response.retire
-          expect_raises(IO::Error) { response.upgrade_handler = ->(_io : IO) { } }
+          expect_raises(IO::Error, "Closed stream: this response's request has finished") { response.upgrade_handler = ->(_io : IO) { } }
         end
       end
     end
@@ -188,7 +188,7 @@ require "../../spec_helper"
           response = spec_slot_response
           response.retire
           ran = false
-          expect_raises(IO::Error) { response.slot_output.counted_call { ran = true } }
+          expect_raises(IO::Error, /\AClosed stream\z/) { response.slot_output.counted_call { ran = true } }
           ran.should be_false
         end
       end

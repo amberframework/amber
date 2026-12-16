@@ -37,6 +37,40 @@ describe Amber::Router::Cookies::Store do
       jar.get("a").should eq "!"
     end
 
+    context "the key and the cookie's own name (#2013)" do
+      it "sends the cookie under its key when the two match" do
+        jar = Amber::Router::Cookies::Store.new
+        jar["a"] = HTTP::Cookie.new("a", "v")
+        headers = HTTP::Headers.new
+        jar.write(headers)
+        headers["Set-Cookie"].should eq "a=v"
+        jar["a"].should eq "v"
+      end
+
+      it "refuses a cookie named differently, even only by case, and queues nothing" do
+        {"b", "A"}.each do |cookie_name|
+          jar = Amber::Router::Cookies::Store.new
+          cookie = HTTP::Cookie.new(cookie_name, "v")
+          expect_raises(ArgumentError, "Cookie name #{cookie_name.inspect} does not match its store key \"a\"") do
+            jar["a"] = cookie
+          end
+          jar.has_cookies_to_write?.should be_false
+          jar.get("a").should be_nil
+        end
+      end
+
+      it "keeps the cookie already queued under the key when a mismatched one is refused" do
+        jar = Amber::Router::Cookies::Store.new
+        jar["a"] = HTTP::Cookie.new("a", "first")
+        expect_raises(ArgumentError, %(Cookie name "b" does not match its store key "a")) do
+          jar["a"] = HTTP::Cookie.new("b", "second")
+        end
+        headers = HTTP::Headers.new
+        jar.write(headers)
+        headers.get("Set-Cookie").should eq ["a=first"]
+      end
+    end
+
     context "at the boundary: a 1024-byte attribute" do
       it "retains all 1024 bytes" do
         jar = Amber::Router::Cookies::Store.new

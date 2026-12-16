@@ -208,11 +208,33 @@ describe "contributor-process workflows" do
     text.scan("cancel-in-progress: false").size.should eq 5
   end
 
-  it "queues consecutive claims in one repository-wide group" do
+  it "queues claims per issue and the sweep in its own group, in order" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
-    ["claim-or-release", "sweep-claims"].each do |writer|
-      section = text.split("\n  #{writer}:\n", 2).last.split(/\n  [a-z-]+:\n/, 2).first
-      section.should contain "group: contributor-process-claims\n      queue: max\n      cancel-in-progress: false"
+    {"claim-or-release" => "contributor-process-claims-${{ github.event.issue.number }}", "sweep-claims" => "contributor-process-claims-sweep"}.each do |writer, group|
+      section = text.partition("\n  #{writer}:\n")[2].partition("    steps:")[0]
+      section.should contain "group: #{group}\n      queue: max\n      cancel-in-progress: false"
+    end
+  end
+
+  it "lets the claims job judge the holder's pull requests again" do
+    section = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").partition("\n  claim-or-release:\n")[2].partition("    steps:")[0]
+    permissions = section.partition("    permissions:\n")[2]
+    permissions.lines.map(&.strip).should eq ["contents: read", "issues: write", "pull-requests: read", "statuses: write"]
+  end
+
+  describe "the claims group key, evaluated from the claims job's own group line" do
+    it "names the issue the /claim comment is on" do
+      group = ContributorWorkflowsSpec.group_of("claim-or-release")
+      ContributorWorkflowsSpec.evaluate_group(group, %({"issue": {"number": 2013}})).should eq "contributor-process-claims-2013"
+    end
+
+    it "differs between two issues, so their claims run at the same time" do
+      group = ContributorWorkflowsSpec.group_of("claim-or-release")
+      ContributorWorkflowsSpec.evaluate_group(group, %({"issue": {"number": 2014}})).should eq "contributor-process-claims-2014"
+    end
+
+    it "differs from the sweep's group" do
+      ContributorWorkflowsSpec.group_of("sweep-claims").should eq "contributor-process-claims-sweep"
     end
   end
 

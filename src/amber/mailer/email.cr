@@ -13,12 +13,17 @@ module Amber::Mailer
   #   mime_type: "application/pdf"
   # )
   # ```
+  #
+  # The attachment keeps its own copy of *content*, so a caller that reuses
+  # its buffer afterwards does not change the bytes that are sent. The
+  # content is set once, at construction.
   struct Attachment
     property filename : String
-    property content : Bytes
+    getter content : Bytes
     property mime_type : String
 
-    def initialize(@filename : String, @content : Bytes, @mime_type : String = "application/octet-stream")
+    def initialize(@filename : String, content : Bytes, @mime_type : String = "application/octet-stream")
+      @content = content.dup
     end
   end
 

@@ -367,12 +367,10 @@ module Amber::Markdown
       html
     end
 
+    # Amber supports Crystal 1.20 and later (shard.yml), where
+    # `URI.encode_path` always exists.
     private def heading_anchor(text : String) : String
-      {% if Crystal::VERSION < "1.2.0" %}
-        URI.encode(text)
-      {% else %}
-        URI.encode_path(text)
-      {% end %}
+      URI.encode_path(text)
     end
 
     private def tag(name : String, attrs = nil, self_closing = false, end_tag = false)

@@ -569,6 +569,11 @@ server:
     drain_timeout_seconds: 30     # graceful shutdown: open requests get this long to finish
 ```
 
+Each timeout is above 0 and at most 86400 seconds (one day). A value
+above one day raises `Amber::Exceptions::ConfigurationError` naming the
+setting when the settings load or its setter runs; 0 or below raises it
+when the settings load (`validate!`).
+
 On a plaintext listener with `h2c` on, a new connection's first bytes are
 awaited exactly as an HTTP/1.1 connection awaits its first request, with
 no HTTP/2 deadline. Once those bytes begin the HTTP/2 preface, the rest of

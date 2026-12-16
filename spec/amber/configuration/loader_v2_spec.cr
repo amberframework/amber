@@ -72,7 +72,7 @@ module Amber::Environment
           loader.detect_format("- item\n").should eq :v1
           loader.detect_format("server: scalar\n").should eq :v1
 
-          expect_raises(YAML::ParseException) do
+          expect_raises(YAML::ParseException, "did not find expected ',' or ']' at line 2, column 1, while parsing a flow sequence at line 1, column 4") do
             loader.detect_format("a: [unterminated\n")
           end
 
@@ -81,7 +81,7 @@ module Amber::Environment
           begin
             Dir.mkdir_p(dir)
             File.write(config_path, "- item\n")
-            expect_raises(YAML::ParseException) do
+            expect_raises(YAML::ParseException, "Expected mapping, not YAML::Nodes::Sequence at line 1, column 1") do
               Loader.new("development", dir).settings
             end
           ensure

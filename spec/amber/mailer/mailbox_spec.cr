@@ -126,10 +126,10 @@ describe Amber::Mailer::Mailbox do
     end
 
     it "refuses an address longer than the limits of RFC 5321" do
-      expect_raises(Amber::Mailer::InvalidEmailError) do
+      expect_raises(Amber::Mailer::InvalidEmailError, "An address is not one address of the form name@domain") do
         Amber::Mailer::Mailbox.parse("#{"a" * 65}@example.com", "An address")
       end
-      expect_raises(Amber::Mailer::InvalidEmailError) do
+      expect_raises(Amber::Mailer::InvalidEmailError, "An address is not one address of the form name@domain") do
         Amber::Mailer::Mailbox.parse("a@#{"b" * 250}.com", "An address")
       end
     end
