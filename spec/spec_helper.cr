@@ -17,9 +17,11 @@ require "http"
 require "http/web_socket"
 require "spec"
 require "../src/amber"
+require "./support/link_without_exported_symbols"
 require "./support/fixtures"
 require "./support/helpers"
 require "./support/fixture_compiler"
 require "./support/example_deadline"
+require "./support/spec_signal"
 
 include Helpers

@@ -15,6 +15,11 @@ module Contributing
     # writes whose outcome might be unknown if GitHub stops responding.
     getter? change_attempted : Bool = false
 
+    # Whether a `/claim` in the comment left its commenter holding the
+    # issue, so the commenter's pull requests that close it can be judged
+    # again (`RejudgePullRequestsClosingIssue`).
+    getter? claim_held : Bool = false
+
     def initialize(
       @issue_number : UInt32,
       @thread_is_a_pull_request : Bool,
@@ -28,6 +33,7 @@ module Contributing
 
     def perform : Nil
       @change_attempted = false
+      @claim_held = false
       if @comment.user.bot? || @thread_is_a_pull_request
         @output.puts "Comment #{@comment.id} is from a bot or on a pull request; nothing to do."
         return
@@ -45,6 +51,7 @@ module Contributing
         operation.perform
       ensure
         @change_attempted = operation.change_attempted?
+        @claim_held = operation.is_a?(ClaimIssueForCommenter) && operation.commenter_holds_the_issue?
       end
     end
 

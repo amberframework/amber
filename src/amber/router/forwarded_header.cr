@@ -1,4 +1,5 @@
 require "http/server"
+require "../support/field_list"
 
 module Amber::Router
   # :nodoc:
@@ -44,8 +45,13 @@ module Amber::Router
     # `_hidden` identifier, a malformed port, text after the address, or
     # garbage). A port may be a number up to 65535 or an RFC 7239 obfuscated
     # port such as `_8080`.
+    #
+    # *node* is a value already read from its header: a `Forwarded` value
+    # with its quoted string decoded (`list_of_parameter_values`), or an
+    # `X-Forwarded-*` value, which has no quoting. It is not decoded again.
+    # collar: none, called by ClientAddress.resolve; client_address_spec.cr drives it through the port and quoted-pair boundary contexts
     def self.node_address(node : String) : Socket::IPAddress?
-      address_text = node_host(unquoted(node.strip))
+      address_text = node_host(node.strip)
       return unless address_text
 
       Socket::IPAddress.new(address_text, 0)
@@ -97,12 +103,14 @@ module Amber::Router
       nil
     end
 
+    # A quoted string's text with its quoted pairs decoded (RFC 7239
+    # section 4 uses RFC 9110's quoted-string, section 5.6.4), or *value*
+    # as it is when it is not one complete quoted string.
+    # collar: none, private; reached through list_of_parameter_values (client_address_spec.cr and request_scheme_spec.cr quoted-pair rows)
     private def self.unquoted(value : String) : String
-      if value.size >= 2 && value.starts_with?('"') && value.ends_with?('"')
-        value[1...-1]
-      else
-        value
-      end
+      bytes = value.to_slice
+      return value unless Amber::Support::FieldList.quoted_string?(bytes)
+      Amber::Support::FieldList.quoted_string_text(bytes)
     end
 
     # Splits *text* on *separator*, leaving separators inside a quoted string

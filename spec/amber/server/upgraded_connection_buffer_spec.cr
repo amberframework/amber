@@ -197,7 +197,7 @@ require "../../spec_helper"
         waiting_socket = unbuffered_client(port)
         list_of_sockets << waiting_socket
         waiting_socket.read_timeout = 300.milliseconds
-        expect_raises(IO::TimeoutError) { upgrade_to_web_socket(waiting_socket) }
+        expect_raises(IO::TimeoutError, "Read timed out") { upgrade_to_web_socket(waiting_socket) }
 
         # Closing one WebSocket gives back its connection slot exactly once:
         # the waiting connection is served and the count is 2 again, not 1.
@@ -272,7 +272,7 @@ require "../../spec_helper"
         recorder = UpgradingAndRecordingLeases.new(nil)
         request_loop = Amber::Server::RequestLoop.new(nil, 4096) { |context| recorder.call(context) }
         output = IO::Memory.new
-        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\n\r\n"), output)
+        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n"), output)
 
         output.to_s.should start_with("HTTP/1.1 101 Switching Protocols\r\n")
         recorder.lease_while_open.should_not be_nil
@@ -312,7 +312,7 @@ require "../../spec_helper"
           watch_upgrade_buffer(lease)
         end
         output = IO::Memory.new
-        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\n\r\n"), output)
+        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n"), output)
 
         output.to_s.should start_with("HTTP/1.1 101 Switching Protocols\r\n")
         pool.slot_miss_count.should eq 1
@@ -329,7 +329,7 @@ require "../../spec_helper"
         recorder = UpgradingAndRecordingLeases.new(pool)
         request_loop = Amber::Server::RequestLoop.new(pool) { |context| recorder.call(context) }
         output = IO::Memory.new
-        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\n\r\n"), output)
+        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n"), output)
 
         output.to_s.should start_with("HTTP/1.1 101 Switching Protocols\r\n")
         recorder.lease_while_open.should_not be_nil

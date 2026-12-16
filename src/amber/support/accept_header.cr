@@ -6,7 +6,45 @@ module Amber::Support
   # responder both negotiate through it, so they read every header the same
   # way; each says which parameters its own formats have.
   module AcceptHeader
+    # Adds Accept to Vary for representation and route selection (RFC 9110
+    # section 12.5.5). Preserves any existing fields, spelling and wildcard.
+    # collar: none, Internal module called from Pipeline and Responders. accept_spec.cr drives this method directly and pipeline_spec.cr checks its HTTP output.
+    def self.vary_by_accept(headers : HTTP::Headers) : Nil
+      if vary = headers["Vary"]?
+        vary.split(',') do |field|
+          key = field.strip
+          return if key == "*" || key.compare("Accept", case_insensitive: true) == 0
+        end
+        headers["Vary"] = "#{vary}, Accept"
+      else
+        headers["Vary"] = "Accept"
+      end
+    end
+
     WILDCARD_MEDIA_RANGE = "*/*".to_slice
+
+    # Returns the first unquoted separator or the input length. A quoted
+    # pair consumes exactly the next octet (RFC 9110 section 5.6.4).
+    # collar: none, The constraint and controller exercise both separators.
+    def self.delimiter_offset(input : Bytes, delimiter : UInt8, start : UInt32) : UInt32
+      quoted = false
+      escaped = false
+      offset = start
+      while offset < input.size
+        byte = input[offset]
+        if escaped
+          escaped = false
+        elsif quoted && byte == '\\'.ord
+          escaped = true
+        elsif byte == '"'.ord
+          quoted = !quoted
+        elsif !quoted && byte == delimiter
+          return offset
+        end
+        offset += 1_u32
+      end
+      input.size.to_u32
+    end
 
     # How specifically a media range names a media type (see `specificity`),
     # lowest first.
@@ -25,11 +63,12 @@ module Amber::Support
     # With *keeps_positive_weights*, a weight above 0 never counts as 0: one
     # that `quality_thousandths` reads as 0 is read again by
     # `positive_number_thousandths`.
+    # collar: none, The controller and schema responders consume these entries. The controller specs cover quoted commas and escaped quotes.
     def self.each_media_range(accept : String, keeps_positive_weights : Bool = false, & : Bytes, Bytes, Int32 ->) : Nil
       header = accept.to_slice
       segment_start = 0
       while segment_start <= header.size
-        segment_end = header.index(','.ord.to_u8, segment_start) || header.size
+        segment_end = delimiter_offset(header, ','.ord.to_u8, segment_start.to_u32).to_i32
         segment = header[segment_start, segment_end - segment_start]
         segment_start = segment_end + 1
 
@@ -44,6 +83,30 @@ module Amber::Support
         end
         yield media_range, range_parameters, quality
       end
+    end
+
+    # Returns what the block gives for the media range of *accept* with the
+    # highest weight above 0 for which the block gives a value (RFC 9110
+    # sections 12.4.2 and 12.5.1); the earlier range wins a tie. The block
+    # gets each range's media type in lowercase, without its parameters.
+    # Empty ranges are skipped (section 5.6.1) and a range weighted `q=0` is
+    # never chosen. Returns nil when no range gives a value.
+    #
+    # ```
+    # Amber::Support::AcceptHeader.preferred("application/json;q=0, text/html") { |type| type if type == "text/html" } # => "text/html"
+    # ```
+    # collar: none, internal; mime_types_spec.cr (get_request_format) and error_spec.cr (the error page) drive it through both boundary contexts
+    def self.preferred(accept : String, & : String -> String?) : String?
+      chosen = nil
+      chosen_quality = 0
+      each_media_range(accept) do |media_range, _, quality|
+        next unless quality > chosen_quality
+        if value = yield String.new(media_range).downcase
+          chosen = value
+          chosen_quality = quality
+        end
+      end
+      chosen
     end
 
     # How specifically a media range (*media_range* with *range_parameters*)
@@ -82,10 +145,11 @@ module Amber::Support
 
     # Whether every `;`-separated `name=value` in *range_parameters* appears
     # in *format_parameters*. A quoted value equals its unquoted form.
+    # collar: none, The controller checks format parameters through specificity. The quoted parameter and foreign-parameter specs cover its decisions.
     def self.all_parameters_present?(range_parameters : Bytes, format_parameters : Bytes) : Bool
       parameter_start = 0
       while parameter_start <= range_parameters.size
-        parameter_end = range_parameters.index(';'.ord.to_u8, parameter_start) || range_parameters.size
+        parameter_end = delimiter_offset(range_parameters, ';'.ord.to_u8, parameter_start.to_u32).to_i32
         parameter = range_parameters[parameter_start, parameter_end - parameter_start]
         parameter_start = parameter_end + 1
         next if trim(parameter).empty?
@@ -94,11 +158,12 @@ module Amber::Support
       true
     end
 
+    # collar: none, The controller and schema responders compare parameter lists through specificity. The controller tests cover quoted values.
     private def self.parameter_present?(parameter : Bytes, format_parameters : Bytes) : Bool
       name, value = name_and_value(parameter)
       parameter_start = 0
       while parameter_start <= format_parameters.size
-        parameter_end = format_parameters.index(';'.ord.to_u8, parameter_start) || format_parameters.size
+        parameter_end = delimiter_offset(format_parameters, ';'.ord.to_u8, parameter_start.to_u32).to_i32
         format_parameter = format_parameters[parameter_start, parameter_end - parameter_start]
         parameter_start = parameter_end + 1
         format_name, format_value = name_and_value(format_parameter)
@@ -123,13 +188,14 @@ module Amber::Support
     # which are those before the first `q`. RFC 9110 ends a media range at
     # its weight, so parameters after the weight are ignored. For
     # *keeps_positive_weights*, see `each_media_range`.
+    # collar: none, Both the route constraint and the controller score each parameter. Their specs assert quoted separators and zero weights.
     def self.read_parameters(parameters : Bytes, keeps_positive_weights : Bool = false) : {Int32, Bytes}
       quality = 1000
       media_type_parameters_end = parameters.size
       has_read_quality = false
       parameter_start = 0
       while parameter_start <= parameters.size
-        parameter_end = parameters.index(';'.ord.to_u8, parameter_start) || parameters.size
+        parameter_end = delimiter_offset(parameters, ';'.ord.to_u8, parameter_start.to_u32).to_i32
         parameter = parameters[parameter_start, parameter_end - parameter_start]
 
         equals_index = parameter.index('='.ord.to_u8)

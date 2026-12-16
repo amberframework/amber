@@ -1,6 +1,11 @@
 require "../../spec_helper"
 
 module CBORSerializableSpec
+  struct ExtraRecord
+    include Amber::Schema::CBOR::Serializable
+    getter extra : Float64
+  end
+
   struct Address
     include JSON::Serializable
     include Amber::Schema::CBOR::Serializable
@@ -344,10 +349,17 @@ describe Amber::Schema::CBOR::Serializable do
       end
     end
 
-    it "rejects unsupported simple values and half floats" do
-      expect_raises(Amber::Schema::CBOR::DecodeError, /unsupported simple/) do
-        CBORSerializableSpec.decode(CBORSerializableSpec.document_with("extra", Bytes[0xf9, 0x3c, 0x00]))
+    it "accepts a finite half float in a typed document" do
+      decoded = CBORSerializableSpec::ExtraRecord.from_cbor(CBORSerializableSpec.document_with("extra", Bytes[0xf9, 0x3c, 0x00]))
+      decoded.extra.should eq(1.0)
+    end
+
+    it "rejects an unsupported simple value in the same field" do
+      error = expect_raises(Amber::Schema::CBOR::DecodeError) do
+        CBORSerializableSpec.decode(CBORSerializableSpec.document_with("extra", Bytes[0xf7]))
       end
+      error.message.should eq("Invalid CBOR: unsupported simple or floating-point value")
+      error.http_status.should eq(400)
     end
 
     it "rejects input that ends early" do

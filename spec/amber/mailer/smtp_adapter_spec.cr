@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/https_app_probe"
 
 # A mock SMTP server that runs on a local TCP port and records commands.
 # Used to verify the SMTP protocol implementation without connecting
@@ -104,6 +105,27 @@ class MockSMTPServer
 end
 
 describe Amber::Mailer::SMTPAdapter do
+  describe ".require_auth_line_size" do
+    it "allows a single padded group" do
+      Amber::Mailer::SMTPAdapter.require_auth_line_size(4_u32, "password").should be_nil
+    end
+
+    context "at the boundary: 12286 bytes before CRLF" do
+      it "fits the complete response buffer" do
+        Amber::Mailer::SMTPAdapter.require_auth_line_size(12286_u32, "password").should be_nil
+      end
+    end
+
+    context "just past the boundary: byte 12287" do
+      it "names the credential without including its value" do
+        error = expect_raises(Amber::Mailer::InvalidEmailError) do
+          Amber::Mailer::SMTPAdapter.require_auth_line_size(12287_u32, "password")
+        end
+        error.message.should eq("SMTP password exceeds the 12286-byte encoded line limit")
+      end
+    end
+  end
+
   describe "#initialize" do
     it "creates an adapter with default values" do
       adapter = Amber::Mailer::SMTPAdapter.new
@@ -202,35 +224,81 @@ describe Amber::Mailer::SMTPAdapter do
       end
     end
 
-    it "authenticates with AUTH LOGIN when credentials are provided" do
-      port = 30027
-      server = MockSMTPServer.new(port, auth_required: true)
-      server.start
+    it "authenticates with AUTH LOGIN over TLS and sends both encoded credentials" do
+      outcome = HTTPSAppProbe.outcome
+      outcome.value_for("auth_login").should eq("LOGIN verified"), outcome.output
+      outcome.value_for("auth_login_body").should eq("true")
+    end
 
-      begin
-        adapter = Amber::Mailer::SMTPAdapter.new(
-          host: "127.0.0.1",
-          port: port,
-          username: "testuser",
-          password: "testpass",
-          use_tls: false,
-        )
+    context "at the boundary: RFC 4954 section 4 authentication responses" do
+      it "sends dQ== and cA== for one-byte values and accepts the last complete Base64 group" do
+        Base64.strict_encode("u").should eq("dQ==")
+        Base64.strict_encode("p").should eq("cA==")
+        Base64.strict_encode("p" * 9213).bytesize.should eq(12284)
+        outcome = HTTPSAppProbe.outcome
+        {"minimum", "maximum"}.each do |label|
+          outcome.value_for("auth_#{label}").should eq("LOGIN verified"), outcome.output
+          outcome.value_for("auth_#{label}_body").should eq("true")
+        end
+      end
 
-        email = Amber::Mailer::Email.new(
-          to: ["alice@example.com"],
-          from: "sender@example.com",
-          text_body: "Auth test",
-        )
+      it "uses the protected EHLO offer to send the RFC 4616 PLAIN response" do
+        outcome = HTTPSAppProbe.outcome
+        outcome.value_for("auth_plain").should eq("PLAIN verified"), outcome.output
+        outcome.value_for("auth_plain_body").should eq("true")
+        outcome.value_for("auth_plain_maximum").should eq("PLAIN verified")
+        outcome.value_for("auth_plain_maximum_body").should eq("true")
+      end
+    end
 
-        result = adapter.deliver(email)
-        result.is_successful.should be_true
+    context "just past the boundary: incomplete, oversized or unprotected authentication" do
+      it "counts the username and two separators in a PLAIN response" do
+        outcome = HTTPSAppProbe.outcome
+        outcome.value_for("auth_plain_over").should eq("SMTP PLAIN response exceeds the 12286-byte encoded line limit")
+        outcome.value_for("auth_plain_over_body").should eq("false")
+      end
 
-        commands = server.list_of_received_commands
-        commands.should contain("AUTH LOGIN")
-        commands.should contain(Base64.strict_encode("testuser"))
-        commands.should contain(Base64.strict_encode("testpass"))
-      ensure
-        server.stop
+      it "falls back to LOGIN when a PLAIN response would be oversized and LOGIN is also offered" do
+        outcome = HTTPSAppProbe.outcome
+        outcome.value_for("auth_plain_over_login").should eq("LOGIN verified"), outcome.output
+        outcome.value_for("auth_plain_over_login_body").should eq("true")
+      end
+
+      it "refuses a stale offer and a partial mechanism name before the envelope" do
+        outcome = HTTPSAppProbe.outcome
+        {"stale", "partial"}.each do |label|
+          outcome.value_for("auth_#{label}").should eq("SMTP server did not advertise PLAIN or LOGIN"), outcome.output
+          outcome.value_for("auth_#{label}_body").should eq("false")
+        end
+      end
+
+      it "checks credentials before opening a connection and never sends them in the clear" do
+        server = MockSMTPServer.new(30027, auth_required: true)
+        server.start
+        begin
+          email = Amber::Mailer::Email.new(to: ["a@b"], from: "s@d", text_body: "Body")
+          Base64.strict_encode("p" * 9214).bytesize.should eq(12288)
+          {
+            {"", "p", "SMTP username is missing"},
+            {"u", "", "SMTP password is missing"},
+            {"u", nil, "SMTP password is missing"},
+            {nil, "p", "SMTP username is missing"},
+            {"u", "p\0q", "SMTP password contains a NUL byte"},
+            {"u", "p" * 9214, "SMTP password exceeds the 12286-byte encoded line limit"},
+            {"u" * 9214, "p", "SMTP username exceeds the 12286-byte encoded line limit"},
+            {"u", "p", "SMTP authentication requires TLS"},
+          }.each do |username, password, expected|
+            adapter = Amber::Mailer::SMTPAdapter.new(host: "127.0.0.1", port: server.port,
+              username: username, password: password, use_tls: false)
+            result = adapter.deliver(email)
+            result.is_successful.should be_false
+            result.error.should eq("Email was not sent: #{expected}")
+            server.list_of_received_commands.should be_empty
+            server.received_data.should eq("")
+          end
+        ensure
+          server.stop
+        end
       end
     end
 

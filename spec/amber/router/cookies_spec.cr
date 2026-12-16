@@ -23,8 +23,16 @@ module Amber::Router
 
       cookies.set "user_name", "Jamie"
 
+      # draft-ietf-httpbis-rfc6265bis-22 section 5.5 recommends the 400-day maximum Amber uses.
+      earliest = Time.utc + 400.days
       cookies.permanent.set "user_name", "Jamie"
-      cookie_header(cookies).should eq "user_name=Jamie; path=/; expires=#{HTTP.format_time(20.years.from_now)}"
+      latest = Time.utc + 400.days
+      header = cookie_header(cookies)
+      prefix = "user_name=Jamie; path=/; expires="
+      header.should start_with(prefix)
+      expires = HTTP.parse_time(header.byte_slice(prefix.bytesize, header.bytesize - prefix.bytesize)) || raise "missing Expires"
+      expires.to_unix.should be >= earliest.to_unix
+      expires.to_unix.should be <= latest.to_unix
     end
 
     it "reads a permanent cookie" do
@@ -213,5 +221,169 @@ module Amber::Router
 
       cookies.deleted?("user_name").should eq true
     end
+  end
+end
+
+# RFC 6265 section 6.1 describes browser capacity. Amber bounds each
+# encoded value and keeps each distinct Set-Cookie field separate.
+describe Amber::Router::Cookies::Store do
+  it "checks the plain value after encoding and retains the last accepted write" do
+    jar = Amber::Router::Cookies::Store.new
+    jar.set("a", "")
+    jar.get("a").should eq ""
+    jar.set("a", "x" * 4093 + "/")
+    encoded = "x" * 4093 + "%2F"
+    jar.get("a").should eq encoded
+    expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.set("a", "x" * 4094 + "/") }
+    expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.set("a", "x" * 4097) }
+    jar.get("a").should eq encoded
+    headers = HTTP::Headers.new
+    jar.write(headers)
+    headers.get("Set-Cookie").should eq ["a=#{encoded}; path=/"]
+  end
+
+  it "checks the final sizes of signed, encrypted and permanent values" do
+    jar = Amber::Router::Cookies::Store.new
+    jar.signed.set("a", "")
+    jar.has_cookies_to_write?.should be_true
+    jar.signed.set("a", "s" * 3036)
+    jar.cookies["a"].bytesize.should eq 4094
+    expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.signed.set("a", "s" * 3037) }
+    jar.signed.get("a").should eq "s" * 3036
+    jar.encrypted.set("b", "e" * 3028)
+    jar.cookies["b"].bytesize.should eq 4096
+    expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.encrypted.set("b", "e" * 3029) }
+    jar.encrypted.get("b").should eq "e" * 3028
+    jar.permanent.set("c", "p" * 4096)
+    expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.permanent.set("c", "p" * 4097) }
+    jar.get("c").should eq "p" * 4096
+    headers = HTTP::Headers.new
+    jar.write(headers)
+    headers.get("Set-Cookie").size.should eq 3
+  end
+
+  it "emits each name once across the 50-cookie browser minimum and drains both queues" do
+    {0_u8, 1_u8, 50_u8, 51_u8}.each do |count|
+      jar = Amber::Router::Cookies::Store.new
+      headers = HTTP::Headers.new
+      count.times { |i| jar.set("c#{i}", "v#{i}") }
+      jar.write(headers)
+      if count == 0
+        headers.has_key?("Set-Cookie").should be_false
+      else
+        fields = headers.get("Set-Cookie")
+        fields.size.should eq count
+        count.times { |i| fields.should contain("c#{i}=v#{i}; path=/") }
+      end
+      jar.has_cookies_to_write?.should be_false
+      jar.write(headers)
+      (headers.get?("Set-Cookie") || [] of String).size.should eq count
+    end
+
+    jar = Amber::Router::Cookies::Store.new
+    jar.set("a", "first")
+    jar.delete("a")
+    jar.deleted?("a").should be_true
+    jar.set("a", "next")
+    jar.deleted?("a").should be_false
+    jar.set("a", "last")
+    headers = HTTP::Headers.new
+    jar.write(headers)
+    headers.get("Set-Cookie").should eq ["a=last; path=/"]
+  end
+
+  # RFC 6265 section 4.1.1. Permanent values reach the wire verbatim.
+  it "checks raw octets and wrapper names before queuing any field" do
+    jar = Amber::Router::Cookies::Store.new
+    {"\x1f", "\x7f"}.each do |value|
+      expect_raises(IO::Error, "Invalid cookie value") { jar.permanent.set("a", value) }
+    end
+    expect_raises(IO::Error, "Invalid cookie name") { jar.signed.set("a b", "x") }
+    expect_raises(IO::Error, "Invalid cookie name") { jar.encrypted.set("a b", "x") }
+    expect_raises(IO::Error, "Invalid cookie name") { jar.permanent.set("a b", "x") }
+    jar.has_cookies_to_write?.should be_false
+    jar.permanent.set("a", "!")
+    jar.permanent.set("b", "~")
+    headers = HTTP::Headers.new
+    jar.write(headers)
+    fields = headers.get("Set-Cookie")
+    fields.first.should start_with("a=!;")
+    fields.last.should start_with("b=~;")
+  end
+
+  # draft-ietf-httpbis-rfc6265bis-22 section 5.6
+  it "bounds each supplied attribute at 1024 octets and rejects unchanged-value retries" do
+    jar = Amber::Router::Cookies::Store.new
+    jar.set("x", "original", path: "/")
+    jar.set("x", "ok", path: "/" + "p" * 1023)
+    jar.set("y", "ok", domain: "d" * 1024)
+    expect_raises(ArgumentError, "Path exceeds 1024 bytes") { jar.set("x", "ok", path: "/" + "p" * 1024) }
+    expect_raises(ArgumentError, "Domain exceeds 1024 bytes") { jar.permanent.set("y", "bad", domain: "d" * 1025) }
+    expect_raises(ArgumentError, "Path exceeds 1024 bytes") { jar.signed.set("z", "bad", path: "/" + "p" * 1024) }
+    jar.get("y").should eq "ok"
+    jar.get("z").should be_nil
+    headers = HTTP::Headers.new
+    jar.write(headers)
+    fields = headers.get("Set-Cookie")
+    fields.size.should eq 2
+    fields.first.should contain("path=/" + "p" * 1023)
+    fields.last.should contain("domain=" + "d" * 1024)
+  end
+end
+
+describe Amber::Router::Cookies::Store do
+  # draft-ietf-httpbis-rfc6265bis-22 section 5.6 steps 3-6
+  it "bounds each extension attribute value at 1024 octets in every store" do
+    jar = Amber::Router::Cookies::Store.new
+    extension = "Example=" + "x" * 1024
+    multi = "Partitioned; Example= " + "x" * 1024 + "\t"
+    jar.set("flag", "0", extension: "Partitioned")
+    jar.set("plain", "a", extension: extension, samesite: HTTP::Cookie::SameSite::Lax)
+    jar.signed.set("signed", "b", extension: extension)
+    jar.encrypted.set("encrypted", "c", extension: extension)
+    jar.permanent.set("permanent", "d", extension: multi)
+    expect_raises(ArgumentError, "Extension exceeds 1024 bytes") do
+      jar.encrypted.set("encrypted", "bad", extension: extension + "x")
+    end
+    expect_raises(ArgumentError, "Extension exceeds 1024 bytes") do
+      jar.set("plain", "bad", extension: "Partitioned; Example=" + "x" * 1025)
+    end
+    expect_raises(ArgumentError, "Extension exceeds 1024 bytes") do
+      jar.set("plain", "bad", extension: "Example= " + "x" * 1025 + "\t")
+    end
+    expect_raises(ArgumentError, "Extension exceeds 1024 bytes") do
+      jar.set("plain", "bad", extension: "Example=" + "x" * 1023 + "=x")
+    end
+    jar.get("plain").should eq "a"
+    jar.encrypted.get("encrypted").should eq "c"
+    headers = HTTP::Headers.new
+    jar.write(headers)
+    fields = headers.get("Set-Cookie")
+    fields.size.should eq 5
+    fields[0].should end_with("; Partitioned")
+    fields[1].should contain("SameSite=Lax")
+    fields[1].should end_with("; #{extension}")
+    fields[2].should end_with("; #{extension}")
+    fields[3].should end_with("; #{extension}")
+    fields[4].should end_with("; #{multi}")
+  end
+
+  it "emits a session cookie at zero seconds and an expiry at 400 days" do
+    jar = Amber::Router::Cookies::Store.new
+    transient = Amber::Router::Session::CookieStore.new(jar.encrypted, "temporary", 0)
+    transient.set_session
+    persistent = Amber::Router::Session::CookieStore.new(jar.encrypted, "persistent", 34_560_000)
+    earliest = Time.utc + 400.days
+    persistent.set_session
+    latest = Time.utc + 400.days
+    headers = HTTP::Headers.new
+    jar.write(headers)
+    fields = headers.get("Set-Cookie")
+    fields.size.should eq 2
+    fields.first.should_not contain("expires=")
+    value = fields.last.partition("expires=")[2].partition(';')[0]
+    expires = HTTP.parse_time(value) || raise "missing Expires"
+    expires.to_unix.should be >= earliest.to_unix
+    expires.to_unix.should be <= latest.to_unix
   end
 end

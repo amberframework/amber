@@ -7,6 +7,13 @@ module Amber
   module Pipe
     TEST_PUBLIC_PATH = "spec/support/sample/public"
 
+    # Exposes the temporary field at the same point as the inherited handler.
+    private class InspectRange < Static
+      def observe(headers : HTTP::Headers, selected : String?, & : ->) : Nil
+        with_selected_range(headers, headers["Range"], selected) { yield }
+      end
+    end
+
     # An application handler ahead of the static pipe that marks every
     # response private.
     class PrivateResponses
@@ -130,7 +137,7 @@ module Amber
 
       # Note: This test will fail on older systems that still expect "application/javascript" to be valid content-type, but this is deprecated
       it "serves the correct content type for serve file" do
-        %w(png svg css js).each do |ext|
+        %w[png svg css js].each do |ext|
           file = File.expand_path(TEST_PUBLIC_PATH) + "/fake.#{ext}"
           File.write(file, "")
           request = HTTP::Request.new("GET", "/fake.#{ext}")
@@ -353,6 +360,148 @@ module Amber
         end
       end
 
+      describe "#call" do
+        it "serves the selected file through the inherited dispatch" do
+          request = HTTP::Request.new("GET", "/index.html")
+          response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+          response.status_code.should eq 200
+          response.headers["ETag"]?.should_not be_nil
+        end
+
+        context "at the boundary: a matching precondition" do
+          it "serves the first byte" do
+            headers = HTTP::Headers{"If-Match" => "*", "Range" => "bytes=0-0"}
+            request = HTTP::Request.new("GET", "/index.html", headers)
+            response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+            response.status_code.should eq 206
+            response.body.bytesize.should eq 1
+            request.headers["Range"].should eq "bytes=0-0"
+          end
+        end
+
+        context "just past the boundary: a stale precondition" do
+          it "refuses the request before applying Range" do
+            headers = HTTP::Headers{"If-Match" => %("other"), "Range" => "bytes=0-0"}
+            request = HTTP::Request.new("GET", "/index.html", headers)
+            response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+            response.status_code.should eq 412
+            response.headers["Content-Range"]?.should be_nil
+            response.body.should eq ""
+          end
+        end
+      end
+
+      describe "static preconditions and validators" do
+        fetch = ->(headers : HTTP::Headers) do
+          filename = "rfc-9110-validators.txt"
+          file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+          File.write(file, "0123456789")
+          begin
+            File.touch(file, Time.utc(2026, 1, 1, 12, 0, 0))
+            create_request_and_return_io(Static.new(PUBLIC_PATH), HTTP::Request.new("GET", "/#{filename}", headers))
+          ensure
+            File.delete?(file)
+          end
+        end
+
+        it "evaluates If-Match before dates and If-None-Match (RFC 9110 sections 13.1.1 and 13.2.2)" do
+          entity = fetch.call(HTTP::Headers.new).headers["Etag"]
+          ["not-a-tag", entity, %("other")].each do |other|
+            refused = fetch.call(HTTP::Headers{"If-Match" => other, "If-None-Match" => "*"})
+            refused.status_code.should eq 412
+            refused.body.should eq ""
+          end
+          old = "Thu, 01 Jan 2026 11:59:59 GMT"
+          fetch.call(HTTP::Headers{"If-Match" => "*", "If-Unmodified-Since" => old}).status_code.should eq 200
+        end
+
+        it "checks unmodified dates at whole seconds and ignores invalid dates (RFC 9110 section 13.1.4)" do
+          fetch.call(HTTP::Headers{"If-Unmodified-Since" => "Thu, 01 Jan 2026 12:00:00 GMT"}).status_code.should eq 200
+          fetch.call(HTTP::Headers{"If-Unmodified-Since" => "Thu, 01 Jan 2026 11:59:59 GMT"}).status_code.should eq 412
+          fetch.call(HTTP::Headers{"If-Unmodified-Since" => "yesterday"}).status_code.should eq 200
+        end
+
+        it "compares weak and strong tags by opaque value (RFC 9110 section 13.1.2)" do
+          entity = fetch.call(HTTP::Headers.new).headers["Etag"]
+          strong = entity.lchop("W/")
+          fetch.call(HTTP::Headers{"If-None-Match" => strong}).status_code.should eq 304
+          fetch.call(HTTP::Headers{"If-None-Match" => %("other", #{entity})}).status_code.should eq 304
+          fetch.call(HTTP::Headers{"If-None-Match" => %("other"), "If-Modified-Since" => "Sun, 11 Jan 2026 12:00:00 GMT"}).status_code.should eq 200
+        end
+
+        it "compares If-Modified-Since at the exact second (RFC 9110 section 13.1.3)" do
+          ["Thu, 01 Jan 2026 12:00:00 GMT", "Sun, 11 Jan 2026 12:00:00 GMT"].each do |date|
+            fetch.call(HTTP::Headers{"If-Modified-Since" => date}).status_code.should eq 304
+          end
+          ["yesterday", "Thu, 01 Jan 2026 11:59:59 GMT", "Thu, 01 Jan 2026 11:59:58 GMT"].each do |date|
+            response = fetch.call(HTTP::Headers{"If-Modified-Since" => date})
+            response.status_code.should eq 200
+            response.body.should eq "0123456789"
+          end
+        end
+
+        it "ignores a date when two revisions share one second (RFC 9110 sections 8.8.2.2 and 13.1.5)" do
+          filename = "same-second-validator.txt"
+          file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+          timestamp = Time.utc(2026, 1, 1, 12, 0, 0)
+          begin
+            File.write(file, "before")
+            File.touch(file, timestamp)
+            first = create_request_and_return_io(Static.new(PUBLIC_PATH), HTTP::Request.new("GET", "/#{filename}"))
+            first.body.should eq "before"
+            File.write(file, "second")
+            File.touch(file, timestamp)
+            headers = HTTP::Headers{"Range" => "bytes=0-0", "If-Range" => first.headers["Last-Modified"]}
+            request = HTTP::Request.new("GET", "/#{filename}", headers)
+            whole = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+            whole.status_code.should eq 200
+            whole.headers["Content-Range"]?.should be_nil
+            whole.body.should eq "second"
+            request.headers["Range"].should eq "bytes=0-0"
+          ensure
+            File.delete?(file)
+          end
+        end
+
+        it "requires a strong validator for If-Range (RFC 9110 section 13.1.5)" do
+          first = fetch.call(HTTP::Headers.new)
+          ["Thu, 01 Jan 2026 11:59:59 GMT", "Sun, 11 Jan 2026 12:00:00 GMT", first.headers["Last-Modified"], first.headers["Etag"], %("other"), "bad"].each do |validator|
+            whole = fetch.call(HTTP::Headers{"Range" => "bytes=0-0", "If-Range" => validator})
+            whole.status_code.should eq 200
+            whole.headers["Content-Range"]?.should be_nil
+            whole.body.should eq "0123456789"
+          end
+        end
+      end
+
+      it "accepts precompressed copies less than ten milliseconds older (RFC 9110 section 8.4)" do
+        filename = "rfc-9110-freshness.css"
+        file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+        compressed = "#{file}.gz"
+        now = Time.utc(2026, 1, 1, 12, 0, 0)
+        begin
+          File.write(file, "identity")
+          File.write(compressed, "compressed")
+          File.touch(file, now)
+          [-1, 0, 9, 10].each do |age|
+            File.touch(compressed, now - age.milliseconds)
+            request = HTTP::Request.new("GET", "/#{filename}", HTTP::Headers{"Accept-Encoding" => "gzip"})
+            response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+            response.status_code.should eq 200
+            if age < 10
+              response.headers["Content-Encoding"].should eq "gzip"
+              response.body.should eq "compressed"
+            else
+              response.headers["Content-Encoding"]?.should be_nil
+              response.body.should eq "identity"
+            end
+          end
+        ensure
+          File.delete?(compressed)
+          File.delete?(file)
+        end
+      end
+
       describe "with several byte ranges" do
         filename = "several-ranges.bin"
         content = "0123456789" * 100
@@ -367,6 +516,190 @@ module Amber
           end
         end
 
+        it "classifies open starts at the file API and UInt64 boundaries" do
+          ["9223372036854775807", "9223372036854775808", "18446744073709551615"].each do |offset|
+            refused = respond_to_range.call("bytes=#{offset}-")
+            refused.status_code.should eq 416
+            refused.headers["Content-Range"].should eq "bytes */1000"
+          end
+          respond_to_range.call("bytes=18446744073709551616-").status_code.should eq 400
+        end
+
+        it "serves a positive suffix of an empty representation and rejects only unusable sets" do
+          file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+          File.write(file, "")
+          begin
+            ["-1", "0-0,-1", "-0,-1"].each do |members|
+              request = HTTP::Request.new("GET", "/#{filename}", HTTP::Headers{"Range" => "bytes=#{members}"})
+              response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+              response.status_code.should eq 200
+              response.headers["Content-Range"]?.should be_nil
+              response.body.should eq ""
+              request.headers["Range"].should eq "bytes=#{members}"
+            end
+            ["-0", "0-", "0-0"].each do |member|
+              request = HTTP::Request.new("GET", "/#{filename}", HTTP::Headers{"Range" => "bytes=#{member}"})
+              response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+              response.status_code.should eq 416
+              response.headers["Content-Range"]?.should eq "bytes */0"
+              response.body.should eq ""
+            end
+          ensure
+            File.delete?(file)
+          end
+        end
+
+        it "counts actual members across empty entries and horizontal whitespace" do
+          mixed = respond_to_range.call("bytes=0-0,\t, \t2-2")
+          mixed.status_code.should eq 206
+          mixed.body.should contain "Content-Range: bytes 0-0/1000"
+          mixed.body.should contain "Content-Range: bytes 2-2/1000"
+          single = respond_to_range.call("bytes=,0-0,,")
+          single.status_code.should eq 206
+          single.body.should eq "0"
+          empty = respond_to_range.call("bytes=,\t,")
+          empty.status_code.should eq 400
+          empty.headers["Content-Range"]?.should be_nil
+          hundred = Array.new(Static::MAX_RANGES, "0-0").join(',')
+          respond_to_range.call("bytes=,#{hundred},").status_code.should eq 206
+          respond_to_range.call("bytes=,#{hundred},0-0").status_code.should eq 200
+        end
+
+        it "normalizes large closed offsets, ends and suffix lengths without signed overflow" do
+          ["9223372036854775807", "9223372036854775808", "18446744073709551615"].each do |edge|
+            single = respond_to_range.call("bytes=#{edge}-#{edge},0-0")
+            single.status_code.should eq 206
+            single.headers["Content-Range"].should eq "bytes 0-0/1000"
+            single.body.should eq "0"
+            ["0-#{edge}", "-#{edge}"].each do |member|
+              full = respond_to_range.call("bytes=#{member}")
+              full.status_code.should eq 206
+              full.headers["Content-Range"].should eq "bytes 0-999/1000"
+              full.body.should eq content
+            end
+          end
+          zero = respond_to_range.call("bytes=-0,0-0")
+          zero.status_code.should eq 206
+          zero.body.should eq "0"
+          respond_to_range.call("bytes=-0").status_code.should eq 416
+          above = "18446744073709551616"
+          ["#{above}-#{above},0-0", "0-#{above}", "-#{above}"].each do |member|
+            respond_to_range.call("bytes=#{member}").status_code.should eq 400
+          end
+        end
+
+        it "restores both original field lines after normal and exceptional dispatch" do
+          static = InspectRange.new(PUBLIC_PATH)
+          original = ["bytes=1000-1001", "0-0"]
+          headers = HTTP::Headers.new
+          headers["Range"] = original.dup
+          ["bytes=0-0", nil].each do |selected|
+            headers.get?("Range").should eq original
+            static.observe(headers, selected) { headers["Range"]?.should eq selected }
+            headers.get?("Range").should eq original
+            failure = expect_raises(IO::Error) do
+              static.observe(headers, selected) do
+                headers["Range"]?.should eq selected
+                raise IO::Error.new("write interrupted")
+              end
+            end
+            failure.message.should eq "write interrupted"
+            headers.get?("Range").should eq original
+          end
+        end
+
+        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+          it "ignores Range on static HEAD and restores it after dispatch" do
+            file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+            File.write(file, content)
+            begin
+              static = Static.new(PUBLIC_PATH)
+              full = create_request_and_return_io(static, HTTP::Request.new("GET", "/#{filename}"))
+              full.status_code.should eq 200
+              full.body.should eq content
+              handler = HTTP::Handler::HandlerProc.new do |context|
+                context.request.headers.get?("Range").should eq ["bytes=0-0"]
+                static.call(context)
+                context.request.headers.get?("Range").should eq ["bytes=0-0"]
+              end
+              raw = "HEAD /#{filename} HTTP/1.1\r\nHost: x\r\nRange: bytes=0-0\r\nConnection: close\r\n\r\n"
+              output = IO::Memory.new
+              Amber::Server::RequestLoop.new(handler).process(IO::Memory.new(raw), output)
+              headers, divider, bytes = output.to_s.partition("\r\n\r\n")
+              divider.should eq "\r\n\r\n"
+              headers.should start_with "HTTP/1.1 200"
+              headers.should contain "Content-Length: #{full.headers["Content-Length"]}"
+              headers.should contain "Content-Type: #{full.headers["Content-Type"]}"
+              headers.should_not contain "Content-Range:"
+              bytes.should eq ""
+            ensure
+              File.delete?(file)
+            end
+          end
+        {% end %}
+
+        it "restores the original header when the file write raises" do
+          static = InspectRange.new(PUBLIC_PATH)
+          original = "bytes=1000-1001,0-0"
+          headers = HTTP::Headers{"Range" => original}
+          ["bytes=0-0", nil].each do |selected|
+            headers["Range"].should eq original
+            failure = expect_raises(IO::Error) do
+              static.observe(headers, selected) do
+                headers["Range"]?.should eq selected
+                raise IO::Error.new("file write failed")
+              end
+            end
+            failure.message.should eq "file write failed"
+            headers["Range"].should eq original
+          end
+        end
+
+        it "restores the original request after selection or deletion" do
+          file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+          File.write(file, content)
+          begin
+            ["bytes=1000-1001,0-0", "items=0-0"].each do |range|
+              request = HTTP::Request.new("GET", "/#{filename}", HTTP::Headers{"Range" => range})
+              request.headers["Range"].should eq range
+              response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+              if range.starts_with?("bytes=")
+                response.status_code.should eq 206
+                response.body.should eq "0"
+              else
+                response.status_code.should eq 200
+                response.body.should eq content
+              end
+              request.headers["Range"].should eq range
+            end
+          ensure
+            File.delete?(file)
+          end
+        end
+
+        it "serves a satisfiable member and rejects an entirely unsatisfiable set (RFC 9110 section 14.2)" do
+          response = respond_to_range.call("bytes=1000-1001,0-0")
+          response.status_code.should eq 206
+          response.headers["Content-Range"].should eq "bytes 0-0/1000"
+          response.body.should eq "0"
+          open_ended = respond_to_range.call("bytes=1234-,0-1")
+          open_ended.status_code.should eq 206
+          open_ended.body.should eq "01"
+          refused = respond_to_range.call("bytes=1000-1001,2000-2001")
+          refused.status_code.should eq 416
+          refused.headers["Content-Range"].should eq "bytes */1000"
+          respond_to_range.call("bytes=").status_code.should eq 400
+          missing_equals = respond_to_range.call("bytes")
+          missing_equals.status_code.should eq 400
+          missing_equals.headers["Content-Range"]?.should be_nil
+        end
+
+        it "ignores unrecognized units (RFC 9110 section 14.2)" do
+          whole = respond_to_range.call("items=1-2")
+          whole.status_code.should eq 200
+          whole.body.should eq content
+        end
+
         it "sends each of a few ranges, overlapping ones included" do
           {"bytes=0-3,10-13" => 2, "bytes=0-9, 5-14, -4" => 3, "bytes=0-499,500-" => 2}.each do |range, part_count|
             response = respond_to_range.call(range)
@@ -377,6 +710,7 @@ module Amber
         end
 
         it "sends as many ranges as MAX_RANGES, and the whole file for more" do
+          Static::MAX_RANGES.should eq 100_u8
           response = respond_to_range.call("bytes=" + Array.new(Static::MAX_RANGES, "0-0").join(','))
           response.status_code.should eq 206
           response.body.scan("Content-Range: bytes ").size.should eq Static::MAX_RANGES
@@ -395,14 +729,31 @@ module Amber
         end
 
         it "still answers 416 for a range past the end and 400 for one it cannot read" do
-          respond_to_range.call("bytes=0-,0-,1000-").status_code.should eq 416
+          respond_to_range.call("bytes=1000-,1001-").status_code.should eq 416
+          respond_to_range.call("bytes=0-,0-,1000-").status_code.should eq 200
           respond_to_range.call("bytes=0-,0-,x").status_code.should eq 400
         end
 
-        it "leaves a malformed or unknown-unit header to the standard handler, however many commas" do
+        it "ignores an unknown unit but refuses malformed byte syntax, however many commas" do
           long = (["0-0"] * (Static::MAX_RANGES + 5)).join(',')
-          respond_to_range.call("items=#{long}").status_code.should eq 416
+          respond_to_range.call("items=#{long}").status_code.should eq 200
           respond_to_range.call("bytes=#{long},x").status_code.should eq 400
+        end
+
+        it "serves one open range from zero without If-Range and restores the request" do
+          file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+          File.write(file, content)
+          begin
+            request = HTTP::Request.new("GET", "/#{filename}", HTTP::Headers{"Range" => "bytes=0-"})
+            request.headers["Range"].should eq "bytes=0-"
+            response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+            response.status_code.should eq 206
+            response.headers["Content-Range"].should eq "bytes 0-999/1000"
+            response.body.should eq content
+            request.headers["Range"].should eq "bytes=0-"
+          ensure
+            File.delete?(file)
+          end
         end
       end
 

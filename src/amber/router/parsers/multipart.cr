@@ -1,3 +1,5 @@
+require "./multipart/part"
+
 module Amber::Router::Parsers
   module Multipart
     # Parses a multipart body, charging *budget* (the request's own budget by
@@ -5,9 +7,8 @@ module Amber::Router::Parsers
     # part's headers by `max_part_header_bytes`, and each file by
     # `max_file_bytes` while they stream; every part counts toward
     # `max_params`, and field values are bounded by `max_value_bytes`. If any
-    # limit trips, every tempfile already written is removed. A later file
-    # part with the same name replaces the earlier one, whose tempfile is
-    # removed at once.
+    # limit trips, every tempfile already written is removed. Repeated
+    # file names retain every tempfile until request cleanup (RFC 7578 section 4.3).
     #
     # Amber parses the body before the action runs (the CSRF pipe reads
     # `_csrf` from `params`), which drains it. So that the action can still
@@ -73,10 +74,7 @@ module Amber::Router::Parsers
           if filename.is_a?(String) && !filename.empty?
             uploaded = Amber::Router::File.new(upload: upload, max_bytes: limits.max_file_bytes)
             list_of_created_files << uploaded
-            if replaced = files[upload.name]?
-              replaced.delete_tempfile
-            end
-            files[upload.name] = uploaded
+            files.add_part(upload.name, uploaded)
           else
             field_value = budget.read_value(upload.body)
             multipart_params[upload.name] = field_value
@@ -88,6 +86,15 @@ module Amber::Router::Parsers
         raise ex
       end
       {multipart_params, HTTP::Params.new(values_by_name), files}
+    end
+
+    private def self.valid_boundary?(boundary : String) : Bool
+      return false unless 1 <= boundary.bytesize <= 70
+      return false if boundary.ends_with?(' ')
+      boundary.each_byte.all? do |byte|
+        char = byte.unsafe_chr
+        char.ascii_alphanumeric? || "'()+_,-./:=? ".includes?(char)
+      end
     end
 
     # :nodoc:
@@ -151,7 +158,7 @@ module Amber::Router::Parsers
     # and headers are capped at `max_part_header_bytes`, and any epilogue
     # after the closing boundary is drained within the body cap. The block
     # must consume each part's body.
-    def self.each_part(request : HTTP::Request, limits : Amber::Configuration::ParamsConfig, & : HTTP::FormData::Part ->) : Nil
+    def self.each_part(request : HTTP::Request, limits : Amber::Configuration::ParamsConfig, & : Part ->) : Nil
       body = request.body
       raise Amber::Exceptions::BadRequest.new("The multipart request has no body.") unless body
 
@@ -159,17 +166,33 @@ module Amber::Router::Parsers
       boundary = content_type ? MIME::Multipart.parse_boundary(content_type) : nil
       raise Amber::Exceptions::BadRequest.new("The multipart request has no boundary in its Content-Type.") unless boundary
 
+      # RFC 7578 section 4.1 uses the boundary grammar of RFC 2046 section 5.1.1.
+      unless valid_boundary?(boundary)
+        raise Amber::Exceptions::BadRequest.new("Invalid multipart boundary.")
+      end
+
       bounded_body = BoundedIO.new(body, limits.max_multipart_body_bytes, "max_multipart_body_bytes")
       bounded_body.begin_segment(limits.max_part_header_bytes, "max_part_header_bytes")
+      is_in_callers_block = false
       begin
-        HTTP::FormData.parse(bounded_body, boundary) do |upload|
+        MIME::Multipart.parse(bounded_body, boundary) do |headers, io|
+          upload = Part.new(headers, io)
           bounded_body.end_segment
+          is_in_callers_block = true
           yield upload
+          is_in_callers_block = false
           bounded_body.begin_segment(limits.max_part_header_bytes, "max_part_header_bytes")
         end
-      rescue ex : HTTP::FormData::Error | MIME::Multipart::Error | ArgumentError | Time::Format::Error | IO::EOFError
-        # Malformed framing or part metadata, such as `size=bogus`, is the
-        # client's error.
+      rescue ex : ArgumentError
+        # The stdlib header reader and `Part.new` (for `size=bogus`) raise
+        # `ArgumentError` for the client's malformed headers. One the
+        # caller's block raises, such as a fault while storing an upload, is
+        # the server's and is raised as it is.
+        raise ex if is_in_callers_block
+        raise Amber::Exceptions::BadRequest.new("The multipart body is malformed: #{ex.message}")
+      rescue ex : HTTP::FormData::Error | MIME::Multipart::Error | IO::EOFError
+        # Malformed framing or part metadata, or a body that ends early
+        # (also while the caller reads a part), is the client's error.
         raise Amber::Exceptions::BadRequest.new("The multipart body is malformed: #{ex.message}")
       end
       bounded_body.end_segment

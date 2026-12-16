@@ -1,3 +1,5 @@
+require "../../router/json_request_object"
+
 # JSON parser for request bodies
 module Amber::Schema::Parser
   class JSONParser < Base
@@ -28,18 +30,30 @@ module Amber::Schema::Parser
       request.guard_body_read { parse_request_body(request.read_document_body) }
     end
 
-    # Parses a request body like `parse_string`, except that malformed JSON
-    # raises `RequestParseError` (400), which the request remembers like
-    # any other rejected body.
+    # Only the schema boundary needs application-defined JSON fields.
+    private class RequestFields
+      include ::JSON::Serializable
+      include ::JSON::Serializable::Unmapped
+    end
+
+    # Applies the request field budget to each object member or the entire
+    # non-object root. Invalid documents raise RequestParseError (400).
     def self.parse_request_body(body : String) : Hash(String, JSON::Any)
       return {} of String => JSON::Any if body.empty?
 
-      extract_fields(JSON.parse(body))
-    rescue ex : JSON::ParseException
-      raise RequestParseError.new("Invalid JSON: #{ex.message}")
+      pull = Amber::Router::JSONRequestObject.pull_parser(body)
+      fields = if pull.kind.begin_object?
+                 RequestFields.new(pull).json_unmapped
+               else
+                 extract_fields(::JSON::Any.new(pull))
+               end
+      pull.raise("Expected the end of the JSON body") unless pull.kind.eof?
+      fields
+    rescue JSON::ParseException
+      raise RequestParseError.new("Invalid JSON request body")
     end
 
-    # Parse HTTP::Params into JSON-compatible hash with proper nesting
+    # Preserves lexical numbers in nested form fields until schema conversion.
     def self.parse_params(params : HTTP::Params, limits : Amber::Configuration::ParamsConfig = Amber.settings.params) : Hash(String, JSON::Any)
       result = {} of String => JSON::Any
       budget = Amber::Router::Parsers::ParamBudget.new(limits)
@@ -54,8 +68,11 @@ module Amber::Schema::Parser
 
     # Parses a raw multipart `HTTP::Request` body directly through
     # `MultipartParser.parse_multipart_request`, returning nested schema fields
-    # coerced via `QueryParser.parse_value` and file metadata including
-    # `content` and `headers`.
+    # and file metadata including `content` and `headers`. Each text field is
+    # read by `QueryParser.parse_value`: `true` and `false` become booleans,
+    # text that starts with `{` or `[` and parses as JSON becomes that value,
+    # and any other text, numbers included, stays a string until the schema
+    # converts it by the field's declared type.
     #
     # Call this on an unread request; routes that already parsed the request
     # body through routing or CSRF should use `ParserRegistry.parse_request`
@@ -65,7 +82,7 @@ module Amber::Schema::Parser
       MultipartParser.parse_multipart_request(request, budget)
     end
 
-    # Parse multipart form data with file upload support
+    # Preserves numeric text and file metadata in multipart fields.
     def self.parse_multipart(params : Hash(String, String | Array(String)) | Hash(String, String | Array(String) | HTTP::FormData::Part), limits : Amber::Configuration::ParamsConfig = Amber.settings.params) : Hash(String, JSON::Any)
       result = {} of String => JSON::Any
       budget = Amber::Router::Parsers::ParamBudget.new(limits)
@@ -173,16 +190,7 @@ module Amber::Schema::Parser
       # Try null
       return JSON::Any.new(nil) if value.downcase == "null"
 
-      # Try integer (including negative)
-      if FormKey.integer?(value) && (int_value = value.to_i64?)
-        return JSON::Any.new(int_value)
-      end
-
-      # Try float (including scientific notation)
-      if FormKey.decimal?(value) && (float_value = value.to_f64?)
-        return JSON::Any.new(float_value)
-      end
-
+      # Numeric fields stay textual until the schema chooses a type.
       # Try to parse as JSON (for nested objects/arrays in query strings)
       if (value.starts_with?("{") && value.ends_with?("}")) ||
          (value.starts_with?("[") && value.ends_with?("]"))

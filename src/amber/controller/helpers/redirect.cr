@@ -51,6 +51,10 @@ module Amber::Controller::Helpers
 
     def initialize(@location, @status = DEFAULT_STATUS_CODE, @params = nil, @flash = nil)
       raise_redirect_error(location) if location.empty?
+      # The redirects Amber implements span RFC 9110 section 15.4.
+      unless 300 <= @status <= 308
+        raise ArgumentError.new("Redirect status must be in 300..308, got #{@status}")
+      end
     end
 
     def redirect(controller)

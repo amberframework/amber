@@ -56,6 +56,18 @@ routes :web do
 end
 ```
 
+Before matching, the router compares paths in normalized form (RFC 3986
+section 6.2.2): an escaped unreserved character equals the character itself
+(`/users/%41` matches `/users/A`), while an escaped reserved character stays
+distinct from the delimiter (`%2F` never splits a segment). A capture keeps
+reserved escapes and `%25` encoded and decodes the rest, so `a%20b` arrives as
+`a b`. A malformed escape (`%2`, `%3G`) matches no route. A request path
+with a `.` or `..` segment, written plainly or escaped, matches no route (see
+[decision 0012](../decisions/0012-paths-with-empty-or-dot-segments-match-no-route.md)). Route declarations follow the same comparison rules: their dot
+segments are resolved when they are drawn, the verb stays fixed, and a
+declaration with a malformed escape raises `ArgumentError` before any of its
+paths is added.
+
 Parameters are accessible in the controller via `params`:
 
 ```crystal
@@ -82,6 +94,16 @@ routes :web do
   get "/files/*path", FilesController, :show
 end
 ```
+
+A glob accepts a path of any length; no tail depth, word count or rule count
+refuses a request. The figures in the router's source are storage and filter
+thresholds, not accepted lengths. A lookup keeps 64 tail segments on its stack
+and moves deeper ones to an array allocated only for that request. A tail
+filter compares up to 32 fixed words and asks up to 8 parameter rules one by
+one. When routes of several lengths ask 16 or fewer distinct rules, it keeps
+up to 512 of their answers on its stack; with more rules it keeps none. Past any of these it checks each
+candidate in full or judges the answer afresh. Each threshold changes only how
+much work a lookup does, never which route it returns.
 
 ## Resources
 
@@ -254,9 +276,12 @@ that entry refuses the type:
 
 A route can require each of its parameters to have a given shape. The last
 argument of a route (or `constraints:` on `resources`) maps a parameter name to
-a rule. A rule judges the whole raw segment, before percent-decoding, and a
-request whose segment fails it does not match the route, so the router tries
-the next one.
+a rule. A rule judges the whole segment after the router decodes its
+unreserved escapes (letters, digits, `-`, `.`, `_` and `~`, RFC 3986 section
+6.2.2.2), so `:numeric` accepts `/users/%34%32` as `42`. Reserved escapes such
+as `%2F` and `%3F`, and an escaped percent sign `%25`, stay encoded. A request
+whose segment fails the rule does not match the route, so the router tries the
+next one.
 
 ```crystal
 routes :web do

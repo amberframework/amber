@@ -16,10 +16,10 @@ The JSON parser is a production-ready parser for the Amber Schema system that ha
 - Parses `HTTP::Params` into nested JSON structures
 - Supports bracket notation: `user[name]=John`
 - Supports array notation: `tags[]=ruby&tags[]=crystal`
-- Automatic type coercion for numbers, booleans, and null values
+- Keeps numeric form text intact until the schema selects its field type. Boolean and null literals follow the parser’s existing rules.
 
 ### 3. Type Coercion
-- Strings: `"true"` → `true`, `"123"` → `123`, `"3.14"` → `3.14`
+- A string field retains `"12.30"` and `"00123"` exactly. An integer field converts `"123"` to `123`.
 - Booleans: `"true"`, `"false"`, `"1"`, `"0"`, `"yes"`, `"no"`
 - Numbers: Integer and float parsing with scientific notation support
 - Null: `"null"` → `nil`, empty strings → `nil`
@@ -53,8 +53,10 @@ data = Amber::Schema::Parser::JSONParser.parse_string(json_string)
 ```crystal
 params = HTTP::Params.parse("user[name]=John&user[age]=30&tags[]=ruby")
 data = Amber::Schema::Parser::JSONParser.parse_params(params)
-# => {"user" => {"name" => "John", "age" => 30}, "tags" => ["ruby"]}
+# => {"user" => {"name" => "John", "age" => "30"}, "tags" => ["ruby"]}
 ```
+
+The parser returns `"30"` for the age. Declaring `age` as `Int32` converts it to `30` during schema validation.
 
 ### With Schema Validation
 

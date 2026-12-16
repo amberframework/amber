@@ -14,7 +14,8 @@ module Contributing
     getter? approval : Bool
 
     # Accepts the unambiguous subset of branch and label names used by callers.
-    # See decision 0014 for the separation of code and policy.
+    # See docs/decisions/0022-share-the-contributor-process.md for the
+    # separation of code and policy.
     def initialize(@branch : String = "v2-dev", @claim_label : String = ClaimRules::LABEL_NAME, review_gates : String = "all")
       unless valid_branch?
         raise CheckError.new("Expected a branch of 1 to 255 ASCII characters with valid path components.")

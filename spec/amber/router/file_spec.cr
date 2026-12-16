@@ -449,3 +449,27 @@ module Amber::Router
     end
   end
 end
+
+describe Amber::Router::File do
+  # RFC 7578 section 4.2. Amber keeps a bounded ASCII filename suffix.
+  describe ".safe_extension" do
+    it "keeps an ordinary upload extension" do
+      Amber::Router::File.safe_extension("report.pdf").should eq ".pdf"
+    end
+
+    context "at the boundary: one through sixteen letters or digits" do
+      it "keeps the leading dot and the complete extension" do
+        Amber::Router::File.safe_extension("a.b").should eq ".b"
+        Amber::Router::File.safe_extension("a.1234567890abcdef").should eq ".1234567890abcdef"
+      end
+    end
+
+    context "just past the boundary: missing, empty, long or malformed" do
+      it "drops the entire suffix" do
+        {nil, "a", "a.", "a.1234567890abcdefg", "a.é", "a.-"}.each do |input|
+          Amber::Router::File.safe_extension(input).should be_empty
+        end
+      end
+    end
+  end
+end

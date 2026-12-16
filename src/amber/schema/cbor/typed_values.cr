@@ -36,7 +36,11 @@ module Amber::Schema::CBOR
     {% elsif T == Float64 %}
       reader.read_float_after(initial)
     {% elsif T == Float32 %}
-      reader.read_float_after(initial).to_f32
+      # A finite number outside the Float32 range is the client's fault;
+      # `Float64#to_f32` would raise `OverflowError` for it.
+      float = reader.read_float_after(initial)
+      raise DecodeError.new("number exceeds Float32") unless Float32::MIN <= float <= Float32::MAX
+      float.to_f32
     {% elsif T == JSON::Any %}
       reader.read_json_after(initial, depth)
     {% elsif T < Array %}
@@ -94,9 +98,8 @@ module Amber::Schema::CBOR
   end
 
   # :nodoc:
-  # Every float is written as a 64-bit float, as the tree encoder writes a
-  # `JSON::Any` number, so typed and tree encodings of a value match.
-  def write_typed(io : IO, value : Float) : Nil
+  # The typed and tree encoders share the shortest exact representation.
+  def write_typed(io : IO, value : Float32 | Float64) : Nil
     write_float(io, value)
   end
 
@@ -147,7 +150,7 @@ module Amber::Schema::CBOR
   end
 
   # :nodoc:
-  def typed_size(value : Float) : Int32
+  def typed_size(value : Float32 | Float64) : UInt8
     float_size(value)
   end
 

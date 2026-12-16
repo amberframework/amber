@@ -58,6 +58,113 @@ module Amber::Router
     end
 
     describe ".resolve" do
+      # RFC 7239 §4 permits a list. The HTTP reader bounds its wire
+      # bytes, including the field CRLF and excluding the final blank line.
+      context "at the boundary: Forwarded header bytes" do
+        it "resolves an empty field, one element and a full block through the HTTP reader" do
+          trusted = loopback_writing_forwarded
+          full = "Forwarded: #{"for=127.0.0.1," * 1_168_u16}      for=192.0.2.7\r\n"
+          full.bytesize.should eq 16_384_u16
+          ["Forwarded:\r\n", "Forwarded: for=192.0.2.7\r\n", full].each do |field|
+            parsed = HTTP::Request.from_io(IO::Memory.new("GET / HTTP/1.1\r\n#{field}\r\n"))
+            if parsed.is_a?(HTTP::Request)
+              parsed.remote_address = ip("127.0.0.1")
+              expected = field == "Forwarded:\r\n" ? "127.0.0.1" : "192.0.2.7"
+              client_address_of(parsed, trusted).should eq expected
+            else
+              fail "Expected a request, got #{parsed.inspect}"
+            end
+          end
+        end
+      end
+
+      context "just past the boundary: Forwarded header bytes" do
+        it "returns HTTP 431 before client selection at 16,385 bytes" do
+          field = "Forwarded: #{"for=127.0.0.1," * 1_168_u16}       for=192.0.2.7\r\n"
+          field.bytesize.should eq 16_385_u16
+          parsed = HTTP::Request.from_io(IO::Memory.new("GET / HTTP/1.1\r\n#{field}\r\n"))
+          parsed.should eq HTTP::Status::REQUEST_HEADER_FIELDS_TOO_LARGE
+          parsed.as?(HTTP::Request).should be_nil
+        end
+      end
+
+      # RFC 7239 §6 defines node-port. Amber accepts numeric ports
+      # through 65535 and treats a malformed hop as the end of the chain.
+      context "at the boundary: forwarded node ports" do
+        it "accepts both endpoints in quoted Forwarded and plain X-Forwarded-For" do
+          ["0", "65535"].each do |port|
+            node = "198.51.100.7:#{port}"
+            forwarded = request_from(ip("127.0.0.1"), HTTP::Headers{"Forwarded" => %(for="#{node}")})
+            legacy = request_from(ip("127.0.0.1"), HTTP::Headers{"X-Forwarded-For" => node})
+            client_address_of(forwarded, loopback_writing_forwarded).should eq "198.51.100.7"
+            client_address_of(legacy).should eq "198.51.100.7"
+          end
+        end
+
+        it "bounds allocations when selecting a client with a port" do
+          request = request_from(ip("127.0.0.1"), HTTP::Headers{"Forwarded" => %(for="198.51.100.7:65535")})
+          trusted = loopback_writing_forwarded
+          expect_allocation_under(4_096_u64, "Forwarded client with port") do
+            client_address_of(request, trusted)
+          end
+        end
+      end
+
+      context "just past the boundary: forwarded node ports" do
+        it "stops at the malformed hop and resolves a later valid header on the same request" do
+          trusted = loopback_writing_forwarded
+          request = request_from(ip("127.0.0.1"))
+          headers = request.headers
+          client_address_of(request, trusted).should eq "127.0.0.1"
+          ["", "-1", "65536", "000001", "1x"].each do |port|
+            node = "198.51.100.7:#{port}"
+            ForwardedHeader.node_address(node).should be_nil
+            headers["Forwarded"] = %(for=192.0.2.7, for="#{node}")
+            client_address_of(request, trusted).should eq "127.0.0.1"
+            legacy = request_from(ip("127.0.0.1"), HTTP::Headers{"X-Forwarded-For" => "192.0.2.7, #{node}"})
+            client_address_of(legacy).should eq "127.0.0.1"
+          end
+          headers["Forwarded"] = %(for="198.51.100.7:0")
+          client_address_of(request, trusted).should eq "198.51.100.7"
+        end
+      end
+
+      # RFC 7239 §4 values are RFC 9110 tokens or quoted strings, and a
+      # quoted string is read once, each quoted pair as its second byte
+      # (RFC 9110 §5.6.4).
+      context "at the boundary: quoted pairs in a Forwarded for= value" do
+        {
+          {"for=\"\\192.0.2.7\"", "192.0.2.7"},
+          {"for=\"1\\9\\2.0.2.7\"", "192.0.2.7"},
+          {"for=\"\\[2001:db8::7\\]:4711\"", "2001:db8::7"},
+          {"for=\"[2001:db8::7]:4711\"", "2001:db8::7"},
+          {"for=\"192.0.2.7\"", "192.0.2.7"},
+        }.each do |field, expected|
+          it "reads #{field.inspect} as #{expected}" do
+            request = request_from(ip("127.0.0.1"), HTTP::Headers{"Forwarded" => field})
+            client_address_of(request, loopback_writing_forwarded).should eq expected
+          end
+        end
+      end
+
+      context "just past the boundary: a quoted string read twice, or never closed" do
+        {
+          %(for="\\"192.0.2.7\\""),
+          %(for="192.0.2.7\\"),
+          %(for="192.0.2.7\\\\"),
+        }.each do |field|
+          it "treats #{field.inspect} as an unknown hop and keeps the proxy's address" do
+            request = request_from(ip("127.0.0.1"), HTTP::Headers{"Forwarded" => field})
+            client_address_of(request, loopback_writing_forwarded).should eq "127.0.0.1"
+          end
+        end
+
+        it "does not unquote X-Forwarded-For, which has no quoted strings" do
+          request = request_from(ip("127.0.0.1"), HTTP::Headers{"X-Forwarded-For" => %("192.0.2.7")})
+          client_address_of(request).should eq "127.0.0.1"
+        end
+      end
+
       context "with an untrusted peer" do
         it "returns the peer and ignores X-Forwarded-For" do
           request = request_from(ip("203.0.113.9"), HTTP::Headers{"X-Forwarded-For" => "198.51.100.1"})
@@ -223,6 +330,20 @@ end
 
 describe HTTP::Request do
   describe "#client_ip" do
+    context "at the boundary: the last valid forwarded port" do
+      it "keeps the client address through the request accessor" do
+        request = request_from(ip("127.0.0.1"), HTTP::Headers{"X-Forwarded-For" => "198.51.100.7:65535"})
+        request.client_ip.should eq Socket::IPAddress.new("198.51.100.7", 0)
+      end
+    end
+
+    context "just past the boundary: a forwarded address without a peer" do
+      it "returns nil without a trusted peer to vouch for the header" do
+        request = request_from(nil, HTTP::Headers{"X-Forwarded-For" => "198.51.100.7:65535"})
+        request.client_ip.should be_nil
+      end
+    end
+
     it "uses the application's trusted proxy setting" do
       trusted = request_from(ip("127.0.0.1"), HTTP::Headers{"X-Forwarded-For" => "1.1.1.1, 198.51.100.7"})
       spoofed = request_from(ip("203.0.113.9"), HTTP::Headers{"X-Forwarded-For" => "198.51.100.7"})

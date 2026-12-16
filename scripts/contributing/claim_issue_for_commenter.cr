@@ -12,11 +12,17 @@ module Contributing
     # writes whose outcome might be unknown if GitHub stops responding.
     getter? change_attempted : Bool = false
 
+    # Whether the commenter holds the issue when the claim ends: newly
+    # assigned, or assigned already. Set only after GitHub accepted the
+    # assignment.
+    getter? commenter_holds_the_issue : Bool = false
+
     def initialize(@issue_number : UInt32, @commenter_login : String, @connection : GithubConnection, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
     end
 
     def perform : Nil
       @change_attempted = false
+      @commenter_holds_the_issue = false
       issue = @connection.issue(@issue_number)
       commenter = "@#{@commenter_login}"
 
@@ -26,6 +32,7 @@ module Contributing
       end
 
       if issue.assigned_to?(@commenter_login)
+        @commenter_holds_the_issue = true
         unless issue.has_label?(@policy.claim_label)
           @change_attempted = true
           @connection.add_label(@issue_number, @policy.claim_label)
@@ -52,6 +59,7 @@ module Contributing
         reply("#{commenter}, GitHub did not accept you as an assignee, so the claim is not recorded. A maintainer will assign you; until then, nobody else can see the claim.")
         return
       end
+      @commenter_holds_the_issue = true
       @connection.add_label(@issue_number, @policy.claim_label)
       reply(<<-MARKDOWN)
         #{commenter} now holds this issue: you are assigned and it carries the `#{@policy.claim_label}` label, so other contributors and their agents will pick other work.

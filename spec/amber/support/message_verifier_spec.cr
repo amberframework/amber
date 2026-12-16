@@ -54,9 +54,10 @@ module Amber::Support
         signed = verifier.generate("hello")
         tampered = signed.sub("--", "--tampered")
 
-        expect_raises(Amber::Exceptions::InvalidSignature) do
+        failure = expect_raises(Amber::Exceptions::InvalidSignature) do
           verifier.verify(tampered)
         end
+        failure.message.should be_nil
       end
     end
 
@@ -166,9 +167,10 @@ module Amber::Support
         signed = verifier1.generate("data")
 
         verifier2 = MessageVerifier.new(secret2)
-        expect_raises(Amber::Exceptions::InvalidSignature) do
+        failure = expect_raises(Amber::Exceptions::InvalidSignature) do
           verifier2.verify(signed)
         end
+        failure.message.should be_nil
       end
 
       it "verify_raw works with key rotation" do

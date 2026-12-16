@@ -24,6 +24,10 @@ class HTTP2TestClient
     getter body = IO::Memory.new
     property reset_code : UInt32? = nil
     property? has_ended = false
+    # How many DATA frames arrived on the stream, empty ones included.
+    property count_of_data_frames = 0_u32
+    # Whether END_STREAM came on a header block, not on a DATA frame.
+    property? ended_by_headers = false
     getter finished = Channel(Nil).new(1)
     # Receives once for each informational (1xx) header block.
     getter informational_received = Channel(Nil).new(4)
@@ -211,9 +215,11 @@ class HTTP2TestClient
 
   # Sends *body* on *stream_id* as DATA frames of at most 16 KiB, the last
   # with END_STREAM unless *ends_stream* is false, waiting whenever the
-  # server's windows are spent.
+  # server's windows are spent. Each wait ends on close or after five
+  # seconds without progress, even if other streams keep receiving credit.
   def send_body(stream_id : Int32, body : Bytes, ends_stream : Bool = true) : Nil
     offset = 0
+    window_deadline = Time.instant + 5.seconds
     loop do
       size = 0
       @window_lock.synchronize do
@@ -223,13 +229,24 @@ class HTTP2TestClient
         @stream_send_windows[stream_id] -= size
       end
       if size == 0 && offset < body.size
-        @window_opened.receive
-        next
+        remaining = window_deadline - Time.instant
+        if remaining > 0.seconds
+          select
+          when @window_opened.receive
+            next
+          when @closed.receive
+            @closed.send(nil)
+            raise IO::Error.new("connection closed waiting for send credit on stream #{stream_id}")
+          when timeout(remaining)
+          end
+        end
+        raise Timeout.new("timed out waiting for send credit on stream #{stream_id}")
       end
       last = offset + size == body.size
       write_frame(H2::DataFrame.new(stream_id.to_u32, body[offset, size], end_stream: last && ends_stream))
       offset += size
       break if last
+      window_deadline = Time.instant + 5.seconds
     end
   end
 
@@ -326,6 +343,7 @@ class HTTP2TestClient
       stream_id = frame.stream_id.to_i
       result = stream(stream_id)
       result.body.write(frame.data)
+      result.count_of_data_frames += 1_u32
       @received_data_bytesize.add(frame.data.size)
       if opens_windows? && frame.payload_size > 0
         write_frame_quietly(H2::WindowUpdateFrame.new(stream_id.to_u32, frame.payload_size.to_u32)) unless frame.end_stream?
@@ -406,6 +424,7 @@ class HTTP2TestClient
     end
     if @open_block_ends_stream
       result.has_ended = true
+      result.ended_by_headers = true
       result.finish
     end
   end

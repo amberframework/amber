@@ -1,4 +1,5 @@
 require "yaml"
+require "./interval_limit"
 
 module Amber::Configuration
   # The `server.http2` settings: whether the server speaks HTTP/2, the limits
@@ -119,32 +120,63 @@ module Amber::Configuration
     # preset's (10,000 or 1,000,000).
     property max_streams_per_connection : Int32? = nil
 
-    # How long a new connection has to send its preface and SETTINGS.
+    # How long a new connection has to send its preface and SETTINGS. Every
+    # timeout below is above 0 and at most `MAX_INTERVAL_SECONDS` (one day).
     @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
-    property preface_timeout_seconds : Float64 = 10.0
+    getter preface_timeout_seconds : Float64 = 10.0
 
     # How long a connection with no open stream may stay silent before the
     # server closes it with GOAWAY.
     @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
-    property idle_timeout_seconds : Float64 = 300.0
+    getter idle_timeout_seconds : Float64 = 300.0
 
     # How long a frame or header block that has begun may take to arrive
     # in full.
     @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
-    property header_timeout_seconds : Float64 = 10.0
+    getter header_timeout_seconds : Float64 = 10.0
 
     # How long the client may stay silent while requests are open before the
     # server sends a PING, and how long that PING may wait for its ACK
     # before the server takes the client for gone.
     @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
-    property ping_timeout_seconds : Float64 = 20.0
+    getter ping_timeout_seconds : Float64 = 20.0
 
     # How long a graceful shutdown waits for open requests to finish before
     # it resets them and closes their connections.
     @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
-    property drain_timeout_seconds : Float64 = 30.0
+    getter drain_timeout_seconds : Float64 = 30.0
 
     def initialize
+    end
+
+    # Sets `preface_timeout_seconds`. Raises `Amber::Exceptions::ConfigurationError`
+    # above `MAX_INTERVAL_SECONDS` (one day); `validate!` refuses 0 and below.
+    def preface_timeout_seconds=(seconds : Float64) : Float64
+      @preface_timeout_seconds = IntervalLimit.check!("server.http2.preface_timeout_seconds", seconds)
+    end
+
+    # Sets `idle_timeout_seconds`. Raises `Amber::Exceptions::ConfigurationError`
+    # above `MAX_INTERVAL_SECONDS` (one day); `validate!` refuses 0 and below.
+    def idle_timeout_seconds=(seconds : Float64) : Float64
+      @idle_timeout_seconds = IntervalLimit.check!("server.http2.idle_timeout_seconds", seconds)
+    end
+
+    # Sets `header_timeout_seconds`. Raises `Amber::Exceptions::ConfigurationError`
+    # above `MAX_INTERVAL_SECONDS` (one day); `validate!` refuses 0 and below.
+    def header_timeout_seconds=(seconds : Float64) : Float64
+      @header_timeout_seconds = IntervalLimit.check!("server.http2.header_timeout_seconds", seconds)
+    end
+
+    # Sets `ping_timeout_seconds`. Raises `Amber::Exceptions::ConfigurationError`
+    # above `MAX_INTERVAL_SECONDS` (one day); `validate!` refuses 0 and below.
+    def ping_timeout_seconds=(seconds : Float64) : Float64
+      @ping_timeout_seconds = IntervalLimit.check!("server.http2.ping_timeout_seconds", seconds)
+    end
+
+    # Sets `drain_timeout_seconds`. Raises `Amber::Exceptions::ConfigurationError`
+    # above `MAX_INTERVAL_SECONDS` (one day); `validate!` refuses 0 and below.
+    def drain_timeout_seconds=(seconds : Float64) : Float64
+      @drain_timeout_seconds = IntervalLimit.check!("server.http2.drain_timeout_seconds", seconds)
     end
 
     def preface_timeout : Time::Span
@@ -203,7 +235,13 @@ module Amber::Configuration
         "ping_timeout_seconds"    => @ping_timeout_seconds,
         "drain_timeout_seconds"   => @drain_timeout_seconds,
       }.each do |key, seconds|
-        list_of_errors << "server.http2.#{key} must be positive, got #{seconds}" unless seconds > 0
+        if seconds > 0
+          if message = IntervalLimit.error_for("server.http2.#{key}", seconds)
+            list_of_errors << message
+          end
+        else
+          list_of_errors << "server.http2.#{key} must be positive, got #{seconds}"
+        end
       end
       raise Amber::Exceptions::ConfigurationError.new(list_of_errors) unless list_of_errors.empty?
     end

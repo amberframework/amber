@@ -1,3 +1,5 @@
+require "../support/accept_header"
+
 module Amber
   module Pipe
     # Content-coding negotiation from a request's `Accept-Encoding` field
@@ -76,8 +78,9 @@ module Amber
           name, _, value = parameter.partition('=')
           next unless name.strip(" \t").downcase == "q"
 
-          parsed_quality = value.strip(" \t").to_f?
-          quality = parsed_quality ? parsed_quality.clamp(0.0, 1.0) : 0.0
+          # Use the same thousandths as respond_with (RFC 9110 section 12.4.2).
+          weight = value.strip(" \t").to_slice
+          quality = Amber::Support::AcceptHeader.quality_thousandths(weight) / 1000.0
         end
         quality
       end

@@ -1,10 +1,6 @@
 require "../../spec_helper"
 require "../../support/http2_test_client"
 
-# The race examples hold writes and wait on handlers; an example that a
-# lost wakeup leaves waiting ends the run at the deadline, which names it.
-ExampleDeadline.cover_this_file
-
 # A lone stream's response leaves by the direct send
 # (`ServeConnection#send_response`): its HEADERS frame and the DATA frame's
 # header in one socket write, then the payload straight from the
@@ -34,6 +30,10 @@ module ResponseDirectSendSpec
   # The 8-byte PING a spec queues in the core as another fiber would.
   QUEUED_PING_OPAQUE = "m3m3m3m3"
 
+  # Coordinate the two writes on either side of the queue threshold.
+  class_getter queue_step = Channel(Nil).new(1)
+  class_getter queue_release = Channel(Nil).new(1)
+
   # Lets the handler of "/hold" write its response.
   class_getter held_request_release = Channel(Nil).new(1)
   # What the handler of "/late" was told when it wrote after its response
@@ -49,12 +49,45 @@ module ResponseDirectSendSpec
   # Lets the handler of "/unread-and-hold" return once it ended its response.
   class_getter closed_response_release = Channel(Nil).new(1)
 
+  # Holds one handler between the response close and its exception,
+  # or before the response when the peer is going to reset the stream.
+  class CreditHandler
+    include HTTP::Handler
+
+    getter held = Channel(Amber::HTTP2::Stream).new(1)
+    getter release = Channel(Nil).new(1)
+
+    def call(context : HTTP::Server::Context) : Nil
+      if context.request.method == "GET"
+        context.response.print(HELLO_BODY)
+        return
+      end
+      response = context.response.as?(Amber::HTTP2::StreamResponse) || raise "missing HTTP/2 response"
+      stream = response.stream
+      body = stream.request_body || raise "missing POST body"
+      ResponseDirectSendSpec.wait_until { body.@has_ended } || raise "missing END_STREAM"
+      if context.request.path == "/unread-and-raise"
+        response.print(HELLO_BODY)
+        response.close
+      end
+      @held.send(stream)
+      select
+      when @release.receive
+      when timeout(5.seconds)
+        raise "missing handler release"
+      end
+      raise "handler failed after END_STREAM" if response.closed?
+    end
+  end
+
   # Serves:
   # - "/hold": waits for `held_request_release`, then answers `HELLO_BODY`;
   # - "/large": `LARGE_BODY_SIZE` bytes, past one DATA frame;
   # - "/late": `HELLO_BODY`, ended at once, then a write on its stream
   #   whose error goes to `late_write_errors`;
   # - "/empty": 204 with no body, so its HEADERS frame ends the stream;
+  # - "/unread-and-raise" waits for the unread body, ends the response
+  #   with `HELLO_BODY` and then raises to trigger the handler reset.
   # - "/unread-and-hold": waits for the whole request body without reading
   #   it, answers `HELLO_BODY`, ends the response, then waits for
   #   `closed_response_release`;
@@ -70,12 +103,25 @@ module ResponseDirectSendSpec
       path = context.request.path
       ResponseDirectSendSpec.held_request_release.receive if path == "/hold"
       case path
+      when "/queue-threshold"
+        context.response.write(Bytes.new(262_143, 0x61_u8))
+        context.response.flush
+        ResponseDirectSendSpec.queue_step.send(nil)
+        ResponseDirectSendSpec.queue_release.receive
+        context.response.write("b".to_slice)
+        context.response.flush
+        ResponseDirectSendSpec.queue_step.send(nil)
+        context.response.write("c".to_slice)
+        context.response.flush
       when "/large"
         context.response.write(Bytes.new(LARGE_BODY_SIZE, 'l'.ord.to_u8))
       when "/late"
         write_after_the_response_ended(context)
       when "/empty"
         context.response.status = :no_content
+      when "/unread-and-raise"
+        end_response_leaving_the_body_unread(context)
+        raise "handler failed after END_STREAM"
       when "/unread-and-hold"
         end_response_leaving_the_body_unread(context)
         ResponseDirectSendSpec.closed_response_release.receive
@@ -249,10 +295,11 @@ module ResponseDirectSendSpec
   # Serves each connection to a loopback port with a bare `ServeConnection`
   # of `Handler` over the socket *wrap* makes, and yields the port and a
   # channel of each accepted socket and connection.
-  def self.serving(wrap : TCPSocket -> ObservedSocket, inline_serve_limit : Time::Span = Amber::HTTP2::ServeConnection::INLINE_SERVE_LIMIT, &)
+  def self.serving(wrap : TCPSocket -> ObservedSocket, inline_serve_limit : Time::Span = Amber::HTTP2::ServeConnection::INLINE_SERVE_LIMIT,
+                   config : Amber::Configuration::HTTP2Config = Amber::Configuration::HTTP2Config.new,
+                   handler : HTTP::Handler = Handler.new, &) : Nil
     listener = TCPServer.new("127.0.0.1", 0)
-    policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
-    handler = Handler.new
+    policy = Amber::HTTP2::ConnectionPolicy.new(config)
     accepted = Channel({ObservedSocket, Amber::HTTP2::ServeConnection}).new(16)
     spawn(name: "response direct send listener") do
       while socket = listener.accept?
@@ -445,6 +492,194 @@ module ResponseDirectSendSpec
 end
 
 describe Amber::HTTP2::ServeConnection do
+  describe "#finish_stream" do
+    context "at the boundary: an empty DATA frame or a full one-byte receive window" do
+      {0_u8, 1_u8}.each do |count|
+        # RFC 9113 §8.1.1. Exercise matching lengths and the omitted field
+        # separately. Both must reach the same reset and credit transition.
+        {false, true}.each do |declares_length|
+          it "credits #{count} bytes once when a completed response is reset by the handler (declares length = #{declares_length})" do
+            fields = declares_length ? [{"content-length", count.to_s}] : [] of {String, String}
+            config = Amber::Configuration::HTTP2Config.new
+            config.initial_window_size = 1
+            handler = ResponseDirectSendSpec::CreditHandler.new
+            ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket), config: config, handler: handler) do |port, accepted|
+              ResponseDirectSendSpec.with_settled_client(port) do |client|
+                _, connection = accepted.receive
+                stream_id = client.send_request_with_body_at_once("POST", "/unread-and-raise", fields, Bytes.new(count.to_i32, 0x78_u8))
+                stream = select
+                when held = handler.held.receive
+                  held
+                when timeout(5.seconds)
+                  fail "handler did not finish the response"
+                end
+                begin
+                  stream.id.should eq stream_id
+                  stream.has_ended_response?.should be_true
+                  stream.was_reset?.should be_false
+                  ResponseDirectSendSpec.pending_connection_credit(connection).should eq 0
+                  retained = connection.@lock.synchronize { connection.@core.@closed_unacknowledged[stream_id]? }
+                  if count == 0_u8
+                    retained.should be_nil
+                  else
+                    retained.should eq count
+                  end
+                ensure
+                  handler.release.send(nil)
+                end
+                client.response(stream_id).status.should eq 200
+                ResponseDirectSendSpec.wait_until do
+                  connection.@lock.synchronize { stream.was_reset? && stream.@list_of_request_headers.nil? }
+                end.should be_true
+                ResponseDirectSendSpec.get_and_check(client)
+                ResponseDirectSendSpec.pending_connection_credit(connection).should eq count
+                connection.@lock.synchronize { connection.@core.@closed_unacknowledged.empty? }.should be_true
+                connection.@lock.synchronize { connection.@discarded_bytesize_by_stream_id.has_key?(stream_id) }.should be_false
+              end
+            end
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: two DATA bytes in a one-byte stream window (RFC 9113 §6.9.1)" do
+      it "sends RST_STREAM FLOW_CONTROL_ERROR before a response" do
+        config = Amber::Configuration::HTTP2Config.new
+        config.initial_window_size = 1
+        ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket), config: config) do |port, _accepted|
+          ResponseDirectSendSpec.with_settled_client(port) do |client|
+            stream_id = client.send_request_with_body_at_once("POST", "/unread-and-raise", [] of {String, String}, "xy".to_slice)
+            result = client.response(stream_id)
+            result.reset_code.should eq H2::ErrorCode::FlowControlError.value
+            result.header(":status").should be_nil
+            ResponseDirectSendSpec.get_and_check(client)
+          end
+        end
+      end
+    end
+
+    it "preserves the one byte Mica already credited when the peer reset the open stream" do
+      handler = ResponseDirectSendSpec::CreditHandler.new
+      ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket), handler: handler) do |port, accepted|
+        ResponseDirectSendSpec.with_settled_client(port) do |client|
+          _, connection = accepted.receive
+          stream_id = client.send_request_with_body_at_once("POST", "/peer-reset", [] of {String, String}, "x".to_slice)
+          stream = select
+          when held = handler.held.receive
+            held
+          when timeout(5.seconds)
+            fail "handler did not receive the unread POST"
+          end
+          begin
+            stream.was_reset?.should be_false
+            ResponseDirectSendSpec.pending_connection_credit(connection).should eq 0
+            client.send_reset(stream_id)
+            ResponseDirectSendSpec.wait_until { connection.@lock.synchronize { stream.was_reset? } }.should be_true
+            ResponseDirectSendSpec.pending_connection_credit(connection).should eq 1
+          ensure
+            handler.release.send(nil)
+          end
+          ResponseDirectSendSpec.wait_until { connection.@lock.synchronize { stream.@list_of_request_headers.nil? } }.should be_true
+          ResponseDirectSendSpec.get_and_check(client)
+          ResponseDirectSendSpec.pending_connection_credit(connection).should eq 1
+          connection.@lock.synchronize { connection.@core.@closed_unacknowledged.empty? }.should be_true
+          connection.@lock.synchronize { connection.@discarded_bytesize_by_stream_id.has_key?(stream_id) }.should be_false
+        end
+      end
+    end
+
+    it "retires the closed stream as soon as the handler leaves one unread byte" do
+      ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket)) do |port, accepted|
+        ResponseDirectSendSpec.with_settled_client(port) do |client|
+          _, connection = accepted.receive
+          stream_id = client.send_request_with_body_at_once("POST", "/unread-and-raise", [] of {String, String}, "x".to_slice)
+          client.response(stream_id).status.should eq 200
+          ResponseDirectSendSpec.wait_until { ResponseDirectSendSpec.pending_connection_credit(connection) == 1 }.should be_true
+          connection.@lock.synchronize { connection.@core.@closed_unacknowledged.empty? }.should be_true
+        end
+      end
+    end
+
+    context "just past the boundary: a declared body byte never arrives" do
+      it "resets the incomplete request with PROTOCOL_ERROR and credits zero bytes" do
+        ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket)) do |port, accepted|
+          ResponseDirectSendSpec.with_settled_client(port) do |client|
+            _, connection = accepted.receive
+            stream_id = client.send_request_with_body_at_once("POST", "/unread-and-raise", [{"content-length", "1"}], Bytes.empty)
+            refused = client.response(stream_id)
+            refused.header(":status").should be_nil
+            refused.reset_code.should eq H2::ErrorCode::ProtocolError.value
+            ResponseDirectSendSpec.get_and_check(client)
+            ResponseDirectSendSpec.pending_connection_credit(connection).should eq 0
+            connection.@lock.synchronize { connection.@core.@closed_unacknowledged.empty? }.should be_true
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: one DATA byte exceeds the declared zero length" do
+      it "resets the stream with PROTOCOL_ERROR and credits the received byte once" do
+        ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket)) do |port, accepted|
+          ResponseDirectSendSpec.with_settled_client(port) do |client|
+            _, connection = accepted.receive
+            ResponseDirectSendSpec.pending_connection_credit(connection).should eq 0
+            stream_id = client.send_request_with_body_at_once("POST", "/unread-and-raise", [{"content-length", "0"}], "x".to_slice)
+            refused = client.response(stream_id)
+            refused.header(":status").should be_nil
+            refused.reset_code.should eq H2::ErrorCode::ProtocolError.value
+            ResponseDirectSendSpec.pending_connection_credit(connection).should eq 1
+            ResponseDirectSendSpec.get_and_check(client)
+            ResponseDirectSendSpec.pending_connection_credit(connection).should eq 1
+            connection.@lock.synchronize { connection.@core.@closed_unacknowledged.empty? }.should be_true
+            connection.@lock.synchronize { connection.@discarded_bytesize_by_stream_id.has_key?(stream_id) }.should be_false
+          end
+        end
+      end
+    end
+
+    # RFC 9113 §6.9.1. The connection's credit survives the stream.
+    context "at the boundary: unread DATA reaches half the connection window" do
+      it "returns the exact credit before the next response after a handler ends its response and raises" do
+        config = Amber::Configuration::HTTP2Config.new
+        config.connection_window_size = 65_535
+        ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket), config: config) do |port, accepted|
+          ResponseDirectSendSpec.with_settled_client(port) do |client|
+            socket, connection = accepted.receive
+            client.opens_windows = false
+            ResponseDirectSendSpec.pending_connection_credit(connection).should eq 0
+            # Two single-frame POSTs stop one byte short of the update.
+            2.times do
+              stream_id = client.send_request_with_body_at_once("POST", "/unread-and-raise", [] of {String, String},
+                Bytes.new(16_383, 0x62_u8))
+              client.response(stream_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
+            end
+            ResponseDirectSendSpec.wait_until do
+              ResponseDirectSendSpec.pending_connection_credit(connection) == 32_766
+            end.should be_true
+            client.count_of_window_updates_received.get.should eq 0
+
+            stream_id = client.send_request_with_body_at_once("POST", "/unread-and-raise", [] of {String, String}, "x".to_slice)
+            client.response(stream_id).status.should eq 200
+            ResponseDirectSendSpec.wait_until { client.count_of_window_updates_received.get == 1 }.should be_true
+            index = socket.index_of_write_with(H2::FrameType::WindowUpdate, 0) || fail("missing connection WINDOW_UPDATE")
+            socket.list_of_writes[index].should eq H2::WindowUpdateFrame.new(0_u32, 32_767_u32).to_slice(max_frame_size: 16_384)
+            ResponseDirectSendSpec.pending_connection_credit(connection).should eq 0
+            connection.@lock.synchronize { connection.@core.@closed_unacknowledged.empty? }.should be_true
+
+            # One byte beyond the threshold starts the next update. The
+            # closed-stream table must have nothing left to credit again.
+            next_id = client.send_request_with_body_at_once("POST", "/unread-and-raise", [] of {String, String}, "y".to_slice)
+            client.response(next_id).status.should eq 200
+            ResponseDirectSendSpec.wait_until { ResponseDirectSendSpec.pending_connection_credit(connection) == 1 }.should be_true
+            ResponseDirectSendSpec.get_and_check(client)
+            client.count_of_window_updates_received.get.should eq 1
+            connection.@lock.synchronize { connection.@core.@closed_unacknowledged.empty? }.should be_true
+          end
+        end
+      end
+    end
+  end
+
   describe "#send_response" do
     it "writes a lone stream's HEADERS and DATA directly, the payload in a write of its own" do
       ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket)) do |port, accepted|
@@ -890,5 +1125,108 @@ describe Amber::HTTP2::ServeConnection do
         end
       end
     {% end %}
+  end
+end
+
+describe "HTTP/2 outbound queue credit (RFC 9113 §10.5)" do
+  it "holds the next payload at 262,144 bytes and wakes the right stream on drain" do
+    ResponseDirectSendSpec.with_gated_connection do |client, socket, connection|
+      ResponseDirectSendSpec.hold_writer_on_ping_acknowledgment(client, socket)
+      connection.@lock.synchronize { connection.@queued_bytesize }.should eq 0
+      client.send_window_update(0, 1_048_576)
+      stream_id = client.send_request("POST", "/queue-threshold", sends_body_later: true)
+      client.send_window_update(stream_id, 1_048_576)
+      released = false
+      begin
+        select
+        when ResponseDirectSendSpec.queue_step.receive
+        when timeout(5.seconds)
+          fail "the sender stopped below the high-water mark"
+        end
+        connection.@lock.synchronize { connection.@queued_bytesize }.should eq 262_143
+        connection.@lock.synchronize { connection.@list_of_streams_waiting_for_queue.empty? }.should be_true
+        ResponseDirectSendSpec.queue_release.send(nil)
+        released = true
+        select
+        when ResponseDirectSendSpec.queue_step.receive
+        when timeout(5.seconds)
+          fail "the byte at the high-water mark was never queued"
+        end
+        ResponseDirectSendSpec.wait_until do
+          connection.@lock.synchronize { connection.@list_of_streams_waiting_for_queue.size == 1 }
+        end.should be_true
+        connection.@lock.synchronize { connection.@queued_bytesize }.should eq 262_144
+        connection.@lock.synchronize { connection.@list_of_streams_waiting_for_queue.first.id }.should eq stream_id
+        socket.release_held_write
+        result = client.response(stream_id)
+        result.status.should eq 200
+        result.body.size.should eq 262_145
+        result.body.to_slice[262_143, 2].should eq "bc".to_slice
+        client.send_body(stream_id, Bytes.empty)
+        ResponseDirectSendSpec.wait_until { ResponseDirectSendSpec.idle?(connection) }.should be_true
+        connection.@lock.synchronize { connection.@queued_bytesize }.should eq 0
+        connection.@lock.synchronize { connection.@list_of_streams_waiting_for_queue.empty? }.should be_true
+      ensure
+        unless released
+          select
+          when ResponseDirectSendSpec.queue_release.send(nil)
+          else
+          end
+        end
+        socket.let_any_held_write_go
+      end
+    end
+  end
+end
+
+describe "The HTTP/2 unread answer budget (RFC 9113 §10.5)" do
+  # The control frame count is a separate, shorter-lived limit. Model
+  # elapsed policy windows in memory without waiting on a socket.
+  it "allows exactly a MiB of pending answers and stops at one byte over" do
+    policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
+    policy.limits.max_outbound_queue_bytes.should eq 1_048_576
+    settings = H2::SettingsFrame.new([] of H2::Setting).to_slice(max_frame_size: 16_384)
+    ping = H2::PingFrame.new(1_u64, ack: false).to_slice(max_frame_size: 16_384)
+    {true, false}.each do |exact|
+      core = H2::Connection.new(:server, policy.limits)
+      core.receive_data(H2::PREFACE + settings)
+      core.data_to_send
+      core.outbound_bytes.should eq 0
+      # 15 nine-byte SETTINGS ACKs align 61,673 seventeen-byte replies
+      # with the exact limit. 61,681 replies alone cost 1,048,577 bytes.
+      15.times { core.receive_data(settings) } if exact
+      count = exact ? 61_673_u16 : 61_681_u16
+      (count - 1).times do |i|
+        core.tick((i.to_i64 * 20).milliseconds) if i % 500 == 0
+        core.receive_data(ping) do |event|
+          fail "unexpected event before the last reply: #{event}" unless event.is_a?(H2::PingReceived)
+        end
+      end
+      core.closed?.should be_false
+      core.outbound_bytes.should eq(exact ? 1_048_559 : 1_048_560)
+      events = core.receive_data(ping)
+      if exact
+        events.size.should eq 1
+        events.first.should be_a(H2::PingReceived)
+        core.outbound_bytes.should eq 1_048_576
+        core.closed?.should be_false
+        core.data_to_send.size.should eq 1_048_576
+        core.outbound_bytes.should eq 0
+      else
+        ended = events.last.as?(H2::ConnectionTerminated) || fail("missing connection error")
+        ended.error_code.should eq H2::ErrorCode::EnhanceYourCalm
+        String.new(ended.additional_data).should eq "The peer left 1048577 bytes of answers unread"
+        core.closed?.should be_true
+        parser = H2::FrameParser.new(limits: H2::FrameLimits::CLIENT, expect_preface: false)
+        list_of_goaways = [] of H2::GoawayFrame
+        parser.feed(core.data_to_send) do |frame|
+          list_of_goaways << frame if frame.is_a?(H2::GoawayFrame)
+        end
+        list_of_goaways.size.should eq 1
+        list_of_goaways.first.error_code.should eq H2::ErrorCode::EnhanceYourCalm
+        list_of_goaways.first.debug_data.should eq ended.additional_data
+        core.outbound_bytes.should eq 0
+      end
+    end
   end
 end
