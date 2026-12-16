@@ -492,6 +492,34 @@ describe "Amber::Jobs::MemoryQueueAdapter retention" do
         tracked_job_ids(adapter).should_not contain ids.first
       end
 
+      it "keeps a dropped job in all_jobs while the dead jobs still hold it" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(1_u16)
+        both = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+        adapter.enqueue(both)
+        adapter.dequeue("default")
+        adapter.mark_completed(both.id)
+        adapter.mark_dead(both.id, "boom")
+        later_id = finish_retention_job(adapter)
+        adapter.completed_size.should eq 1
+        tracked_job_ids(adapter).should eq [both.id, later_id]
+        adapter.dead_jobs.map(&.id).should eq [both.id]
+      end
+
+      it "counts a job completed again as the newest, so the next one past the cap drops another" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(2_u16)
+        first = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+        adapter.enqueue(first)
+        adapter.dequeue("default")
+        adapter.record_completed_job(first)
+        second_id = finish_retention_job(adapter)
+        adapter.record_completed_job(first)
+        third_id = finish_retention_job(adapter)
+        adapter.completed_size.should eq 2
+        tracked_job_ids(adapter).should contain first.id
+        tracked_job_ids(adapter).should contain third_id
+        tracked_job_ids(adapter).should_not contain second_id
+      end
+
       it "leaves pending jobs and dead jobs alone" do
         adapter = Amber::Jobs::MemoryQueueAdapter.new(3_u16)
         dead_id = finish_retention_job(adapter, dies: true)
@@ -531,6 +559,20 @@ describe "Amber::Jobs::MemoryQueueAdapter retention" do
         adapter.dead_jobs.map(&.id).should eq ids[1..]
         tracked_job_ids(adapter).should eq ids[1..]
         adapter.dead_jobs.map(&.id).should_not contain ids.first
+      end
+
+      it "counts a job that dies again as the newest, so the next one past the cap drops another" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(2_u16)
+        first = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+        adapter.enqueue(first)
+        adapter.dequeue("default")
+        adapter.record_dead_job(first, "boom")
+        second_id = finish_retention_job(adapter, dies: true)
+        adapter.record_dead_job(first, "boom again")
+        third_id = finish_retention_job(adapter, dies: true)
+        adapter.dead_jobs.map(&.id).should contain first.id
+        adapter.dead_jobs.map(&.id).should contain third_id
+        adapter.dead_jobs.map(&.id).should_not contain second_id
       end
     end
   end
