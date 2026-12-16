@@ -77,8 +77,8 @@ class HTTP::Request
   #
   # Crystal 1.22 refuses both cases in its own parser. Before that:
   #
-  # * A body is built only for a `Transfer-Encoding` of exactly `chunked`, so
-  #   `Chunked` or `gzip` leaves the body unread: 501 (RFC 9112, section 6.1).
+  # * A body is built only for a `Transfer-Encoding` of exactly `chunked` (from 1.22, any case: decision 0044),
+  #   so `Chunked` or `gzip` leaves the body unread: 501 (RFC 9112, section 6.1).
   # * A header name that is not a token is kept as it came, so
   #   `Content-Length : 5` declares no body: 400 (RFC 9112, section 5.1).
   def misread_framing_refusal : HTTP::Status?

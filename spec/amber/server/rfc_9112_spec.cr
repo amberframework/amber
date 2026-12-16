@@ -2391,11 +2391,15 @@ require "../../support/fragmented_request"
     # builds a request body for `chunked` in any letter case and answers
     # 501 for every other value (#1979, decision 0044).
     context "RFC 9112 §§6.1 and 7 request Transfer-Encoding" do
-      {"chunked", "Chunked", "CHUNKED", " \tcHuNkEd\t "}.each do |value|
-        it "at the boundary: decodes a #{value.inspect} body, dispatches once and keeps the connection" do
+      # The field name is compared in any case too (RFC 9110 §5.1).
+      {
+        "Transfer-Encoding:chunked", "Transfer-Encoding:Chunked", "Transfer-Encoding:CHUNKED",
+        "Transfer-Encoding: \tcHuNkEd\t ", "transfer-encoding: Chunked", "TRANSFER-ENCODING: chunked",
+      }.each do |field|
+        it "at the boundary: decodes a #{field.inspect} body, dispatches once and keeps the connection" do
           list_of_bodies = [] of String
           list_of_codings = [] of String?
-          raw = "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding:#{value}\r\n\r\n3\r\nabc\r\n0\r\n\r\n"
+          raw = "POST / HTTP/1.1\r\nHost: x\r\n#{field}\r\n\r\n3\r\nabc\r\n0\r\n\r\n"
           bytes = serve_request(raw + NEXT_REQUEST) do |context|
             list_of_codings << context.request.headers["Transfer-Encoding"]?
             list_of_bodies << (context.request.body.try(&.gets_to_end) || "")

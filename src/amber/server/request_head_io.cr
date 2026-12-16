@@ -14,9 +14,9 @@ module Amber
         @request_line_pending = false
         @invalid_whitespace = false
         @section_too_large = false
-        # CR and LF bytes of field lines read through gets, which Crystal
-        # does not charge to the header section (see #gets).
-        @uncharged_byte_count = 0_u32
+        # Bytes of the field lines read so far in this head, each with its
+        # line ending, on whichever path Crystal read it (see #gets).
+        @section_byte_count = 0_u32
         @read_failure : ArgumentError? = nil
 
         private TRANSFER_ENCODING_NAME = "transfer-encoding".to_slice
@@ -62,7 +62,7 @@ module Amber
           # The peer or the deadline reaper already closed it.
         end
 
-        # Answers 431 for a section #gets found too large, else Crystal's
+        # Answers 431 for a section this IO found too large, else Crystal's
         # status. A body can retain this IO, so stop inspecting lines before dispatch.
         def parse(& : -> HTTP::Request | HTTP::Status | Nil) : HTTP::Request | HTTP::Status | Nil
           @reading_head = true
@@ -84,7 +84,7 @@ module Amber
           @request_line_pending = false
           @invalid_whitespace = false
           @section_too_large = false
-          @uncharged_byte_count = 0_u32
+          @section_byte_count = 0_u32
           @read_failure = nil
         end
 
@@ -106,16 +106,19 @@ module Amber
         # each field line with its CRLF on every path. Crystal charges a
         # line it peeks with its line ending, but one it reads with gets
         # (a line that spans input splits, or a reader without peek)
-        # without it, and answers an over-long gets line with 400. A field
-        # line read here is therefore read with its ending and charged in
-        # full; a line past the section limit stops the parser and `parse`
-        # answers 431. The blank line that ends the head is never charged,
-        # as on the peek path.
+        # without it, and answers an over-long gets line with 400; its two
+        # counts also never meet when a head mixes the paths. This IO keeps
+        # the one count itself (`@section_byte_count` against the
+        # `max_headers_size` it was given): a field line read here is read
+        # with its ending and charged in full, a peeked one is charged in
+        # `#checked_peek`, and a line past the limit stops the parser so
+        # `parse` answers 431. The blank line that ends the head is never
+        # charged, as on Crystal's peek path.
         def gets(limit : Int32, chomp : Bool = false) : String?
           head_read do
-            if @reading_head && chomp && !@request_line_pending && limit > 0
-              remaining = section_bytes_left(limit)
-              checked_gets(charged_field_line(super(Math.max(remaining, 2_u32).to_i32 + 1, false), remaining), chomp)
+            if @reading_head && chomp && !@request_line_pending
+              remaining = section_bytes_left
+              checked_gets(charged_field_line(super(read_window(remaining), false), remaining), chomp)
             else
               checked_gets(super, chomp)
             end
@@ -126,6 +129,11 @@ module Amber
           if @reading_head && bytes && (lf = bytes.index('\n'.ord.to_u8))
             length = lf.to_u32
             length -= 1_u32 if length > 0 && bytes[length - 1_u32] == '\r'.ord
+            # A field line Crystal peeks is consumed whole, so it is charged
+            # here; past the limit, an empty peek ends the parse (431).
+            unless @request_line_pending || length == 0
+              return Bytes.empty unless charged?(lf.to_u32 + 1_u32)
+            end
             line = refused_line(bytes[0, lf + 1], length) || bytes
             if adjusted = normalized_line(line[0, lf + 1], length)
               return adjusted
@@ -135,11 +143,27 @@ module Amber
           bytes
         end
 
-        # The section bytes still free: the parser's own count (its gets
-        # *limit* is that count plus one) less the line endings it missed.
-        private def section_bytes_left(limit : Int32) : UInt32
-          parser_count = (limit - 1).to_u32
-          parser_count > @uncharged_byte_count ? parser_count - @uncharged_byte_count : 0_u32
+        # The section bytes still free under the `max_headers_size` limit.
+        private def section_bytes_left : UInt32
+          @section_byte_count < @field_limit ? @field_limit - @section_byte_count : 0_u32
+        end
+
+        # Bytes a gets-path read may take: enough for a line that fits
+        # *remaining*, or for the blank line, plus one to see a longer
+        # line. Capped at Int32::MAX, the most IO#gets takes.
+        private def read_window(remaining : UInt32) : Int32
+          Math.min(Math.max(remaining, 2_u32).to_u64 + 1_u64, Int32::MAX.to_u64).to_i32
+        end
+
+        # Charges *size* bytes of one field line. Returns false, marking the
+        # section too large, when they do not fit.
+        private def charged?(size : UInt32) : Bool
+          if @section_too_large || size > section_bytes_left
+            @section_too_large = true
+            return false
+          end
+          @section_byte_count += size
+          true
         end
 
         # Charges a field line read with its ending against *remaining*
@@ -150,6 +174,7 @@ module Amber
         # input passes unchanged, so Crystal refuses it as before.
         private def charged_field_line(line : String?, remaining : UInt32) : String?
           return line unless line
+          return if @section_too_large
           size = line.bytesize.to_u32
           unless line.ends_with?('\n')
             return line if size <= Math.max(remaining, 2_u32)
@@ -159,11 +184,7 @@ module Amber
 
           ending = line.ends_with?("\r\n") ? 2_u32 : 1_u32
           return "" if size == ending
-          if size > remaining
-            @section_too_large = true
-            return
-          end
-          @uncharged_byte_count += ending
+          return unless charged?(size)
           line.byte_slice(0, size - ending)
         end
 

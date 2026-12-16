@@ -2168,6 +2168,71 @@ require "log/spec"
         calls.should eq 0
         output.to_s.should eq refusal
       end
+
+      # Crystal's gets-path and peek-path counts never meet: an early field
+      # line split across reads goes through gets, the last line through
+      # peek. "Host: x\r\n" is 9 bytes and the Y line 1,000, so an X line
+      # of 15,375 makes the section 16,384. The split lands inside Y.
+      early_split = ("GET / HTTP/1.1\r\nHost: x\r\nY: ".bytesize + 500).to_u16
+      y_line = "Y: #{"b" * 995}\r\n"
+
+      it "at the boundary: accepts a 16,384-byte section with an early field line split across reads and the last peeked" do
+        raw = "GET / HTTP/1.1\r\nHost: x\r\n#{y_line}X: #{"a" * 15_370}\r\n\r\n"
+        calls = 0_u8
+        output = IO::Memory.new
+        Amber::Server::RequestLoop.new { calls += 1_u8 }.process(TwoReadRequest.new(raw + follow_up, early_split), output)
+        calls.should eq 2
+        output.to_s.should eq success * 2
+      end
+
+      {15_371, 15_372}.each do |size|
+        it "just past the boundary: answers a section of #{9 + 1_000 + size + 5} bytes with an early field line split and the last peeked with 431" do
+          raw = "GET / HTTP/1.1\r\nHost: x\r\n#{y_line}X: #{"a" * size}\r\n\r\n"
+          calls = 0_u8
+          output = IO::Memory.new
+          Amber::Server::RequestLoop.new { calls += 1_u8 }.process(TwoReadRequest.new(raw + follow_up, early_split), output)
+          calls.should eq 0
+          output.to_s.should eq refusal
+        end
+      end
+
+      # A line two or more bytes past the limit has no LF inside the bytes
+      # #gets reads for it; it is refused, never handed on as a shorter
+      # line whose rest would parse as another field.
+      {
+        {"a reader without peek", 0_u16, false},
+        {"the X field line split across two reads", 1_000_u16, true},
+      }.each do |(path, split, peeks)|
+        {16_372, 40_000}.each do |size|
+          it "just past the boundary: answers an X line of #{size + 5} bytes on #{path} with 431, close and zero calls" do
+            raw = "GET / HTTP/1.1\r\nHost: x\r\nX: #{"a" * size}\r\nTransfer-Encoding: chunked\r\n\r\n"
+            calls = 0_u8
+            output = IO::Memory.new
+            Amber::Server::RequestLoop.new { calls += 1_u8 }.process(TwoReadRequest.new(raw + follow_up, split, peeks), output)
+            calls.should eq 0
+            output.to_s.should eq refusal
+          end
+        end
+      end
+
+      # The count starts again for each request on a keep-alive connection.
+      first_request = "GET / HTTP/1.1\r\nHost: x\r\nY: 1\r\n\r\n"
+
+      it "at the boundary: serves a 16,384-byte second request after a first one on a reader without peek" do
+        calls = 0_u8
+        output = IO::Memory.new
+        Amber::Server::RequestLoop.new { calls += 1_u8 }.process(TwoReadRequest.new(first_request + at_limit, 0_u16, peeks: false), output)
+        calls.should eq 2
+        output.to_s.should eq success * 2
+      end
+
+      it "just past the boundary: answers a 16,385-byte second request after a first one with 431" do
+        calls = 0_u8
+        output = IO::Memory.new
+        Amber::Server::RequestLoop.new { calls += 1_u8 }.process(TwoReadRequest.new(first_request + past_limit, 0_u16, peeks: false), output)
+        calls.should eq 1
+        output.to_s.should eq success + refusal
+      end
     end
   end
 {% end %}

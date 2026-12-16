@@ -352,6 +352,24 @@ describe "a chunked body that the action reads to its end" do
       end
     end
 
+    # From Crystal 1.22 a chunked coding named in any letter case frames the
+    # body (decision 0044): the action reads it and the connection serves
+    # the request after it.
+    {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+      {"Chunked", "CHUNKED"}.each do |coding|
+        it "reads a #{coding} body to its end and keeps the connection, with connection deadlines #{state}" do
+          with_server(unread_body_pipeline, timeouts) do |port|
+            HELD_REQUEST_RUNS.set(0)
+            received, _ = exchange(port, "POST /unread-body/read HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n" \
+                                         "Transfer-Encoding: #{coding}\r\n\r\n3\r\na=1\r\n0\r\n\r\n" + HELD_REQUEST.sub("keep-alive", "close"))
+            received.scan("HTTP/1.1 200 ").size.should eq 2
+            received.should contain "read"
+            HELD_REQUEST_RUNS.get.should eq 1
+          end
+        end
+      end
+    {% end %}
+
     it "keeps the connection after a valid trailer, with connection deadlines #{state}" do
       with_server(unread_body_pipeline, timeouts) do |port|
         HELD_REQUEST_RUNS.set(0)

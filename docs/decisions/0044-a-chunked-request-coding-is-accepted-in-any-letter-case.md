@@ -8,6 +8,8 @@ An HTTP/1 request whose Transfer-Encoding field value is `chunked` in any letter
 ## Why
 RFC 9112 section 7 says "All transfer-coding names are case-insensitive", so `Chunked` names the chunked coding. Crystal's parser compares the joined value with `chunked` byte for byte (stdlib `src/http/common.cr:40-49`) and answers 501 for any other spelling, which refuses a conforming request (#1644, then #1979). Accepting it is also the framing an intermediary that follows the RFC uses for the same bytes, so Amber and that intermediary agree on where the body ends. The response side already compares coding names in any case (`SlotResponse#transfer_coding_framing`, through `Amber::Support::FieldList.same_token?`).
 
+The trade weighed: a front end that ignores an odd-case Transfer-Encoding and sends no Content-Length would forward the bytes as a request with no body, and Amber now reads a chunked body there, where it answered 501 and closed before. RFC 9112 sections 6.1 and 7 put that misreading on the front end, and common proxies compare the coding name in any case. A front end that ignores the odd-case coding but frames by a Content-Length still gets the connection closed, because Amber refuses Transfer-Encoding with Content-Length (400). The field name is compared in any case too (RFC 9110 section 5.1).
+
 Only the exact single name is rewritten. Anything else still reaches Crystal unchanged, so the 501 refusals and the Content-Length conflict refusal stay where they were, and no list parsing is added to the request head.
 
 ## Evidence
