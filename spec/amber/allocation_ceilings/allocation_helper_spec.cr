@@ -58,20 +58,22 @@ describe AllocationHelper do
   describe "#expect_allocation_under" do
     measured = 0_u64
 
+    # 1000 calls per sample, so one more 16-byte object per call in the
+    # measured block shows as at least 8 more bytes per call.
     before_each do
-      measured = bytes_allocated_per_call(64) { allocate_one_buffer }
+      measured = bytes_allocated_per_call(1_000) { allocate_one_buffer }
     end
 
     context "at the boundary: a ceiling one byte above the measurement" do
       it "passes and returns the measurement" do
-        expect_allocation_under(measured + 1, "one buffer") { allocate_one_buffer }.should eq measured
+        expect_allocation_under(measured + 1, "one buffer", calls: 1_000) { allocate_one_buffer }.should eq measured
       end
     end
 
     context "just past the boundary: a ceiling equal to the measurement" do
       it "fails the example, naming the path, the measurement and the ceiling" do
         expect_raises(Spec::AssertionFailed, "one buffer allocated #{measured} bytes per call; its ceiling is #{measured}") do
-          expect_allocation_under(measured, "one buffer") { allocate_one_buffer }
+          expect_allocation_under(measured, "one buffer", calls: 1_000) { allocate_one_buffer }
         end
       end
     end
@@ -81,7 +83,7 @@ describe AllocationHelper do
       record = File.tempfile("allocation-record", ".tsv")
       begin
         ENV[AllocationHelper::ALLOCATION_RECORD_ENV] = record.path
-        expect_allocation_under(measured + 1, "one buffer") { allocate_one_buffer }
+        expect_allocation_under(measured + 1, "one buffer", calls: 1_000) { allocate_one_buffer }
         File.read(record.path).should eq "one buffer\t#{measured}\t#{measured + 1}\n"
       ensure
         if previous
