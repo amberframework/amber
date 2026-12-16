@@ -360,26 +360,36 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   def enqueue(envelope : Amber::Jobs::JobEnvelope) : Nil
     @redis.multi do |transaction|
       transaction.hset("jobs", envelope.id, envelope.to_json)
+      transaction.hdel("dead", envelope.id)
       transaction.lpush("queue:#{envelope.queue}", envelope.id)
     end
   end
 
+  # Skips an id recorded dead: `promote_due_jobs` can push a retry's id
+  # after the dead record's LREM ran.
   def dequeue(queue : String) : Amber::Jobs::JobEnvelope?
-    if id = @redis.rpop("queue:#{queue}")
+    while id = @redis.rpop("queue:#{queue}")
+      next if @redis.hexists("dead", id) == 1
       if data = @redis.hget("jobs", id)
-        Amber::Jobs::JobEnvelope.from_json(data)
+        return Amber::Jobs::JobEnvelope.from_json(data)
       end
     end
+    nil
   end
 
   def schedule(envelope : Amber::Jobs::JobEnvelope, at : Time) : Nil
     envelope.scheduled_at = at
     @redis.multi do |transaction|
       transaction.hset("jobs", envelope.id, envelope.to_json)
+      transaction.hdel("dead", envelope.id)
       transaction.zadd("scheduled", at.to_unix_f, envelope.id)
     end
   end
 
+  # ZREM, HGET and LPUSH go as separate commands, so a job recorded dead
+  # between them still reaches its queue; `dequeue` skips it there. A
+  # process that stops between ZREM and LPUSH loses the job; a Lua script
+  # that moves the id in one step closes that gap.
   def promote_due_jobs : Nil
     @redis.zrangebyscore("scheduled", "-inf", Time.utc.to_unix_f.to_s).each do |id|
       # ZREM returns 1 for the one instance that claims the job.

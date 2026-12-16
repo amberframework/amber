@@ -33,6 +33,10 @@ module GuideRedisQueueAdapterExample
         @hashes[key]?.try(&.delete(field)) ? 1_i64 : 0_i64
       end
 
+      def hexists(key : String, field : String) : Int64
+        @hashes[key]?.try(&.has_key?(field)) ? 1_i64 : 0_i64
+      end
+
       def hkeys(key : String) : Array(String)
         @hashes[key]?.try(&.keys) || [] of String
       end
@@ -129,6 +133,52 @@ describe "The guide's RedisQueueAdapter example (#2196)" do
         error = expect_raises(Spec::AssertionFailed) { Amber::Testing::QueueAdapterContract.check_dead_jobs_never_run { GuideRedisQueueAdapterWithoutDeadRecord.new(client) } }
         error.message.should eq "GuideRedisQueueAdapterWithoutDeadRecord: a job recorded dead while its due retry was still scheduled was dequeued again; a dead job must leave no stored copy"
       end
+    end
+  end
+end
+
+describe "The guide's RedisQueueAdapter#dequeue (#2216)" do
+  it "returns the job enqueued" do
+    adapter = GuideRedisQueueAdapterExample::RedisQueueAdapter.new(GuideRedisQueueAdapterExample::Redis::Client.new)
+    envelope = Amber::Jobs::JobEnvelope.new(job_class: "GuideJob", payload: "{}")
+    adapter.enqueue(envelope)
+
+    adapter.dequeue("default").try(&.id).should eq envelope.id
+    adapter.dequeue("default").should be_nil
+  end
+
+  context "at the boundary: a retry recorded dead between promote_due_jobs' ZREM and its LPUSH" do
+    it "skips the id that reached the queue after the dead record" do
+      client = GuideRedisQueueAdapterExample::Redis::Client.new
+      adapter = GuideRedisQueueAdapterExample::RedisQueueAdapter.new(client)
+      envelope = Amber::Jobs::JobEnvelope.new(job_class: "GuideJob", payload: "{}")
+      adapter.enqueue(envelope)
+      taken = adapter.dequeue("default") || raise "the job just enqueued was not dequeued"
+      adapter.schedule(taken, Time.utc - 1.second)
+      client.zrem("scheduled", taken.id)
+      adapter.record_dead_job(taken, "boom")
+      client.lpush("queue:default", taken.id)
+
+      adapter.dequeue("default").should be_nil
+      adapter.dead_jobs.map(&.id).should eq [taken.id]
+    end
+  end
+
+  context "just past the boundary: a dead job enqueued again" do
+    it "runs it, and a dead id ahead of it in the queue is skipped" do
+      client = GuideRedisQueueAdapterExample::Redis::Client.new
+      adapter = GuideRedisQueueAdapterExample::RedisQueueAdapter.new(client)
+      dead = Amber::Jobs::JobEnvelope.new(job_class: "DeadGuideJob", payload: "{}")
+      adapter.enqueue(dead)
+      adapter.mark_dead(dead.id, "boom")
+      client.lpush("queue:default", dead.id)
+      again = Amber::Jobs::JobEnvelope.new(job_class: "AgainGuideJob", payload: "{}")
+      adapter.enqueue(again)
+      adapter.mark_dead(again.id, "boom")
+      adapter.enqueue(again)
+
+      adapter.dequeue("default").try(&.id).should eq again.id
+      adapter.dequeue("default").should be_nil
     end
   end
 end
