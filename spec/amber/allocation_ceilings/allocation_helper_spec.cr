@@ -85,7 +85,8 @@ describe AllocationHelper do
 
       # 8 bytes, not 16: the collector counts refills, not objects, so one
       # 16-byte object per call read 10 to 16 bytes per call at 768 calls on
-      # the compilers probed (decision 0061).
+      # the compilers probed (decision 0061). The match accepts any reading of
+      # 8 or more because a sample can take two refills and read 21.
       it "fails an 8-byte ceiling for one 16-byte object per call" do
         failure = expect_raises(Spec::AssertionFailed) do
           expect_allocation_under(8_u64, "one small object") { SixteenByteObject.new(1) }
