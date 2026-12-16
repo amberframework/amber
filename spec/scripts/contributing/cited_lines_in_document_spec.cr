@@ -174,9 +174,9 @@ describe Contributing::CitedLinesInDocument do
       ]
     end
 
-    it "names a target whose file name only ends like the label's" do
-      problems_in(%([src/amber/example.cr:2](../src/amber/my_example.cr#L2))).should eq [
-        "src/amber/example.cr:2: the link's target ../src/amber/my_example.cr#L2 names another file",
+    it "names a target whose path only ends with the label's text" do
+      problems_in(%([src/amber/example.cr:2](../lib/othersrc/amber/example.cr#L2))).should eq [
+        "src/amber/example.cr:2: the link's target ../lib/othersrc/amber/example.cr#L2 names another file",
       ]
     end
 
