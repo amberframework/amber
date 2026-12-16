@@ -94,9 +94,8 @@ module GuideRedisQueueAdapterExample
 
   {% begin %}
     {% guide = read_file("#{__DIR__.id}/../../../docs/guides/background-jobs.md") %}
-    {% source = guide.split("class RedisQueueAdapter < Amber::Jobs::QueueAdapter\n")[1].split("\nend\n")[0] %}
-    class RedisQueueAdapter < Amber::Jobs::QueueAdapter
-      {{ source.id }}
+    {% source = guide.split("\nclass RedisQueueAdapter")[1].split("\nend\n")[0] %}
+    class RedisQueueAdapter{{ source.id }}
     end
   {% end %}
 end
