@@ -583,8 +583,11 @@ module Amber::Configuration
       Amber::Exceptions::ConfigurationError.collect(list_of_refusals) { http2.validate! }
 
       if listens_on_unix_socket?
+        # Below 1 the process_count refusal above already names the value, so
+        # the UNIX-socket check is given 1 and does not report it a second time.
+        counted_processes = @process_count >= 1 ? @process_count : 1
         Amber::Exceptions::ConfigurationError.collect(list_of_refusals) do
-          self.class.check_unix_socket!(ssl.is_enabled?, @process_count)
+          self.class.check_unix_socket!(ssl.is_enabled?, counted_processes)
         end
       end
 
