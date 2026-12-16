@@ -39,17 +39,25 @@ Set `AMBER_ROOT` to the application's root directory when a service manager (sys
 [Service]
 Environment=AMBER_ENV=production
 Environment=AMBER_ROOT=/srv/my_app
-# Only for encrypted settings (.production.enc): the key is not read from AMBER_ROOT.
-EnvironmentFile=/etc/my_app/encryption.env
 ExecStart=/srv/my_app/bin/my_app
 ```
 
-`AMBER_ROOT` locates the environment files only. An encrypted `.<env>.enc` is still decrypted with `AMBER_ENCRYPTION_KEY`, or else `.encryption_key` in the working directory, so a service started outside the app root that uses encrypted settings sets `AMBER_ENCRYPTION_KEY` (above, through an `EnvironmentFile` holding `AMBER_ENCRYPTION_KEY=...`). Without it, startup stops with `Amber::Exceptions::EncryptionKeyMissing`.
+An encrypted `.<env>.enc` is decrypted with the first key found, in this order:
 
-When `AMBER_ROOT` is set but is not a readable directory (an empty value, a path that does not exist, a file, a directory the process cannot read, a path under a directory it may not search, or a symlink loop), the first lookup raises `Amber::Exceptions::AmberRootNotReadable`, a `ConfigurationError`, and the application does not start:
+1. `AMBER_ENCRYPTION_KEY`, when it is set and not blank.
+2. `$AMBER_ROOT/.encryption_key`, when `AMBER_ROOT` is set and that file exists.
+3. `./.encryption_key` in the working directory.
+
+So the service above finds `/srv/my_app/.encryption_key` without a separate setting. The first key file that exists is the one used: when it is blank, or its key is shorter than 32 bytes, startup stops with an error naming that file rather than trying the next one. When no key is found, startup stops with `Amber::Exceptions::EncryptionKeyMissing`, naming every file it tried:
 
 ```text
-AMBER_ROOT is "/srv/my_ap", which is not a readable directory. Set AMBER_ROOT to the application's root directory (the one that holds config/environments), or unset it to look in the working directory.
+Encryption key not found. Please set it via '/srv/my_app/.encryption_key' or './.encryption_key' or 'ENV[AMBER_ENCRYPTION_KEY]'.
+```
+
+When `AMBER_ROOT` is set but is not a directory the process can enter and read (an empty value, a path that does not exist, a file, a directory without read or without search permission for the process, a path under a directory it may not search, or a symlink loop), the first lookup raises `Amber::Exceptions::AmberRootNotReadable`, a `ConfigurationError`, and the application does not start:
+
+```text
+AMBER_ROOT is "/srv/my_ap", which is not a directory this process can enter and read. Set AMBER_ROOT to the application's root directory (the one that holds config/environments), or unset it to look in the working directory.
 ```
 
 ### When the environment file is missing
@@ -1360,3 +1368,4 @@ secrets:
 - `src/amber/exceptions/credentials_error.cr` -- Named credentials errors
 - `src/amber/environment.cr` -- Configuration directory (`Amber.path`, `AMBER_ROOT`) and the missing-file rule
 - `src/amber/exceptions/configuration_error.cr` -- `ConfigurationError`, `EnvironmentFileMissing`, `AmberRootNotReadable`
+- `src/amber/support/file_encryptor.cr` -- Encryption key lookup (`AMBER_ENCRYPTION_KEY`, `$AMBER_ROOT/.encryption_key`, `./.encryption_key`)

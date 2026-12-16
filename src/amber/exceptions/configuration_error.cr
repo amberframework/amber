@@ -54,7 +54,7 @@ module Amber::Exceptions
   end
 
   # Raised when the `AMBER_ROOT` environment variable is set but does not
-  # name a readable directory, so the configuration directory cannot be
+  # name a directory the process can enter and read, so the configuration directory cannot be
   # found from it.
   class AmberRootNotReadable < ConfigurationError
     getter amber_root : String
@@ -62,7 +62,7 @@ module Amber::Exceptions
     # Builds the refusal for the value *amber_root* that `AMBER_ROOT` held.
     def initialize(@amber_root : String)
       super(
-        "AMBER_ROOT is #{@amber_root.inspect}, which is not a readable directory. " \
+        "AMBER_ROOT is #{@amber_root.inspect}, which is not a directory this process can enter and read. " \
         "Set AMBER_ROOT to the application's root directory (the one that holds config/environments), " \
         "or unset it to look in the working directory."
       )

@@ -39,8 +39,9 @@ end
 
 private def run_probe(working_directory : String, environment : String, *, directory : String? = nil,
                       amber_root : String? = nil, override_secret : Bool = false,
-                      port : String? = nil) : {Int32, Array(String)}
-  variables = {"AMBER_ENV" => environment, "LOG_LEVEL" => "INFO", "AMBER_ENCRYPTION_KEY" => "e" * 32}
+                      port : String? = nil, key_variable : Bool = true) : {Int32, Array(String)}
+  variables = {"AMBER_ENV" => environment, "LOG_LEVEL" => "INFO"}
+  variables["AMBER_ENCRYPTION_KEY"] = "e" * 32 if key_variable
   variables["PROBE_DIRECTORY"] = directory if directory
   variables["AMBER_ROOT"] = amber_root if amber_root
   variables["AMBER_SERVER_SECRET_KEY_BASE"] = "s" * 64 if override_secret
@@ -52,9 +53,10 @@ end
 
 private def read_settings(working_directory : String, environment : String, expected_port : UInt16, *,
                           directory : String? = nil, amber_root : String? = nil,
-                          override_secret : Bool = false, port : String? = nil) : Array(String)
+                          override_secret : Bool = false, port : String? = nil,
+                          key_variable : Bool = true) : Array(String)
   exit_code, lines = run_probe(working_directory, environment, directory: directory, amber_root: amber_root,
-    override_secret: override_secret, port: port)
+    override_secret: override_secret, port: port, key_variable: key_variable)
   exit_code.should eq(0), lines.join("\n")
   first_read = lines.index(&.ends_with?(" - loaded=false->true host=localhost port=#{expected_port} configured=#{override_secret}"))
   first_read.should_not be_nil, lines.join("\n")
@@ -176,6 +178,17 @@ describe "Amber.settings" do
       end
     end
 
+    it "decrypts the root's .production.enc with the root's .encryption_key when started elsewhere (#2229)" do
+      with_root do |root|
+        with_root do |elsewhere|
+          Dir.mkdir_p(File.join(root, "config/environments"))
+          Amber::Support::FileEncryptor.write(File.join(root, "config/environments/.production.enc"), "server:\n  port: 4218\n", "k" * 32)
+          File.write(File.join(root, ".encryption_key"), "#{"k" * 32}\n")
+          read_settings(elsewhere, "production", 4218_u16, amber_root: root, key_variable: false).should be_empty
+        end
+      end
+    end
+
     it "lets an assigned Amber.path win over AMBER_ROOT" do
       with_root do |root|
         directory = "assigned"
@@ -185,11 +198,11 @@ describe "Amber.settings" do
       end
     end
 
-    it "refuses to start when AMBER_ROOT is not a readable directory" do
+    it "refuses to start when AMBER_ROOT is not a directory the process can enter and read" do
       with_root do |root|
         missing = File.join(root, "missing")
         read_refusal(root, "development", amber_root: missing).should eq(
-          "Amber::Exceptions::AmberRootNotReadable: AMBER_ROOT is #{missing.inspect}, which is not a readable directory. " \
+          "Amber::Exceptions::AmberRootNotReadable: AMBER_ROOT is #{missing.inspect}, which is not a directory this process can enter and read. " \
           "Set AMBER_ROOT to the application's root directory (the one that holds config/environments), " \
           "or unset it to look in the working directory.")
       end
