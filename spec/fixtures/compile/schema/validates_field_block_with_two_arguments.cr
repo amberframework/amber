@@ -1,4 +1,4 @@
-# Standalone program type-checked by spec/amber/schema/dsl_spec.cr.
+# Standalone program type-checked by spec/amber/schema/dsl_compile_errors_spec.cr.
 # It must not compile: `validates :price` with a block that takes two arguments.
 require "../../../../src/amber"
 

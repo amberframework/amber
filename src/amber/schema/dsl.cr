@@ -71,9 +71,10 @@ module Amber::Schema
 
     # Adds a custom validator. With *field*, the block receives the field's
     # value (when present) and a `false` result adds a `CustomValidationError`;
-    # without it, the block receives the `Validator::Context`. The block takes
-    # zero or one argument; a missing block or a second argument is a
-    # compile-time error.
+    # without it, the block receives the `Validator::Context`, named by the
+    # block's argument or, when the block takes none, available as `context`.
+    # The block takes zero or one argument; a missing block or a second
+    # argument is a compile-time error.
     macro validates(field = nil, &block)
       {% if field %}
         {% call_text = "validates #{field}" %}
