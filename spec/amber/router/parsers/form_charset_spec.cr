@@ -200,7 +200,7 @@ describe "a form's declared charset" do
 
   LIST_OF_REFUSED_CHARSETS.each do |description, charset|
     it "answers 415 for #{description} without opening a converter" do
-      error = expect_raises(Amber::Exceptions::UnsupportedCharset) do
+      error = expect_raises(Amber::Exceptions::UnsupportedCharset, "The request body's declared charset is not supported") do
         Amber::Router::Parsers::FormData.parse(form_request(charset))
       end
       error.status_code.should eq 415
@@ -217,12 +217,12 @@ describe "a form's declared charset" do
 
   it "leaves the body unread when it refuses the charset" do
     request = form_request("UTF-7")
-    expect_raises(Amber::Exceptions::UnsupportedCharset) { Amber::Router::Parsers::FormData.parse(request) }
+    expect_raises(Amber::Exceptions::UnsupportedCharset, "The request body's declared charset is not supported") { Amber::Router::Parsers::FormData.parse(request) }
     request.body.try(&.gets_to_end).should eq "title=x"
   end
 
   it "answers 415 through the schema parsers" do
-    error = expect_raises(Amber::Schema::RequestParseError) do
+    error = expect_raises(Amber::Schema::RequestParseError, "The request body's declared charset is not supported") do
       Amber::Schema::Parser::ParserRegistry.parse_request(form_request("UTF-7"))
     end
     error.http_status.should eq 415

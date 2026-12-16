@@ -19,7 +19,7 @@ module Amber
         it "throw exception on empty stack" do
           scope = Scope.new
 
-          expect_raises(IndexError) { scope.pop }
+          expect_raises(IndexError, "Index out of bounds") { scope.pop }
         end
 
         it "remove one scope level" do
@@ -88,7 +88,7 @@ module Amber
             snapshot.to_s.should eq("/api/v1")
             snapshot.pop.should eq("/v1")
             snapshot.pop.should eq("/api")
-            expect_raises(IndexError) { snapshot.pop }
+            expect_raises(IndexError, "Index out of bounds") { snapshot.pop }
           end
         end
       end
