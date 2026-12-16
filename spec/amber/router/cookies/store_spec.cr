@@ -2,6 +2,12 @@ require "../../../spec_helper"
 
 describe Amber::Router::Cookies::Store do
   describe ".build" do
+    it "declares an HTTP::Request and a String secret, and returns a Store" do
+      signature = {{ Amber::Router::Cookies::Store.class.methods.find { |method| method.name == "build" }.args.map(&.restriction.stringify) }}
+      signature.should eq ["HTTP::Request", "String"]
+      {{ Amber::Router::Cookies::Store.class.methods.find { |method| method.name == "build" }.return_type.stringify }}.should eq "Store"
+    end
+
     it "takes the host name from the request's Host header" do
       request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "example.com"})
       Amber::Router::Cookies::Store.build(request, "0" * 64).host.should eq "example.com"
