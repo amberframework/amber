@@ -24,9 +24,9 @@ private def budget_for(config : Amber::Configuration::ParamsConfig) : Amber::Rou
   Amber::Router::Parsers::ParamBudget.new(config)
 end
 
-# Expects the block to raise the router's limit error for *limit_name*.
-private def expect_limit(limit_name : String, &) : Nil
-  error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+# Expects the block to raise the router's limit error for *limit_name* with *message*.
+private def expect_limit(limit_name : String, message : String, &) : Nil
+  error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, message) do
     yield
   end
   error.status_code.should eq 400
@@ -45,9 +45,9 @@ private def set_test_length(request : HTTP::Request, body : String, declared : B
   end
 end
 
-# Expects the block to raise the schema's 400 for the limit *limit_name*.
-private def expect_schema_limit(limit_name : String, &) : Nil
-  error = expect_raises(Amber::Schema::RequestParseError) do
+# Expects the block to raise the schema's 400 for the limit *limit_name* with *message*.
+private def expect_schema_limit(limit_name : String, message : String, &) : Nil
+  error = expect_raises(Amber::Schema::RequestParseError, message) do
     yield
   end
   error.http_status.should eq 400
@@ -444,8 +444,8 @@ describe "request parameter limits, at the limit and one unit past it" do
         error.status_code.should eq 400
         error.limit_name.should eq limit
         error.message.should eq "Request parameters exceed the #{limit} limit of 16."
-        expect_limit(limit) { form_request(body, config).form_params }
-        expect_limit(limit) { query_request(body, config, false).query_params }
+        expect_limit(limit, "Request parameters exceed the #{limit} limit of 16.") { form_request(body, config).form_params }
+        expect_limit(limit, "Request parameters exceed the #{limit} limit of 16.") { query_request(body, config, false).query_params }
       end
     end
   end
@@ -496,18 +496,18 @@ describe "request parameter limits, at the limit and one unit past it" do
     [false, true].each do |uri_parsed|
       it "accepts 3 query pairs and rejects 4 through query_params (URI parsed first: #{uri_parsed})" do
         query_request(at_limit, config, uri_parsed).query_params.size.should eq 3
-        expect_limit("max_params") { query_request(one_past, config, uri_parsed).query_params }
+        expect_limit("max_params", "Request parameters exceed the max_params limit of 3.") { query_request(one_past, config, uri_parsed).query_params }
       end
 
       it "accepts 3 query pairs and rejects 4 through request.params (URI parsed first: #{uri_parsed})" do
         query_request(at_limit, config, uri_parsed).params["c"]?.should eq "3"
-        expect_limit("max_params") { query_request(one_past, config, uri_parsed).params["a"]? }
+        expect_limit("max_params", "Request parameters exceed the max_params limit of 3.") { query_request(one_past, config, uri_parsed).params["a"]? }
       end
     end
 
     it "accepts 3 URL-encoded fields and rejects 4 through request.params" do
       form_request(at_limit, config).params.form_params.size.should eq 3
-      expect_limit("max_params") { form_request(one_past, config).params.form_params }
+      expect_limit("max_params", "Request parameters exceed the max_params limit of 3.") { form_request(one_past, config).params.form_params }
     end
 
     it "accepts 3 multipart parts and rejects 4, counting files and fields together" do
@@ -516,7 +516,7 @@ describe "request parameter limits, at the limit and one unit past it" do
       fields.size.should eq 2
 
       one_past_parts = at_limit_parts + [{"d", nil, "4"}]
-      expect_limit("max_params") { parse_multipart(multipart_request(multipart_body(one_past_parts), config)) }
+      expect_limit("max_params", "Request parameters exceed the max_params limit of 3.") { parse_multipart(multipart_request(multipart_body(one_past_parts), config)) }
     end
   end
 
@@ -528,23 +528,23 @@ describe "request parameter limits, at the limit and one unit past it" do
     [false, true].each do |uri_parsed|
       it "accepts a 16-byte query key and rejects a 17-byte one through query_params (URI parsed first: #{uri_parsed})" do
         query_request("#{at_limit}=x", config, uri_parsed).query_params[at_limit]?.should eq "x"
-        expect_limit("max_key_bytes") { query_request("#{one_past}=x", config, uri_parsed).query_params }
+        expect_limit("max_key_bytes", "Request parameters exceed the max_key_bytes limit of 16.") { query_request("#{one_past}=x", config, uri_parsed).query_params }
       end
 
       it "accepts a 16-byte query key and rejects a 17-byte one through request.params (URI parsed first: #{uri_parsed})" do
         query_request("#{at_limit}=x", config, uri_parsed).params[at_limit]?.should eq "x"
-        expect_limit("max_key_bytes") { query_request("#{one_past}=x", config, uri_parsed).params[one_past]? }
+        expect_limit("max_key_bytes", "Request parameters exceed the max_key_bytes limit of 16.") { query_request("#{one_past}=x", config, uri_parsed).params[one_past]? }
       end
     end
 
     it "accepts a 16-byte URL-encoded key and rejects a 17-byte one through request.params" do
       form_request("#{at_limit}=x", config).params.form_params[at_limit]?.should eq "x"
-      expect_limit("max_key_bytes") { form_request("#{one_past}=x", config).params.form_params }
+      expect_limit("max_key_bytes", "Request parameters exceed the max_key_bytes limit of 16.") { form_request("#{one_past}=x", config).params.form_params }
     end
 
     it "accepts a 16-byte multipart field name and rejects a 17-byte one" do
       parse_multipart(multipart_request(multipart_body([{at_limit, nil, "x"}]), config))[at_limit]?.should eq "x"
-      expect_limit("max_key_bytes") do
+      expect_limit("max_key_bytes", "Request parameters exceed the max_key_bytes limit of 16.") do
         parse_multipart(multipart_request(multipart_body([{one_past, nil, "x"}]), config))
       end
     end
@@ -558,23 +558,23 @@ describe "request parameter limits, at the limit and one unit past it" do
     [false, true].each do |uri_parsed|
       it "accepts a 16-byte query value and rejects a 17-byte one through query_params (URI parsed first: #{uri_parsed})" do
         query_request("a=#{at_limit}", config, uri_parsed).query_params["a"]?.should eq at_limit
-        expect_limit("max_value_bytes") { query_request("a=#{one_past}", config, uri_parsed).query_params }
+        expect_limit("max_value_bytes", "Request parameters exceed the max_value_bytes limit of 16.") { query_request("a=#{one_past}", config, uri_parsed).query_params }
       end
 
       it "accepts a 16-byte query value and rejects a 17-byte one through request.params (URI parsed first: #{uri_parsed})" do
         query_request("a=#{at_limit}", config, uri_parsed).params["a"]?.should eq at_limit
-        expect_limit("max_value_bytes") { query_request("a=#{one_past}", config, uri_parsed).params["a"]? }
+        expect_limit("max_value_bytes", "Request parameters exceed the max_value_bytes limit of 16.") { query_request("a=#{one_past}", config, uri_parsed).params["a"]? }
       end
     end
 
     it "accepts a 16-byte URL-encoded value and rejects a 17-byte one through request.params" do
       form_request("a=#{at_limit}", config).params.form_params["a"]?.should eq at_limit
-      expect_limit("max_value_bytes") { form_request("a=#{one_past}", config).params.form_params }
+      expect_limit("max_value_bytes", "Request parameters exceed the max_value_bytes limit of 16.") { form_request("a=#{one_past}", config).params.form_params }
     end
 
     it "accepts a 16-byte multipart field value and rejects a 17-byte one through request.params" do
       multipart_request(multipart_body([{"a", nil, at_limit}]), config).params.multipart_params["a"]?.should eq at_limit
-      expect_limit("max_value_bytes") do
+      expect_limit("max_value_bytes", "Request parameters exceed the max_value_bytes limit of 16.") do
         multipart_request(multipart_body([{"a", nil, one_past}]), config).params.multipart_params
       end
     end
@@ -588,23 +588,23 @@ describe "request parameter limits, at the limit and one unit past it" do
     [false, true].each do |uri_parsed|
       it "accepts a 3-level query key and rejects a 4-level one through query_params (URI parsed first: #{uri_parsed})" do
         query_request("#{at_limit}=x", config, uri_parsed).query_params[at_limit]?.should eq "x"
-        expect_limit("max_nesting_depth") { query_request("#{one_past}=x", config, uri_parsed).query_params }
+        expect_limit("max_nesting_depth", "Request parameters exceed the max_nesting_depth limit of 3.") { query_request("#{one_past}=x", config, uri_parsed).query_params }
       end
     end
 
     it "accepts a 3-level query key and rejects a 4-level one through request.params" do
       query_request("#{at_limit}=x", config, false).params[at_limit]?.should eq "x"
-      expect_limit("max_nesting_depth") { query_request("#{one_past}=x", config, false).params[one_past]? }
+      expect_limit("max_nesting_depth", "Request parameters exceed the max_nesting_depth limit of 3.") { query_request("#{one_past}=x", config, false).params[one_past]? }
     end
 
     it "accepts a 3-level URL-encoded key and rejects a 4-level one through request.params" do
       form_request("#{at_limit}=x", config).params.form_params[at_limit]?.should eq "x"
-      expect_limit("max_nesting_depth") { form_request("#{one_past}=x", config).params.form_params }
+      expect_limit("max_nesting_depth", "Request parameters exceed the max_nesting_depth limit of 3.") { form_request("#{one_past}=x", config).params.form_params }
     end
 
     it "accepts a 3-level multipart field name and rejects a 4-level one" do
       parse_multipart(multipart_request(multipart_body([{at_limit, nil, "x"}]), config))[at_limit]?.should eq "x"
-      expect_limit("max_nesting_depth") do
+      expect_limit("max_nesting_depth", "Request parameters exceed the max_nesting_depth limit of 3.") do
         parse_multipart(multipart_request(multipart_body([{one_past, nil, "x"}]), config))
       end
     end
@@ -623,20 +623,20 @@ describe "request parameter limits, at the limit and one unit past it" do
         Amber::Schema::Parser::ParserRegistry.parse_request(request)["items"].as_a.size.should eq 5
 
         request = query_request("items[5]=x", config, uri_parsed, QUERY_MEDIA_TYPE)
-        expect_schema_limit("max_array_index") { Amber::Schema::Parser::ParserRegistry.parse_request(request) }
+        expect_schema_limit("max_array_index", "Request parameter array indices must be whole numbers from 0 to 4 (max_array_index).") { Amber::Schema::Parser::ParserRegistry.parse_request(request) }
       end
     end
 
     it "accepts index 4 and rejects index 5 in a schema parse of a URL-encoded body" do
       Amber::Schema::Parser::ParserRegistry.parse_request(form_request("items[4]=x", config))["items"].as_a.size.should eq 5
-      expect_schema_limit("max_array_index") do
+      expect_schema_limit("max_array_index", "Request parameter array indices must be whole numbers from 0 to 4 (max_array_index).") do
         Amber::Schema::Parser::ParserRegistry.parse_request(form_request("items[5]=x", config))
       end
     end
 
     it "accepts index 4 and rejects index 5 in ParamBudget#reserve_array_slot!, with the limit's name" do
       budget_for(config).reserve_array_slot!([] of JSON::Any, "4").should eq 4
-      expect_limit("max_array_index") { budget_for(config).reserve_array_slot!([] of JSON::Any, "5") }
+      expect_limit("max_array_index", "Request parameter array indices must be whole numbers from 0 to 4 (max_array_index).") { budget_for(config).reserve_array_slot!([] of JSON::Any, "5") }
     end
   end
 
@@ -649,20 +649,20 @@ describe "request parameter limits, at the limit and one unit past it" do
         Amber::Schema::Parser::ParserRegistry.parse_request(request)["items"].as_a.size.should eq 3
 
         request = query_request("items[3]=x", config, uri_parsed, QUERY_MEDIA_TYPE)
-        expect_schema_limit("max_array_index_gap") { Amber::Schema::Parser::ParserRegistry.parse_request(request) }
+        expect_schema_limit("max_array_index_gap", "Request parameters exceed the max_array_index_gap limit of 2.") { Amber::Schema::Parser::ParserRegistry.parse_request(request) }
       end
     end
 
     it "accepts a gap of 2 and rejects a gap of 3 in a schema parse of a URL-encoded body" do
       Amber::Schema::Parser::ParserRegistry.parse_request(form_request("items[2]=x", config))["items"].as_a.size.should eq 3
-      expect_schema_limit("max_array_index_gap") do
+      expect_schema_limit("max_array_index_gap", "Request parameters exceed the max_array_index_gap limit of 2.") do
         Amber::Schema::Parser::ParserRegistry.parse_request(form_request("items[3]=x", config))
       end
     end
 
     it "accepts a gap of 2 and rejects a gap of 3 in ParamBudget#reserve_array_slot!, with the limit's name" do
       budget_for(config).reserve_array_slot!([] of JSON::Any, "2").should eq 2
-      expect_limit("max_array_index_gap") { budget_for(config).reserve_array_slot!([] of JSON::Any, "3") }
+      expect_limit("max_array_index_gap", "Request parameters exceed the max_array_index_gap limit of 2.") { budget_for(config).reserve_array_slot!([] of JSON::Any, "3") }
     end
   end
 
@@ -678,7 +678,7 @@ describe "request parameter limits, at the limit and one unit past it" do
         request.param_budget.padding_used.should eq 4
 
         request = query_request(one_past, config, uri_parsed, QUERY_MEDIA_TYPE)
-        expect_schema_limit("max_array_padding") { Amber::Schema::Parser::ParserRegistry.parse_request(request) }
+        expect_schema_limit("max_array_padding", "Request parameters exceed the max_array_padding limit of 4.") { Amber::Schema::Parser::ParserRegistry.parse_request(request) }
       end
     end
 
@@ -687,7 +687,7 @@ describe "request parameter limits, at the limit and one unit past it" do
       Amber::Schema::Parser::ParserRegistry.parse_request(request)
       request.param_budget.padding_used.should eq 4
 
-      expect_schema_limit("max_array_padding") do
+      expect_schema_limit("max_array_padding", "Request parameters exceed the max_array_padding limit of 4.") do
         Amber::Schema::Parser::ParserRegistry.parse_request(form_request(one_past, config))
       end
     end
@@ -700,7 +700,7 @@ describe "request parameter limits, at the limit and one unit past it" do
 
       budget = budget_for(config)
       budget.reserve_array_slot!([] of JSON::Any, "2")
-      expect_limit("max_array_padding") { budget.reserve_array_slot!([] of JSON::Any, "3") }
+      expect_limit("max_array_padding", "Request parameters exceed the max_array_padding limit of 4.") { budget.reserve_array_slot!([] of JSON::Any, "3") }
     end
   end
 
@@ -732,7 +732,7 @@ describe "request parameter limits, at the limit and one unit past it" do
     it "accepts a 16-byte URL-encoded body and rejects a 17-byte one through request.params" do
       at_limit.bytesize.should eq 16
       form_request(at_limit, config).params.form_params["a"]?.should eq "x" * 14
-      expect_limit("max_form_body_bytes") { form_request(one_past, config).params.form_params }
+      expect_limit("max_form_body_bytes", "Request parameters exceed the max_form_body_bytes limit of 16.") { form_request(one_past, config).params.form_params }
     end
 
     it "accepts a 16-byte URL-encoded body and rejects a 17-byte one through FormData.parse" do
@@ -740,7 +740,7 @@ describe "request parameter limits, at the limit and one unit past it" do
       Amber::Router::Parsers::FormData.parse(request, request.param_budget)["a"].should eq "x" * 14
 
       request = form_request(one_past, config)
-      expect_limit("max_form_body_bytes") { Amber::Router::Parsers::FormData.parse(request, request.param_budget) }
+      expect_limit("max_form_body_bytes", "Request parameters exceed the max_form_body_bytes limit of 16.") { Amber::Router::Parsers::FormData.parse(request, request.param_budget) }
     end
 
     it "accepts a 16-byte body and rejects a 17-byte one that declares no Content-Length" do
@@ -750,7 +750,7 @@ describe "request parameter limits, at the limit and one unit past it" do
 
       request = form_request(one_past, config)
       request.headers.delete("Content-Length")
-      expect_limit("max_form_body_bytes") { request.form_params }
+      expect_limit("max_form_body_bytes", "Request parameters exceed the max_form_body_bytes limit of 16.") { request.form_params }
     end
   end
 
@@ -822,7 +822,7 @@ describe "request parameter limits, at the limit and one unit past it" do
 
     it "accepts a body of exactly the limit and rejects one byte more through Multipart.parse" do
       parse_multipart(multipart_request(at_limit, config))["note"]?.should eq "x" * 10
-      expect_limit("max_multipart_body_bytes") { parse_multipart(multipart_request(one_past, config)) }
+      expect_limit("max_multipart_body_bytes", "Request parameters exceed the max_multipart_body_bytes limit of 109.") { parse_multipart(multipart_request(one_past, config)) }
     end
 
     it "accepts a body of exactly the limit and rejects one byte more through request.params" do
@@ -830,12 +830,12 @@ describe "request parameter limits, at the limit and one unit past it" do
       request.params.multipart_params["note"]?.should eq "x" * 10
       request.delete_uploaded_files
 
-      expect_limit("max_multipart_body_bytes") { multipart_request(one_past, config).params.multipart_params }
+      expect_limit("max_multipart_body_bytes", "Request parameters exceed the max_multipart_body_bytes limit of 109.") { multipart_request(one_past, config).params.multipart_params }
     end
 
     it "accepts and rejects the same way when the body declares its Content-Length" do
       parse_multipart(multipart_request(at_limit, config, content_length: true))["note"]?.should eq "x" * 10
-      expect_limit("max_multipart_body_bytes") do
+      expect_limit("max_multipart_body_bytes", "Request parameters exceed the max_multipart_body_bytes limit of 109.") do
         parse_multipart(multipart_request(one_past, config, content_length: true))
       end
     end
@@ -852,7 +852,7 @@ describe "request parameter limits, at the limit and one unit past it" do
       upload.delete_tempfile
 
       request = multipart_request(multipart_body([{"doc", "a.txt", "f" * 17}]), config)
-      expect_limit("max_file_bytes") { parse_multipart(request) }
+      expect_limit("max_file_bytes", "Request parameters exceed the max_file_bytes limit of 16.") { parse_multipart(request) }
     end
 
     it "accepts a 16-byte upload and rejects a 17-byte one through request.params" do
@@ -861,7 +861,7 @@ describe "request parameter limits, at the limit and one unit past it" do
       request.delete_uploaded_files
 
       request = multipart_request(multipart_body([{"doc", "a.txt", "f" * 17}]), config)
-      expect_limit("max_file_bytes") { request.params.files }
+      expect_limit("max_file_bytes", "Request parameters exceed the max_file_bytes limit of 16.") { request.params.files }
     end
   end
 
@@ -873,14 +873,14 @@ describe "request parameter limits, at the limit and one unit past it" do
     it "accepts a part whose boundary line and headers fill the limit and rejects one byte more" do
       first_part_header_bytes(one_past_name).should eq config.max_part_header_bytes + 1
       parse_multipart(multipart_request(multipart_body([{at_limit_name, nil, "x"}]), config))[at_limit_name]?.should eq "x"
-      expect_limit("max_part_header_bytes") do
+      expect_limit("max_part_header_bytes", "Request parameters exceed the max_part_header_bytes limit of 75.") do
         parse_multipart(multipart_request(multipart_body([{one_past_name, nil, "x"}]), config))
       end
     end
 
     it "accepts and rejects the same way through request.params" do
       multipart_request(multipart_body([{at_limit_name, nil, "x"}]), config).params.multipart_params[at_limit_name]?.should eq "x"
-      expect_limit("max_part_header_bytes") do
+      expect_limit("max_part_header_bytes", "Request parameters exceed the max_part_header_bytes limit of 75.") do
         multipart_request(multipart_body([{one_past_name, nil, "x"}]), config).params.multipart_params
       end
     end
@@ -921,14 +921,14 @@ describe "request parameter limits, at the limit and one unit past it" do
       json_at_limit.bytesize.should eq 16
       json_one_past.bytesize.should eq 17
       Amber::Schema::Parser::ParserRegistry.parse_request(json_request(json_at_limit, config))["a"].as_s.should eq "12345678"
-      expect_schema_limit("max_document_body_bytes") do
+      expect_schema_limit("max_document_body_bytes", "Request parameters exceed the max_document_body_bytes limit of 16.") do
         Amber::Schema::Parser::ParserRegistry.parse_request(json_request(json_one_past, config))
       end
     end
 
     it "accepts a 16-byte JSON body and rejects a 17-byte one through request.params" do
       json_request(json_at_limit, config).params["a"]?.should eq "12345678"
-      expect_limit("max_document_body_bytes") { json_request(json_one_past, config).params["a"]? }
+      expect_limit("max_document_body_bytes", "Request parameters exceed the max_document_body_bytes limit of 16.") { json_request(json_one_past, config).params["a"]? }
     end
 
     it "accepts a 16-byte CBOR body and rejects a 17-byte one through ParserRegistry.parse_request" do
@@ -988,7 +988,7 @@ describe "request parameter limits, at the limit and one unit past it" do
           end
 
           budget.read_bounded(source.call(at_limit), limit, "max_document_body_bytes").should eq at_limit
-          expect_limit("max_document_body_bytes") do
+          expect_limit("max_document_body_bytes", "Request parameters exceed the max_document_body_bytes limit of #{limit}.") do
             budget.read_bounded(source.call(one_past), limit, "max_document_body_bytes")
           end
         end
@@ -1002,7 +1002,7 @@ describe "request parameter limits, at the limit and one unit past it" do
       at_limit.bytesize.should eq 8_192
 
       Amber::Schema::Parser::ParserRegistry.parse_request(json_request(at_limit, config))["a"].as_s.bytesize.should eq 8_184
-      expect_schema_limit("max_document_body_bytes") do
+      expect_schema_limit("max_document_body_bytes", "Request parameters exceed the max_document_body_bytes limit of 8192.") do
         Amber::Schema::Parser::ParserRegistry.parse_request(json_request(one_past, config))
       end
     end
