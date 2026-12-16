@@ -491,15 +491,6 @@ class FloorBuildReachTest < Minitest::Test
           ^----
     Error: undefined constant Store
   OUTPUT
-  OUTSIDE_USE_OF_POINT = <<~OUTPUT
-    Showing last frame. Use --error-trace for full trace.
-
-    In src/a.cr:13:1
-
-     13 | Point.new(1)
-          ^----
-    Error: undefined constant Point
-  OUTPUT
 
   # A def in the region whose body uses the type, called from outside
   # (`Holder.new.make`), after planting `class Store` over lines 1..11;
@@ -545,92 +536,72 @@ class FloorBuildReachTest < Minitest::Test
     assert_equal "line 2: no `end` at the def's indentation in its region", error.message
   end
 
-  def test_a_type_plant_renames_the_type_s_own_names_and_no_other_namespace_s
-    text = <<~CRYSTAL
-      class HTTP::Error
-        getter cause : Error?
-        getter io : IO::Error?
-        getter same : HTTP::Error?
-        getter other : Other::Error?
-        getter global : ::Error?
-        getter rooted : ::HTTP::Error?
-      end
-    CRYSTAL
-    planted = FloorBuildReach.planted(text, 1, 3, "HTTP::Error", "class", 1..8)
-    assert_equal <<~CRYSTAL, planted
-      class HTTP::Error_AMBER_FLOOR_PROBE_3
-        getter cause : Error_AMBER_FLOOR_PROBE_3?
-        getter io : IO::Error?
-        getter same : HTTP::Error_AMBER_FLOOR_PROBE_3?
-        getter other : Other::Error?
-        getter global : ::Error?
-        getter rooted : ::HTTP::Error_AMBER_FLOOR_PROBE_3?
-      end
-    CRYSTAL
-    assert_equal "class Store_AMBER_FLOOR_PROBE_3\n  getter root : ::Store_AMBER_FLOOR_PROBE_3?\n  getter io : IO::Store?\nend\n",
-                 FloorBuildReach.planted("class Store\n  getter root : ::Store?\n  getter io : IO::Store?\nend\n", 1, 3, "Store", "class", 1..4)
+  def test_a_type_plant_renames_the_bare_name_and_refuses_the_name_behind_a_namespace_in_its_region
+    assert_equal "class Store_AMBER_FLOOR_PROBE_3\n  getter parent : Store_AMBER_FLOOR_PROBE_3?\n  getter set : StoreSet?\nend\n",
+                 FloorBuildReach.planted("class Store\n  getter parent : Store?\n  getter set : StoreSet?\nend\n", 1, 3, "Store", "class", 1..4)
+    [
+      ["class Store\n  getter root : ::Store?\nend\n", "line 2: write `Store` without a namespace inside the region that defines it; got getter root : ::Store?"],
+      ["class Store\n  getter io : IO::Store?\nend\n", "line 2: write `Store` without a namespace inside the region that defines it; got getter io : IO::Store?"],
+      ["class Store\n  def self.build : Amber::Store\n    new\n  end\nend\n", "line 2: write `Store` without a namespace inside the region that defines it; got def self.build : Amber::Store"],
+      ["class Store\n  def make\n    Amber::Store.new\n  end\nend\n", "line 3: write `Store` without a namespace inside the region that defines it; got Amber::Store.new"],
+      ["class HTTP::Store\nend\n", "line 1: write `Store` without a namespace inside the region that defines it; got class HTTP::Store"],
+    ].each do |text, message|
+      error = assert_raises(ArgumentError) { FloorBuildReach.planted(text, 1, 3, text[/class ([\w:]+)/, 1], "class", 1..text.lines.size) }
+      assert_equal message, error.message
+    end
+    assert_equal "class Store_AMBER_FLOOR_PROBE_3\n  getter set : IO::StoreSet?\n  NAME = \"IO::Store\" # ::Store\nend\n",
+                 FloorBuildReach.planted("class Store\n  getter set : IO::StoreSet?\n  NAME = \"IO::Store\" # ::Store\nend\n", 1, 3, "Store", "class", 1..4)
   end
 
-  # Outputs for `record Point` under `module Amber` / `module HTTP`, planted
-  # over its region, captured from crystal-alpha 1.22.3 and Crystal 1.20.0
-  # (the same text): no use outside the region, then an outside use.
-  QUALIFIED_SELF_REFERENCES_ONLY = ""
+  # Outputs for `record Point` under `module Amber` / `module HTTP` with a
+  # sibling's bare `getter a : Point?`, planted over its region, captured
+  # from crystal-alpha 1.22.3 and Crystal 1.20.0 (the same text): no use
+  # outside the region, then an outside `Amber::HTTP::Point.new(1)`.
+  BARE_SELF_REFERENCES_ONLY = ""
   QUALIFIED_OUTSIDE_USE = <<~OUTPUT
     Showing last frame. Use --error-trace for full trace.
 
-    In src/a.cr:11:1
+    In src/a.cr:9:1
 
-     11 | Amber::HTTP::Point.new(1)
-          ^-----------------
+     9 | Amber::HTTP::Point.new(1)
+         ^-----------------
     Error: undefined constant Amber::HTTP::Point
   OUTPUT
 
-  def test_a_type_plant_renames_every_suffix_of_its_full_path_and_reads_missed_without_an_outside_use
+  def test_a_qualified_self_reference_is_refused_whatever_namespaces_close_before_the_region
+    layouts = [
+      "module Amber\n  class Foo\n  end\n\n  {% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n    record Point, x : Int32\n\n    class Holder\n      getter a : Amber::Point?\n    end\n  {% end %}\nend\n",
+      "module Amber\n  struct Wire; end\n\n  {% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n    record Point, x : Int32\n\n    class Holder\n      getter a : ::Amber::Point?\n    end\n  {% end %}\nend\n",
+      "module Amber\n  class A\n    module B\n    end\n  end\n\n  {% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n    record Point, x : Int32\n\n    class Holder\n      getter a : Amber::Point?\n    end\n  {% end %}\nend\n",
+      "class Amber\n  class Gone\n  end\n\n  {% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n    record Point, x : Int32\n\n    class Holder\n      getter a : Amber::Point?\n    end\n  {% end %}\nend\n",
+    ]
+    layouts.each do |text|
+      point = FloorBuildReach.targets_in("src/a.cr", text).find { |target| target.constant == "Point" }
+      line = text.lines.index { |each| each.include?("getter a") } + 1
+      error = assert_raises(ArgumentError) do
+        FloorBuildReach.planted(text, point.line_number, 5, point.constant, point.type_keyword, point.region_lines)
+      end
+      assert_equal "line #{line}: write `Point` without a namespace inside the region that defines it; got #{text.lines[line - 1].strip}", error.message
+    end
+
     text = <<~CRYSTAL
       module Amber
-        {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
-          module HTTP
+        module HTTP
+          {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
             record Point, x : Int32
+
             class Sibling
-              getter a : HTTP::Point?
-              getter b : Amber::HTTP::Point?
-              getter c : ::Amber::HTTP::Point?
-              getter d : ::HTTP::Point?
-              getter e : IO::Point?
-              getter f : Other::Point?
-              getter g : Point?
+              getter a : Point?
             end
-          end
-        {% end %}
+          {% end %}
+        end
       end
     CRYSTAL
     point = FloorBuildReach.targets_in("src/a.cr", text).find { |target| target.constant == "Point" }
-    assert_equal "Amber::HTTP::Point", FloorBuildReach.full_path_of(text.lines, point.line_number, point.constant)
-    nested = <<~CRYSTAL
-      module Amber
-        module Other
-          class Inner
-          end
-        end
-        struct HTTP::Wire
-        end
-        module HTTP
-          class Before
-          end
-          record Point, x : Int32
-        end
-      end
-    CRYSTAL
-    assert_equal "Amber::HTTP::Point", FloorBuildReach.full_path_of(nested.lines, 11, "Point")
-    assert_equal "Point", FloorBuildReach.full_path_of(["record Point, x : Int32\n"], 1, "Point")
     planted = FloorBuildReach.planted(text, point.line_number, 5, point.constant, point.type_keyword, point.region_lines)
-    assert_equal text.gsub("record Point,", "record Point_AMBER_FLOOR_PROBE_5,")
-                     .gsub(": HTTP::Point?", ": HTTP::Point_AMBER_FLOOR_PROBE_5?")
-                     .gsub(": Amber::HTTP::Point?", ": Amber::HTTP::Point_AMBER_FLOOR_PROBE_5?")
-                     .gsub(": ::Amber::HTTP::Point?", ": ::Amber::HTTP::Point_AMBER_FLOOR_PROBE_5?")
-                     .gsub(": Point?", ": Point_AMBER_FLOOR_PROBE_5?"), planted
+    assert_equal text.gsub("record Point,", "record Point_AMBER_FLOOR_PROBE_5,").gsub(": Point?", ": Point_AMBER_FLOOR_PROBE_5?"), planted
     out = StringIO.new
-    FloorBuildReach.report([[point, FloorBuildReach.reached?(QUALIFIED_SELF_REFERENCES_ONLY, point, 5), "the build passed"]], out)
+    FloorBuildReach.report([[point, FloorBuildReach.reached?(BARE_SELF_REFERENCES_ONLY, point, 5), "the build passed"]], out)
     assert_equal "MISSED  src/a.cr:4 record Point (the build passed)\n1 plants, 1 missed\n", out.string
     out = StringIO.new
     FloorBuildReach.report([[point, FloorBuildReach.reached?(QUALIFIED_OUTSIDE_USE, point, 5), nil]], out)
@@ -697,16 +668,14 @@ class FloorBuildReachTest < Minitest::Test
     assert_equal "class Store_AMBER_FLOOR_PROBE_7\n  getter set : StoreSet?\nend\n",
                  FloorBuildReach.planted("class Store\n  getter set : StoreSet?\nend\n", 1, 7, "Store", "class", 1..3)
     assert_includes planted, "\nStore.new\nStoreSet.new\n"
-    planted = FloorBuildReach.planted(text, point.line_number, 8, point.constant, point.type_keyword, point.region_lines)
-    assert_includes planted, "  record HTTP::Point_AMBER_FLOOR_PROBE_8, x : Int32\n"
-    assert_includes planted, "    getter point : Point_AMBER_FLOOR_PROBE_8?\n"
-    assert_includes planted, "    getter point : HTTP::Point?\n"
+    error = assert_raises(ArgumentError) do
+      FloorBuildReach.planted(text, point.line_number, 8, point.constant, point.type_keyword, point.region_lines)
+    end
+    assert_equal "line 12: write `Point` without a namespace inside the region that defines it; got record HTTP::Point, x : Int32", error.message
 
     refute FloorBuildReach.reached?(SELF_AND_SIBLING_ONLY, store, 7)
     assert FloorBuildReach.reached?(USE_FROM_ANOTHER_MACRO_EXPANSION, store, 7)
     assert FloorBuildReach.reached?(OUTSIDE_USE_OF_STORE, store, 7)
-    refute FloorBuildReach.reached?(OUTSIDE_USE_OF_STORE, point, 8)
-    assert FloorBuildReach.reached?(OUTSIDE_USE_OF_POINT, point, 8)
   end
 
   def test_a_capitalized_assignment_in_a_comment_or_a_string_defines_nothing

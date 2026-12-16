@@ -67,9 +67,6 @@ module FloorBuildReach
   REGEX_START_AFTER = /(?:\A|[=(\[{,;|&~:+*%<>-]|(?<!\w)[!?]|\b(?:when|return|if|elsif|unless|then|while|until|and|or|not))\s*\z/.freeze
   # The message for a line that a `/` shares with a second statement.
   SLASH_AND_SECOND_STATEMENT = "a `/` and a `;` share this line; put each statement on its own line"
-  # A `module`, `class` or `struct` line and the name it opens, for the
-  # full path of a type defined inside it.
-  NAMESPACE_LINE = /\A\s*(?:private\s+)?(?:abstract\s+)?(?:module|class|struct)\s+([A-Z]\w*(?:::[A-Z]\w*)*)/.freeze
   # A `def` line, maybe `private`, `protected` or `abstract`. A type
   # plant leaves such a line and its body as written: Crystal checks a
   # method only when something calls it, so a use there shows reach.
@@ -435,14 +432,17 @@ module FloorBuildReach
   # *text* with the call `amber_floor_probe_<id>` on its own line before
   # *line_number*, indented like that line; for a constant target, with the
   # constant's definition renamed so that any use of it fails; for a type
-  # target, with the type's own names on *region_lines* renamed, its
+  # target, with the type's bare name on *region_lines* renamed, its
   # definition and its uses alike, except on `def` lines and in `def`
-  # bodies (`lines_outside_defs`).
+  # bodies (`lines_outside_defs`), after refusing any use of the name
+  # behind a namespace in the region (`refuse_qualified_self_reference`).
   def self.planted(text, line_number, id, constant = nil, type_keyword = nil, region_lines = line_number..line_number)
     lines = text.lines
     if type_keyword
-      # full_path_of raises IndexError when the definition line is not in the text.
-      use = type_use(full_path_of(lines, line_number, constant))
+      name = constant.split("::").last
+      lines.fetch(line_number - 1) # raises IndexError when the definition line is not in the text
+      refuse_qualified_self_reference(lines, name, region_lines)
+      use = /(?<![\w:])#{Regexp.escape(name)}(?!\w)/
       lines_outside_defs(lines, region_lines).each do |number|
         lines[number - 1] = lines[number - 1].gsub(use) { |found| "#{found}_AMBER_FLOOR_PROBE_#{id}" }
       end
@@ -458,37 +458,20 @@ module FloorBuildReach
     lines.join
   end
 
-  # The type *constant* defined on *line_number* with the names of the
-  # `module`, `class` and `struct` lines that enclose it, found by
-  # indentation: `record Point` indented under `module HTTP` under
-  # `module Amber` is `Amber::HTTP::Point`. Indentation stands for nesting
-  # because CI runs `crystal tool format --check` on the whole tree.
-  def self.full_path_of(lines, line_number, constant)
-    names = [constant]
-    indent = lines.fetch(line_number - 1)[/\A[ \t]*/].size
-    (line_number - 2).downto(0) do |index|
-      line = lines[index]
-      line_indent = line[/\A[ \t]*/].size
-      enclosing = NAMESPACE_LINE.match(code_only(line))
-      next unless enclosing && line_indent < indent
+  # Raises when a line of *region_lines*, `def` lines and bodies included,
+  # writes the type *name* behind a namespace (`HTTP::Point`, `::Point`,
+  # `IO::Point`) outside strings and comments. Such a reference may name
+  # this type under a path the plant cannot work out, so it would stay as
+  # written and fail the build as if the region were reached; or it may
+  # name another type, which a rename would break the same way.
+  def self.refuse_qualified_self_reference(lines, name, region_lines)
+    qualified = /::#{Regexp.escape(name)}(?!\w)/
+    region_lines.each do |number|
+      line = lines.fetch(number - 1)
+      next unless qualified.match?(code_only(line))
 
-      names.unshift(enclosing[1])
-      indent = line_indent
+      raise ArgumentError, "line #{number}: write `#{name}` without a namespace inside the region that defines it; got #{line.strip}"
     end
-    names.join("::")
-  end
-
-  # A use of the type whose full path is *full_path*: every written form
-  # that is a suffix of that path (`Point`, `HTTP::Point`,
-  # `Amber::HTTP::Point`), and the whole path rooted (`::Amber::HTTP::Point`).
-  # A rooted shorter suffix (`::HTTP::Point`) names a top-level namespace,
-  # another type, so it is left as written, as are other namespaces'
-  # constants of the same name (`IO::Point`).
-  def self.type_use(full_path)
-    segments = full_path.split("::")
-    suffixes = (0...segments.size).map { |start| segments[start..-1].join("::") }
-    forms = ["::#{full_path}"] + suffixes
-    /(?<![\w:])(?:#{forms.map { |form| Regexp.escape(form) }.join("|")})(?!\w)/
   end
 
   # The line numbers of *region_lines* that are neither a `def` line nor
