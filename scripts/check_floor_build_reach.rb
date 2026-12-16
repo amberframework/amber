@@ -39,8 +39,11 @@ module FloorBuildReach
   # read, every other one is refused.
   ANY_VERSION_CHECK = /compare_versions\s*\(.*"1\.22\./.freeze
   DEF_LINE = /\A\s*(?:(?:private|protected)\s+)?def\s/.freeze
-  # A constant definition, alone on its line or before an expression tag.
-  CONSTANT_LINE = /\A\s*([A-Z][A-Z0-9_]*)\s*=(?!=)/.freeze
+  # A constant definition: any Crystal constant name (an uppercase letter,
+  # then word characters), optionally `private`, at the start of the line
+  # or after a `;` (`module HTTP; MAP = 1; end`), alone or before an
+  # expression tag.
+  CONSTANT_LINE = /\A(?:.*;)?\s*(?:private\s+)?([A-Z]\w*)\s*=(?![=~>])/.freeze
 
   # One plant: the line it goes before (a call) or renames (a constant),
   # what it stands for in the report, and, for the `{% elsif %}` and

@@ -242,6 +242,24 @@ class FloorBuildReachTest < Minitest::Test
     assert_equal %w[MAX_SIZE MAP], targets.map(&:constant)
   end
 
+  def test_a_private_a_camel_case_and_a_one_line_module_constant_get_constant_plants
+    {
+      "  private MAP = 1\n" => "MAP",
+      "  Map = 1\n" => "Map",
+      "  module HTTP; MAP = 1; end\n" => "MAP"
+    }.each do |definition, name|
+      text = %({% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}\n#{definition}{% end %}\n)
+      assert_equal [[2, "constant #{name}", nil]], plants(text), definition
+      assert_equal definition.sub(name, "#{name}_AMBER_FLOOR_PROBE_1"),
+                   FloorBuildReach.planted(definition, 1, 1, name), definition
+    end
+    # A comparison, a match and a hash arrow are no definitions.
+    %w[== =~ =>].each do |operator|
+      text = %({% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}\n  Map #{operator} 1\n{% end %}\n)
+      assert_equal [[2, "code: Map #{operator} 1", nil]], plants(text), operator
+    end
+  end
+
   def test_a_constant_plant_renames_the_definition_and_is_reached_only_by_a_use
     text = "module HTTP\n  MAP = 1\n  MAPPING = 2\nend\n"
     assert_equal "module HTTP\n  MAP_AMBER_FLOOR_PROBE_4 = 1\n  MAPPING = 2\nend\n", FloorBuildReach.planted(text, 2, 4, "MAP")
