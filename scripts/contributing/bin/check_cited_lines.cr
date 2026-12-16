@@ -2,8 +2,10 @@
 # command line against the checkout in the current directory, so run it
 # from the repository root. Exits 1 when any citation has a problem (a file
 # that is gone, a line past its end, line 0, a reversed range, a short
-# `name.cr:N` cite whose row or paragraph names no such file), printing one
-# line each, and 2 when no file is named or a named file is missing. Rule
+# `name.cr:N` cite whose row or paragraph names no such file or more than
+# one, or a cite link that cannot be read or whose target, anchor or title
+# names other code), printing one line each, and 2 when no file is named or
+# a named file is missing. Rule
 # amber-review/citations-match-head in docs/contributing/review_rules.yml.
 #
 #   gh pr view 1234 --json body --jq .body > "${TMPDIR:-/tmp}/body.md"
