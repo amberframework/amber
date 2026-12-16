@@ -119,7 +119,7 @@ describe Amber::Router::Cookies::Store do
         headers = HTTP::Headers.new
         jar.write(headers)
         headers.has_key?("Set-Cookie").should be_false
-        expect_raises(KeyError) { headers["Set-Cookie"] }
+        expect_raises(KeyError, %(Missing hash key: HTTP::Headers::Key(@name="Set-Cookie"))) { headers["Set-Cookie"] }
       end
     end
   end
