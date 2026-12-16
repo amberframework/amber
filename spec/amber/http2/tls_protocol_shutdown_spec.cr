@@ -9,10 +9,11 @@ module TLSProtocolShutdownProbe
 
   # The most the live heap may grow over the 80 closes after the warm-up,
   # as the fixture measures it (decision 0068): the highest of 30 readings
-  # on crystal-alpha and Crystal 1.22.1, plus 40 percent, rounded up to a
-  # KiB. Readings: 376,832 to 1,015,808 bytes; 20 closes gave 270,336 to
-  # 909,312, so the growth does not scale with the number of closes.
-  REPEAT_LIVE_HEAP_GROWTH_CEILING = 1_422_336_i64
+  # on crystal-alpha (plain and with execution contexts) and Crystal 1.22.1,
+  # plus 40 percent, rounded up to a KiB. Readings: 716,800 to 2,437,120
+  # bytes. Growth does not scale with the closes (20, 80 and 240 closes read
+  # alike), and 64 KiB kept per close fails this check.
+  REPEAT_LIVE_HEAP_GROWTH_CEILING = 3_411_968_i64
 
   record Outcome, status : Process::Status, output : String do
     def value_for(key : String) : String?
