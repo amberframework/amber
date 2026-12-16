@@ -37,7 +37,8 @@ module Amber::Mailer
     # characters, when the subject or a custom header value holds any other
     # control character than HTAB, when a custom header's name is not a
     # header name an application may add, or when the email holds a second
-    # or blank Message-ID.
+    # or blank Message-ID, or a Message-ID that is not one RFC 5322 section
+    # 3.6.4 msg-id on one line.
     def self.build(email : Email) : String
       String.build do |io|
         # The Content-Type and Content-Transfer-Encoding headers the body
@@ -63,6 +64,7 @@ module Amber::Mailer
         if name.downcase == "message-id"
           raise InvalidEmailError.new("An email can hold only one Message-ID") if has_message_id
           raise InvalidEmailError.new("Message-ID must not be blank") if value.blank?
+          HeaderField.require_message_id(name, value)
           has_message_id = true
         end
       end

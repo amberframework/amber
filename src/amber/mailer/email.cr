@@ -144,11 +144,22 @@ module Amber::Mailer
     end
 
     # Checks everything that is written into the message's headers and the
-    # SMTP envelope: every address is exactly one mailbox, there is at least
-    # one recipient, and the subject, custom headers and attachment names
-    # and media types are free of line breaks and well formed.
+    # SMTP envelope, and raises `InvalidEmailError` naming the first field
+    # that fails:
     #
-    # Raises `InvalidEmailError` naming the first field that fails.
+    # - every address is exactly one mailbox, and there is at least one
+    #   recipient;
+    # - no address header line exceeds 998 characters (RFC 5322 section
+    #   2.1.1);
+    # - the subject, custom header values and attachment file names hold no
+    #   carriage return, line feed or NUL, and the subject and custom header
+    #   values hold no other control character than HTAB;
+    # - each custom header name is printable ASCII without ":", at most 64
+    #   characters, and not a header the mailer writes itself;
+    # - attachment media types are RFC 2045 `type/subtype` tokens, and
+    #   attachment file names are nonempty and fit their header line;
+    # - the email holds at most one Message-ID, and a supplied one is a
+    #   nonblank RFC 5322 section 3.6.4 msg-id that fits on one line.
     def validate! : Nil
       envelope
       MimeBuilder.check_headers(self)
