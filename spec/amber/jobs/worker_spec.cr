@@ -55,13 +55,66 @@ class FailingTestJob < Amber::Jobs::Job
   end
 end
 
+# Test job that waits inside `perform` until the spec releases it, so a
+# spec can act while a job runs.
+class GatedWorkerTestJob < Amber::Jobs::Job
+  include JSON::Serializable
+
+  property value : String
+
+  class_getter entered : Channel(Nil) = Channel(Nil).new(1)
+  class_getter release : Channel(Nil) = Channel(Nil).new(1)
+
+  def initialize(@value : String)
+  end
+
+  def perform
+    @@entered.send(nil)
+    @@release.receive
+  end
+end
+
 Amber::Jobs.register(WorkerTestJob)
+Amber::Jobs.register(GatedWorkerTestJob)
 Amber::Jobs.register(FailingTestJob)
 
 # Waits up to five seconds for a WorkerTestJob with *value* to run.
 private def wait_for_worker_test_value(value : String) : Bool
   deadline = Time.instant + 5.seconds
   until WorkerTestJob.list_of_executed_values.includes?(value)
+    return false if Time.instant >= deadline
+    sleep 10.milliseconds
+  end
+  true
+end
+
+# A memory adapter that counts `dequeue` calls (the worker's polls), and
+# raises *raising* from each when given, so a spec can tell a worker that
+# runs ready jobs back to back from one that waits between polls.
+class DequeueCountingMemoryAdapter < Amber::Jobs::MemoryQueueAdapter
+  @dequeue_count = Atomic(UInt32).new(0_u32)
+
+  def initialize(@raising : Exception? = nil)
+    super()
+  end
+
+  def dequeue_count : UInt32
+    @dequeue_count.get
+  end
+
+  def dequeue(queue : String) : Amber::Jobs::JobEnvelope?
+    @dequeue_count.add(1_u32)
+    if error = @raising
+      raise error
+    end
+    super
+  end
+end
+
+# Waits up to five seconds for *adapter* to have been polled *count* times.
+private def wait_for_dequeue_count(adapter : DequeueCountingMemoryAdapter, count : UInt32) : Bool
+  deadline = Time.instant + 5.seconds
+  until adapter.dequeue_count >= count
     return false if Time.instant >= deadline
     sleep 10.milliseconds
   end
@@ -279,6 +332,101 @@ describe Amber::Jobs::Worker do
         error = expect_raises(Amber::Exceptions::ConfigurationError, "jobs.polling_interval must be at most 86400 seconds (one day), got 86400.000000001") { configuration.polling_interval = 1.day + 1.nanosecond }
         error.message.should eq "jobs.polling_interval must be at most 86400 seconds (one day), got 86400.000000001"
         configuration.polling_interval.should eq 1.second
+      end
+    end
+  end
+
+  describe "#start with ready jobs (#1598)" do
+    it "runs three ready jobs back to back under a one-day polling interval, then waits" do
+      adapter = DequeueCountingMemoryAdapter.new
+      Amber::Jobs.adapter = adapter
+      ["first", "second", "third"].each { |value| WorkerTestJob.new(value: value).enqueue(queue: "drain_queue") }
+      worker = Amber::Jobs::Worker.new(adapter: adapter, list_of_queues: ["drain_queue"], polling_interval: 1.day)
+      worker.start
+      begin
+        wait_for_worker_test_value("third").should be_true
+        WorkerTestJob.list_of_executed_values.should eq ["first", "second", "third"]
+        wait_for_dequeue_count(adapter, 4_u32).should be_true
+        sleep 50.milliseconds
+        adapter.dequeue_count.should eq 4_u32
+      ensure
+        worker.stop
+      end
+    end
+
+    context "at the boundary: one ready job" do
+      it "runs it, polls once more and finds nothing, then waits" do
+        adapter = DequeueCountingMemoryAdapter.new
+        Amber::Jobs.adapter = adapter
+        WorkerTestJob.new(value: "only").enqueue(queue: "drain_queue")
+        worker = Amber::Jobs::Worker.new(adapter: adapter, list_of_queues: ["drain_queue"], polling_interval: 1.day)
+        worker.start
+        begin
+          wait_for_worker_test_value("only").should be_true
+          wait_for_dequeue_count(adapter, 2_u32).should be_true
+          sleep 50.milliseconds
+          adapter.dequeue_count.should eq 2_u32
+        ensure
+          worker.stop
+        end
+      end
+    end
+
+    context "just past the boundary: no ready job, or a poll that raises" do
+      it "polls once and waits the interval" do
+        adapter = DequeueCountingMemoryAdapter.new
+        worker = Amber::Jobs::Worker.new(adapter: adapter, list_of_queues: ["drain_queue"], polling_interval: 1.day)
+        worker.start
+        begin
+          wait_for_dequeue_count(adapter, 1_u32).should be_true
+          sleep 50.milliseconds
+          adapter.dequeue_count.should eq 1_u32
+          WorkerTestJob.list_of_executed_values.should be_empty
+        ensure
+          worker.stop
+        end
+      end
+
+      it "waits the interval after a poll that raises instead of polling again at once" do
+        adapter = DequeueCountingMemoryAdapter.new(raising: IO::Error.new("socket closed"))
+        worker = Amber::Jobs::Worker.new(adapter: adapter, list_of_queues: ["drain_queue"], polling_interval: 1.day)
+        worker.start
+        begin
+          wait_for_dequeue_count(adapter, 1_u32).should be_true
+          sleep 50.milliseconds
+          adapter.dequeue_count.should eq 1_u32
+        ensure
+          worker.stop
+        end
+      end
+    end
+
+    context "after a stop while a job runs (#1598)" do
+      it "waits its first interval in full when started again" do
+        adapter = DequeueCountingMemoryAdapter.new
+        Amber::Jobs.adapter = adapter
+        GatedWorkerTestJob.new(value: "gated").enqueue(queue: "gated_queue")
+        worker = Amber::Jobs::Worker.new(adapter: adapter, list_of_queues: ["gated_queue"], polling_interval: 1.day)
+        worker.start
+        begin
+          select
+          when GatedWorkerTestJob.entered.receive
+          when timeout(5.seconds)
+            fail "The gated job never started"
+          end
+          worker.stop
+          GatedWorkerTestJob.release.send(nil)
+          wait_for_dequeue_count(adapter, 1_u32).should be_true
+          sleep 50.milliseconds
+          adapter.dequeue_count.should eq 1_u32
+
+          worker.start
+          wait_for_dequeue_count(adapter, 2_u32).should be_true
+          sleep 50.milliseconds
+          adapter.dequeue_count.should eq 2_u32
+        ensure
+          worker.stop
+        end
       end
     end
   end

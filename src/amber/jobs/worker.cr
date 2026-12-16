@@ -87,8 +87,12 @@ module Amber::Jobs
 
     # Starts the worker in a background fiber.
     #
-    # The worker will poll all configured queues in order, executing any
-    # available jobs. This is a no-op if the worker is already running.
+    # The worker polls all configured queues in order and runs ready jobs
+    # back to back: it waits `polling_interval` only after a poll that ran
+    # no job, which includes a poll that raised (an adapter error, or a
+    # `JobLostError` when a failed job could be neither retried nor recorded
+    # dead). Between two jobs it yields, so other fibers run. This is a
+    # no-op if the worker is already running.
     def start : Nil
       return if @is_running
       @is_running = true
@@ -97,16 +101,22 @@ module Amber::Jobs
         Log.info { "Job worker started for queues: #{@list_of_queues.join(", ")}" }
 
         while @is_running
+          has_run_a_job = false
           begin
-            process_next_job
+            has_run_a_job = process_next_job
           rescue lost : JobLostError
             Log.error(exception: lost) { lost.message.to_s }
           rescue ex
             Log.error(exception: ex) { "Unexpected error in job worker loop" }
           end
-          wait_for_next_poll
+          if has_run_a_job
+            Fiber.yield
+          else
+            wait_for_next_poll
+          end
         end
 
+        discard_unread_stop_signal
         Log.info { "Job worker stopped (queues: #{@list_of_queues.join(", ")})" }
       end
     end
@@ -120,6 +130,15 @@ module Amber::Jobs
       @is_running = false
       select
       when @stop_signal.send(nil)
+      else
+      end
+    end
+
+    # Takes the wakeup a `stop` left while a job ran, if any, so a later
+    # `start` waits its first interval in full.
+    private def discard_unread_stop_signal : Nil
+      select
+      when @stop_signal.receive
       else
       end
     end
