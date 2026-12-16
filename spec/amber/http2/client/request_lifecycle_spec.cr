@@ -113,12 +113,15 @@ end
 
 # `ioctl(2)`, to ask how many received bytes a socket holds unread.
 lib LibRequestLifecycleSpecSocket
-  # `_IOR('f', 127, int)` in `<sys/filio.h>` on macOS, FreeBSD and OpenBSD;
-  # `flag?(:bsd)` covers the BSDs but not macOS. Linux: `<asm-generic/ioctls.h>`.
+  # `_IOR('f', 127, int)` in `<sys/filio.h>` on macOS, FreeBSD, OpenBSD,
+  # NetBSD and DragonFly; `flag?(:bsd)` covers the BSDs but not macOS.
+  # Linux: `<asm-generic/ioctls.h>`. Any other target stops the build here.
   {% if flag?(:darwin) || flag?(:bsd) %}
     FIONREAD = 0x4004667f_u64
-  {% else %}
+  {% elsif flag?(:linux) %}
     FIONREAD = 0x541b_u64
+  {% else %}
+    {% raise "spec/amber/http2/client/request_lifecycle_spec.cr: FIONREAD has no value for this target; add it from the target's <sys/ioctl.h>" %}
   {% end %}
   fun ioctl(fd : LibC::Int, request : LibC::ULong, ...) : LibC::Int
 end
