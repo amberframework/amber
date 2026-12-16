@@ -18,10 +18,10 @@ require "../../spec_helper"
 # (docs/decisions/0004-allocation-ceilings-are-measured-plus-a-quarter.md).
 
 # Measured ranges: crystal-alpha 1.22.3 first, Crystal 1.22.1 second.
-private SMTP_LINE_LIMIT_CEILING    =    26_624_u64 # 20,731 to 20,898; 20,789 to 20,956
-private SMTP_LINE_REFUSED_CEILING  =     8_192_u64 # 5,807 to 6,034; 5,803 to 6,034
-private SMTP_LINES_LIMIT_CEILING   = 5_505_024_u64 # 4,202,821 to 4,203,089; 4,202,815 to 4,203,025
-private SMTP_LINES_REFUSED_CEILING = 5_505_024_u64 # 4,212,230 to 4,212,681; 4,212,446 to 4,212,671
+private SMTP_LINE_LIMIT_CEILING    =    26_624_u64 # 20,720 to 20,849; 20,768 to 20,960
+private SMTP_LINE_REFUSED_CEILING  =     8_192_u64 # 5,740 to 5,894; 5,855 to 5,990
+private SMTP_LINES_LIMIT_CEILING   = 5_505_024_u64 # 4,202,816 to 4,203,036; 4,202,824 to 4,202,992
+private SMTP_LINES_REFUSED_CEILING = 5_505_024_u64 # 4,212,288 to 4,212,555; 4,212,406 to 4,212,655
 
 private LINE_REFUSAL  = "SMTP reply line is longer than 4096 bytes"
 private LINES_REFUSAL = "SMTP reply has more than 256 lines"

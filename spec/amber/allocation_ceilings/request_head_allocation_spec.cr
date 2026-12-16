@@ -68,7 +68,7 @@ require "../../spec_helper"
         raw = head + TRAILING_FIELDS
         written, calls = serve_head(raw)
         calls.should eq 1
-        written.should eq "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+        written.should eq "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
 
         expect_allocation_under(REQUEST_HEAD_LIMIT_CEILING, "request head, #{field_limit} field bytes") do
           serve_head(raw)
