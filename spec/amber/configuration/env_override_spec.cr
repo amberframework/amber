@@ -779,6 +779,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_SPEC_OVERRIDE_TIMEOUT/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "AMBER_SPEC_OVERRIDE_TIMEOUT: value does not fit the field type in the spec_override section"
             error.message.to_s.should_not contain "not-a-number-secret"
           end
         end
@@ -810,6 +811,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_SPEC_OVERRIDE_INTERVAL_SECONDS/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "AMBER_SPEC_OVERRIDE_INTERVAL_SECONDS: value is not a number"
             error.message.to_s.should_not contain "not-a-number"
           end
         end
@@ -869,6 +871,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_SPEC_OVERRIDE_CONVERTED_API_TOKEN/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "AMBER_SPEC_OVERRIDE_CONVERTED_API_TOKEN: value does not fit the field type in the spec_override_converted section"
             error.message.to_s.should_not contain "rejected-override"
             error.cause.should be_nil
           end
@@ -893,6 +896,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /quoting_default/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "The registered default of the spec_override_quoting_default section could not be written as YAML"
             error.message.to_s.should_not contain "spec-quoted-default"
             error.cause.should be_nil
           end

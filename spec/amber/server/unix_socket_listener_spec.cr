@@ -242,7 +242,7 @@ describe Amber::Server do
 
         error = outcome.receive
         error.should be_a(Socket::BindError)
-        error.try(&.message).to_s.should contain "in use by another running server"
+        error.try(&.message).should eq "server.unix_socket #{socket_path} is in use by another running server"
         HTTP::Client.new(UNIXSocket.new(socket_path)).get("/").body.should eq "winner"
       ensure
         winning_server.close

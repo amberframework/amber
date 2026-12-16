@@ -49,9 +49,12 @@ module Amber::Configuration
         config.trim_interval_seconds = 0.0
         error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
         error.list_of_errors.size.should eq 3
-        error.message.to_s.should contain "server.request_slots.count"
-        error.message.to_s.should contain "server.request_slots.buffer_bytesize"
-        error.message.to_s.should contain "server.request_slots.trim_interval_seconds"
+        error.message.should eq <<-MESSAGE.chomp
+          Configuration errors:
+            - server.request_slots.count must be between 1 and 16384, got 0
+            - server.request_slots.buffer_bytesize must be between 4096 and 1048576, got 1024
+            - server.request_slots.trim_interval_seconds must be a number above 0 and at most 86400 (one day), got 0.0
+          MESSAGE
       end
 
       it "accepts the defaults" do
@@ -76,13 +79,13 @@ module Amber::Configuration
           config = RequestSlotsConfig.new
           config.count = Amber::Server::RequestSlotPool::MAX_COUNT + 1
           error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
-          error.message.to_s.should contain "server.request_slots.count must be between 1 and 16384, got 16385"
+          error.message.should eq "Configuration errors:\n  - server.request_slots.count must be between 1 and 16384, got 16385"
 
           {RequestSlotsConfig::MIN_BUFFER_BYTESIZE - 1, RequestSlotsConfig::MAX_BUFFER_BYTESIZE + 1}.each do |buffer_bytesize|
             config = RequestSlotsConfig.new
             config.buffer_bytesize = buffer_bytesize
             error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
-            error.message.to_s.should contain "server.request_slots.buffer_bytesize must be between 4096 and 1048576, got #{buffer_bytesize}"
+            error.message.should eq "Configuration errors:\n  - server.request_slots.buffer_bytesize must be between 4096 and 1048576, got #{buffer_bytesize}"
           end
         end
       end
@@ -102,7 +105,7 @@ module Amber::Configuration
             config = RequestSlotsConfig.new
             config.trim_interval_seconds = seconds
             error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
-            error.message.to_s.should contain "server.request_slots.trim_interval_seconds must be a number above 0 and at most 86400"
+            error.message.should eq "Configuration errors:\n  - server.request_slots.trim_interval_seconds must be a number above 0 and at most 86400 (one day), got #{seconds}"
           end
         end
       end
