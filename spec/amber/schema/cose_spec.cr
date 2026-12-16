@@ -323,7 +323,7 @@ describe "Amber::Schema::COSE wire compatibility and stack buffers" do
   it "rejects a tampered message through decrypt_object" do
     tampered = list_of_vectors[1].dup
     tampered[tampered.size - 20] ^= 1_u8
-    expect_raises(Amber::Schema::COSE::Error) do
+    expect_raises(Amber::Schema::COSE::Error, "Encrypted request authentication failed") do
       Amber::Schema::COSE.decrypt_object(IO::Memory.new(tampered), vector_provider)
     end
   end
@@ -387,7 +387,7 @@ describe "Amber::Schema::COSE protected headers" do
   it "rejects a protected header naming another algorithm or carrying more" do
     [Bytes[0xa1, 0x01, 0x03], Bytes[0xa2, 0x01, 0x18, 0x18, 0x04, 0x41, 0x00], Bytes[0xa1, 0x01, 0x18, 0x18, 0x00]].each do |protected_bytes|
       message = seal_with_protected_header(protected_bytes, plaintext, key, "header-check")
-      expect_raises(Amber::Schema::COSE::Error) { Amber::Schema::COSE.decrypt_object(IO::Memory.new(message), provider) }
+      expect_raises(Amber::Schema::COSE::Error, "Encrypted request authentication failed") { Amber::Schema::COSE.decrypt_object(IO::Memory.new(message), provider) }
     end
   end
 

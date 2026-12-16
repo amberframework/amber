@@ -96,7 +96,7 @@ module WebSocketHelpersSpec
             allowed.close
           end
 
-          expect_raises(Socket::Error) do
+          expect_raises(Socket::Error, "Handshake got denied. Status code was 404.") do
             Amber::Testing::TestWebSocket.new("/ws_t1570_constrained?allow=0")
           end
         ensure
@@ -156,13 +156,13 @@ module WebSocketHelpersSpec
               end
             end
 
-            expect_raises(Socket::Error) do
+            expect_raises(Socket::Error, "Handshake got denied. Status code was 404.") do
               RefusedHandshakeProbeSocket.new("/ws_t1570_refused_close?allow=0", captured_servers, captured_ports)
             end
 
             captured_servers.size.should eq(1)
             captured_servers.first.closed?.should be_true
-            expect_raises(Socket::ConnectError) do
+            expect_raises(Socket::ConnectError, "Error connecting to '127.0.0.1:#{captured_ports.first}': Connection refused") do
               TCPSocket.new("127.0.0.1", captured_ports.first)
             end
           ensure

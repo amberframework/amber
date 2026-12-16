@@ -116,7 +116,7 @@ describe Amber::Testing::TestResponse do
 
     it "raises on invalid JSON body" do
       response = Amber::Testing::TestResponse.new(200, "not json", HTTP::Headers.new)
-      expect_raises(JSON::ParseException) do
+      expect_raises(JSON::ParseException, "Unexpected char 'o' at line 1, column 2") do
         response.json
       end
     end

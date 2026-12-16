@@ -559,7 +559,7 @@ describe Amber::Schema::Parser::QueryParser do
         limits.max_nesting_depth = 4
         params = HTTP::Params.parse("a[b][c][d][]=x")
 
-        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_nesting_depth limit of 4.") do
           Amber::Schema::Parser::QueryParser.parse_params_to_nested(params, limits)
         end
         error.limit_name.should eq("max_nesting_depth")
@@ -685,7 +685,7 @@ describe Amber::Schema::Parser::QueryParser do
           budget = Amber::Router::Parsers::ParamBudget.new(limits)
           result = {} of String => JSON::Any
           ran = false
-          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_nesting_depth limit of 4.") do
             Amber::Schema::Parser::QueryParser.set_nested_array(result, key, budget) do
               ran = true
               [] of JSON::Any
@@ -750,7 +750,7 @@ describe Amber::Schema::Parser::ParserRegistry do
         mp_req = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, mp_body)
         mp_req.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
 
-        error = expect_raises(Amber::Schema::RequestParseError) do
+        error = expect_raises(Amber::Schema::RequestParseError, "Request parameters exceed the max_nesting_depth limit of 4.") do
           Amber::Schema::Parser::ParserRegistry.parse_request(mp_req)
         end
         error.http_status.should eq(400)
@@ -790,7 +790,7 @@ describe Amber::Schema::Parser::MultipartParser do
         entries = HTTP::Params.new
         entries.add("a[b][c][d][]", "x")
 
-        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_nesting_depth limit of 4.") do
           Amber::Schema::Parser::MultipartParser.parse_router_params(entries, Amber::Router::Types::Files.new, limits)
         end
         error.limit_name.should eq("max_nesting_depth")

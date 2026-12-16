@@ -96,7 +96,7 @@ describe Amber::Assets do
   end
 
   it "rejects paths that can escape the logical asset root" do
-    expect_raises(Amber::Assets::MissingAsset) do
+    expect_raises(Amber::Assets::MissingAsset, %(Asset "../secrets.txt" is missing from the asset manifest. Add the file under app/assets and rebuild assets.)) do
       Amber::Assets.path("../secrets.txt")
     end
   end
