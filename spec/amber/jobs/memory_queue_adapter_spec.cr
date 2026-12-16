@@ -818,12 +818,64 @@ describe "Amber::Jobs::MemoryQueueAdapter pending-job cap (#2159)" do
         error.message.should eq pending_limit_message(1_u32, refused)
       end
 
+      it "refuses the same pending job enqueued again" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
+        pending = Amber::Jobs::JobEnvelope.new(job_class: "RefusedJob", payload: "{}")
+        adapter.enqueue(pending)
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.enqueue(pending) }
+        error.message.should eq pending_limit_message(1_u32, pending)
+        adapter.size("default").should eq 1
+      end
+
+      it "refuses a finished job enqueued again" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
+        finished_id = finish_retention_job(adapter)
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}"))
+        finished = adapter.all_jobs.find! { |job| job.id == finished_id }
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.enqueue(finished) }
+        error.message.should eq pending_limit_message(1_u32, finished)
+      end
+
       it "accepts a new job again once a worker takes one" do
         adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 3_u32)
         3.times { adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")) }
         adapter.dequeue("default")
         adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}"))
         adapter.size("default").should eq 3
+      end
+    end
+  end
+
+  describe "#dequeue" do
+    it "hands out the next job and frees its place under the cap" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
+      first = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+      adapter.enqueue(first)
+      adapter.dequeue("default").try(&.id).should eq first.id
+      adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}"))
+      adapter.size("default").should eq 1
+    end
+
+    context "at the boundary: a dequeue from a full adapter" do
+      it "makes room for exactly one more job" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 2_u32)
+        2.times { adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")) }
+        adapter.dequeue("default")
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}"))
+        refused = Amber::Jobs::JobEnvelope.new(job_class: "RefusedJob", payload: "{}")
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.enqueue(refused) }
+        error.message.should eq pending_limit_message(2_u32, refused)
+      end
+    end
+
+    context "just past the boundary: a dequeue from a queue with nothing ready" do
+      it "returns nil and frees no place" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
+        adapter.schedule(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}"), 1.hour.from_now)
+        adapter.dequeue("default").should be_nil
+        refused = Amber::Jobs::JobEnvelope.new(job_class: "RefusedJob", payload: "{}")
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.enqueue(refused) }
+        error.message.should eq pending_limit_message(1_u32, refused)
       end
     end
   end
@@ -862,6 +914,18 @@ describe "Amber::Jobs::MemoryQueueAdapter pending-job cap (#2159)" do
         adapter.schedule(running, 1.minute.from_now)
         adapter.scheduled_size.should eq 1
         adapter.size("default").should eq 3
+      end
+
+      it "lets a worker's retry in once, then refuses it like a new job" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
+        running = Amber::Jobs::JobEnvelope.new(job_class: "RetriedJob", payload: "{}")
+        adapter.enqueue(running)
+        adapter.dequeue("default")
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}"))
+        adapter.schedule(running, 1.minute.from_now)
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.schedule(running, 2.minutes.from_now) }
+        error.message.should eq pending_limit_message(1_u32, running)
+        adapter.scheduled_size.should eq 1
       end
     end
   end

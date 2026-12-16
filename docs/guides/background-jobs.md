@@ -307,8 +307,8 @@ It holds at most `max_pending_jobs` jobs waiting to run, queued and scheduled
 together (default 100000, 1 to 1000000, set with
 `Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 20_000_u32)`). Past
 that, `enqueue` and `schedule` raise `Amber::Jobs::PendingJobsLimitError` for a
-new job; a worker's retry of a job the adapter already holds is still
-accepted. Amber imposes no cap on payload size. It cannot share work
+job; a worker's retry of a job it took from the adapter is still accepted
+once. Amber imposes no cap on payload size. It cannot share work
 between application processes. Use it for development, tests, and deliberately
 small single-process deployments where lost jobs and application-memory growth
 are acceptable. A durable adapter must define its own payload-size, queue-size,

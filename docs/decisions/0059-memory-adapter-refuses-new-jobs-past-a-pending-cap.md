@@ -3,7 +3,7 @@
 Date: 2026-12-16. Pull request: #2165. Issue: #2159.
 
 ## What was chosen
-`Amber::Jobs::MemoryQueueAdapter` holds at most `max_pending_jobs` jobs waiting to run, its queues and its scheduled list counted together. The limit is a constructor argument, `MemoryQueueAdapter.new(max_pending_jobs: n)`, a `UInt32` from 1 to 1000000 (`MAX_PENDING_JOBS_LIMIT`), 100000 by default (`DEFAULT_MAX_PENDING_JOBS`); 0 and 1000001 raise `ArgumentError` "max_pending_jobs must be between 1 and 1000000, got <n>". At the cap, `enqueue` and `schedule` raise `Amber::Jobs::PendingJobsLimitError` "The memory job adapter already holds <cap> pending jobs (max_pending_jobs), so it refused <job class> job <id>" for a job the adapter does not track yet. A job it already tracks (a worker's retry, which arrives through `schedule` after `dequeue` took it out) is accepted, so the count passes the cap by at most the jobs running at that moment.
+`Amber::Jobs::MemoryQueueAdapter` holds at most `max_pending_jobs` jobs waiting to run, its queues and its scheduled list counted together. The limit is a constructor argument, `MemoryQueueAdapter.new(max_pending_jobs: n)`, a `UInt32` from 1 to 1000000 (`MAX_PENDING_JOBS_LIMIT`), 100000 by default (`DEFAULT_MAX_PENDING_JOBS`); 0 and 1000001 raise `ArgumentError` "max_pending_jobs must be between 1 and 1000000, got <n>". At the cap, `enqueue` and `schedule` raise `Amber::Jobs::PendingJobsLimitError` "The memory job adapter already holds <cap> pending jobs (max_pending_jobs), so it refused <job class> job <id>". The one exception is a job `dequeue` handed out that comes back once (a worker's retry, which arrives through `schedule`): it is let in, so the count passes the cap by at most the jobs running at that moment. The same pending or finished job enqueued again is refused like a new one.
 
 Failed jobs (`mark_failed`) are capped at `max_retained_jobs`, counted apart from completed and dead jobs, the oldest dropped first, as decision 0050 does for completed and dead jobs.
 
@@ -17,7 +17,7 @@ The retry exemption keeps the worker from losing a job it already accepted: refu
 Failed jobs reuse `max_retained_jobs` because they are history of the same kind as dead jobs; decision 0050's reason (each kind its own cap, so one kind cannot push out another) applies unchanged.
 
 ## Evidence
-- `spec/amber/jobs/memory_queue_adapter_spec.cr` "pending-job cap (#2159)": with a cap of 3, three jobs (queued, in a second queue, and scheduled) are accepted; the fourth from `enqueue` or `schedule` raises `PendingJobsLimitError` with the whole message; a retry of a tracked job is accepted at the cap; a job is accepted again once a worker takes one.
+- `spec/amber/jobs/memory_queue_adapter_spec.cr` "pending-job cap (#2159)": with a cap of 3, three jobs (queued, in a second queue, and scheduled) are accepted; the fourth from `enqueue` or `schedule` raises `PendingJobsLimitError` with the whole message; a worker's retry is accepted at the cap once, and the same pending job enqueued again is refused; a job is accepted again once a worker takes one.
 - Same file, "failed-job retention (#2159)": with `max_retained_jobs` 3, three failed jobs are kept and the fourth drops the first from `failed_size` and `all_jobs`.
 
 ## Rejected

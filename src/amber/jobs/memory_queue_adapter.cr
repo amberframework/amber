@@ -28,10 +28,10 @@ module Amber::Jobs
   #
   # It holds at most `max_pending_jobs` jobs waiting to run, queued and
   # scheduled together (default `DEFAULT_MAX_PENDING_JOBS`). `enqueue` and
-  # `schedule` raise `PendingJobsLimitError` for a new job once that many wait;
-  # a job the adapter already tracks, such as a worker's retry, is still
-  # accepted, so the count can pass the cap by at most the jobs running at
-  # that moment (docs/decisions/0059-memory-adapter-refuses-new-jobs-past-a-pending-cap.md).
+  # `schedule` raise `PendingJobsLimitError` for a job once that many wait,
+  # except a job `dequeue` handed out that comes back once (a worker's
+  # retry), so the count can pass the cap by at most the jobs running at that
+  # moment (docs/decisions/0059-memory-adapter-refuses-new-jobs-past-a-pending-cap.md).
   #
   # ## Thread Safety
   #
@@ -73,6 +73,8 @@ module Amber::Jobs
     @failed : Hash(String, JobEnvelope)
     @dead : Hash(String, JobEnvelope)
     @all_envelopes : Hash(String, JobEnvelope)
+    # Ids of jobs `dequeue` handed out that have not come back or finished.
+    @list_of_running_ids : Set(String)
     @mutex : Mutex
 
     # Raises `ArgumentError` when *max_retained_jobs* is 0 or above
@@ -91,6 +93,7 @@ module Amber::Jobs
       @failed = Hash(String, JobEnvelope).new
       @dead = Hash(String, JobEnvelope).new
       @all_envelopes = Hash(String, JobEnvelope).new
+      @list_of_running_ids = Set(String).new
       @mutex = Mutex.new
     end
 
@@ -100,8 +103,8 @@ module Amber::Jobs
     # scheduled set instead of the immediate queue. Otherwise, it is appended
     # to the back of the named queue.
     #
-    # Raises `PendingJobsLimitError` when `max_pending_jobs` jobs already wait
-    # and the adapter does not track this job yet.
+    # Raises `PendingJobsLimitError` when `max_pending_jobs` jobs already wait,
+    # unless this job is one `dequeue` handed out, coming back once.
     def enqueue(envelope : JobEnvelope) : Nil
       @mutex.synchronize do
         check_room_for_new_job(envelope)
@@ -130,6 +133,7 @@ module Amber::Jobs
 
         envelope = q.shift?
         return nil unless envelope
+        @list_of_running_ids << envelope.id
         envelope
       end
     end
@@ -137,9 +141,9 @@ module Amber::Jobs
     # Schedules a job envelope for execution at a specific time.
     #
     # Updates the envelope's `scheduled_at` and places it in the scheduled set.
-    # Raises `PendingJobsLimitError` when `max_pending_jobs` jobs already wait
-    # and the adapter does not track this job yet; a worker's retry of a job it
-    # dequeued from this adapter is accepted.
+    # Raises `PendingJobsLimitError` when `max_pending_jobs` jobs already wait,
+    # unless this job is one `dequeue` handed out, coming back once (a
+    # worker's retry).
     def schedule(envelope : JobEnvelope, at : Time) : Nil
       @mutex.synchronize do
         check_room_for_new_job(envelope)
@@ -309,6 +313,7 @@ module Amber::Jobs
         @failed.clear
         @dead.clear
         @all_envelopes.clear
+        @list_of_running_ids.clear
       end
     end
 
@@ -316,6 +321,7 @@ module Amber::Jobs
     # every collection that tracks it. A job no longer tracked (removed by
     # `close`) is left out. Call these inside `@mutex`.
     private def store_completed(envelope : JobEnvelope) : Nil
+      @list_of_running_ids.delete(envelope.id)
       return unless @all_envelopes.has_key?(envelope.id)
       @all_envelopes[envelope.id] = envelope
       @completed.delete(envelope.id)
@@ -325,6 +331,7 @@ module Amber::Jobs
     end
 
     private def store_dead(envelope : JobEnvelope) : Nil
+      @list_of_running_ids.delete(envelope.id)
       return unless @all_envelopes.has_key?(envelope.id)
       @all_envelopes[envelope.id] = envelope
       @dead.delete(envelope.id)
@@ -350,11 +357,16 @@ module Amber::Jobs
       end
     end
 
-    # Raises `PendingJobsLimitError` when *envelope* is a job the adapter does
-    # not track yet and `max_pending_jobs` jobs already wait, queued and
-    # scheduled together. Call inside `@mutex`.
+    # Raises `PendingJobsLimitError` when `max_pending_jobs` jobs already
+    # wait, queued and scheduled together. A job `dequeue` handed out that
+    # comes back (a worker's retry) is let in once and no longer counts as
+    # running, so enqueueing the same pending job again is refused like a new
+    # one. Call inside `@mutex`.
     private def check_room_for_new_job(envelope : JobEnvelope) : Nil
-      return if @all_envelopes.has_key?(envelope.id)
+      if @list_of_running_ids.includes?(envelope.id)
+        @list_of_running_ids.delete(envelope.id)
+        return
+      end
       pending_count = @scheduled.size + @queues.sum(0, &.last.size)
       return if pending_count < @max_pending_jobs
       raise PendingJobsLimitError.new(
