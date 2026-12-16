@@ -260,6 +260,55 @@ class FloorBuildReachTest < Minitest::Test
     end
   end
 
+  def in_region(line)
+    %({% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}\n#{line}\n{% end %}\n)
+  end
+
+  def test_a_namespaced_definition_plants_its_name_and_is_reached_with_or_without_the_namespace
+    assert_equal [[2, "constant HTTP::MAP", nil]], plants(in_region("  HTTP::MAP = 1"))
+    assert_equal "  HTTP::MAP_AMBER_FLOOR_PROBE_2 = 1\n  HTTP::MAP\n",
+                 FloorBuildReach.planted("  HTTP::MAP = 1\n  HTTP::MAP\n", 1, 2, "HTTP::MAP")
+    target = FloorBuildReach::Target.new("src/a.cr", 2, "constant HTTP::MAP", nil, "HTTP::MAP")
+    assert FloorBuildReach.reached?("Error: undefined constant HTTP::MAP", target, 2)
+    assert FloorBuildReach.reached?("Error: undefined constant MAP", target, 2)
+    refute FloorBuildReach.reached?("Error: undefined constant HTTP::MAPS", target, 2)
+  end
+
+  def test_a_constant_plant_renames_the_definition_and_not_another_name_on_its_line
+    assert_equal "  module Store; MAP_AMBER_FLOOR_PROBE_3 = 1; end\n",
+                 FloorBuildReach.planted("  module Store; MAP = 1; end\n", 1, 3, "MAP")
+    assert_equal "  check MAP; MAP_AMBER_FLOOR_PROBE_3 = 1\n",
+                 FloorBuildReach.planted("  check MAP; MAP = 1\n", 1, 3, "MAP")
+    assert_equal "  check(MAP == 1); MAP_AMBER_FLOOR_PROBE_3 = 1\n",
+                 FloorBuildReach.planted("  check(MAP == 1); MAP = 1\n", 1, 3, "MAP")
+  end
+
+  def test_a_local_with_a_capital_inside_its_name_is_no_definition
+    assert_equal [[2, "code: fooBar = 1", nil]], plants(in_region("  fooBar = 1"))
+  end
+
+  def test_a_typed_default_is_no_definition
+    assert_equal [[3, "def read(size : Int32 = 1, mode : Symbol | Nil = nil)", nil]],
+                 plants(in_region("  def read(size : Int32 = 1, mode : Symbol | Nil = nil)\n    size\n  end"))
+  end
+
+  def test_a_capitalized_assignment_the_check_cannot_plant_is_refused
+    {
+      "  A = 1; B = 2" => "line 2: write one constant definition per line; got A = 1; B = 2",
+      "  module Map; Map = 1; end" =>
+        "line 2: a module or class on this line has the constant's name Map; define the constant on its own line; " \
+        "got module Map; Map = 1; end",
+      "  value = MAP = 1" =>
+        "line 2: write a constant definition at the start of its line or after `;`, as NAME = value or Ns::NAME = value; " \
+        "got value = MAP = 1",
+      "  if MAP = 1" =>
+        "line 2: write a constant definition at the start of its line or after `;`, as NAME = value or Ns::NAME = value; " \
+        "got if MAP = 1"
+    }.each do |line, message|
+      assert_equal message, refusal(in_region(line)), line
+    end
+  end
+
   def test_a_constant_plant_renames_the_definition_and_is_reached_only_by_a_use
     text = "module HTTP\n  MAP = 1\n  MAPPING = 2\nend\n"
     assert_equal "module HTTP\n  MAP_AMBER_FLOOR_PROBE_4 = 1\n  MAPPING = 2\nend\n", FloorBuildReach.planted(text, 2, 4, "MAP")

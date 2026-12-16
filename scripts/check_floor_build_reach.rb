@@ -39,17 +39,22 @@ module FloorBuildReach
   # read, every other one is refused.
   ANY_VERSION_CHECK = /compare_versions\s*\(.*"1\.22\./.freeze
   DEF_LINE = /\A\s*(?:(?:private|protected)\s+)?def\s/.freeze
-  # A constant definition: any Crystal constant name (an uppercase letter,
-  # then word characters), optionally `private`, at the start of the line
-  # or after a `;` (`module HTTP; MAP = 1; end`), alone or before an
-  # expression tag.
-  CONSTANT_LINE = /\A(?:.*;)?\s*(?:private\s+)?([A-Z]\w*)\s*=(?![=~>])/.freeze
+  # A line that starts like a constant definition: any Crystal constant name
+  # (an uppercase letter, then word characters), maybe namespaced and
+  # `private`, at the start or after a `;`, then `=`. It marks a tag line
+  # (`MAP = {% if ... %}`) as code; `definition_on` decides what is planted.
+  CONSTANT_LINE = /\A(?:.*;)?\s*(?:private\s+)?[A-Z]\w*(?:::[A-Z]\w*)*\s*=(?![=~>])/.freeze
+  # Any assignment to a capitalized or namespaced name on a line.
+  CAPITALIZED_ASSIGNMENT = /([A-Z]\w*(?:::[A-Z]\w*)*)\s*=(?![=~>])/.freeze
+  # What may come before the one definition the check reads.
+  DEFINITION_START = /(?:\A|;)\s*(?:private\s+)?\z/.freeze
 
   # One plant: the line it goes before (a call) or renames (a constant),
   # what it stands for in the report, and, for the `{% elsif %}` and
   # `{% else %}` branches of one `>= 0` tag, the tag they share (only one of
   # them compiles on a given Crystal, so one reached plant covers the group).
-  # *constant* is the constant's name for a constant plant, nil for a call.
+  # *constant* is the defined name for a constant plant (`MAP`,
+  # `HTTP::MAP`), nil for a call.
   Target = Struct.new(:path, :line_number, :description, :alternative_group, :constant)
 
   # One open macro tag and the branch it is in. A branch is `:below` when it
@@ -184,6 +189,40 @@ module FloorBuildReach
     raise ArgumentError, "line #{index + 1}: the def's parentheses never close"
   end
 
+  # The one constant defined on *line*, a code line below 1.22: `NAME = ...`
+  # or `Ns::NAME = ...`, maybe `private`, at the start of the line or after
+  # a `;`. Nil when the line assigns no capitalized name. Anything else the
+  # plant could not cover is refused: two definitions on one line, a
+  # definition elsewhere in the line, or a module or class on the line
+  # whose own name is the constant's. An assignment after a `:` or `|` is a
+  # parameter's default after its type and is not a definition.
+  def self.definition_on(line, index)
+    found = []
+    line.scan(CAPITALIZED_ASSIGNMENT) do
+      assignment = Regexp.last_match
+      before = assignment.pre_match
+      next if before.match?(/[\w:]\z/) || %w[: |].include?(before.rstrip[-1])
+
+      found << [assignment[1], before]
+    end
+    return nil if found.empty?
+
+    got = "got #{line.strip}"
+    raise ArgumentError, "line #{index + 1}: write one constant definition per line; #{got}" if found.size > 1
+
+    name, before = found.first
+    unless DEFINITION_START.match?(before)
+      raise ArgumentError, "line #{index + 1}: write a constant definition at the start of its line or after `;`, " \
+                           "as NAME = value or Ns::NAME = value; #{got}"
+    end
+    last_segment = name.split("::").last
+    if line.match?(/\b(?:module|class|struct|enum|lib)\s+(?:[A-Z]\w*::)*#{last_segment}\b/)
+      raise ArgumentError, "line #{index + 1}: a module or class on this line has the constant's name #{last_segment}; " \
+                           "define the constant on its own line; #{got}"
+    end
+    name
+  end
+
   # Every plant for one file's text, in line order: the first body line of
   # each `def` below 1.22, each constant defined there, and the first line of
   # each region with neither. Other code in a region that has a `def` or a
@@ -195,10 +234,10 @@ module FloorBuildReach
     targets = []
     regions_with_a_def = {}
     marks.each do |index, mark|
-      constant = CONSTANT_LINE.match(lines[index])
+      constant = definition_on(lines[index], index)
       if constant
         regions_with_a_def[mark.region] = true
-        targets << Target.new(path, index + 1, "constant #{constant[1]}", mark.alternative_group, constant[1])
+        targets << Target.new(path, index + 1, "constant #{constant}", mark.alternative_group, constant)
         next
       end
       next unless DEF_LINE.match?(lines[index])
@@ -231,7 +270,8 @@ module FloorBuildReach
   def self.planted(text, line_number, id, constant = nil)
     lines = text.lines
     if constant
-      lines[line_number - 1] = lines.fetch(line_number - 1).sub(/\b#{constant}\b/, "#{constant}_AMBER_FLOOR_PROBE_#{id}")
+      definition = /(?<![\w:])#{Regexp.escape(constant)}(?=\s*=(?![=~>]))/
+      lines[line_number - 1] = lines.fetch(line_number - 1).sub(definition, "#{constant}_AMBER_FLOOR_PROBE_#{id}")
       return lines.join
     end
     indent = lines.fetch(line_number - 1)[/\A[ \t]*/]
@@ -240,11 +280,12 @@ module FloorBuildReach
   end
 
   # A call plant is reached when the compiler names it; a constant plant
-  # when the compiler cannot find the constant a use names.
+  # when the compiler cannot find the constant a use names, with or without
+  # its namespace.
   def self.reached?(output, target, id)
     return output.include?("#{PROBE_PREFIX}#{id}") unless target.constant
 
-    output.match?(/undefined constant (?:[\w:]*::)?#{target.constant}(?![\w])/)
+    output.match?(/undefined constant (?:[\w:]*::)?#{target.constant.split("::").last}(?![\w])/)
   end
 
   def self.build(compiler, tree, cache, entry)
