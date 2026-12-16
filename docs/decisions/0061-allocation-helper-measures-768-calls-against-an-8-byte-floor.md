@@ -1,6 +1,6 @@
 # 0061. expect_allocation_under measures enough calls per sample that one 16-byte object per call fails an 8-byte ceiling even a refill short, not a 16-byte one
 
-Date: 2026-12-16. Pull request: #2205. Issue: #2199. Amended 2026-12-16: pull request PRNUM, issue #2258 (768 calls became 1,536, derived from the refill size).
+Date: 2026-12-16. Pull request: #2205. Issue: #2199. Amended 2026-12-16: pull request #2259, issue #2258 (768 calls became 1,536, derived from the refill size).
 
 ## What was chosen
 `AllocationHelper::DEFAULT_CALLS` is 1,536, computed as `3 * LARGEST_REFILL_BYTESIZE // SMALLEST_CAUGHT_OBJECT_BYTESIZE` (3 × 8,192 / 16): `expect_allocation_under` measures 1,536 calls per sample when its caller names none (each reading is the least of `MEASUREMENT_SAMPLES` = 5 samples). It was 768 until #2258. The helper's own spec proves the default catches one new 16-byte object per call by failing an **8-byte** ceiling (`allocation_helper_spec.cr`, "fails an 8-byte ceiling for one 16-byte object per call"), not a 16-byte one.
@@ -35,7 +35,7 @@ In a fresh process, refills are whole 8 KiB blocks, so the probes above only eve
 
 The helper fails a reading `>= ceiling`, so one 16-byte object per call is caught when `(calls * 16 - 8_192) // calls >= 8`, that is when calls is 1,024 or more. 1,024 reads exactly 8 with nothing to spare. 1,536, three refills' worth of 16-byte objects, reads at least 10, the same 10 the probes read at 768 in a fresh process. `AllocationHelper.worst_case_bytes_per_call` holds this arithmetic, and its spec checks 1,024 (8), 1,023 (7) and the default (10). More calls only lower the worst over-read, object size + 8,192 / calls (10.7 bytes at 768, 5.3 at 1,536), so no ceiling that passed at 768 can fail at 1,536.
 
-Run time: RUNTIME
+Run time of the 19 caller files (562 examples; crystal-alpha, one build each, 3 runs each on m4-mini-02, shared with other jobs; unverified): 62.12 s, 65.38 s, 62.06 s at 1,536 calls; 32.67 s, 30.93 s, 29.66 s at 768. The default doubles their run time, about 32 s more per spec job. 1,024, the bare floor, would cost about a third of that, with no byte to spare; 1,280 would read 9 in the worst case.
 
 ## What would change it
 A collector whose largest small-object refill is not 8 KiB (`LARGEST_REFILL_BYTESIZE` then changes, and `DEFAULT_CALLS` with it), a reading below 10 bytes per call for one 16-byte object per call at the default on any supported compiler, or a regression smaller than 16 bytes per call that must be caught.
