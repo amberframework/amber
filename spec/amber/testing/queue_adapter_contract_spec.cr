@@ -29,16 +29,12 @@ describe Amber::Testing::QueueAdapterContract do
 
     context "just past the boundary: an adapter that leaves a stored copy" do
       it "names a stored retry the adapter kept" do
-        error = expect_raises(Spec::AssertionFailed) do
-          Amber::Testing::QueueAdapterContract.check_dead_jobs_never_run { KeepsStoredRetryQueueAdapter.new }
-        end
+        error = expect_raises(Spec::AssertionFailed) { Amber::Testing::QueueAdapterContract.check_dead_jobs_never_run { KeepsStoredRetryQueueAdapter.new } }
         error.message.should eq "KeepsStoredRetryQueueAdapter: a job recorded dead while its due retry was still scheduled was dequeued again; a dead job must leave no stored copy"
       end
 
       it "names a queued job mark_dead left in its queue" do
-        error = expect_raises(Spec::AssertionFailed) do
-          Amber::Testing::QueueAdapterContract.check_dead_jobs_never_run { KeepsQueuedJobQueueAdapter.new }
-        end
+        error = expect_raises(Spec::AssertionFailed) { Amber::Testing::QueueAdapterContract.check_dead_jobs_never_run { KeepsQueuedJobQueueAdapter.new } }
         error.message.should eq "KeepsQueuedJobQueueAdapter: a job marked dead while it waited in its queue was dequeued again; a dead job must leave no stored copy"
       end
     end
