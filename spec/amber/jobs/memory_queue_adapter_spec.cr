@@ -1022,3 +1022,112 @@ describe "Amber::Jobs::MemoryQueueAdapter pending-job cap (#2159)" do
     end
   end
 end
+
+# A job envelope stored with `schedule` at *at*, never taken.
+private def scheduled_copy(adapter : Amber::Jobs::MemoryQueueAdapter, job_class : String, at : Time) : Amber::Jobs::JobEnvelope
+  envelope = Amber::Jobs::JobEnvelope.new(job_class: job_class, payload: "{}")
+  adapter.schedule(envelope, at)
+  envelope
+end
+
+describe "Amber::Jobs::MemoryQueueAdapter a dead job leaves no stored copy (#2196)" do
+  describe "#record_dead_job" do
+    it "records a job it handed out dead and leaves other scheduled jobs alone" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new
+      other = scheduled_copy(adapter, "OtherJob", 1.hour.from_now)
+      taken = Amber::Jobs::JobEnvelope.new(job_class: "TakenJob", payload: "{}")
+      adapter.enqueue(taken)
+      adapter.dequeue("default")
+      adapter.record_dead_job(taken, "boom")
+
+      adapter.dead_jobs.map(&.id).should eq [taken.id]
+      adapter.scheduled_size.should eq 1
+      adapter.all_jobs.map(&.id).should contain other.id
+    end
+
+    context "at the boundary: three stored copies share one scheduled_at" do
+      it "takes out only the dead job, first, middle or last among them" do
+        at = 1.hour.from_now
+        3.times do |dead_position|
+          adapter = Amber::Jobs::MemoryQueueAdapter.new
+          list_of_copies = (0..2).map { |position| scheduled_copy(adapter, "SameTimeJob#{position}", at) }
+          dead = list_of_copies[dead_position]
+          adapter.record_dead_job(dead, "boom")
+
+          adapter.scheduled_size.should eq 2
+          adapter.dead_jobs.map(&.id).should eq [dead.id]
+          adapter.close
+        end
+      end
+    end
+
+    context "just past the boundary: neighbors one nanosecond earlier and later, and a copy already queued" do
+      it "leaves both neighbors scheduled" do
+        at = 1.hour.from_now
+        adapter = Amber::Jobs::MemoryQueueAdapter.new
+        earlier = scheduled_copy(adapter, "EarlierJob", at - 1.nanosecond)
+        dead = scheduled_copy(adapter, "DeadJob", at)
+        later = scheduled_copy(adapter, "LaterJob", at + 1.nanosecond)
+        adapter.record_dead_job(dead, "boom")
+
+        adapter.scheduled_size.should eq 2
+        (adapter.all_jobs.map(&.id) & [earlier.id, later.id]).size.should eq 2
+      end
+
+      it "takes a due copy out of its queue, so its place counts free" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
+        due = scheduled_copy(adapter, "DueJob", Time.utc - 1.second)
+        adapter.promote_due_jobs
+        adapter.size("default").should eq 1
+        adapter.record_dead_job(due, "boom")
+
+        adapter.size("default").should eq 0
+        adapter.dequeue("default").should be_nil
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "NextJob", payload: "{}"))
+        refused = Amber::Jobs::JobEnvelope.new(job_class: "RefusedJob", payload: "{}")
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.enqueue(refused) }
+        error.message.should eq pending_limit_message(1_u32, refused)
+      end
+    end
+  end
+
+  describe "#mark_dead" do
+    it "takes a job waiting in its queue out of it" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new
+      waiting = Amber::Jobs::JobEnvelope.new(job_class: "WaitingJob", payload: "{}")
+      adapter.enqueue(waiting)
+      adapter.mark_dead(waiting.id, "boom")
+
+      adapter.size("default").should eq 0
+      adapter.dead_jobs.map(&.id).should eq [waiting.id]
+    end
+
+    context "at the boundary: a scheduled job sharing its time with another" do
+      it "takes out only the job marked dead" do
+        at = 1.hour.from_now
+        adapter = Amber::Jobs::MemoryQueueAdapter.new
+        kept = scheduled_copy(adapter, "KeptJob", at)
+        dead = scheduled_copy(adapter, "DeadJob", at)
+        adapter.mark_dead(dead.id, "boom")
+
+        adapter.scheduled_size.should eq 1
+        adapter.dead_jobs.map(&.id).should eq [dead.id]
+        adapter.all_jobs.map(&.id).should contain kept.id
+      end
+    end
+
+    context "just past the boundary: an id the adapter does not hold" do
+      it "changes nothing and leaves a later enqueue refused at the cap" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "WaitingJob", payload: "{}"))
+        adapter.mark_dead("no-such-id", "boom")
+
+        adapter.size("default").should eq 1
+        adapter.dead_size.should eq 0
+        refused = Amber::Jobs::JobEnvelope.new(job_class: "RefusedJob", payload: "{}")
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.enqueue(refused) }
+        error.message.should eq pending_limit_message(1_u32, refused)
+      end
+    end
+  end
+end
