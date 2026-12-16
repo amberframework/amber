@@ -41,7 +41,7 @@ describe Amber::Jobs::Scheduler do
           messages.logged_within?("Job scheduler started with 1.00:00:00 interval", 5.seconds).should be_true
 
           scheduler.stop
-          messages.logged_within?("Job scheduler with 1.00:00:00 interval stopped", 5.seconds).should be_true
+          messages.logged_within?("Job scheduler stopped (interval 1.00:00:00)", 5.seconds).should be_true
         end
       end
     end

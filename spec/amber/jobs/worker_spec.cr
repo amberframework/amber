@@ -268,7 +268,7 @@ describe Amber::Jobs::Worker do
           WorkerTestJob.list_of_executed_values.should eq ["one day"]
 
           worker.stop
-          messages.logged_within?("Job worker stopped for queues: one_day_queue", 5.seconds).should be_true
+          messages.logged_within?("Job worker stopped (queues: one_day_queue)", 5.seconds).should be_true
         end
       end
     end

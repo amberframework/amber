@@ -92,7 +92,7 @@ module Amber::Jobs
           wait_for_next_poll
         end
 
-        Log.info { "Job worker stopped for queues: #{@list_of_queues.join(", ")}" }
+        Log.info { "Job worker stopped (queues: #{@list_of_queues.join(", ")})" }
       end
     end
 

@@ -421,8 +421,8 @@ describe "Amber::Jobs with one-day intervals, the longest accepted" do
         end
 
         Amber::Jobs.stop
-        messages.logged_within?("Job worker stopped for queues: one_day_queue", 5.seconds).should be_true
-        messages.logged_within?("Job scheduler with 1.00:00:00 interval stopped", 5.seconds).should be_true
+        messages.logged_within?("Job worker stopped (queues: one_day_queue)", 5.seconds).should be_true
+        messages.logged_within?("Job scheduler stopped (interval 1.00:00:00)", 5.seconds).should be_true
       end
     end
   end
