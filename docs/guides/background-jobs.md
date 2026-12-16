@@ -353,23 +353,26 @@ end
 # Queue lists and the scheduled sorted set hold job ids only; each job's
 # JSON lives in the "jobs" hash under its id, so a dead job's id can be
 # removed from every list and the set by value (LREM, ZREM). A job waits
-# at most once: storing it again removes its id first.
+# at most once: storing it again removes its id first, from the queue it
+# was stored under as well as the one it goes to.
 class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   def initialize(@redis : Redis::Client)
   end
 
   def enqueue(envelope : Amber::Jobs::JobEnvelope) : Nil
+    earlier_queue = stored_queue(envelope.id)
     @redis.multi do |transaction|
       transaction.hset("jobs", envelope.id, envelope.to_json)
       transaction.hdel("dead", envelope.id)
       transaction.zrem("scheduled", envelope.id)
+      transaction.lrem("queue:#{earlier_queue}", 0, envelope.id) if earlier_queue && earlier_queue != envelope.queue
       transaction.lrem("queue:#{envelope.queue}", 0, envelope.id)
       transaction.lpush("queue:#{envelope.queue}", envelope.id)
     end
   end
 
-  # Skips an id recorded dead: `promote_due_jobs` can push a retry's id
-  # after the dead record's LREM ran.
+  # Skips an id recorded dead, so a dead job never runs even if its id
+  # reaches a queue by some path this example does not foresee.
   def dequeue(queue : String) : Amber::Jobs::JobEnvelope?
     while id = @redis.rpop("queue:#{queue}")
       next if @redis.hexists("dead", id) == 1
@@ -382,25 +385,34 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
 
   def schedule(envelope : Amber::Jobs::JobEnvelope, at : Time) : Nil
     envelope.scheduled_at = at
+    earlier_queue = stored_queue(envelope.id)
     @redis.multi do |transaction|
       transaction.hset("jobs", envelope.id, envelope.to_json)
       transaction.hdel("dead", envelope.id)
+      transaction.lrem("queue:#{earlier_queue}", 0, envelope.id) if earlier_queue && earlier_queue != envelope.queue
       transaction.lrem("queue:#{envelope.queue}", 0, envelope.id)
       transaction.zadd("scheduled", at.to_unix_f, envelope.id)
     end
   end
 
-  # ZREM, HGET and LPUSH go as separate commands, so a job recorded dead
-  # between them still reaches its queue; `dequeue` skips it there. A
-  # process that stops between ZREM and LPUSH loses the job; a Lua script
-  # that moves the id in one step closes that gap.
+  # Moves the due ids in one transaction: ZREM and LPUSH run together or
+  # not at all. WATCH aborts the transaction when anything writes the
+  # scheduled set between the read and EXEC (a dead record, a requeue,
+  # another instance promoting), and the loop reads the set again.
   def promote_due_jobs : Nil
-    @redis.zrangebyscore("scheduled", "-inf", Time.utc.to_unix_f.to_s).each do |id|
-      # ZREM returns 1 for the one instance that claims the job.
-      next unless @redis.zrem("scheduled", id) == 1
-      if data = @redis.hget("jobs", id)
-        @redis.lpush("queue:#{Amber::Jobs::JobEnvelope.from_json(data).queue}", id)
+    loop do
+      @redis.watch("scheduled")
+      list_of_due_ids = @redis.zrangebyscore("scheduled", "-inf", Time.utc.to_unix_f.to_s)
+      if list_of_due_ids.empty?
+        @redis.unwatch
+        return
       end
+      list_of_moves = list_of_due_ids.compact_map { |id| stored_queue(id).try { |queue| {id, queue} } }
+      committed = @redis.multi do |transaction|
+        list_of_due_ids.each { |id| transaction.zrem("scheduled", id) }
+        list_of_moves.each { |id, queue| transaction.lpush("queue:#{queue}", id) }
+      end
+      return if committed
     end
   end
 
@@ -408,7 +420,9 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   # the same transaction that records it dead.
   def record_dead_job(envelope : Amber::Jobs::JobEnvelope, error : String) : Nil
     envelope.mark_as_dead(error)
+    earlier_queue = stored_queue(envelope.id)
     @redis.multi do |transaction|
+      transaction.lrem("queue:#{earlier_queue}", 0, envelope.id) if earlier_queue && earlier_queue != envelope.queue
       transaction.lrem("queue:#{envelope.queue}", 0, envelope.id)
       transaction.zrem("scheduled", envelope.id)
       transaction.hset("jobs", envelope.id, envelope.to_json)
@@ -455,6 +469,11 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
 
   def all_jobs : Array(Amber::Jobs::JobEnvelope)
     @redis.hvals("jobs").map { |data| Amber::Jobs::JobEnvelope.from_json(data) }
+  end
+
+  # The queue the job was last stored under, read from its JSON.
+  private def stored_queue(id : String) : String?
+    @redis.hget("jobs", id).try { |data| Amber::Jobs::JobEnvelope.from_json(data).queue }
   end
 end
 
