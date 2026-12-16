@@ -108,7 +108,7 @@ module Amber::Jobs
     # attempt count, status and error. The worker calls this. The default
     # forwards to `mark_dead(id, error)`; adapters that store envelope state
     # override it, and the override takes any stored copy of the job (a
-    # retry `schedule` stored before it raised) out of every queue and the
+    # retry `schedule` stored before it raised) out of its queue and the
     # scheduled set, as `mark_dead` does.
     def record_dead_job(envelope : JobEnvelope, error : String) : Nil
       mark_dead(envelope.id, error)
