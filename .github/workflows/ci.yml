@@ -457,8 +457,9 @@ jobs:
     name: crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04${{ matrix.part.label }}
     runs-on: ubuntu-24.04
     # About twice the measured time (decision 0042): the whole job took 31
-    # minutes with the compiler build; a part about 12, or 24 when a cache
-    # miss makes it build the compiler.
+    # minutes with the compiler build; a part about 12 (14 for the part that
+    # runs the four-worker step), or 24 when a cache miss makes it build the
+    # compiler.
     timeout-minutes: ${{ matrix.part.label == '' && 60 || 45 }}
     container:
       image: crystallang/crystal:1.22.1-build@sha256:037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2

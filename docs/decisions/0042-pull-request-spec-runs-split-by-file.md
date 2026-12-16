@@ -33,9 +33,10 @@ To keep a pull request within the org's shared runners:
 - crystal-alpha runs the same four-worker command (`spec/amber/http2` and
   `connection_limit_spec.cr` with `-Dpreview_mt -Dexecution_context`,
   `CRYSTAL_WORKERS=4`) as its own `http2-mt` step, which the planner places
-  in one of its two parts like any other step (#2120). It weighs 300 seconds
-  in `scripts/ci_spec_times.json`, the estimate from #2120, until a measured
-  time replaces it.
+  in one of its two parts like any other step (#2120). It weighs 247 seconds
+  in `scripts/ci_spec_times.json`, its time in pull request #2130's CI run
+  (job 153103963767); `refresh` records spec files only, so a step's weight
+  is updated by hand.
 - crystal-alpha's compiler build is cached (`actions/cache`), keyed by the
   fork's commit, tree, build image digest and make flags. A cache hit skips
   the 12-minute build; the version check after it still runs.
