@@ -9,7 +9,10 @@
 # - `http1_silent`: handshake done offering only `http/1.1`, no HTTP bytes;
 # - `h2_silent`: handshake done choosing `h2`, no preface.
 #
-# Each runs with deadlines off and on. Then one case runs
+# - `http1_request`: one step past the choice, a GET over `http/1.1`
+#   whose handler is running when `close` starts; it must finish.
+#
+# Each runs with deadlines off and on. Then `h2_silent` runs
 # `REPEATED_CLOSES` times on fresh servers, to show that descriptors and
 # heap stay bounded across repeated close.
 #
@@ -21,6 +24,7 @@ require "../../../src/amber/http2"
 require "../../../src/amber/server/ssl"
 require "../../../src/amber/tls"
 require "../../support/fixture_cleanup"
+require "http/client/response"
 
 # The directory make_spec_chain.sh wrote the chain into.
 chain_directory = ARGV[0]
@@ -42,6 +46,21 @@ private class CountingHandler
   def call(context : HTTP::Server::Context)
     calls.add(1_u32)
     context.response.print "unexpected"
+  end
+end
+
+# Holds its request until the fixture releases it, so `close` can start
+# while a handed-off request runs.
+private class GatedHandler
+  include HTTP::Handler
+
+  getter entered = Channel(Nil).new(1)
+  getter release = Channel(Nil).new(1)
+
+  def call(context : HTTP::Server::Context)
+    entered.send(nil)
+    release.receive
+    context.response.print "finished"
   end
 end
 
@@ -128,13 +147,70 @@ def run_case(name : String, deadlines : Bool, ca_file : String, chain_file : Str
   results
 end
 
+# Runs the handed-off case on a fresh server and returns its results.
+def run_handoff_case(deadlines : Bool, ca_file : String, chain_file : String, key_file : String) : Hash(String, String)
+  results = {} of String => String
+  timeouts = deadlines ? Amber::Server::ConnectionTimeouts.new(request_head: 1.hour) : Amber::Server::ConnectionTimeouts.new
+  limit = Amber::Server::ConnectionLimit.new(1_u32)
+  handler = GatedHandler.new
+  server = Amber::HTTP2::DualProtocolServer.new(handler, Amber::Configuration::HTTP2Config.new,
+    connection_limit: limit, timeouts: timeouts)
+  pending = server.@pending_protocol_reads
+  address = Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 0, key_file, chain_file, false)
+  listen_done = Channel(Nil).new(1)
+  spawn(name: "tls handoff listener") do
+    server.listen
+  ensure
+    listen_done.send(nil)
+  end
+
+  tcp_socket = TCPSocket.new("127.0.0.1", address.port)
+  tcp_socket.read_timeout = 3.seconds
+  client = tls_client(tcp_socket, ca_file, ["http/1.1"])
+  begin
+    results["alpn"] = client.alpn_protocol.to_s
+    client << "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
+    client.flush
+    select
+    when handler.entered.receive
+      results["handler_entered"] = "true"
+    when timeout(5.seconds)
+      results["handler_entered"] = "false"
+    end
+    results["pending_before_close"] = pending.size.to_s
+    server.close
+    handler.release.send(nil)
+    response = HTTP::Client::Response.from_io(client)
+    results["status"] = response.status_code.to_s
+    results["body"] = response.body
+    results["slots_after_close"] = eventually { limit.open_connection_count == 0 } ? "0" : limit.open_connection_count.to_s
+    select
+    when listen_done.receive
+      results["listen_returned"] = "true"
+    when timeout(5.seconds)
+      results["listen_returned"] = "false"
+    end
+  ensure
+    FixtureCleanup.close(client)
+    server.close unless server.closed?
+  end
+  results
+end
+
 {false, true}.each do |deadlines|
   {"no_hello", "http1_silent", "h2_silent"}.each do |name|
     descriptors_before = open_descriptor_count
     results = run_case(name, deadlines, ca_file, chain_file, key_file)
+    # A descriptor the event loop releases a moment after close is not a leak.
+    eventually { open_descriptor_count <= descriptors_before }
     results["descriptors_left"] = (open_descriptor_count.to_i64 - descriptors_before.to_i64).to_s
     results.each { |key, value| STDOUT.puts "#{name}_deadlines_#{deadlines}_#{key}=#{value}" }
   end
+  descriptors_before = open_descriptor_count
+  results = run_handoff_case(deadlines, ca_file, chain_file, key_file)
+  eventually { open_descriptor_count <= descriptors_before }
+  results["descriptors_left"] = (open_descriptor_count.to_i64 - descriptors_before.to_i64).to_s
+  results.each { |key, value| STDOUT.puts "http1_request_deadlines_#{deadlines}_#{key}=#{value}" }
 end
 
 # The bytes the collector still holds as live after a full collection.
@@ -159,6 +235,7 @@ REPEATED_CLOSES.times do |index|
 end
 STDOUT.puts "repeat_closes=#{REPEATED_CLOSES}"
 STDOUT.puts "repeat_failures=#{list_of_repeat_failures.join(" | ")}"
+eventually { open_descriptor_count <= descriptors_at_warm_up }
 STDOUT.puts "repeat_descriptor_growth=#{open_descriptor_count.to_i64 - descriptors_at_warm_up.to_i64}"
 STDOUT.puts "repeat_live_heap_growth_bytes=#{live_heap_bytes - live_at_warm_up}"
 STDOUT.puts "done=true"
