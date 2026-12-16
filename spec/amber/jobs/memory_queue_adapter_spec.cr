@@ -1040,6 +1040,16 @@ private def scheduled_copy(adapter : Amber::Jobs::MemoryQueueAdapter, job_class 
   envelope
 end
 
+# A memory adapter whose promotion clock runs `clock_offset` ahead of the
+# wall clock, so a spec can promote a job and then step the clock back.
+private class ClockSteppingMemoryAdapter < Amber::Jobs::MemoryQueueAdapter
+  property clock_offset : Time::Span = Time::Span.zero
+
+  private def current_time : Time
+    Time.utc + clock_offset
+  end
+end
+
 describe "Amber::Jobs::MemoryQueueAdapter a dead job leaves no stored copy (#2196)" do
   describe "#record_dead_job" do
     it "records a job it handed out dead and leaves other scheduled jobs alone" do
@@ -1097,6 +1107,20 @@ describe "Amber::Jobs::MemoryQueueAdapter a dead job leaves no stored copy (#219
         refused = Amber::Jobs::JobEnvelope.new(job_class: "RefusedJob", payload: "{}")
         error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.enqueue(refused) }
         error.message.should eq pending_limit_message(1_u32, refused)
+      end
+
+      it "takes a copy out of its queue after the clock stepped back to before its time" do
+        adapter = ClockSteppingMemoryAdapter.new
+        promoted = scheduled_copy(adapter, "PromotedJob", 1.hour.from_now)
+        adapter.clock_offset = 2.hours
+        adapter.promote_due_jobs
+        adapter.size("default").should eq 1
+        adapter.clock_offset = Time::Span.zero
+        adapter.record_dead_job(promoted, "boom")
+
+        adapter.size("default").should eq 0
+        adapter.dequeue("default").should be_nil
+        adapter.dead_jobs.map(&.id).should eq [promoted.id]
       end
     end
   end

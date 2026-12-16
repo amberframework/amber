@@ -373,8 +373,9 @@ module Amber::Jobs
     # is the time `schedule` stored it at; a caller's copy of the struct can
     # hold another. The scheduled list is sorted by `scheduled_at`, so a
     # binary search finds the first job at that time, and the walk over the
-    # jobs that share it compares ids; only a due job's queue is scanned.
-    # Call inside `@mutex`.
+    # jobs that share it compares ids. When the copy is not in the scheduled
+    # list its queue is scanned, whatever the clock says, so a copy promoted
+    # before the wall clock stepped back is found too. Call inside `@mutex`.
     private def forget_stored_copy(envelope : JobEnvelope) : Nil
       if first_index = @scheduled.bsearch_index { |stored| stored.scheduled_at >= envelope.scheduled_at }
         index = first_index
@@ -386,7 +387,6 @@ module Amber::Jobs
           index += 1
         end
       end
-      return if envelope.scheduled_at > Time.utc
 
       if queue = @queues[envelope.queue]?
         if queued_index = queue.index { |queued| queued.id == envelope.id }
@@ -429,9 +429,15 @@ module Amber::Jobs
       )
     end
 
+    # The time `promote_scheduled_jobs` compares `scheduled_at` with: the wall
+    # clock. A spec overrides it to step the clock.
+    private def current_time : Time
+      Time.utc
+    end
+
     # Promotes any scheduled jobs that are now ready to run into their queues.
     private def promote_scheduled_jobs : Nil
-      now = Time.utc
+      now = current_time
       promoted = [] of Int32
 
       @scheduled.each_with_index do |envelope, index|
