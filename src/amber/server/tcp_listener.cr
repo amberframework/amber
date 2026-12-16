@@ -43,9 +43,11 @@ module Amber
       # `TCPServer.open(host, port, backlog, reuse_port)` with the same
       # parameters, so an `Int32` backlog reaches the `UInt16` constructor.
       # *backlog* and *port* run from 0 to 65535; anything else raises
-      # `ArgumentError` before anything binds.
+      # `ArgumentError` before anything binds. The parameters keep
+      # `TCPServer.open`'s restrictions so this replaces it; a *host* that is
+      # not a `String` does not compile.
       def self.open(host, port, backlog = SOMAXCONN, reuse_port = false, & : self -> T) : T forall T
-        listener = new(host.to_s, port_of(port), backlog_of(backlog), reuse_port: reuse_port)
+        listener = new(host, port_of(port), backlog_of(backlog), reuse_port: reuse_port)
         begin
           yield listener
         ensure
