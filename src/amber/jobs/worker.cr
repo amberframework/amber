@@ -73,12 +73,17 @@ module Amber::Jobs
       end
     end
 
+    # Raises `Amber::Exceptions::ConfigurationError` when *polling_interval*
+    # is zero or below (the worker would poll without pausing) or above one
+    # day (`Amber::Configuration::MAX_INTERVAL_SECONDS`), with the message
+    # `Configuration#polling_interval=` gives.
     def initialize(
       @adapter : QueueAdapter,
       @list_of_queues : Array(String) = ["default"],
       @polling_interval : Time::Span = 1.second,
       @idle_only : Bool = false,
     )
+      Amber::Configuration::IntervalLimit.check_positive!("jobs.polling_interval", @polling_interval.total_seconds)
     end
 
     # Starts the worker in a background fiber.

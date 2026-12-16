@@ -6,7 +6,7 @@
 require "open3"
 
 class CiChanges
-  GROUPS = %w[spec linkage regex lock macos].freeze
+  GROUPS = %w[spec linkage regex lock floor macos].freeze
   MAX_CHANGED_PATHS = 10_000
   COMMIT_SHA = /\A[0-9a-f]{40}\z/
   class InputError < ArgumentError; end
@@ -31,10 +31,12 @@ class CiChanges
     return [] if path == "CHANGELOG.md" || path.match?(%r{\Adocs/.+\.md\z})
     return [] if path.match?(%r{\Adocs/brand/[^/]+\.(?:svg|png)\z})
     return %w[spec regex] if path.start_with?("spec/")
-    return %w[spec linkage regex] if path.start_with?("src/amber/")
+    # A pull request builds the library on the floor release when its code
+    # or the minimal app that requires all of it changes (decision 0062).
+    return %w[spec linkage regex floor] if path.start_with?("src/amber/")
     return %w[linkage] if path == "scripts/check_linkage.sh"
     # The whole-tree formatter in the spec jobs also sees the linkage programs.
-    return %w[spec linkage] if path.start_with?("scripts/linkage/")
+    return %w[spec linkage floor] if path.start_with?("scripts/linkage/")
     return %w[regex] if path == "scripts/check_regex_on_mica.sh"
     return %w[lock] if path == "scripts/install_pinned_minecart.sh"
 

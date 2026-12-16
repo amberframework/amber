@@ -1717,7 +1717,7 @@ describe Amber::Server do
         select
         when error = outcome.receive
           configuration_error = error.should be_a Amber::Exceptions::ConfigurationError
-          configuration_error.message.to_s.should contain "max_connections"
+          configuration_error.message.should eq "server.max_connections must be between 0 (no limit) and 2147483647, got 2147483648"
         when timeout(5.seconds)
           fail "start did not check server.max_connections"
         end

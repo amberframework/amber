@@ -19,7 +19,7 @@ module Amber
       def initialize(handler : HTTP::Handler, http2_settings : Amber::Configuration::HTTP2Config,
                      connection_limit : ConnectionLimit?, timeouts : ConnectionTimeouts = ConnectionTimeouts.framework_default,
                      reaper_interval : Time::Span = ConnectionReaper::DEFAULT_INTERVAL,
-                     request_slot_pool : RequestSlotPool? = nil, buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE)
+                     request_slot_pool : RequestSlotPool? = nil, buffer_bytesize : UInt32 = RequestSlotPool::DEFAULT_BUFFER_BYTESIZE)
         super(handler, http2_settings, request_slot_pool, buffer_bytesize,
           connection_limit: connection_limit, timeouts: timeouts, reaper_interval: reaper_interval)
       end

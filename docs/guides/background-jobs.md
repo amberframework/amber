@@ -190,8 +190,8 @@ end
 | `adapter` | `:memory` | Queue storage backend |
 | `list_of_queues` / `queues` | `["default"]` | Queue names in priority order |
 | `number_of_workers` / `workers` | `1` | Number of worker fibers |
-| `polling_interval` | `1.second` | How often workers check for jobs (at most one day) |
-| `scheduler_interval` | `5.seconds` | How often the scheduler promotes delayed jobs (at most one day) |
+| `polling_interval` | `1.second` | How often workers check for jobs (above zero, at most one day) |
+| `scheduler_interval` | `5.seconds` | How often the scheduler promotes delayed jobs (above zero, at most one day) |
 | `is_work_stealing_enabled` / `work_stealing_enabled` | `false` | Enable idle-server job processing |
 | `is_auto_start_enabled` | `false` | Auto-start workers when Amber server starts |
 | `max_retained_jobs` | `1000` | The most completed jobs, and separately the most dead and the most failed jobs, the memory adapter keeps (1 to 10000; the oldest are forgotten) |
@@ -205,7 +205,9 @@ decimal seconds. The settings are checked when the
 configuration is built: fewer than one worker, a polling or scheduler interval
 that is not above 0 and at most 86400 seconds (one day), or an `adapter` other
 than `memory` raises `Amber::Exceptions::ConfigurationError`. Setting an
-interval longer than one day in code raises it too. `Amber::Jobs.stop` ends a
+interval of zero or less, or longer than one day, in code raises it too, as
+does building an `Amber::Jobs::Worker` or `Amber::Jobs::Scheduler` with one.
+`Amber::Jobs.stop` ends a
 worker or scheduler waiting between polls at once, however long the interval. A
 `max_retained_jobs` below 1 or above 10000 raises it as the YAML loads, and so
 does its setter. A custom adapter is set in code with

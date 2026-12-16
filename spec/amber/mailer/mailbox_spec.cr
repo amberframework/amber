@@ -61,20 +61,45 @@ describe Amber::Mailer::Mailbox do
         label = "x" * 63
         longest = "#{"a" * 64}@#{label}.#{label}.#{"b" * 61}"
         longest.bytesize.should eq(254)
-        {"a@b", "!@example.com", "~@example.com", "a.b@example.com", longest}.each do |address|
+        {"a@b", "!@example.com", "~@example.com", "a.b@example.com", "a@#{label}.b", longest}.each do |address|
           Amber::Mailer::Mailbox.parse(address, "To").address.should eq(address)
         end
       end
     end
 
     context "just past the boundary: address syntax, local part, label and total size" do
-      it "refuses each invalid component independently" do
+      it "refuses each malformed component with the syntax message" do
+        {"@b", "a@", "\"@example.com", "a\u007f@b", "a@-b.c", "a@b..c"}.each do |address|
+          expect_raises(Amber::Mailer::InvalidEmailError, "To is not one address of the form name@domain") do
+            Amber::Mailer::Mailbox.parse(address, "To")
+          end
+        end
+      end
+
+      it "refuses a 255-byte address with the address size message" do
         label = "x" * 63
         too_long = "#{"a" * 64}@#{label}.#{label}.#{"b" * 62}"
         too_long.bytesize.should eq(255)
-        {"@b", "a@", "\"@example.com", "a\u007f@b", "#{"a" * 65}@b", "a@#{label}x.b", too_long}.each do |address|
-          error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::Mailbox.parse(address, "To") }
-          error.message.should eq("To is not one address of the form name@domain")
+        expect_raises(Amber::Mailer::InvalidEmailError, "To is 255 bytes; an address is at most 254 bytes (RFC 5321 section 4.5.3.1.3)") do
+          Amber::Mailer::Mailbox.parse(too_long, "To")
+        end
+      end
+
+      it "refuses a 65-byte local part with the local part message" do
+        expect_raises(Amber::Mailer::InvalidEmailError, "To has a 65-byte local part; a local part is at most 64 bytes (RFC 5321 section 4.5.3.1.1)") do
+          Amber::Mailer::Mailbox.parse("#{"a" * 65}@b", "To")
+        end
+      end
+
+      it "refuses a 64-byte domain label with the label message" do
+        expect_raises(Amber::Mailer::InvalidEmailError, "To has a 64-byte domain label; a label is at most 63 bytes (RFC 1035 section 2.3.4)") do
+          Amber::Mailer::Mailbox.parse("a@#{"x" * 64}.b", "To")
+        end
+      end
+
+      it "names the size before the syntax when an address is both too long and malformed" do
+        expect_raises(Amber::Mailer::InvalidEmailError, "To has a 65-byte local part; a local part is at most 64 bytes (RFC 5321 section 4.5.3.1.1)") do
+          Amber::Mailer::Mailbox.parse("#{"a" * 64}\u007f@b", "To")
         end
       end
     end
@@ -125,11 +150,11 @@ describe Amber::Mailer::Mailbox do
       end
     end
 
-    it "refuses an address longer than the limits of RFC 5321" do
-      expect_raises(Amber::Mailer::InvalidEmailError, "An address is not one address of the form name@domain") do
+    it "refuses an address longer than the limits of RFC 5321 with the limit it passed" do
+      expect_raises(Amber::Mailer::InvalidEmailError, "An address has a 65-byte local part; a local part is at most 64 bytes (RFC 5321 section 4.5.3.1.1)") do
         Amber::Mailer::Mailbox.parse("#{"a" * 65}@example.com", "An address")
       end
-      expect_raises(Amber::Mailer::InvalidEmailError, "An address is not one address of the form name@domain") do
+      expect_raises(Amber::Mailer::InvalidEmailError, "An address is 256 bytes; an address is at most 254 bytes (RFC 5321 section 4.5.3.1.3)") do
         Amber::Mailer::Mailbox.parse("a@#{"b" * 250}.com", "An address")
       end
     end
