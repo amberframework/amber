@@ -89,13 +89,16 @@ module Amber::HTTP2
     # one buffer of *buffer_bytesize*, and HTTP/2 streams take pooled
     # outputs with buffers of that size. *connection_limit* and *timeouts*
     # are the HTTP/1.1 limits described above; the reaper scans every
-    # *reaper_interval*.
+    # *reaper_interval*. *buffer_bytesize* runs from
+    # `Amber::Server::RequestSlotPool::MIN_BUFFER_BYTESIZE` to
+    # `MAX_BUFFER_BYTESIZE`; anything else raises `ArgumentError`.
     def initialize(handler : ::HTTP::Handler, @config : Amber::Configuration::HTTP2Config,
                    @request_slot_pool : Amber::Server::RequestSlotPool? = nil,
                    buffer_bytesize : UInt32 = Amber::Server::RequestSlotPool::DEFAULT_BUFFER_BYTESIZE,
                    *, @connection_limit : Amber::Server::ConnectionLimit? = nil,
                    @timeouts : Amber::Server::ConnectionTimeouts = Amber::Server::ConnectionTimeouts.framework_default,
                    reaper_interval : Time::Span = Amber::Server::ConnectionReaper::DEFAULT_INTERVAL)
+      Amber::Server::RequestSlotPool.buffer_bytesize_within_range(buffer_bytesize)
       super(handler)
       if @timeouts.any?
         reaper = Amber::Server::ConnectionReaper.new(@timeouts, reaper_interval, @connection_limit)

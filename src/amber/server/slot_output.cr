@@ -24,7 +24,11 @@ module Amber
       getter call_lock = OutputCallLock.new
 
       # Sets up one connection's buffer source and its optional HTTP/1 shutdown signal.
+      # *buffer_bytesize* runs from `RequestSlotPool::MIN_BUFFER_BYTESIZE` to
+      # `MAX_BUFFER_BYTESIZE`; anything else raises `ArgumentError`. With a
+      # *pool*, the pool's size is used instead.
       def initialize(@pool : RequestSlotPool?, buffer_bytesize : UInt32, *, @http1_shutdown : HTTP1Shutdown? = nil)
+        RequestSlotPool.buffer_bytesize_within_range(buffer_bytesize)
         @buffer_bytesize = (pool = @pool) ? pool.buffer_bytesize : buffer_bytesize
       end
 

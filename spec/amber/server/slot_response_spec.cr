@@ -36,8 +36,8 @@ require "../../spec_helper"
   end
 
   # The buffer size a loop built by `serve_body_of` buffers responses in.
-  private def framing_edge(slots : Bool) : Int32
-    (slots ? Amber::Server::RequestSlotPool.round_to_pages(FRAMING_BUFFER_BYTESIZE) : FRAMING_BUFFER_BYTESIZE).to_i32
+  private def framing_edge(slots : Bool) : UInt32
+    slots ? Amber::Server::RequestSlotPool.round_to_pages(FRAMING_BUFFER_BYTESIZE) : FRAMING_BUFFER_BYTESIZE
   end
 
   # The first response's head (up to and including its blank line) and the rest of the wire.
@@ -49,8 +49,8 @@ require "../../spec_helper"
   # The size of each write for *edge*: each `{edge_count, offset}` pair is
   # one write of `edge_count * edge + offset` bytes, so `{1, -1}` is
   # `buffer_bytesize - 1` bytes and `{0, 1}` is one byte.
-  private def write_sizes(edge : Int32, list_of_terms : Array({Int32, Int32})) : Array(Int32)
-    list_of_terms.map { |(edge_count, offset)| edge_count * edge + offset }
+  private def write_sizes(edge : UInt32, list_of_terms : Array({Int32, Int32})) : Array(Int32)
+    list_of_terms.map { |(edge_count, offset)| edge_count * edge.to_i32 + offset }
   end
 
   # Serves one keep-alive GET whose handler runs *handler* with the response

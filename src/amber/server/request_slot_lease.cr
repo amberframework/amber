@@ -233,7 +233,11 @@ module Amber
     class HeapRequestSlotLease < RequestSlotLease
       getter? poison_on_release : Bool
 
+      # *bytesize* runs from `RequestSlotPool::MIN_BUFFER_BYTESIZE` to
+      # `MAX_BUFFER_BYTESIZE`; anything else raises `ArgumentError` before
+      # the buffer is allocated.
       def initialize(bytesize : UInt32, @poison_on_release : Bool = false)
+        RequestSlotPool.buffer_bytesize_within_range(bytesize)
         super(GC.malloc_atomic(bytesize).as(UInt8*), bytesize)
       end
 

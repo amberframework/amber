@@ -13,7 +13,7 @@ Date: 2026-12-16. Pull request: the one that closes #2143. Issue: #2143. Follows
 - The default for code that builds these without a setting is `RequestSlotPool::DEFAULT_BUFFER_BYTESIZE` (`IO::DEFAULT_BUFFER_SIZE` as a `UInt32`, 32768). The setting's default is that constant too.
 - The accepted range does not change: 4096 to 1048576. Neither does the message: `server.request_slots.buffer_bytesize must be between 4096 and 1048576, got <value>`.
 - As in 0055 and 0056, one range method decides it: `RequestSlotsConfig.buffer_bytesize_within_range(Int64) : UInt32`. The YAML converter, the `AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE` override and `validate!` all read through it. So YAML or env `-1`, `4095` and `1048577` get the setting's own message.
-- `RequestSlotPool.new` checks the same range itself. A buffer size outside 4096..1048576 raises `ArgumentError` "Request slot buffer size must be between 4096 and 1048576, got <value>" before it rounds to pages. So a size up to `UInt32::MAX` passed in code is refused by name, and the later `to_i32` never sees a value past `Int32::MAX`. The two limits live on `RequestSlotPool` (`MIN_BUFFER_BYTESIZE`, `MAX_BUFFER_BYTESIZE`), and `RequestSlotsConfig`'s constants of the same names point at them.
+- `RequestSlotPool.new` checks the same range through that method before it rounds to pages. `.round_to_pages` refuses a size whose rounding would pass `UInt32::MAX` with `ArgumentError`. The two limits live on `RequestSlotPool` (`MIN_BUFFER_BYTESIZE`, `MAX_BUFFER_BYTESIZE`), and `RequestSlotsConfig`'s constants of the same names point at them.
 - Two counts on the lines this edits also become unsigned:
   - the slot index, `RequestSlot#index`, is a `UInt16`, because it stays below `RequestSlotPool::MAX_COUNT`;
   - `ResponsePool`'s capacity is a `UInt16` (`DEFAULT_CAPACITY` 1024).
@@ -24,7 +24,8 @@ Date: 2026-12-16. Pull request: the one that closes #2143. Issue: #2143. Follows
 - The largest accepted value, 1048576, needs more than `UInt16`, so the type is `UInt32`.
 - `UInt32` everywhere, the stdlib's own `Int32` fields included, is not possible:
   - `IO::Buffered` keeps `@buffer_size : Int32`, and Amber's outputs set it directly.
-  - So one conversion at that field is the smallest number of edges. Each value there is already inside 4096..1048576, so `to_i32` cannot overflow.
+  - So one conversion at that field is the smallest number of edges.
+  - Every constructor a size enters through checks it first with `RequestSlotPool.buffer_bytesize_within_range`, which raises `ArgumentError` "Response buffer size must be between 4096 and 1048576, got <value>" outside that range. The constructors are `RequestSlotPool.new`, `RequestSlotSource.new`, `RequestLoop.new`, `RequestProcessorWithDeadlines.new`, `DualProtocolServer.new` (and so `HTTPServerWithConnectionLimits.new`), `ResponsePool.new`, `PooledStreamOutput.new` and `HeapRequestSlotLease.new`, and each checks before it allocates. So a size from `Int32::MAX + 1` to `UInt32::MAX`, which the `UInt32` type admits, is refused by name, and `to_i32` only ever sees 4096..1048576.
 - `GC.malloc_atomic`, `madvise` and `mincore` take `LibC::SizeT`, which an unsigned value widens into without a check.
 
 ## Evidence
@@ -32,8 +33,9 @@ Date: 2026-12-16. Pull request: the one that closes #2143. Issue: #2143. Follows
   - `buffer_bytesize` 4096 and 1048576 load from YAML and validate. YAML `4095`, `-1` and `1048577` are refused with the exact message.
   - `AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE` accepts 4096 and 1048576 and refuses `4095`, `-1` and `1048577` with the exact message.
   - `.buffer_bytesize_within_range` accepts both edges and refuses one step past each.
-- `spec/amber/server/request_slot_pool_spec.cr`: a pool built at 1048576 bytes lends a slot of 1048576 bytes, every byte writable. 4095, 1048577 and `UInt32::MAX` raise `ArgumentError` with the whole message. `.round_to_pages` returns a `UInt32`. A returned slot's poison marker names its index.
-- `spec/amber/server/request_slot_lease_spec.cr`: a heap lease of 1048576 bytes is writable end to end, and its poison marker names `heap`.
+- `spec/amber/server/request_slot_pool_spec.cr`: a pool built at 1048576 bytes lends a slot of 1048576 bytes, every byte writable. 4095, 1048577 and `UInt32::MAX` raise `ArgumentError` with the whole message. `.round_to_pages` keeps the largest whole number of pages a `UInt32` holds and refuses one byte more. `.round_to_pages` returns a `UInt32`. A returned slot's poison marker names its index.
+- `spec/amber/server/response_buffer_size_spec.cr`: `.buffer_bytesize_within_range` and every constructor above keep 1048576 and refuse 4095, 1048577, `Int32::MAX + 1` and `UInt32::MAX` with the whole message, never `OverflowError`; `PooledStreamOutput.new` refuses before it allocates.
+- `spec/amber/server/request_slot_lease_spec.cr`: heap leases of 4096 and 1048576 bytes are writable end to end; 4095, 1048577, `Int32::MAX + 1` and `UInt32::MAX` are refused before allocating; the poison marker names `heap`.
 - `spec/amber/server/slot_response_spec.cr`: with a 1048576-byte buffer, slots on and off, a 1048576-byte body gets `Content-Length` and one byte more gets chunked framing.
 
 ## Rejected

@@ -42,7 +42,13 @@ module Amber::HTTP2
     @lock = Mutex.new
     @list_of_idle_outputs = [] of StreamResponse::PooledStreamOutput
 
+    # How many idle outputs the pool keeps at most.
+    getter capacity : UInt16
+
+    # *buffer_bytesize* runs from `Amber::Server::RequestSlotPool::MIN_BUFFER_BYTESIZE`
+    # to `MAX_BUFFER_BYTESIZE`; anything else raises `ArgumentError`.
     def initialize(@capacity : UInt16 = DEFAULT_CAPACITY, @buffer_bytesize : UInt32 = Amber::Server::RequestSlotPool::DEFAULT_BUFFER_BYTESIZE)
+      Amber::Server::RequestSlotPool.buffer_bytesize_within_range(@buffer_bytesize)
     end
 
     # Returns a new response for *stream*, around an idle output when the

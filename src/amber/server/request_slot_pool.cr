@@ -73,10 +73,28 @@ module Amber
         {% end %}
       end
 
-      # Returns *bytesize* rounded up to a whole number of pages.
+      # Returns *bytesize* rounded up to a whole number of pages. Raises
+      # `ArgumentError` when that is past `UInt32::MAX` (a size within one
+      # page of it).
       def self.round_to_pages(bytesize : UInt32) : UInt32
-        page = page_size
-        ((bytesize + page - 1) // page) * page
+        page = page_size.to_u64
+        rounded = ((bytesize.to_u64 + page - 1) // page) * page
+        if rounded > UInt32::MAX
+          raise ArgumentError.new("#{bytesize} bytes rounded up to whole pages of #{page} bytes is past #{UInt32::MAX}")
+        end
+        rounded.to_u32
+      end
+
+      # Returns *value* as a response buffer size, or raises `ArgumentError`
+      # when it is outside `MIN_BUFFER_BYTESIZE` to `MAX_BUFFER_BYTESIZE`.
+      # Every constructor that takes a buffer size checks it here before it
+      # allocates, so the size `IO::Buffered` gets as an `Int32` is in range
+      # (decision 0057).
+      def self.buffer_bytesize_within_range(value : UInt32) : UInt32
+        unless value.in?(MIN_BUFFER_BYTESIZE..MAX_BUFFER_BYTESIZE)
+          raise ArgumentError.new("Response buffer size must be between #{MIN_BUFFER_BYTESIZE} and #{MAX_BUFFER_BYTESIZE}, got #{value}")
+        end
+        value
       end
 
       # The number of slots `server.request_slots.count` unset gives: one
@@ -95,9 +113,7 @@ module Amber
       # raises `ArgumentError`.
       def initialize(count : UInt16, buffer_bytesize : UInt32, @poison_on_release : Bool = false)
         raise ArgumentError.new("Request slot count must be between 1 and #{MAX_COUNT}, got #{count}") unless count.in?(1_u16..MAX_COUNT)
-        unless buffer_bytesize.in?(MIN_BUFFER_BYTESIZE..MAX_BUFFER_BYTESIZE)
-          raise ArgumentError.new("Request slot buffer size must be between #{MIN_BUFFER_BYTESIZE} and #{MAX_BUFFER_BYTESIZE}, got #{buffer_bytesize}")
-        end
+        self.class.buffer_bytesize_within_range(buffer_bytesize)
         if GUARDS_EVERY_SLOT && count > GUARDED_MAX_COUNT
           count = GUARDED_MAX_COUNT
         end

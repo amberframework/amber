@@ -67,11 +67,14 @@ module Amber
         # Each response buffer's size.
         getter buffer_bytesize : UInt32
 
-        # Shares *readers* with the server when a deadline processor owns this loop.
+        # Shares *readers* with the server when a deadline processor owns this
+        # loop. *buffer_bytesize* runs from `RequestSlotPool::MIN_BUFFER_BYTESIZE`
+        # to `MAX_BUFFER_BYTESIZE`; anything else raises `ArgumentError`.
         def initialize(handler : HTTP::Handler | HTTP::Handler::HandlerProc,
                        @request_slot_pool : RequestSlotPool? = nil,
                        buffer_bytesize : UInt32 = RequestSlotPool::DEFAULT_BUFFER_BYTESIZE,
                        *, @readers : HTTP1RequestReaders = HTTP1RequestReaders.new)
+          RequestSlotPool.buffer_bytesize_within_range(buffer_bytesize)
           super(handler)
           @buffer_bytesize = (pool = @request_slot_pool) ? pool.buffer_bytesize : buffer_bytesize
         end

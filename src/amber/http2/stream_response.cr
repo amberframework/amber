@@ -532,7 +532,11 @@ module Amber::HTTP2
       # Changed only by the holder of the call lock.
       @entered_generation = 0_u64
 
+      # *buffer_bytesize* runs from `Amber::Server::RequestSlotPool::MIN_BUFFER_BYTESIZE`
+      # to `MAX_BUFFER_BYTESIZE`; anything else raises `ArgumentError`
+      # before the buffer is allocated.
       def initialize(stream : Stream?, buffer_bytesize : UInt32)
+        Amber::Server::RequestSlotPool.buffer_bytesize_within_range(buffer_bytesize)
         super(stream)
         @lease = Amber::Server::HeapRequestSlotLease.new(buffer_bytesize)
         @buffer_size = buffer_bytesize.to_i32

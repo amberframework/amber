@@ -270,9 +270,10 @@ describe Amber::Server::HeapRequestSlotLease do
       Amber::Server::HeapRequestSlotLease.new(4_096_u32).bytesize.should eq 4_096_u32
     end
 
-    context "at the boundary: the largest buffer, 1,048,576 bytes" do
+    context "at the boundary: the smallest and the largest buffer, 4,096 and 1,048,576 bytes" do
       it "allocates every byte" do
-        lease = Amber::Server::HeapRequestSlotLease.new(Amber::Configuration::RequestSlotsConfig::MAX_BUFFER_BYTESIZE)
+        Amber::Server::HeapRequestSlotLease.new(Amber::Server::RequestSlotPool::MIN_BUFFER_BYTESIZE).bytesize.should eq 4_096_u32
+        lease = Amber::Server::HeapRequestSlotLease.new(Amber::Server::RequestSlotPool::MAX_BUFFER_BYTESIZE)
         lease.bytesize.should eq 1_048_576_u32
         bytes = Slice.new(lease.buffer, lease.bytesize)
         bytes.fill(7_u8)
@@ -280,16 +281,25 @@ describe Amber::Server::HeapRequestSlotLease do
       end
     end
 
-    context "just past the boundary: poison_on_release, so a returned lease is marked" do
+    context "just past the boundary: 4095, 1048577, Int32::MAX + 1 and UInt32::MAX" do
+      it "raises ArgumentError with the whole message before it allocates" do
+        [4_095_u32, 1_048_577_u32, Int32::MAX.to_u32 + 1, UInt32::MAX].each do |bytesize|
+          error = expect_raises(ArgumentError) { Amber::Server::HeapRequestSlotLease.new(bytesize) }
+          error.message.should eq "Response buffer size must be between 4096 and 1048576, got #{bytesize}"
+          error.should_not be_a OverflowError
+        end
+      end
+    end
+
+    context "with poison_on_release" do
       it "fills the buffer with a marker naming the heap and the generation" do
         owner = SpecSlotOwner.new
-        lease = Amber::Server::HeapRequestSlotLease.new(64_u32, poison_on_release: true)
+        lease = Amber::Server::HeapRequestSlotLease.new(4_096_u32, poison_on_release: true)
         generation = lease.bind?(owner).should_not be_nil
         lease.leave(generation)
         lease.release(owner, generation).should be_true
         marker = "<#{Amber::Server::POISON_MARKER}:heap:#{generation}>"
         text = String.new(Slice.new(lease.buffer, marker.bytesize))
-        text.should_not contain ":-1:"
         text.should eq marker
       end
     end

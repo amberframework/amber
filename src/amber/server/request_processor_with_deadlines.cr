@@ -26,9 +26,12 @@ module Amber
         @readers = HTTP1RequestReaders.new
       {% end %}
 
+      # *buffer_bytesize* runs from `RequestSlotPool::MIN_BUFFER_BYTESIZE` to
+      # `MAX_BUFFER_BYTESIZE`; anything else raises `ArgumentError`.
       def initialize(@app_handler : HTTP::Handler, @reaper : ConnectionReaper,
                      @request_slot_pool : RequestSlotPool? = nil,
                      @buffer_bytesize : UInt32 = RequestSlotPool::DEFAULT_BUFFER_BYTESIZE)
+        RequestSlotPool.buffer_bytesize_within_range(@buffer_bytesize)
         super(@app_handler)
       end
 
