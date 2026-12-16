@@ -326,6 +326,34 @@ describe Contributing::CitedLinesInDocument do
       ]
     end
 
+    it "skips a cite link and its definition inside one fence, and a fenced link with no definition" do
+      problems_in(<<-MARKDOWN).should be_empty
+        ```markdown
+        See [src/amber/example.cr:2][two] and [src/amber/example.cr:3][missing].
+        Inline [src/amber/example.cr:2](../src/amber/other.cr#L9).
+
+        [two]: ../src/amber/example.cr#L2
+        ```
+        MARKDOWN
+    end
+
+    it "keeps a fence open on a fence line with an info string and closes it on a bare one" do
+      problems_in(<<-MARKDOWN).should eq [
+        ```crystal
+        [two]: ../src/amber/example.cr#L2
+        ```ruby
+        [src/amber/example.cr:2](../src/amber/other.cr#L2)
+        ```
+        See [src/amber/example.cr:2][two].
+        MARKDOWN
+        "src/amber/example.cr:2: the link's reference [two] has no definition",
+      ]
+    end
+
+    it "treats everything after a fence that never closes as code" do
+      problems_in("```\n[src/amber/example.cr:2](../src/amber/other.cr#L2)\n").should be_empty
+    end
+
     it "reads a definition after a fenced code block closes" do
       problems_in(<<-MARKDOWN).should be_empty
         ```
@@ -409,6 +437,20 @@ describe Contributing::CitedLinesInDocument do
         "src/amber/example.cr:2: the link's target ftp://github.com/amberframework/amber/blob/v2-dev/src/amber/example.cr#L2 names another repository",
         "src/amber/example.cr:3: the link's target mailto:src/amber/example.cr#L3 names another repository",
       ]
+    end
+
+    it "names a backslash-led fork URL as another repository" do
+      problems_in(<<-MARKDOWN).should eq [
+        [src/amber/example.cr:2](\\\\github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2)
+        [src/amber/example.cr:3](/\\github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L3)
+        MARKDOWN
+        "src/amber/example.cr:2: the link's target \\\\github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L2 names another repository",
+        "src/amber/example.cr:3: the link's target /\\github.com/someone/amber/blob/v2-dev/src/amber/example.cr#L3 names another repository",
+      ]
+    end
+
+    it "accepts a backslash-led blob URL into this repository" do
+      problems_in(%([src/amber/example.cr:2](\\\\github.com/amberframework/amber/blob/v2-dev/src/amber/example.cr#L2))).should be_empty
     end
 
     it "names a scheme-relative fork URL given through a reference definition" do
