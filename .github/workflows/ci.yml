@@ -337,6 +337,14 @@ jobs:
       - name: Type-check the library on Crystal ${{ env.CRYSTAL_VERSION }}
         run: crystal build --no-codegen scripts/linkage/minimal_json_app.cr
 
+      - name: Test the below-1.22 region finder
+        run: ruby scripts/check_floor_build_reach_test.rb
+
+      # One build per planted undefined call, so code below 1.22 that the
+      # entry stops reaching fails here (#2190).
+      - name: Prove the build reaches every below-1.22 region
+        run: ruby scripts/check_floor_build_reach.rb --compiler "$(command -v crystal)"
+
   # A minimal JSON API on stock Crystal links no regex engine. The stock
   # tarballs link PCRE2 statically, so the check reads symbols as well as
   # libraries, and a control program that uses Regex must show them. The
