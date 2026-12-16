@@ -33,6 +33,72 @@ describe Amber::Router::Cookies::Store do
     end
   end
 
+  describe ".from_headers" do
+    it "reads every cookie in the Cookie header, by name" do
+      headers = HTTP::Headers{"Cookie" => "language=en; theme=dark"}
+      cookies = Amber::Router::Cookies::Store.from_headers(headers)
+      cookies.transform_values(&.value).should eq({"language" => "en", "theme" => "dark"})
+    end
+
+    context "at the boundary: the same name twice" do
+      it "keeps the later cookie" do
+        headers = HTTP::Headers{"Cookie" => "theme=light; theme=dark"}
+        Amber::Router::Cookies::Store.from_headers(headers)["theme"].value.should eq "dark"
+      end
+    end
+
+    context "just past the boundary: no Cookie header" do
+      it "returns no cookies" do
+        Amber::Router::Cookies::Store.from_headers(HTTP::Headers.new).should be_empty
+      end
+    end
+  end
+
+  describe "#deleted?" do
+    it "is true for a cookie this response expires" do
+      store = Amber::Router::Cookies::Store.new
+      store.update(Amber::Router::Cookies::Store.from_headers(HTTP::Headers{"Cookie" => "theme=dark"}))
+      store.delete("theme")
+      store.deleted?("theme").should be_true
+    end
+
+    context "at the boundary: deleted, then set again" do
+      it "is false once the cookie is set again" do
+        store = Amber::Router::Cookies::Store.new
+        store.update(Amber::Router::Cookies::Store.from_headers(HTTP::Headers{"Cookie" => "theme=dark"}))
+        store.delete("theme")
+        store.set("theme", "light")
+        store.deleted?("theme").should be_false
+      end
+    end
+
+    context "just past the boundary: a cookie the request never carried" do
+      it "is false, since there was nothing to expire" do
+        store = Amber::Router::Cookies::Store.new
+        store.delete("theme").should be_nil
+        store.deleted?("theme").should be_false
+      end
+    end
+  end
+
+  describe "#write_cookie?" do
+    it "writes a plain cookie on a plain-HTTP response" do
+      Amber::Router::Cookies::Store.new(secure: false).write_cookie?(HTTP::Cookie.new("theme", "dark")).should be_true
+    end
+
+    context "at the boundary: a secure cookie over HTTPS" do
+      it "writes it" do
+        Amber::Router::Cookies::Store.new(secure: true).write_cookie?(HTTP::Cookie.new("theme", "dark", secure: true)).should be_true
+      end
+    end
+
+    context "just past the boundary: a secure cookie over plain HTTP" do
+      it "holds it back" do
+        Amber::Router::Cookies::Store.new(secure: false).write_cookie?(HTTP::Cookie.new("theme", "dark", secure: true)).should be_false
+      end
+    end
+  end
+
   describe ".build" do
     it "declares an HTTP::Request and a String secret, and returns a Store" do
       signature = {{ Amber::Router::Cookies::Store.class.methods.find { |method| method.name == "build" }.args.map(&.restriction.stringify) }}
