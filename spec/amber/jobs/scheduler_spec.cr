@@ -49,7 +49,7 @@ describe Amber::Jobs::Scheduler do
     context "just past the boundary: one nanosecond past one day" do
       it "is refused by the configuration Amber::Jobs.start builds the scheduler from" do
         configuration = Amber::Jobs::Configuration.new
-        error = expect_raises(Amber::Exceptions::ConfigurationError) { configuration.scheduler_interval = 1.day + 1.nanosecond }
+        error = expect_raises(Amber::Exceptions::ConfigurationError, "jobs.scheduler_interval must be at most 86400 seconds (one day), got 86400.000000001") { configuration.scheduler_interval = 1.day + 1.nanosecond }
         error.message.should eq "jobs.scheduler_interval must be at most 86400 seconds (one day), got 86400.000000001"
         configuration.scheduler_interval.should eq 5.seconds
       end

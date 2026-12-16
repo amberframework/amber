@@ -39,7 +39,7 @@ describe Amber::Configuration::IntervalLimit do
 
     context "just past the boundary: one step past one day" do
       it "raises ConfigurationError with the message of .error_for" do
-        error = expect_raises(Amber::Exceptions::ConfigurationError) do
+        error = expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.idle_timeout_seconds must be at most 86400 seconds (one day), got 86400.00000000001") do
           Amber::Configuration::IntervalLimit.check!("server.http2.idle_timeout_seconds", 86_400.0.next_float)
         end
         error.message.should eq "server.http2.idle_timeout_seconds must be at most 86400 seconds (one day), got 86400.00000000001"

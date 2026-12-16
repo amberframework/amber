@@ -80,7 +80,7 @@ describe Amber::Jobs::Configuration do
     context "just past the boundary: one nanosecond past one day" do
       it "raises ConfigurationError naming the setting and the limit, and keeps the interval" do
         config = Amber::Jobs::Configuration.new
-        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.polling_interval = 1.day + 1.nanosecond }
+        error = expect_raises(Amber::Exceptions::ConfigurationError, "jobs.polling_interval must be at most 86400 seconds (one day), got 86400.000000001") { config.polling_interval = 1.day + 1.nanosecond }
         error.message.should eq("jobs.polling_interval must be at most 86400 seconds (one day), got 86400.000000001")
         config.polling_interval.should eq(1.second)
       end
@@ -105,7 +105,7 @@ describe Amber::Jobs::Configuration do
     context "just past the boundary: one nanosecond past one day" do
       it "raises ConfigurationError naming the setting and the limit, and keeps the interval" do
         config = Amber::Jobs::Configuration.new
-        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.scheduler_interval = 1.day + 1.nanosecond }
+        error = expect_raises(Amber::Exceptions::ConfigurationError, "jobs.scheduler_interval must be at most 86400 seconds (one day), got 86400.000000001") { config.scheduler_interval = 1.day + 1.nanosecond }
         error.message.should eq("jobs.scheduler_interval must be at most 86400 seconds (one day), got 86400.000000001")
         config.scheduler_interval.should eq(5.seconds)
       end

@@ -107,7 +107,7 @@ module Amber::Configuration
       context "just past the boundary: one step past one day" do
         it "raises ConfigurationError naming the setting and the limit, and keeps the value" do
           config = JobsConfig.new
-          error = expect_raises(Amber::Exceptions::ConfigurationError) { config.polling_interval_seconds = 86_400.0.next_float }
+          error = expect_raises(Amber::Exceptions::ConfigurationError, "jobs.polling_interval_seconds must be at most 86400 seconds (one day), got 86400.00000000001") { config.polling_interval_seconds = 86_400.0.next_float }
           error.message.should eq "jobs.polling_interval_seconds must be at most 86400 seconds (one day), got 86400.00000000001"
           config.polling_interval_seconds.should eq 1.0
         end
@@ -133,7 +133,7 @@ module Amber::Configuration
       context "just past the boundary: one step past one day" do
         it "raises ConfigurationError naming the setting and the limit, and keeps the value" do
           config = JobsConfig.new
-          error = expect_raises(Amber::Exceptions::ConfigurationError) { config.scheduler_interval_seconds = 86_400.0.next_float }
+          error = expect_raises(Amber::Exceptions::ConfigurationError, "jobs.scheduler_interval_seconds must be at most 86400 seconds (one day), got 86400.00000000001") { config.scheduler_interval_seconds = 86_400.0.next_float }
           error.message.should eq "jobs.scheduler_interval_seconds must be at most 86400 seconds (one day), got 86400.00000000001"
           config.scheduler_interval_seconds.should eq 5.0
         end
@@ -188,7 +188,7 @@ module Amber::Configuration
       context "just past the boundary: one step past one day" do
         it "raises ConfigurationError naming the setting and the limit for each interval from the YAML" do
           ["polling_interval_seconds", "scheduler_interval_seconds"].each do |setting|
-            error = expect_raises(Amber::Exceptions::ConfigurationError) do
+            error = expect_raises(Amber::Exceptions::ConfigurationError, "jobs.#{setting} must be at most 86400 seconds (one day), got 86400.00000000001") do
               Amber::Jobs::Configuration.from_settings(JobsConfig.from_yaml("#{setting}: 86400.00000000001\n"))
             end
             error.message.should eq "jobs.#{setting} must be at most 86400 seconds (one day), got 86400.00000000001"
@@ -198,7 +198,7 @@ module Amber::Configuration
 
       it "refuses 0 with the positive-seconds message, as before the one-day limit" do
         ["polling_interval_seconds", "scheduler_interval_seconds"].each do |setting|
-          error = expect_raises(Amber::Exceptions::ConfigurationError) do
+          error = expect_raises(Amber::Exceptions::ConfigurationError, "jobs.#{setting} must be a positive number of seconds, got 0.0") do
             JobsConfig.from_yaml("#{setting}: 0\n").validate!
           end
           error.message.should eq "jobs.#{setting} must be a positive number of seconds, got 0.0"
