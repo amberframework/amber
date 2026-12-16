@@ -174,6 +174,7 @@ module Amber::Router
     # The standard decoder reports a missing attribute after the closing
     # brace. A callback can also fail here while reading a separate input.
     # Preserve the latter only after verifying the complete wire object.
+    # collar: none, decode_document calls it; request_spec.cr "#json_as" covers the callback re-raise and params_spec.cr "#json" the refusals
     private def self.callback_parse_failure?(type : T.class, body : String, error : ::JSON::ParseException) : Bool forall T
       return false if error.is_a?(::JSON::SerializableError) && error.klass == type.to_s
       replay = JSONRequestObject.pull_parser(body)
