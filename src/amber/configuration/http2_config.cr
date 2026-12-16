@@ -114,7 +114,7 @@ module Amber::Configuration
     # `Amber::Exceptions::ConfigurationError` with `byte_count_error` when it
     # is nil (*written* is not a number) or outside *smallest* to
     # `LARGEST_BYTE_COUNT`.
-    private def self.check_byte_count!(setting : String, count : Int64?, written : String, smallest : UInt32) : UInt32
+    private def self.check_byte_count!(setting : String, count : Int64?, written : String, smallest : UInt32) : UInt32 # count can be negative: the parsed text, before the range check
       unless count && smallest <= count <= LARGEST_BYTE_COUNT
         raise Amber::Exceptions::ConfigurationError.new(byte_count_error(setting, written, smallest))
       end
