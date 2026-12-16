@@ -594,7 +594,9 @@ module Amber::Router::Parsers
       (GC.stats.total_bytes - allocated_before).should be < 262_144
     end
 
-    context "at the boundary: RFC 9052 section 12 COSE document budgets" do
+    # RFC 9052 section 12 sets no byte limit; the fixed 1,048,576-byte cap is
+    # Amber's own `CBOR::MAX_BODY_BYTES` (src/amber/schema/cbor.cr).
+    context "at the boundary: max_document_body_bytes and CBOR::MAX_BODY_BYTES (1,048,576) COSE document budgets" do
       it "opens the last allowed byte of a configured or fixed-size document" do
         provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "k")
         short = Amber::Schema::COSE.encrypt0(Bytes.empty, provider)
