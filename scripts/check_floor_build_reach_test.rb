@@ -1,0 +1,180 @@
+# frozen_string_literal: true
+
+# ruby scripts/check_floor_build_reach_test.rb
+require "minitest/autorun"
+require "stringio"
+require_relative "check_floor_build_reach"
+
+class FloorBuildReachTest < Minitest::Test
+  def plants(text)
+    FloorBuildReach.targets_in("src/a.cr", text).map { |target| [target.line_number, target.description, target.alternative_group] }
+  end
+
+  def test_the_then_branch_of_a_below_tag_is_planted_and_its_else_is_not
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        def old_reader : Int32
+          1
+        end
+      {% else %}
+        def new_reader : Int32
+          2
+        end
+      {% end %}
+    CRYSTAL
+    assert_equal [[3, "def old_reader : Int32", nil]], plants(text)
+  end
+
+  def test_the_else_branch_of_an_at_or_above_tag_is_planted_and_its_then_is_not
+    text = <<~CRYSTAL
+      def closing? : Bool
+        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+          @readers.requested?
+        {% else %}
+          @wants_close
+        {% end %}
+      end
+    CRYSTAL
+    assert_equal [[5, "code: @wants_close", nil]], plants(text)
+  end
+
+  def test_the_elsif_and_else_branches_of_an_at_or_above_tag_are_alternatives
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+        processor.process_connection(connection)
+      {% elsif HTTP::Server::RequestProcessor.methods.any? { |method| method.name == "process" } %}
+        processor.process(connection)
+      {% else %}
+        processor.process(connection, connection)
+      {% end %}
+    CRYSTAL
+    found = plants(text)
+    assert_equal [4, 6], found.map(&:first)
+    assert_equal 1, found.map(&:last).uniq.size
+    refute_nil found.first.last
+  end
+
+  def test_an_expression_tag_plants_on_the_else_line
+    text = <<~CRYSTAL
+      processor = {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+                    RequestLoop.new(handler)
+                  {% else %}
+                    HTTP::Server::RequestProcessor.new(handler)
+                  {% end %}
+    CRYSTAL
+    assert_equal [[4, "code: HTTP::Server::RequestProcessor.new(handler)", nil]], plants(text)
+  end
+
+  def test_a_below_tag_inside_an_at_or_above_branch_is_hidden_from_crystal_1_20
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+        def reader : Int32
+          {% if compare_versions(Crystal::VERSION, "1.22.3") < 0 %}
+            patched
+          {% end %}
+          1
+        end
+      {% end %}
+    CRYSTAL
+    assert_empty plants(text)
+  end
+
+  def test_a_below_1_22_3_tag_counts_as_below_1_22
+    text = %({% if compare_versions(Crystal::VERSION, "1.22.3") < 0 %}\n  patched\n{% end %}\n)
+    assert_equal [[2, "code: patched", nil]], plants(text)
+  end
+
+  # The version line is 1.22: 1.21.x and 1.23.x tags do not decide what Crystal 1.20 compiles here.
+  def test_only_a_1_22_version_decides_a_region
+    %w[1.21.9 1.23.0 1.16.0].each do |version|
+      text = %({% if compare_versions(Crystal::VERSION, "#{version}") < 0 %}\n  other\n{% end %}\n)
+      assert_empty plants(text), version
+    end
+  end
+
+  def test_other_tags_inside_a_region_stay_in_it
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        module HTTP
+          MAP = {% if compare_versions(Crystal::VERSION, "1.16.0") >= 0 %}
+            {%
+              table = [1, 2]
+            %}
+            Slice(UInt8).literal({{ table.splat }})
+          {% else %}
+            Slice.new(2)
+          {% end %}
+        end
+      {% end %}
+    CRYSTAL
+    assert_equal [[2, "code: module HTTP", nil]], plants(text)
+  end
+
+  def test_an_escaped_tag_is_macro_output_not_a_region
+    text = <<~CRYSTAL
+      macro check
+        \\{% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+          escaped
+        \\{% end %}
+      end
+    CRYSTAL
+    assert_empty plants(text)
+  end
+
+  def test_a_def_with_a_signature_over_several_lines_is_planted_after_it
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        private def process_with(deadline : Deadline,
+                                 connection : IO) : Nil
+          connection.close
+        end
+      {% end %}
+    CRYSTAL
+    assert_equal [[4, "private def process_with(deadline : Deadline,", nil]], plants(text)
+  end
+
+  def test_unbalanced_tags_are_refused
+    error = assert_raises(ArgumentError) { plants(%({% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}\nx\n)) }
+    assert_equal "1 macro tag(s) never closed", error.message
+    error = assert_raises(ArgumentError) { plants("x\n{% end %}\n") }
+    assert_equal "line 2: {% end %} with no open tag", error.message
+    error = assert_raises(ArgumentError) { plants("{% else %}\n") }
+    assert_equal "line 1: {% else %} with no open tag", error.message
+  end
+
+  def test_a_plant_goes_on_its_own_line_with_the_line_indentation
+    text = "def a\n    body\nend\n"
+    assert_equal "def a\n    amber_floor_probe_7\n    body\nend\n", FloorBuildReach.planted(text, 2, 7)
+  end
+
+  def test_a_missed_plant_fails_and_a_reached_alternative_covers_its_group
+    target = FloorBuildReach::Target
+    results = [
+      [target.new("src/a.cr", 3, "def reached", nil), true, ""],
+      [target.new("src/a.cr", 9, "code: other", 4), false, "the build passed"],
+      [target.new("src/a.cr", 11, "code: taken", 4), true, ""]
+    ]
+    out = StringIO.new
+    assert_equal 0, FloorBuildReach.report(results, out)
+    assert_includes out.string, "other   src/a.cr:9 code: other"
+    assert_includes out.string, "3 plants, 0 missed"
+
+    results << [target.new("src/a.cr", 20, "def unreached", nil), false, "the build passed"]
+    out = StringIO.new
+    assert_equal 1, FloorBuildReach.report(results, out)
+    assert_includes out.string, "MISSED  src/a.cr:20 def unreached (the build passed)"
+    assert_includes out.string, "4 plants, 1 missed"
+  end
+
+  def test_the_tree_has_a_plant_in_every_file_with_a_below_region
+    targets = FloorBuildReach.targets
+    paths = targets.map(&:path).uniq
+    assert_includes paths, "src/amber/server/close_upgrade_after_failed_body.cr"
+    assert_includes paths, "src/amber/http2/dual_protocol_server.cr"
+    refute_includes paths, "src/amber/server/request_head_io.cr"
+    targets.each do |target|
+      line = File.readlines(File.join(FloorBuildReach::ROOT, target.path))[target.line_number - 1]
+      refute_match(/\{%/, line, "#{target.path}:#{target.line_number}")
+    end
+  end
+end

@@ -462,7 +462,11 @@ class CiChangesTest < Minitest::Test
     runs = floor.fetch("steps").map { |step| step["run"] }.compact
     assert_includes runs.join("\n"), 'echo "$CRYSTAL_SHA256  $archive" | shasum -a 256 -c -'
     assert_includes runs, "shards install --frozen"
-    assert_equal "crystal build --no-codegen scripts/linkage/minimal_json_app.cr", runs.last
+    assert_includes runs, "crystal build --no-codegen scripts/linkage/minimal_json_app.cr"
+    # The reach check plants an undefined call in each below-1.22 region and
+    # expects this build to name it (#2190).
+    assert_equal ["ruby scripts/check_floor_build_reach_test.rb",
+                  'ruby scripts/check_floor_build_reach.rb --compiler "$(command -v crystal)"'], runs.last(2)
     entry = File.read(File.join(ROOT, "scripts/linkage/minimal_json_app.cr"))
     assert_includes entry.lines.map(&:strip), 'require "../../src/amber"'
   end

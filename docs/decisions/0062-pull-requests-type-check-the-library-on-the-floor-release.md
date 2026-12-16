@@ -6,6 +6,7 @@ Date: 2026-12-16. Pull request: the one that closes #2179. Issue: #2179.
 - A new CI job, `floor-build` (`Crystal 1.20.0 builds the library on ubuntu-24.04`), runs on pull requests only. It installs Crystal 1.20.0 from the same sha256-verified tarball as `test-floor`, runs `shards install --frozen`, and runs `crystal build --no-codegen scripts/linkage/minimal_json_app.cr`. Its timeout is 15 minutes.
 - The entry is the minimal JSON app the linkage check already builds. It requires `src/amber` whole and starts the server, so the build expands every top-level `{% if compare_versions(Crystal::VERSION, ...) %}` block and type-checks the server code the app reaches.
 - `scripts/ci_changes.rb` selects the job through a new path group, `floor`: a change under `src/amber/` or `scripts/linkage/`, or any path the selector does not classify (`src/amber.cr`, `shard.yml`, `shard.lock`, the workflows), turns it on; a pull request that changes only docs or specs skips it. A failed or incomplete selection runs it, like every other group.
+- The same job then runs `scripts/check_floor_build_reach.rb` (#2190): for each `def` and each other region that compiles only below 1.22, alone, it plants a call to an undefined method and expects this build to name it, so code the entry stops reaching fails the job. On a cluster Mac it made 30 plants and missed none in 38 seconds (unverified: ran on m4-mini-01).
 - `test-floor`, the full 1.20.0 spec run, stays on pushes and releases.
 
 ## Why
@@ -29,7 +30,7 @@ Date: 2026-12-16. Pull request: the one that closes #2179. Issue: #2179.
 
 ## What would change it
 - Raising the floor in `shard.yml` to 1.22 or later removes the blocks below 1.22 and this job with them.
-- A version block the minimal app does not reach: add a call to it from the app, or a second entry to this job.
+- A version block the minimal app does not reach (the reach check names it): add a call to it from the app, or a second entry to this job.
 
 ## Cost
 - One more Linux runner on each pull request that touches `src/` (the build took 8 seconds on a cluster Mac; download, checkout and `shards install` add to it; unverified on GitHub's runners).
