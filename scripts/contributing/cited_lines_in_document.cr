@@ -84,7 +84,7 @@ module Contributing
         return
       end
       target = link_match[1]
-      target_path, has_anchor, anchor = target.partition('#')
+      target_path, anchor_separator, anchor = target.partition('#')
       target_path = target_path.partition('?')[0]
       unless target_path == path || target_path.ends_with?("/#{path}")
         report("#{label}: the link's target #{target} names another file")
@@ -94,7 +94,7 @@ module Contributing
       label_last = label_last_text ? label_last_text.to_u32? : label_first
       # A line number past UInt32::MAX is already reported by `check`.
       return unless label_first && label_last
-      check_anchor(label, label_first, label_last, anchor) unless has_anchor.empty?
+      check_anchor(label, label_first, label_last, anchor) unless anchor_separator.empty?
       check_title(path, label, label_first, link_match[2]?)
     end
 
