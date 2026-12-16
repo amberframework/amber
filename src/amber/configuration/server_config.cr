@@ -66,19 +66,14 @@ module Amber::Configuration
     # refusal keeps its own message.
     def validate! : Nil
       list_of_refusals = [] of Amber::Exceptions::ConfigurationError
-      collect_refusals(list_of_refusals)
-      Amber::Exceptions::ConfigurationError.raise_collected(list_of_refusals)
-    end
-
-    # Adds a refusal to *list_of_refusals* for each setting `validate!` refuses.
-    def collect_refusals(list_of_refusals : Array(Amber::Exceptions::ConfigurationError)) : Nil
       add_name_refusal(list_of_refusals, "cipher_suites", list_of_cipher_suites, LIST_OF_SUPPORTED_CIPHER_SUITES)
       add_name_refusal(list_of_refusals, "key_exchange_groups", list_of_key_exchange_groups, LIST_OF_SUPPORTED_KEY_EXCHANGE_GROUPS)
-      return if session_ticket_count.in?(0..LARGEST_SESSION_TICKET_COUNT)
-
-      list_of_refusals << Amber::Exceptions::ConfigurationError.new(
-        "server.ssl.session_ticket_count must be between 0 and #{LARGEST_SESSION_TICKET_COUNT}, got #{session_ticket_count}"
-      )
+      unless session_ticket_count.in?(0..LARGEST_SESSION_TICKET_COUNT)
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(
+          "server.ssl.session_ticket_count must be between 0 and #{LARGEST_SESSION_TICKET_COUNT}, got #{session_ticket_count}"
+        )
+      end
+      Amber::Exceptions::ConfigurationError.raise_collected(list_of_refusals)
     end
 
     private def add_name_refusal(list_of_refusals : Array(Amber::Exceptions::ConfigurationError), key : String,
@@ -439,14 +434,6 @@ module Amber::Configuration
     # forks or binds.
     def self.check_unix_socket!(terminates_tls : Bool, process_count : Int32) : Nil
       list_of_refusals = [] of Amber::Exceptions::ConfigurationError
-      add_unix_socket_refusals(list_of_refusals, terminates_tls, process_count)
-      Amber::Exceptions::ConfigurationError.raise_collected(list_of_refusals)
-    end
-
-    # Adds a refusal to *list_of_refusals* for each reason `check_unix_socket!`
-    # refuses.
-    def self.add_unix_socket_refusals(list_of_refusals : Array(Amber::Exceptions::ConfigurationError),
-                                      terminates_tls : Bool, process_count : Int32) : Nil
       if terminates_tls
         list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.unix_socket cannot be combined with server.ssl; terminate TLS at the proxy"
@@ -458,6 +445,8 @@ module Amber::Configuration
           "server.unix_socket requires server.process_count 1, got #{process_count}"
         )
       end
+
+      Amber::Exceptions::ConfigurationError.raise_collected(list_of_refusals)
     end
 
     # Raises `Amber::Exceptions::ConfigurationError` listing every
@@ -474,7 +463,7 @@ module Amber::Configuration
 
     # Adds a refusal to *list_of_refusals* for each setting
     # `check_connection_settings!` refuses.
-    def collect_connection_setting_refusals(list_of_refusals : Array(Amber::Exceptions::ConfigurationError)) : Nil
+    private def collect_connection_setting_refusals(list_of_refusals : Array(Amber::Exceptions::ConfigurationError)) : Nil
       unless @gc_free_space_divisor >= 0
         list_of_refusals << Amber::Exceptions::ConfigurationError.new(
           "server.gc_free_space_divisor must be 0 or more, got #{@gc_free_space_divisor}"
@@ -546,7 +535,7 @@ module Amber::Configuration
         )
       end
 
-      ssl.collect_refusals(list_of_refusals)
+      Amber::Exceptions::ConfigurationError.collect(list_of_refusals) { ssl.validate! }
       Amber::Exceptions::ConfigurationError.collect(list_of_refusals) { request_slots.validate! }
     end
 
@@ -594,7 +583,9 @@ module Amber::Configuration
       Amber::Exceptions::ConfigurationError.collect(list_of_refusals) { http2.validate! }
 
       if listens_on_unix_socket?
-        self.class.add_unix_socket_refusals(list_of_refusals, ssl.is_enabled?, @process_count)
+        Amber::Exceptions::ConfigurationError.collect(list_of_refusals) do
+          self.class.check_unix_socket!(ssl.is_enabled?, @process_count)
+        end
       end
 
       if ssl.is_enabled?
