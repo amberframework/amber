@@ -61,8 +61,8 @@ module Amber::HTTP2
 
         pool.idle_count.should eq 1
         response.closed?.should be_true
-        expect_raises(IO::Error) { response.print "written after the request ended" }
-        expect_raises(StreamClosedError) { response.stream }
+        expect_raises(IO::Error, /\AClosed stream\z/) { response.print "written after the request ended" }
+        expect_raises(StreamClosedError, "This HTTP/2 response is finished") { response.stream }
       end
 
       it "lets no status, header, cookie or body of a finished response reach the next one" do
@@ -76,7 +76,7 @@ module Amber::HTTP2
         # A handler that kept the finished response changes it again.
         finished.headers["X-Leaked"] = "stale"
         finished.cookies << HTTP::Cookie.new("leaked", "stale")
-        expect_raises(IO::Error) { finished.print "stale body" }
+        expect_raises(IO::Error, /\AClosed stream\z/) { finished.print "stale body" }
 
         next_stream = new_stream(3)
         taken = pool.take(next_stream)
@@ -98,7 +98,7 @@ module Amber::HTTP2
         taken = pool.take(new_stream(3))
         taken.closed?.should be_false
         kept_output.closed?.should be_true
-        expect_raises(IO::Error) { kept_output.print "stale body" }
+        expect_raises(IO::Error, /\AClosed stream\z/) { kept_output.print "stale body" }
         kept_output.close
         taken.output.should_not be(kept_output)
         taken.closed?.should be_false
@@ -116,7 +116,7 @@ module Amber::HTTP2
         pool.give_back(finished)
 
         taken = pool.take(new_stream(3))
-        expect_raises(IO::Error) { kept_output.print "SECRET-OF-A;" }
+        expect_raises(IO::Error, /\AClosed stream\z/) { kept_output.print "SECRET-OF-A;" }
         taken.output.should_not be(kept_output)
         taken.closed?.should be_false
       end
@@ -131,12 +131,12 @@ module Amber::HTTP2
         # A handler that kept a finished response resets it, as
         # respond_with_status does: the reset raises (design S4), and
         # the output every finished response shares stays closed.
-        expect_raises(IO::Error) { first.reset }
+        expect_raises(IO::Error, /\AClosed stream: this response's request has finished\z/) { first.reset }
         first.closed?.should be_true
-        expect_raises(IO::Error) { first.print "written after a reset" }
+        expect_raises(IO::Error, /\AClosed stream\z/) { first.print "written after a reset" }
         StreamResponse::ReleasedOutput::INSTANCE.closed?.should be_true
         second.closed?.should be_true
-        expect_raises(IO::Error) { second.print "written after the other's reset" }
+        expect_raises(IO::Error, /\AClosed stream\z/) { second.print "written after the other's reset" }
       end
 
       it "takes an output back only once" do

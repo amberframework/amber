@@ -37,7 +37,7 @@ module Amber::Pipe
           csrf = CSRF.new
           request = HTTP::Request.new("POST", "/", HTTP::Headers{"X-HTTP-Method-Override" => override})
 
-          expect_raises Amber::Exceptions::Forbidden do
+          expect_raises Amber::Exceptions::Forbidden, "CSRF check failed." do
             make_router_call(csrf, request)
           end
         end
@@ -46,7 +46,7 @@ module Amber::Pipe
           csrf = CSRF.new
           request = HTTP::Request.new("POST", "/?_method=#{override}")
 
-          expect_raises Amber::Exceptions::Forbidden do
+          expect_raises Amber::Exceptions::Forbidden, "CSRF check failed." do
             make_router_call(csrf, request)
           end
         end

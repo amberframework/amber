@@ -172,9 +172,9 @@ describe "the wakeups of an HTTP/2 stream" do
     end.to_a.sort
     list_of_seen.should eq ["reader closed", "writer closed"]
 
-    expect_raises(Amber::HTTP2::StreamClosedError) { stream.wait_for_wakeup }
-    expect_raises(Amber::HTTP2::StreamClosedError) { stream.wait_for_send_wakeup }
-    expect_raises(Amber::HTTP2::StreamClosedError) { stream.wait_for_send_wakeup(1.second) }
+    expect_raises(Amber::HTTP2::StreamClosedError, /\AHTTP\/2 stream 1 is closed\z/) { stream.wait_for_wakeup }
+    expect_raises(Amber::HTTP2::StreamClosedError, /\AHTTP\/2 stream 1 is closed\z/) { stream.wait_for_send_wakeup }
+    expect_raises(Amber::HTTP2::StreamClosedError, /\AHTTP\/2 stream 1 is closed\z/) { stream.wait_for_send_wakeup(1.second) }
   end
 
   it "closes an ordinary stream that never waited: a wake left before the close is dropped, a later wake does nothing, and a wait raises" do
@@ -184,7 +184,7 @@ describe "the wakeups of an HTTP/2 stream" do
     stream.spec_has_wakeup_channel?.should be_false
     stream.spec_wake
     stream.spec_wake_sender
-    expect_raises(Amber::HTTP2::StreamClosedError) { stream.wait_for_wakeup }
-    expect_raises(Amber::HTTP2::StreamClosedError) { stream.wait_for_send_wakeup(1.second) }
+    expect_raises(Amber::HTTP2::StreamClosedError, /\AHTTP\/2 stream 1 is closed\z/) { stream.wait_for_wakeup }
+    expect_raises(Amber::HTTP2::StreamClosedError, /\AHTTP\/2 stream 1 is closed\z/) { stream.wait_for_send_wakeup(1.second) }
   end
 end

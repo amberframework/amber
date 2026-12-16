@@ -1377,7 +1377,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       serving_h2ws do |_server, port|
         client = h2c_websocket_client(port)
         forget_close_events
-        error = expect_raises(Amber::HTTP2::Client::WebSocketRefusedError) { client.open_websocket("/h2ws/missing") }
+        error = expect_raises(Amber::HTTP2::Client::WebSocketRefusedError, "The server refused the WebSocket with 404") { client.open_websocket("/h2ws/missing") }
         error.status.should eq HTTP::Status::NOT_FOUND
         client.close
       end
@@ -1890,7 +1890,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         forget_close_events
         session = client.open_websocket("/h2ws/echo")
         session.send("big-close")
-        expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+        expect_raises(Amber::HTTP2::Client::WebSocketProtocolError, "The server broke the WebSocket protocol on stream #{session.stream_id}: WebSocket control frames must be final and at most 125 bytes") { session.receive? }
         session.receive?.should be_nil
         next_close_event.should eq "ProtocolError"
         settled_stream_count(client).should eq 0
@@ -1985,7 +1985,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
           "still waiting 1 s after abort"
         end
         receiver.should eq "nil"
-        expect_raises(IO::Error) { session.send("after abort") }
+        expect_raises(IO::Error, "The WebSocket is closed") { session.send("after abort") }
         settled_stream_count(client).should eq 0
         client.close
       end
@@ -2032,7 +2032,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         serving_h2ws(handler: handler) do |_server, port|
           client = h2c_websocket_client(port)
           session = client.open_websocket("/h2ws/raw")
-          expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+          expect_raises(Amber::HTTP2::Client::WebSocketProtocolError, "The server broke the WebSocket protocol on stream #{session.stream_id}: Protocol error: expected unmasked frame") { session.receive? }
           session.receive?.should be_nil
           echoed_code = select
           when code = handler.echoed_close_codes.receive
@@ -2053,7 +2053,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       serving_h2ws(handler: handler) do |_server, port|
         client = h2c_websocket_client(port)
         session = client.open_websocket("/h2ws/raw")
-        expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+        expect_raises(Amber::HTTP2::Client::WebSocketProtocolError, "The server broke the WebSocket protocol on stream #{session.stream_id}: Invalid packet opcode: 3") { session.receive? }
         session.receive?.should be_nil
         echoed_code = select
         when code = handler.echoed_close_codes.receive

@@ -953,7 +953,7 @@ module Amber::Router
       context "at the boundary: successful input followed by a callback parsing error" do
         it "preserves a different decoder's error and the submitted fields" do
           body = %({"id":1})
-          original = expect_raises(::JSON::SerializableError) do
+          original = expect_raises(::JSON::SerializableError, "Expected String but was Bool at line 1, column 17\n  parsing RequestSpecDatedDocument#sent_at at line 1, column 2") do
             RequestSpecDatedDocument.from_json(%({"sent_at":false}))
           end
           [false, true].each do |fields_first|

@@ -105,7 +105,7 @@ describe "Amber::HTTP2::Client HTTP/1.1 session hygiene" do
       # A body shorter than its Content-Length: stdlib raises ArgumentError
       # while writing it, with the head already on the connection.
       short_body = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Length" => "10"}, IO::Memory.new("abc"))
-      expect_raises(ArgumentError) { client.exec(short_body) }
+      expect_raises(ArgumentError, "Content-Length header is 10 but body had 3 bytes") { client.exec(short_body) }
       client.get("/").body.should eq "ok"
       server.accepted_count.get.should eq 2
     ensure
@@ -222,7 +222,7 @@ describe "Amber::HTTP2::Client HTTP/1.1 session hygiene" do
     end
     client = Amber::HTTP2::Client.new("127.0.0.1", server.port, max_http1_connections: 1, read_timeout: 2.seconds)
     begin
-      expect_raises(Amber::HTTP2::Client::DecodingError) { client.get("/") }
+      expect_raises(Amber::HTTP2::Client::DecodingError, "The response body could not be decoded: Not a gzip stream (bad magic bytes) (byte 1)") { client.get("/") }
       # With one connection allowed, a session left busy would make this
       # request wait out its clock.
       client.get("/").body.should eq "ok"
@@ -401,7 +401,7 @@ describe "Amber::HTTP2::Client HTTP/1.1 session hygiene" do
     client.should_replay_rewindable_bodies_after_stale_reuse = true
     begin
       client.get("/").body.should eq "ok"
-      expect_raises(Amber::HTTP2::Client::ConnectionLostError) { client.post("/charge", body: "amount=100") }
+      expect_raises(Amber::HTTP2::Client::ConnectionLostError, "The server closed the HTTP/1.1 connection before it answered") { client.post("/charge", body: "amount=100") }
       server.accepted_count.get.should eq 1
       server.list_of_requests_seen.should eq ["GET", "POST amount=100"]
     ensure
@@ -416,7 +416,7 @@ describe "Amber::HTTP2::Client HTTP/1.1 session hygiene" do
     client.should_replay_rewindable_bodies_after_stale_reuse = true
     begin
       client.get("/").body.should eq "ok"
-      expect_raises(Amber::HTTP2::Client::ConnectionLostError) { client.delete("/order/42") }
+      expect_raises(Amber::HTTP2::Client::ConnectionLostError, "The server closed the HTTP/1.1 connection before it answered") { client.delete("/order/42") }
       server.accepted_count.get.should eq 1
       server.list_of_requests_seen.should eq ["GET", "DELETE"]
     ensure
@@ -446,7 +446,7 @@ describe "Amber::HTTP2::Client HTTP/1.1 session hygiene" do
     begin
       client.should_replay_rewindable_bodies_after_stale_reuse?.should be_false
       client.get("/").body.should eq "ok"
-      expect_raises(Amber::HTTP2::Client::ConnectionLostError) do
+      expect_raises(Amber::HTTP2::Client::ConnectionLostError, "The server closed the HTTP/1.1 connection before it answered") do
         client.post("/charge", HTTP::Headers{"Idempotency-Key" => "order-42"}, body: "amount=100")
       end
       server.list_of_requests_seen.should eq ["GET", "POST amount=100"]
@@ -485,7 +485,7 @@ describe "Amber::HTTP2::Client HTTP/1.1 session hygiene" do
     client = Amber::HTTP2::Client.new("127.0.0.1", server.port, read_timeout: 300.milliseconds, max_retries: 1)
     begin
       client.get("/").body.should eq "ok"
-      expect_raises(Amber::HTTP2::Client::TimeoutError) { client.get("/") }
+      expect_raises(Amber::HTTP2::Client::TimeoutError, "No HTTP/1.1 response bytes arrived within the read timeout of 00:00:00.300000000") { client.get("/") }
       server.accepted_count.get.should eq 1
       server.list_of_requests_seen.should eq ["GET", "GET"]
     ensure
@@ -500,7 +500,7 @@ describe "Amber::HTTP2::Client HTTP/1.1 session hygiene" do
     end
     client = Amber::HTTP2::Client.new("127.0.0.1", server.port, max_retries: 3)
     begin
-      expect_raises(Amber::HTTP2::Client::ConnectionLostError) { client.get("/") }
+      expect_raises(Amber::HTTP2::Client::ConnectionLostError, "The server closed the HTTP/1.1 connection before it answered") { client.get("/") }
       server.accepted_count.get.should eq 1
       server.list_of_requests_seen.should eq ["GET"]
     ensure
@@ -522,7 +522,7 @@ describe "Amber::HTTP2::Client HTTP/1.1 session hygiene" do
     end
     client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
     begin
-      expect_raises(Amber::HTTP2::Client::InvalidResponseError) { client.get("/") }
+      expect_raises(Amber::HTTP2::Client::InvalidResponseError, %(The HTTP/1.1 status code is invalid: "2x0")) { client.get("/") }
       client.get("/").body.should eq "ok"
       server.accepted_count.get.should eq 2
     ensure

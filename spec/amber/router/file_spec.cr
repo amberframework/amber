@@ -390,7 +390,7 @@ module Amber::Router
       directory = File.upload_directory
       ::File.chmod(directory, 0o500)
       begin
-        expect_raises(::File::Error) { attachment.delete_tempfile }
+        expect_raises(::File::Error, "Error deleting file: '#{attachment.path}': Permission denied") { attachment.delete_tempfile }
         attachment.owned_by_amber?.should be_true
         ::File.exists?(attachment.path).should be_true
       ensure

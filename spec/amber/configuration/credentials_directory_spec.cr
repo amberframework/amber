@@ -529,7 +529,7 @@ module Amber::Configuration
 
       it "raises CredentialsDoNotFitSection when a required field has no file" do
         with_scratch_directories do |credentials, _outside|
-          expect_raises(Amber::Exceptions::CredentialsDoNotFitSection) do
+          expect_raises(Amber::Exceptions::CredentialsDoNotFitSection, "Credentials in #{credentials} do not fit SpecRequiredCredentials: every field must be a String (or String?) and every field without a default needs a credential file") do
             CredentialsDirectory.new(credentials).read_into(SpecRequiredCredentials)
           end
         end
