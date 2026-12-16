@@ -188,7 +188,7 @@ require "../../spec_helper"
           response = spec_slot_response
           response.retire
           ran = false
-          expect_raises(IO::Error, "Closed stream") { response.slot_output.counted_call { ran = true } }
+          expect_raises(IO::Error, /\AClosed stream\z/) { response.slot_output.counted_call { ran = true } }
           ran.should be_false
         end
       end

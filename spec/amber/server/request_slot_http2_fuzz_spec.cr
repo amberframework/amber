@@ -619,7 +619,7 @@ require "../../support/slot_fuzz_records"
           writer_ending.send("raised")
         end
         writer_ending.receive.should eq "raised"
-        expect_raises(IO::Error, "Closed stream") { kept.output.print "LATE-WRITE-OF-A" }
+        expect_raises(IO::Error, /\AClosed stream\z/) { kept.output.print "LATE-WRITE-OF-A" }
         expect_raises(IO::Error, "Closed stream: this response's request has finished") { kept.respond_with_status(:ok) }
         expect_raises(IO::Error, "Closed stream: this response's request has finished") { kept.upgrade { |_io| } }
         expect_raises(IO::Error, "Closed stream: this response's request has finished") { kept.reset }

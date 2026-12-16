@@ -85,9 +85,9 @@ describe Amber::Server::RequestSlotLease do
     it "raises IO::Error under a stale generation or once released" do
       owner = SpecSlotOwner.new
       lease, generation = bound_lease(owner)
-      expect_raises(IO::Error, "Closed stream") { lease.enter(generation + 1) }
+      expect_raises(IO::Error, /\AClosed stream\z/) { lease.enter(generation + 1) }
       lease.release(owner, generation)
-      expect_raises(IO::Error, "Closed stream") { lease.enter(generation) }
+      expect_raises(IO::Error, /\AClosed stream\z/) { lease.enter(generation) }
       lease.writer_count.should eq 1
     end
 
@@ -200,7 +200,7 @@ describe Amber::Server::RequestSlotLease do
         lease.release(owner, generation).should be_false
         lease.returned_count.should eq 0
         lease.quarantined?.should be_true
-        expect_raises(IO::Error, "Closed stream") { lease.enter(generation) }
+        expect_raises(IO::Error, /\AClosed stream\z/) { lease.enter(generation) }
         lease.leave(generation)
         lease.returned_count.should eq 1
       end
@@ -272,7 +272,7 @@ describe Amber::Server::HeapRequestSlotLease do
       lease.buffer.null?.should be_true
       lease.bytesize.should eq 0
       lease.bind?(SpecSlotOwner.new).should be_nil
-      expect_raises(IO::Error, "Closed stream") { lease.enter(1_u64) }
+      expect_raises(IO::Error, /\AClosed stream\z/) { lease.enter(1_u64) }
     end
 
     it "frees nothing the second time" do
