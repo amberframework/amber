@@ -519,7 +519,7 @@ module Amber::Router
           files = request.params.files
           request.params.delete_uploaded_files
           request.params.delete_uploaded_files
-          expect_raises(KeyError) { files["picture"] }
+          expect_raises(KeyError, %(Missing hash key: "picture")) { files["picture"] }
         end
       end
 
@@ -576,7 +576,7 @@ module Amber::Router
           request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, body)
           request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
 
-          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_params limit of 1.") do
             request.params.multipart_form_params
           end
           error.limit_name.should eq("max_params")

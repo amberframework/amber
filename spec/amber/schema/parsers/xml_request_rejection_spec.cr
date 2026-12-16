@@ -9,9 +9,10 @@ end
 
 describe Amber::Schema::Parser::ParserRegistry do
   describe "XML request bodies" do
-    {"application/xml", "text/xml", "application/xhtml+xml", "application/soap+xml", "Application/XML; charset=utf-8"}.each do |content_type|
+    { {"application/xml", "application/xml"}, {"text/xml", "text/xml"}, {"application/xhtml+xml", "application/xhtml+xml"},
+     {"application/soap+xml", "application/soap+xml"}, {"Application/XML; charset=utf-8", "application/xml"} }.each do |content_type, media_type|
       it "answers #{content_type} with 415 Unsupported Media Type" do
-        error = expect_raises(Amber::Schema::UnsupportedMediaTypeError) do
+        error = expect_raises(Amber::Schema::UnsupportedMediaTypeError, "Unsupported request Content-Type '#{media_type}'") do
           Amber::Schema::Parser::ParserRegistry.parse_request(xml_request(content_type))
         end
 
@@ -41,7 +42,7 @@ describe Amber::Schema::Parser::ParserRegistry do
       result = Amber::Schema::Parser::ParserRegistry.parse_request(xml_request("application/xml; charset=utf-8"))
       result["name"].as_s.should eq("Amber")
 
-      expect_raises(Amber::Schema::UnsupportedMediaTypeError) do
+      expect_raises(Amber::Schema::UnsupportedMediaTypeError, "Unsupported request Content-Type 'text/xml'") do
         Amber::Schema::Parser::ParserRegistry.parse_request(xml_request("text/xml"))
       end
     ensure

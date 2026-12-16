@@ -194,6 +194,23 @@ class CiSpecPartsTest < Minitest::Test
     assert_equal orphaned["env"], http2["env"]
   end
 
+  # crystal-alpha runs the same four-worker command as the 1.22.1 job, once
+  # per run: in exactly one part on a pull request and in the whole run on
+  # every other event (#2120).
+  def test_crystal_alpha_runs_the_four_worker_step_once
+    command = "crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr"
+    step = JOBS.fetch("crystal-alpha").fetch("steps").find { |item| item["if"] == "contains(env.SPEC_STEPS, '|http2-mt|')" }
+    refute_nil step
+    assert_equal "Exercise HTTP/2 on four workers with execution contexts", step["name"]
+    assert_equal command, step["run"]
+    assert_equal({"CRYSTAL" => "crystal", "CRYSTAL_WORKERS" => "4"}, step["env"])
+    assert_equal "amber", step["working-directory"]
+    assert_equal 14, step["timeout-minutes"]
+    parts = CiSpecParts.matrix("crystal-alpha", "pull_request", ROOT)
+    assert_equal 1, parts.count { |part| part["steps"].include?("|http2-mt|") }
+    assert_includes CiSpecParts.matrix("crystal-alpha", "push", ROOT).first["steps"], "|http2-mt|"
+  end
+
   # A hung spec holds one of the org's shared runners only until its job's
   # timeout, about twice the measured time (decision 0042).
   def test_every_spec_job_has_a_timeout

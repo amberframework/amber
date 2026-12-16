@@ -1411,8 +1411,8 @@ describe "HTTP/2 server limits from RFC 9113" do
     it "advertises the largest configured values" do
       config = http2_config do |settings|
         settings.max_concurrent_streams = 1_000_000
-        settings.initial_window_size = Int32::MAX
-        settings.connection_window_size = Int32::MAX
+        settings.initial_window_size = Amber::Configuration::HTTP2Config::LARGEST_BYTE_COUNT
+        settings.connection_window_size = Amber::Configuration::HTTP2Config::LARGEST_BYTE_COUNT
       end
       config.validate!
       serving_http2(HTTP2SpecHandler.new, config) do |_server, port|

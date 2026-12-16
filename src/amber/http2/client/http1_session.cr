@@ -24,6 +24,11 @@ module Amber::HTTP2
       # request on an endless stream of 1xx heads.
       MAX_INTERIM_RESPONSES = 5
 
+      # The most bytes one status line may take, CRLF included. RFC 9112
+      # section 4 sets no limit; a longer line raises `InvalidResponseError`
+      # after at most this many bytes are read.
+      STATUS_LINE_MAX_BYTES = 4096_u16
+
       # False once the session may serve no more requests.
       @is_usable = Atomic(Bool).new(true)
       # False once the socket is closed; swapped, so one closer closes it.
@@ -149,12 +154,19 @@ module Amber::HTTP2
       # same connection (RFC 9110 section 15.2), so it is read and dropped. A
       # 101 Switching Protocols is returned as it is: the connection speaks
       # another protocol after it. More than `MAX_INTERIM_RESPONSES` interim
-      # responses for one request raise `InvalidResponseError`.
+      # responses for one request, or a status line longer than
+      # `STATUS_LINE_MAX_BYTES`, raise `InvalidResponseError`.
       private def read_final_response_head(io : IO, request : ::HTTP::Request) : ::HTTP::Client::Response?
         count_of_interim_responses = 0
         loop do
-          status_line = io.gets(4096, chomp: true)
-          return nil unless status_line
+          raw_status_line = io.gets(STATUS_LINE_MAX_BYTES, chomp: false)
+          return nil unless raw_status_line
+          # A line that fills the limit without ending is refused whole; read
+          # in pieces, its tail would pass for the header section.
+          if raw_status_line.bytesize >= STATUS_LINE_MAX_BYTES && !raw_status_line.ends_with?('\n')
+            raise InvalidResponseError.new("The HTTP/1.1 status line is longer than #{STATUS_LINE_MAX_BYTES} bytes")
+          end
+          status_line = raw_status_line.chomp
           pieces = status_line.split(3)
           raise InvalidResponseError.new("The HTTP/1.1 status line is malformed: #{status_line.inspect}") if pieces.size < 2
           http_version = pieces[0]

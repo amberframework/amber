@@ -287,7 +287,7 @@ module Amber::Configuration
         config.listen_backlog = v.to_i
       end
       if v = ENV["AMBER_SERVER_MAX_CONNECTIONS"]?
-        config.max_connections = v.to_i
+        config.max_connections = ServerConfig.max_connections_within_range(v.to_i64)
       end
       if v = ENV["AMBER_SERVER_GC_FREE_SPACE_DIVISOR"]?
         config.gc_free_space_divisor = v.to_i
@@ -354,10 +354,10 @@ module Amber::Configuration
         config.max_concurrent_streams = v.to_i
       end
       if v = ENV["AMBER_SERVER_HTTP2_INITIAL_WINDOW_SIZE"]?
-        config.initial_window_size = v.to_i
+        config.initial_window_size = HTTP2Config.check_written_byte_count!("initial_window_size", v, 1_u32)
       end
       if v = ENV["AMBER_SERVER_HTTP2_CONNECTION_WINDOW_SIZE"]?
-        config.connection_window_size = v.to_i
+        config.connection_window_size = HTTP2Config.check_written_byte_count!("connection_window_size", v, HTTP2Config::SMALLEST_CONNECTION_WINDOW_SIZE)
       end
       if v = ENV["AMBER_SERVER_HTTP2_MAX_STREAMS_PER_CONNECTION"]?
         config.max_streams_per_connection = v.to_i
@@ -366,7 +366,7 @@ module Amber::Configuration
         config.header_table_size = v.to_i
       end
       if v = ENV["AMBER_SERVER_HTTP2_MAX_HEADER_LIST_BYTES"]?
-        config.max_header_list_bytes = v.to_i
+        config.max_header_list_bytes = HTTP2Config.check_written_byte_count!("max_header_list_bytes", v, 1_u32)
       end
       if v = ENV["AMBER_SERVER_HTTP2_PREFACE_TIMEOUT_SECONDS"]?
         config.preface_timeout_seconds = v.to_f
@@ -471,6 +471,12 @@ module Amber::Configuration
       end
       if v = ENV["AMBER_JOBS_AUTO_START"]?
         config.auto_start = parse_bool(v)
+      end
+      if v = ENV["AMBER_JOBS_MAX_RETAINED_JOBS"]?
+        # `to_i64` keeps a negative number, or one above 65535, for the range
+        # check to name in its refusal; parsing straight to `UInt16` would
+        # fail without naming the setting.
+        config.max_retained_jobs = JobsConfig.check_written_max_retained_jobs!(v.to_i64)
       end
     end
 
