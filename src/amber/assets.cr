@@ -38,18 +38,22 @@ module Amber
     class Entry
       include JSON::Serializable
 
+      # The largest `bytes` a manifest entry may give: `Int64::MAX`, the
+      # largest size `File::Info#size` reports.
+      LARGEST_BYTES = Int64::MAX.to_u64
+
       getter path : String
       getter digest : String
       getter integrity : String
       getter content_type : String
-      getter bytes : Int64
+      getter bytes : UInt64
 
       def initialize(
         @path : String,
         @digest : String,
         @integrity : String,
         @content_type : String,
-        @bytes : Int64,
+        @bytes : UInt64,
       )
       end
     end
@@ -126,7 +130,7 @@ module Amber
           unless Assets.sha256_integrity?(entry.integrity)
             raise InvalidManifest.new(source, "#{logical_path.inspect} has an invalid integrity value")
           end
-          if entry.content_type.empty? || entry.bytes < 0
+          if entry.content_type.empty? || entry.bytes > Entry::LARGEST_BYTES
             raise InvalidManifest.new(source, "#{logical_path.inspect} has invalid response metadata")
           end
           unless emitted_paths.add?(entry.path)

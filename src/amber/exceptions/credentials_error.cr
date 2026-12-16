@@ -71,7 +71,7 @@ module Amber::Exceptions
 
   # Raised when a credential file is larger than the reader's size cap.
   class CredentialTooLarge < CredentialsError
-    def initialize(name : String, directory : String, maximum_file_size : Int64)
+    def initialize(name : String, directory : String, maximum_file_size : UInt32)
       super("Credential #{name.inspect} in #{directory} is larger than the #{maximum_file_size}-byte cap")
     end
   end
@@ -79,7 +79,7 @@ module Amber::Exceptions
   # Raised when the file names and contents one read takes from the
   # credentials directory add up to more than the reader's total cap.
   class CredentialsDirectoryTooLarge < CredentialsError
-    def initialize(directory : String, maximum_total_size : Int64)
+    def initialize(directory : String, maximum_total_size : UInt32)
       super("Credentials in #{directory} are larger than the #{maximum_total_size}-byte total cap")
     end
   end

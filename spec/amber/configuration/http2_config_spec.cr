@@ -315,14 +315,272 @@ module Amber::Configuration
   end
 end
 
+# The YAML of a default `HTTP2Config` with *setting* set to *value*.
+private def http2_yaml_with(setting : String, value : UInt32) : String
+  config = Amber::Configuration::HTTP2Config.new
+  case setting
+  when "initial_window_size"    then config.initial_window_size = value
+  when "connection_window_size" then config.connection_window_size = value
+  else                               config.max_header_list_bytes = value
+  end
+  config.to_yaml
+end
+
+# The byte count *setting* names in *config*.
+private def http2_byte_count(config : Amber::Configuration::HTTP2Config, setting : String) : UInt32?
+  case setting
+  when "initial_window_size"    then config.initial_window_size
+  when "connection_window_size" then config.connection_window_size
+  else                               config.max_header_list_bytes
+  end
+end
+
 module Amber::Configuration
-  describe "RFC 9113 §§6.5.2 and 6.9.1 window sizes from YAML" do
-    {"initial_window_size", "connection_window_size"}.each do |setting|
-      it "refuses #{setting} at one past the 31-bit window" do
-        error = expect_raises(YAML::ParseException) do
-          HTTP2Config.from_yaml("#{setting}: 2147483648")
+  describe "RFC 9113 §§6.5.2 and 6.9.1 window sizes and the header list size from YAML" do
+    {
+      {"initial_window_size", 1_u32},
+      {"connection_window_size", 65_535_u32},
+      {"max_header_list_bytes", 1_u32},
+    }.each do |setting, smallest|
+      describe "server.http2.#{setting}" do
+        it "reads 1048576 as a UInt32, and leaves it unset when the YAML says ~" do
+          http2_byte_count(HTTP2Config.from_yaml("#{setting}: 1048576"), setting).should eq 1_048_576_u32
+          http2_byte_count(HTTP2Config.from_yaml("#{setting}: ~"), setting).should be_nil
         end
-        error.message.should eq "Couldn't parse (Int32 | Nil) at line 1, column #{setting.bytesize + 3}"
+
+        context "at the boundary: #{smallest} and 2147483647" do
+          it "reads both, and validate! accepts them" do
+            {smallest, 2_147_483_647_u32}.each do |edge|
+              config = HTTP2Config.from_yaml("#{setting}: #{edge}")
+              config.validate!
+              http2_byte_count(config, setting).should eq edge
+            end
+          end
+        end
+
+        context "just past the boundary: #{smallest - 1} and 2147483648, and -1" do
+          it "raises ConfigurationError naming the setting, the range and the number as written" do
+            [smallest.to_i64 - 1, 2_147_483_648_i64, -1_i64].each do |written|
+              expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.#{setting} must be between #{smallest} and 2147483647, got #{written}") do
+                HTTP2Config.from_yaml("#{setting}: #{written}")
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  describe HTTP2Config do
+    describe ".check_written_byte_count!" do
+      it "returns 65535 as a UInt32" do
+        HTTP2Config.check_written_byte_count!("initial_window_size", 65_535, 1_u32).should eq 65_535_u32
+      end
+
+      context "at the boundary: the smallest given and 2147483647" do
+        it "returns both" do
+          HTTP2Config.check_written_byte_count!("connection_window_size", 65_535, 65_535_u32).should eq 65_535_u32
+          HTTP2Config.check_written_byte_count!("connection_window_size", 2_147_483_647, 65_535_u32).should eq HTTP2Config::LARGEST_BYTE_COUNT
+        end
+      end
+
+      context "just past the boundary: one below the smallest and 2147483648" do
+        it "raises ConfigurationError naming the setting" do
+          expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.connection_window_size must be between 65535 and 2147483647, got 65534") do
+            HTTP2Config.check_written_byte_count!("connection_window_size", 65_534, 65_535_u32)
+          end
+          expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.connection_window_size must be between 65535 and 2147483647, got 2147483648") do
+            HTTP2Config.check_written_byte_count!("connection_window_size", 2_147_483_648, 65_535_u32)
+          end
+        end
+      end
+    end
+  end
+
+  describe HTTP2Config do
+    describe "#max_header_list_bytes=" do
+      it "keeps 131072 and hands it to Mica's limits" do
+        config = HTTP2Config.new
+        config.max_header_list_bytes = 131_072
+        config.validate!
+        Amber::HTTP2::ConnectionPolicy.limits_for(config).max_header_list_bytes.should eq 131_072
+      end
+
+      context "at the boundary: 1 and 2147483647" do
+        it "validate! accepts both, and Mica's limits take 2147483647" do
+          config = HTTP2Config.new
+          config.max_header_list_bytes = 1
+          config.validate!
+          config.max_header_list_bytes = HTTP2Config::LARGEST_BYTE_COUNT
+          config.validate!
+          Amber::HTTP2::ConnectionPolicy.limits_for(config).max_header_list_bytes.should eq Int32::MAX
+        end
+      end
+
+      context "just past the boundary: 0 and 2147483648" do
+        it "validate! raises ConfigurationError naming the setting and the range" do
+          {0_u32, 2_147_483_648_u32}.each do |bytes|
+            config = HTTP2Config.new
+            config.max_header_list_bytes = bytes
+            error = expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.max_header_list_bytes must be between 1 and 2147483647, got #{bytes}") { config.validate! }
+            error.message.should eq "Configuration errors:\n  - server.http2.max_header_list_bytes must be between 1 and 2147483647, got #{bytes}"
+          end
+        end
+      end
+    end
+  end
+
+  describe HTTP2Config::InitialWindowSizeConverter do
+    describe ".to_yaml" do
+      it "writes initial_window_size as a number that reads back the same" do
+        yaml = http2_yaml_with("initial_window_size", 1_048_576_u32)
+        yaml.should contain "initial_window_size: 1048576"
+        http2_byte_count(HTTP2Config.from_yaml(yaml), "initial_window_size").should eq 1_048_576_u32
+      end
+
+      context "at the boundary: 2147483647" do
+        it "writes it, and it reads back" do
+          yaml = http2_yaml_with("initial_window_size", HTTP2Config::LARGEST_BYTE_COUNT)
+          http2_byte_count(HTTP2Config.from_yaml(yaml), "initial_window_size").should eq HTTP2Config::LARGEST_BYTE_COUNT
+        end
+      end
+
+      context "just past the boundary: 2147483648, which a UInt32 holds" do
+        it "writes it, and it does not read back" do
+          yaml = http2_yaml_with("initial_window_size", 2_147_483_648_u32)
+          expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.initial_window_size must be between 1 and 2147483647, got 2147483648") do
+            HTTP2Config.from_yaml(yaml)
+          end
+        end
+      end
+    end
+  end
+
+  describe HTTP2Config::ConnectionWindowSizeConverter do
+    describe ".to_yaml" do
+      it "writes connection_window_size as a number that reads back the same" do
+        yaml = http2_yaml_with("connection_window_size", 1_048_576_u32)
+        yaml.should contain "connection_window_size: 1048576"
+        http2_byte_count(HTTP2Config.from_yaml(yaml), "connection_window_size").should eq 1_048_576_u32
+      end
+
+      context "at the boundary: 2147483647" do
+        it "writes it, and it reads back" do
+          yaml = http2_yaml_with("connection_window_size", HTTP2Config::LARGEST_BYTE_COUNT)
+          http2_byte_count(HTTP2Config.from_yaml(yaml), "connection_window_size").should eq HTTP2Config::LARGEST_BYTE_COUNT
+        end
+      end
+
+      context "just past the boundary: 2147483648, which a UInt32 holds" do
+        it "writes it, and it does not read back" do
+          yaml = http2_yaml_with("connection_window_size", 2_147_483_648_u32)
+          expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.connection_window_size must be between 65535 and 2147483647, got 2147483648") do
+            HTTP2Config.from_yaml(yaml)
+          end
+        end
+      end
+    end
+  end
+
+  describe HTTP2Config::MaxHeaderListBytesConverter do
+    describe ".to_yaml" do
+      it "writes max_header_list_bytes as a number that reads back the same" do
+        yaml = http2_yaml_with("max_header_list_bytes", 1_048_576_u32)
+        yaml.should contain "max_header_list_bytes: 1048576"
+        http2_byte_count(HTTP2Config.from_yaml(yaml), "max_header_list_bytes").should eq 1_048_576_u32
+      end
+
+      context "at the boundary: 2147483647" do
+        it "writes it, and it reads back" do
+          yaml = http2_yaml_with("max_header_list_bytes", HTTP2Config::LARGEST_BYTE_COUNT)
+          http2_byte_count(HTTP2Config.from_yaml(yaml), "max_header_list_bytes").should eq HTTP2Config::LARGEST_BYTE_COUNT
+        end
+      end
+
+      context "just past the boundary: 2147483648, which a UInt32 holds" do
+        it "writes it, and it does not read back" do
+          yaml = http2_yaml_with("max_header_list_bytes", 2_147_483_648_u32)
+          expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.max_header_list_bytes must be between 1 and 2147483647, got 2147483648") do
+            HTTP2Config.from_yaml(yaml)
+          end
+        end
+      end
+    end
+  end
+
+  describe Amber::HTTP2::ConnectionPolicy do
+    describe ".limits_for" do
+      it "hands the configured windows to Mica" do
+        config = HTTP2Config.new
+        config.initial_window_size = 1_048_576
+        config.connection_window_size = 16_777_216
+        limits = Amber::HTTP2::ConnectionPolicy.limits_for(config)
+        limits.initial_window_size.should eq 1_048_576
+        limits.connection_window_size.should eq 16_777_216
+      end
+
+      context "at the boundary: 2147483647 for all three" do
+        it "hands Int32::MAX to Mica" do
+          config = HTTP2Config.new
+          config.initial_window_size = HTTP2Config::LARGEST_BYTE_COUNT
+          config.connection_window_size = HTTP2Config::LARGEST_BYTE_COUNT
+          config.max_header_list_bytes = HTTP2Config::LARGEST_BYTE_COUNT
+          config.validate!
+          limits = Amber::HTTP2::ConnectionPolicy.limits_for(config)
+          {limits.initial_window_size, limits.connection_window_size, limits.max_header_list_bytes}.should eq({Int32::MAX, Int32::MAX, Int32::MAX})
+        end
+      end
+
+      context "just past the boundary: 2147483648, set in code and never validated" do
+        it "raises OverflowError instead of handing Mica a wrapped value" do
+          config = HTTP2Config.new
+          config.initial_window_size = 2_147_483_648_u32
+          expect_raises(OverflowError, "Arithmetic overflow") { Amber::HTTP2::ConnectionPolicy.limits_for(config) }
+        end
+      end
+    end
+  end
+
+  describe "AMBER_SERVER_HTTP2_* byte counts" do
+    it "reads 1048576 into all three" do
+      with_http2_env({
+        "AMBER_SERVER_HTTP2_INITIAL_WINDOW_SIZE"    => "1048576",
+        "AMBER_SERVER_HTTP2_CONNECTION_WINDOW_SIZE" => "1048576",
+        "AMBER_SERVER_HTTP2_MAX_HEADER_LIST_BYTES"  => "1048576",
+      }) do
+        config = EnvOverride.apply_all(AppConfig.new).server.http2
+        {config.initial_window_size, config.connection_window_size, config.max_header_list_bytes}.should eq({1_048_576_u32, 1_048_576_u32, 1_048_576_u32})
+      end
+    end
+
+    context "at the boundary: 2147483647" do
+      it "reads it into all three" do
+        with_http2_env({
+          "AMBER_SERVER_HTTP2_INITIAL_WINDOW_SIZE"    => "2147483647",
+          "AMBER_SERVER_HTTP2_CONNECTION_WINDOW_SIZE" => "2147483647",
+          "AMBER_SERVER_HTTP2_MAX_HEADER_LIST_BYTES"  => "2147483647",
+        }) do
+          config = EnvOverride.apply_all(AppConfig.new).server.http2
+          {config.initial_window_size, config.connection_window_size, config.max_header_list_bytes}.should eq({2_147_483_647_u32, 2_147_483_647_u32, 2_147_483_647_u32})
+        end
+      end
+    end
+
+    context "just past the boundary: 2147483648 and -1" do
+      it "raises ConfigurationError naming the setting and the number as written" do
+        {
+          {"INITIAL_WINDOW_SIZE", "initial_window_size", 1},
+          {"CONNECTION_WINDOW_SIZE", "connection_window_size", 65_535},
+          {"MAX_HEADER_LIST_BYTES", "max_header_list_bytes", 1},
+        }.each do |variable, setting, smallest|
+          {"2147483648", "-1"}.each do |written|
+            with_http2_env({"AMBER_SERVER_HTTP2_#{variable}" => written}) do
+              expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.#{setting} must be between #{smallest} and 2147483647, got #{written}") do
+                EnvOverride.apply_all(AppConfig.new)
+              end
+            end
+          end
+        end
       end
     end
   end
