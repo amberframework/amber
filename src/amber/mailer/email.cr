@@ -9,16 +9,18 @@ module Amber::Mailer
   # ```
   # attachment = Attachment.new(
   #   filename: "report.pdf",
-  #   content: File.read("report.pdf").to_slice,
+  #   content: File.read("report.pdf"),
   #   mime_type: "application/pdf"
   # )
   # ```
   #
-  # The attachment keeps its own copy of *content*, so a caller that reuses
-  # its buffer afterwards does not change the bytes that are sent. The
-  # content is set once, at construction, and is read-only: writing into
-  # `content` raises, so every copy of this struct (an email already built,
-  # one `MemoryAdapter` recorded) keeps the same bytes.
+  # Given `Bytes`, the attachment keeps its own copy, so a caller that reuses
+  # its buffer afterwards does not change the bytes that are sent. Given a
+  # `String`, it keeps the String's bytes without a copy, since a String
+  # never changes. The content is set once, at construction, and is
+  # read-only: writing into `content` raises, so every copy of this struct
+  # (an email already built, one `MemoryAdapter` recorded) keeps the same
+  # bytes.
   struct Attachment
     property filename : String
     getter content : Bytes
