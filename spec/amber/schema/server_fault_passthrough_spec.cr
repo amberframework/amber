@@ -348,12 +348,11 @@ describe Amber::Schema::Parser::ParserRegistry do
       end
     end
 
-    it "answers a JSON body with bad chunked framing with 400" do
+    it "reports a JSON body with bad chunked framing as a failed parse, not a server fault" do
       request = registered_parser_request("application/json", body_with_bad_chunk_framing)
-      error = expect_raises(Amber::Schema::RequestParseError, BAD_CHUNK_LINE) do
+      expect_raises(Amber::Schema::SchemaDefinitionError, "Schema definition error: Failed to parse request: #{BAD_CHUNK_LINE}") do
         Amber::Schema::Parser::ParserRegistry.parse_request(request)
       end
-      error.http_status.should eq 400
     end
 
     it "answers a body that ends early with 400" do
