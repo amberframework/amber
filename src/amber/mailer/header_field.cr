@@ -41,6 +41,12 @@ module Amber::Mailer
     # US-ASCII other than the tspecials `()<>@,;:\"/[]?=`.
     private MEDIA_TYPE = /\A[!#$%&'*+\-.0-9A-Z^_`a-z{|}~]+\/[!#$%&'*+\-.0-9A-Z^_`a-z{|}~]+\z/
 
+    # RFC 5322, section 3.6.4: `msg-id` without its optional comments and
+    # folding whitespace, `"<" id-left "@" id-right ">"`. id-left is a
+    # dot-atom-text; id-right is a dot-atom-text or a no-fold-literal,
+    # `"[" *dtext "]"`. atext and dtext are from sections 3.2.3 and 3.4.1.
+    private MESSAGE_ID = %r{\A<[A-Za-z0-9!#$%&'*+\-/=?^_`{|}~]+(?:\.[A-Za-z0-9!#$%&'*+\-/=?^_`{|}~]+)*@(?:[A-Za-z0-9!#$%&'*+\-/=?^_`{|}~]+(?:\.[A-Za-z0-9!#$%&'*+\-/=?^_`{|}~]+)*|\[[\x21-\x5A\x5E-\x7E]*\])>\z}
+
     # RFC 5321, section 4.1.2: a domain, or an address literal in brackets.
     private HELO_DOMAIN = /\A(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*|\[[A-Za-z0-9:.\-]+\])\z/
 
@@ -72,6 +78,25 @@ module Amber::Mailer
     def self.require_media_type(media_type : String) : String
       return media_type if MEDIA_TYPE.matches?(media_type)
       raise InvalidEmailError.new("Attachment media type #{media_type.inspect} is not a valid media type")
+    end
+
+    # Raises `InvalidEmailError` unless *value*, the value of a header named
+    # *name*, is one RFC 5322 section 3.6.4 `msg-id` (`<id-left@id-right>`,
+    # with no comments or folding whitespace) that fits on one header line:
+    # a msg-id holds no space to fold at, so `name: value` must be at most
+    # `LINE_MAX_LENGTH` (998) characters. The shortest is `<a@b>`. Text that
+    # is not ASCII, invalid UTF-8 included, is refused with the msg-id message.
+    def self.require_message_id(name : String, value : String) : String
+      # A msg-id is ASCII only; checking that first also keeps text that is
+      # not valid UTF-8 away from the regex, which raises on it.
+      unless value.ascii_only? && MESSAGE_ID.matches?(value)
+        raise InvalidEmailError.new("Message-ID #{value.inspect} is not one <id-left@id-right> msg-id (RFC 5322 section 3.6.4)")
+      end
+      longest = LINE_MAX_LENGTH - name.bytesize - 2
+      if value.bytesize > longest
+        raise InvalidEmailError.new("Message-ID exceeds the #{longest} characters that fit on one #{LINE_MAX_LENGTH}-character header line")
+      end
+      value
     end
 
     # Raises `InvalidEmailError` unless *domain* can follow `EHLO`.

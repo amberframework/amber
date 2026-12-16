@@ -284,6 +284,7 @@ describe Amber::Mailer::SMTPAdapter do
             {"u", nil, "SMTP password is missing"},
             {nil, "p", "SMTP username is missing"},
             {"u", "p\0q", "SMTP password contains a NUL byte"},
+            {"u\0v", "p", "SMTP username contains a NUL byte"},
             {"u", "p" * 9214, "SMTP password exceeds the 12286-byte encoded line limit"},
             {"u" * 9214, "p", "SMTP username exceeds the 12286-byte encoded line limit"},
             {"u", "p", "SMTP authentication requires TLS"},
