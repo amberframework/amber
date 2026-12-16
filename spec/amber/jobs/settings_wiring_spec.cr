@@ -406,12 +406,12 @@ Amber::Jobs.register(DayIntervalTestJob)
 
 describe "Amber::Jobs with one-day intervals, the longest accepted" do
   it "runs a job and stops the worker and the scheduler at once" do
-    app_config = Amber::Configuration::AppConfig.from_yaml("jobs:\n  polling_interval_seconds: 86400\n  scheduler_interval_seconds: 86400\n")
+    app_config = Amber::Configuration::AppConfig.from_yaml("jobs:\n  queues: [one_day_queue]\n  polling_interval_seconds: 86400\n  scheduler_interval_seconds: 86400\n")
     CapturedLogMessages.capture("amber.jobs.*", :info) do |messages|
       with_jobs_settings(app_config) do
         Amber::Jobs.configuration.polling_interval.should eq 1.day
         Amber::Jobs.configuration.scheduler_interval.should eq 1.day
-        DayIntervalTestJob.new.enqueue
+        DayIntervalTestJob.new.enqueue(queue: "one_day_queue")
         Amber::Jobs.start
 
         select
@@ -421,8 +421,8 @@ describe "Amber::Jobs with one-day intervals, the longest accepted" do
         end
 
         Amber::Jobs.stop
-        messages.logged_within?("Job worker stopped", 5.seconds).should be_true
-        messages.logged_within?("Job scheduler stopped", 5.seconds).should be_true
+        messages.logged_within?("Job worker stopped for queues: one_day_queue", 5.seconds).should be_true
+        messages.logged_within?("Job scheduler with 1.00:00:00 interval stopped", 5.seconds).should be_true
       end
     end
   end

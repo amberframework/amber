@@ -50,7 +50,7 @@ module Amber::Jobs
           wait_for_next_tick
         end
 
-        Log.info { "Job scheduler stopped" }
+        Log.info { "Job scheduler with #{@interval} interval stopped" }
       end
     end
 

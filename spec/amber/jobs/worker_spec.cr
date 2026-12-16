@@ -260,15 +260,15 @@ describe Amber::Jobs::Worker do
       it "runs a job, and stop ends the wait between polls at once" do
         adapter = Amber::Jobs::MemoryQueueAdapter.new
         Amber::Jobs.adapter = adapter
-        WorkerTestJob.new(value: "one day").enqueue
-        worker = Amber::Jobs::Worker.new(adapter: adapter, polling_interval: 1.day)
+        WorkerTestJob.new(value: "one day").enqueue(queue: "one_day_queue")
+        worker = Amber::Jobs::Worker.new(adapter: adapter, list_of_queues: ["one_day_queue"], polling_interval: 1.day)
         CapturedLogMessages.capture("amber.jobs.worker", :info) do |messages|
           worker.start
           wait_for_worker_test_value("one day").should be_true
           WorkerTestJob.list_of_executed_values.should eq ["one day"]
 
           worker.stop
-          messages.logged_within?("Job worker stopped", 5.seconds).should be_true
+          messages.logged_within?("Job worker stopped for queues: one_day_queue", 5.seconds).should be_true
         end
       end
     end
