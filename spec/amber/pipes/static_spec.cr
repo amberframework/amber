@@ -722,7 +722,7 @@ module Amber
         end
 
         it "sends the whole file for member counts past UInt8::MAX and still reads every member" do
-          [UInt8::MAX.to_i + 1, 300].each do |members|
+          [UInt8::MAX.to_u16 + 1_u16, 300_u16].each do |members|
             response = respond_to_range.call("bytes=" + Array.new(members, "0-0").join(','))
             response.status_code.should eq 200
             response.body.should eq content
@@ -730,18 +730,21 @@ module Amber
           end
         end
 
-        it "applies MAX_RANGES to an empty file: 100 members answer 416, 101 and 300 the empty file" do
+        it "applies MAX_RANGES to an empty file: 0 members answer 400, 100 answer 416, 101 and 300 the empty file" do
           file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
           File.write(file, "")
           begin
-            empty_file_response = ->(members : Int32, tail : String) do
+            empty_file_response = ->(members : UInt16, tail : String) do
               request = HTTP::Request.new("GET", "/#{filename}", HTTP::Headers{"Range" => "bytes=" + Array.new(members, "0-0").join(',') + tail})
               create_request_and_return_io(Static.new(PUBLIC_PATH), request)
             end
-            at_limit = empty_file_response.call(Static::MAX_RANGES.to_i, "")
+            no_members = empty_file_response.call(0_u16, ",\t,")
+            no_members.status_code.should eq 400
+            no_members.headers["Content-Range"]?.should be_nil
+            at_limit = empty_file_response.call(Static::MAX_RANGES.to_u16, "")
             at_limit.status_code.should eq 416
             at_limit.headers["Content-Range"]?.should eq "bytes */0"
-            [Static::MAX_RANGES.to_i + 1, 300].each do |members|
+            [Static::MAX_RANGES.to_u16 + 1_u16, 300_u16].each do |members|
               past_limit = empty_file_response.call(members, "")
               past_limit.status_code.should eq 200
               past_limit.headers["Content-Range"]?.should be_nil

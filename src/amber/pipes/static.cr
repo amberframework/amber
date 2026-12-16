@@ -353,7 +353,7 @@ module Amber
         return empty_file_range(bytes) if file_size.zero?
         list_of_ranges = [] of Range(UInt64, UInt64)
         remaining = file_size
-        count : UInt8 = 0_u8
+        count = 0_u8
         excessive = false
         bytes.split(',') do |member|
           token = member.strip(" \t")
@@ -382,7 +382,7 @@ module Amber
       # Keep that suffix distinct from an explicit byte at offset zero.
       # collar: none, Static#call handles empty files and mixed sets in static_spec.cr.
       private def empty_file_range(bytes : String) : String?
-        count : UInt8 = 0_u8
+        count = 0_u8
         has_suffix = false
         bytes.split(',') do |member|
           token = member.strip(" \t")
