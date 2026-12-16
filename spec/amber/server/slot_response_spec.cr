@@ -44,14 +44,26 @@ require "../../spec_helper"
     {wire[0, head_end + 4], wire[(head_end + 4)..]}
   end
 
-  # The write sizes for *edge* and a pair of offsets: `[d, 0]` is one write of
-  # `edge + d` bytes; `[d, n]` with n > 0 is `edge + d`, then `n`; `[n, d]`
-  # with d < 0 is `n`, then `edge + d`.
-  private def write_sizes(edge : Int32, list_of_offsets : Array(Int32)) : Array(Int32)
-    first, second = list_of_offsets
-    return [edge + first] if second == 0
-    return [edge + first, second] if second > 0
-    [first, edge + second]
+  # The size of each write for *edge*: each `{edge_count, offset}` pair is
+  # one write of `edge_count * edge + offset` bytes, so `{1, -1}` is
+  # `buffer_bytesize - 1` bytes and `{0, 1}` is one byte.
+  private def write_sizes(edge : Int32, list_of_terms : Array({Int32, Int32})) : Array(Int32)
+    list_of_terms.map { |(edge_count, offset)| edge_count * edge + offset }
+  end
+
+  # Serves one keep-alive GET whose handler runs *handler* with the response
+  # and the connection's wire so far, then a second request; slots off, so
+  # the buffer is exactly FRAMING_BUFFER_BYTESIZE. Returns the wire bytes and
+  # how many requests the loop dispatched.
+  private def serve_watching_the_wire(&handler : HTTP::Server::Response, IO::Memory ->) : {String, UInt8}
+    output = IO::Memory.new
+    calls = 0_u8
+    processor = Amber::Server::RequestLoop.new(nil, FRAMING_BUFFER_BYTESIZE) do |context|
+      calls += 1_u8
+      handler.call(context.response, output) if calls == 1_u8
+    end
+    processor.process(IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /next HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"), output)
+    {output.to_s, calls}
   end
 
   describe Amber::Server::SlotResponse do
@@ -295,10 +307,10 @@ require "../../spec_helper"
     {true, false}.each do |slots|
       context "with request slots #{slots ? "on" : "off"}" do
         context "at the boundary: exactly buffer_bytesize bytes" do
-          {"one write" => [0, 0], "buffer_bytesize - 1, then 1" => [-1, 1], "1, then buffer_bytesize - 1" => [1, -1]}.each do |split, list_of_offsets|
+          {"one write" => [{1, 0}], "buffer_bytesize - 1, then 1" => [{1, -1}, {0, 1}], "1, then buffer_bytesize - 1" => [{0, 1}, {1, -1}]}.each do |split, list_of_terms|
             it "sends Content-Length: buffer_bytesize and no Transfer-Encoding on HTTP/1.1, written as #{split}, and keeps the connection" do
               edge = framing_edge(slots)
-              wire, calls = serve_body_of("GET / HTTP/1.1\r\nHost: x\r\n\r\n", write_sizes(edge, list_of_offsets), slots: slots)
+              wire, calls = serve_body_of("GET / HTTP/1.1\r\nHost: x\r\n\r\n", write_sizes(edge, list_of_terms), slots: slots)
               head, rest = split_first_head(wire)
               head.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: #{edge}\r\n\r\n"
               rest.should start_with("x" * edge + "HTTP/1.1 200 OK\r\n")
@@ -307,7 +319,7 @@ require "../../spec_helper"
 
             it "sends Content-Length: buffer_bytesize on HTTP/1.0 keep-alive, written as #{split}, and keeps the connection" do
               edge = framing_edge(slots)
-              wire, calls = serve_body_of("GET / HTTP/1.0\r\nHost: x\r\nConnection: keep-alive\r\n\r\n", write_sizes(edge, list_of_offsets), slots: slots)
+              wire, calls = serve_body_of("GET / HTTP/1.0\r\nHost: x\r\nConnection: keep-alive\r\n\r\n", write_sizes(edge, list_of_terms), slots: slots)
               head, rest = split_first_head(wire)
               head.should eq "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nContent-Length: #{edge}\r\n\r\n"
               rest.should start_with("x" * edge + "HTTP/1.1 200 OK\r\n")
@@ -317,10 +329,11 @@ require "../../spec_helper"
         end
 
         context "just past the boundary: buffer_bytesize + 1 bytes" do
-          {"one write" => [1, 0], "buffer_bytesize, then 1" => [0, 1], "buffer_bytesize - 1, then 2" => [-1, 2]}.each do |split, list_of_offsets|
+          {"one write" => [{1, 1}], "buffer_bytesize, then 1" => [{1, 0}, {0, 1}], "buffer_bytesize - 1, then 2" => [{1, -1}, {0, 2}],
+           "1, then buffer_bytesize" => [{0, 1}, {1, 0}]}.each do |split, list_of_terms|
             it "sends Transfer-Encoding: chunked, every byte and the last chunk on HTTP/1.1, written as #{split}, and keeps the connection" do
               edge = framing_edge(slots)
-              wire, calls = serve_body_of("GET / HTTP/1.1\r\nHost: x\r\n\r\n", write_sizes(edge, list_of_offsets), slots: slots)
+              wire, calls = serve_body_of("GET / HTTP/1.1\r\nHost: x\r\n\r\n", write_sizes(edge, list_of_terms), slots: slots)
               head, rest = split_first_head(wire)
               head.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n"
               HTTP::ChunkedContent.new(IO::Memory.new(rest)).gets_to_end.should eq "x" * (edge + 1)
@@ -330,13 +343,55 @@ require "../../spec_helper"
 
             it "sends no length and Connection: close on HTTP/1.0 keep-alive, written as #{split}, and ends the connection after the body" do
               edge = framing_edge(slots)
-              wire, calls = serve_body_of("GET / HTTP/1.0\r\nHost: x\r\nConnection: keep-alive\r\n\r\n", write_sizes(edge, list_of_offsets), slots: slots)
+              wire, calls = serve_body_of("GET / HTTP/1.0\r\nHost: x\r\nConnection: keep-alive\r\n\r\n", write_sizes(edge, list_of_terms), slots: slots)
               head, rest = split_first_head(wire)
               head.should eq "HTTP/1.0 200 OK\r\nConnection: close\r\n\r\n"
               rest.should eq "x" * (edge + 1)
               calls.should eq 1_u8
             end
           end
+        end
+      end
+    end
+
+    # A write of exactly buffer_bytesize is held in the buffer only when the
+    # buffer is empty, the headers are not committed and the output buffers
+    # at all; in every other state it goes out as `IO::Buffered` sends it.
+    context "just past the boundary: a buffer_bytesize write in a state where it is not held" do
+      it "sends it as a chunk at the write once the headers are committed by a flush" do
+        on_the_wire_at_write = ""
+        wire, calls = serve_watching_the_wire do |response, connection|
+          response.print "a"
+          response.flush
+          response.print("x" * FRAMING_BUFFER_BYTESIZE)
+          on_the_wire_at_write = connection.to_s
+        end
+        on_the_wire_at_write.should end_with("1\r\na\r\n#{FRAMING_BUFFER_BYTESIZE.to_s(16)}\r\n#{"x" * FRAMING_BUFFER_BYTESIZE}\r\n")
+        head, rest = split_first_head(wire)
+        head.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n"
+        HTTP::ChunkedContent.new(IO::Memory.new(rest)).gets_to_end.should eq "a" + "x" * FRAMING_BUFFER_BYTESIZE
+        calls.should eq 2_u8
+      end
+
+      {"sync" => "sync = true", "flush_on_newline" => "flush_on_newline = true"}.each do |setting, words|
+        it "sends it at the write when the output has #{words}" do
+          on_the_wire_at_write = ""
+          wire, calls = serve_watching_the_wire do |response, connection|
+            output = response.output
+            fail "the response output is not buffered" unless output.is_a?(IO::Buffered)
+            if setting == "sync"
+              output.sync = true
+            else
+              output.flush_on_newline = true
+            end
+            response.print("x" * FRAMING_BUFFER_BYTESIZE)
+            on_the_wire_at_write = connection.to_s
+          end
+          on_the_wire_at_write.should end_with("#{FRAMING_BUFFER_BYTESIZE.to_s(16)}\r\n#{"x" * FRAMING_BUFFER_BYTESIZE}\r\n")
+          head, rest = split_first_head(wire)
+          head.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n"
+          HTTP::ChunkedContent.new(IO::Memory.new(rest)).gets_to_end.should eq "x" * FRAMING_BUFFER_BYTESIZE
+          calls.should eq 2_u8
         end
       end
     end

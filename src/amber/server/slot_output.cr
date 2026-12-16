@@ -125,7 +125,7 @@ module Amber
         # edge is then the buffer's size however the handler splits its
         # writes: `buffer_bytesize` bytes get `Content-Length`, one byte more
         # gets chunks or the close (RFC 9112 §6.3).
-        # collar: none, the output's write; slot_response_spec.cr "body framing at the response buffer size" drives 4096 bytes as one write and as two, and 4097 as one, two and the buffer plus one, on HTTP/1.1 and HTTP/1.0, slots on and off
+        # collar: none, the output's write; slot_response_spec.cr "body framing at the response buffer size" drives `buffer_bytesize` bytes as one write and split three ways, and `buffer_bytesize + 1` as one write and split four ways, on HTTP/1.1 and HTTP/1.0, slots on and off, and a `buffer_bytesize` write after a flush, with `sync` and with `flush_on_newline`; response_content_length_spec.cr drives one past a declared length
         def write(slice : Bytes) : Nil
           return super unless slice.size == @buffer_size
           is_buffered = false

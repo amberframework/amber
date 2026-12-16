@@ -71,7 +71,7 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 **Why:** RFC 9112 sections 6.3 and 9.3 frame a message by its head. Bytes past the declared length are read as the next response on a kept-alive connection (RFC 9110 section 8.6).
 
 **Seen in:**
-- #1962, fixed by #1973: extra bytes were sent raw. Now `src/amber/server/slot_output.cr:195` raises `ResponseLengthExceeded` (v2-dev, decision 0017).
+- #1962, fixed by #1973: extra bytes were sent raw. Now `src/amber/server/slot_output.cr:206` raises `ResponseLengthExceeded` (v2-dev, decision 0017).
 - #1883: a header change after commit changed the framing of a fixed-length response ([`src/amber/server/slot_output.cr:120`](https://github.com/amberframework/amber/blob/fe55cebdbe428351cfb6f593c71ab196c34822a1/src/amber/server/slot_output.cr#L120)), and a reset could reopen a committed response.
 
 **How to check:** a spec commits the head, then changes a header, resets, or writes one byte more, and asserts the exact wire bytes and that the connection closes.
@@ -276,7 +276,7 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 
 **Seen in:**
 - #2080, round 1: `UInt64::MAX` meant "no length frames the body", so a committed `content-length: 18446744073709551615` with a 5-byte body ended the stream with END_STREAM instead of a reset ([`src/amber/http2/stream_response.cr:388`](https://github.com/amberframework/amber/blob/5abb2169cd93e6a680ecb7fe60966e46f60cee27/src/amber/http2/stream_response.cr#L388)). The fix in #2080 keeps "no length" in a separate `@has_declared_length` flag.
-- #1973: `declared_body_length` returned the same `UInt64::MAX` "no limit" for a missing `Content-Length`, a chunked body and a value too wide for `UInt64`, so an over-wide length was read as no length at all ([`src/amber/server/slot_output.cr:247`](https://github.com/amberframework/amber/blob/6ae82b660991dd4f907fe37a0b585f8daf236f91/src/amber/server/slot_output.cr#L225)).
+- #1973: `declared_body_length` returned the same `UInt64::MAX` "no limit" for a missing `Content-Length`, a chunked body and a value too wide for `UInt64`, so an over-wide length was read as no length at all ([`src/amber/server/slot_output.cr:225`](https://github.com/amberframework/amber/blob/6ae82b660991dd4f907fe37a0b585f8daf236f91/src/amber/server/slot_output.cr#L225)).
 
 **How to check:** `git diff -U0 "$BASE" HEAD -- src | grep -nE '^\+.*(::MAX|::MIN|= -1([^0-9]|$))'` lists the candidates (`$BASE` is the merge base with v2-dev, as in pre-review). For each one, the reviewer asks whether a legal input can carry that value. If it can, "absent" needs its own state, and a spec drives the largest legal value through the path that tests for the sentinel.
 
