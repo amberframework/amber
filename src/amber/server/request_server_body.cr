@@ -70,12 +70,14 @@ class HTTP::Request
   end
 
   # :nodoc:
-  # The status to refuse this HTTP/1 request with when Crystal's parser may
-  # have left its body on the connection, where it would be read as the next
-  # request; `nil` for every other request. The caller answers with it and
-  # closes the connection. Read after `record_server_body`.
+  # The status to refuse this HTTP/1 request with when Crystal before 1.22
+  # parsed it where Crystal 1.22 refuses it: a request line with bytes 1.22
+  # does not allow, or framing that may have left the body on the
+  # connection, where it would be read as the next request. `nil` for every
+  # other request. The caller answers with it and closes the connection.
+  # Read after `record_server_body`.
   #
-  # Crystal 1.22 refuses both cases in its own parser. Before that:
+  # Crystal 1.22 refuses the framing cases in its own parser. Before that:
   #
   # * A body is built only for a `Transfer-Encoding` of exactly `chunked`, so
   #   `Chunked` or `gzip` leaves the body unread: 501 (RFC 9112, section 6.1).
@@ -89,19 +91,36 @@ class HTTP::Request
   # the control byte in it: 400 (RFC 9112, sections 3, 3.1 and 3.2). A
   # percent-encoded byte such as `%0B` is visible and stays accepted. The
   # target is read as it came on the line, before a URI parse can rewrite it.
+  # An HTTP/2 request with such bytes never gets here: its stream is reset
+  # first (`.check_request_line_bytes`).
   def misread_framing_refusal : HTTP::Status?
     {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
       return unless version.starts_with?("HTTP/1.")
-      return HTTP::Status::BAD_REQUEST unless http_token?(@method) && visible_target?(@resource)
-      return HTTP::Status::BAD_REQUEST unless headers.all? { |name, _| http_token?(name) }
+      return HTTP::Status::BAD_REQUEST unless HTTP::Request.http_token?(@method) && HTTP::Request.visible_target?(@resource)
+      return HTTP::Status::BAD_REQUEST unless headers.all? { |name, _| HTTP::Request.http_token?(name) }
       return HTTP::Status::NOT_IMPLEMENTED if @original_server_body.nil? && headers.has_key?("Transfer-Encoding")
     {% end %}
     nil
   end
 
+  # :nodoc:
+  # Raises `ArgumentError` for a method that is not a token or a target with
+  # a byte outside 0x21 to 0x7E, with the messages `HTTP::Request.new` raises
+  # on Crystal 1.22 and later. `Amber::HTTP2::Stream` calls it before it
+  # builds a request, so on Crystal 1.20 and 1.21 such an HTTP/2 stream is
+  # reset with PROTOCOL_ERROR, as on 1.22. Does nothing on Crystal 1.22 and
+  # later, where `HTTP::Request.new` makes the same check.
+  def self.check_request_line_bytes(method : String, resource : String) : Nil
+    {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+      raise ArgumentError.new("Invalid HTTP method") unless http_token?(method)
+      raise ArgumentError.new("Invalid HTTP resource: #{resource.inspect}") unless visible_target?(resource)
+    {% end %}
+  end
+
   {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+    # :nodoc:
     # A method or field name: one or more `tchar` (RFC 9110, section 5.6.2).
-    private def http_token?(text : String) : Bool
+    def self.http_token?(text : String) : Bool
       return false if text.empty?
 
       text.to_slice.all? do |byte|
@@ -110,10 +129,11 @@ class HTTP::Request
       end
     end
 
+    # :nodoc:
     # A request target of visible US-ASCII bytes only, as Crystal 1.22's
     # `HTTP.validate_resource` requires: no control byte, SP, DEL or byte
     # above 0x7E (RFC 9112, section 3.2).
-    private def visible_target?(target : String) : Bool
+    def self.visible_target?(target : String) : Bool
       !target.empty? && target.to_slice.all?(0x21_u8..0x7E_u8)
     end
   {% end %}

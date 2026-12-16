@@ -1,10 +1,14 @@
 require "../../spec_helper"
+require "../../support/http2_test_client"
 
 # RFC 9112 sections 3, 3.1 and 3.2: the method is a token and the target is
 # visible US-ASCII, so no control byte, DEL or byte above 0x7E belongs in the
 # request line. This file runs on every supported compiler (no version check),
 # through the HTTP/1.1 processor the server itself picks: stdlib's on Crystal
-# 1.20 and 1.21, Amber's request loop on 1.22 and later (#2034).
+# 1.20 and 1.21, Amber's request loop on 1.22 and later (#2034). An h2c
+# stream with the same bytes in `:method` or `:path` is reset with
+# PROTOCOL_ERROR before any handler runs, on every compiler, as Crystal
+# 1.22's `HTTP::Request.new` does.
 
 private LIST_OF_SERVED_TARGETS = [] of String
 
@@ -39,6 +43,23 @@ private def serve_through_server(line : String, deadlines : Bool) : {String, Arr
   {output.to_s, LIST_OF_SERVED_TARGETS.dup}
 end
 
+# Serves Amber's pipeline over h2c on a loopback port for the block, which
+# gets a connected client.
+private def with_h2c_client(& : HTTP2TestClient ->) : Nil
+  LIST_OF_SERVED_TARGETS.clear
+  server = Amber::HTTP2::DualProtocolServer.new(request_line_pipeline, Amber::Configuration::HTTP2Config.new)
+  address = server.bind_tcp("127.0.0.1", 0)
+  spawn(name: "request line h2c server") { server.listen }
+  socket = TCPSocket.new("127.0.0.1", address.port)
+  client = HTTP2TestClient.new(socket)
+  begin
+    yield client
+  ensure
+    client.close
+    server.close
+  end
+end
+
 private def status_lines(bytes : String) : Array(String)
   bytes.scan(/HTTP\/1\.1 \d{3} [^\r]*/).map(&.[0])
 end
@@ -71,13 +92,52 @@ describe "Request line control bytes on Crystal #{Crystal::VERSION}" do
          "GET /request-line/\v HTTP/1.1", "GET /request-line/a\tb HTTP/1.1", "GET /request-line/a\0b HTTP/1.1",
          "GET /request-line/a\x1Fb HTTP/1.1", "GET /request-line/a\x7Fb HTTP/1.1", "GET /request-line/a\x80b HTTP/1.1",
          "GE\tT /request-line/a HTTP/1.1", "GET\f /request-line/a HTTP/1.1", "G(T /request-line/a HTTP/1.1",
-         "GE\x7FT /request-line/a HTTP/1.1", "GE\x80T /request-line/a HTTP/1.1"}.each do |line|
+         "GE\x7FT /request-line/a HTTP/1.1", "GE\x80T /request-line/a HTTP/1.1",
+         "GE\x1FT /request-line/a HTTP/1.1", "GE\0T /request-line/a HTTP/1.1"}.each do |line|
           it "refuses #{line.inspect} with 400 and serves nothing after it" do
             bytes, list_of_targets = serve_through_server(line, deadlines)
             list_of_targets.should be_empty
             status_lines(bytes).should eq ["HTTP/1.1 400 Bad Request"]
             bytes.should end_with "\r\n\r\n400 Bad Request\n"
           end
+        end
+      end
+    end
+  end
+end
+
+describe "HTTP/2 request pseudo-header bytes on Crystal #{Crystal::VERSION}" do
+  context "at the boundary: a token :method and visible bytes 0x21 to 0x7E in :path" do
+    it "serves :path \"/request-line/a%0Bb\" and :path \"/request-line/!~\"" do
+      with_h2c_client do |client|
+        client.response(client.send_request("GET", "/request-line/a%0Bb")).status.should eq 200
+        client.response(client.send_request("GET", "/request-line/!~")).status.should eq 200
+        LIST_OF_SERVED_TARGETS.should eq ["/request-line/a%0Bb", "/request-line/!~"]
+      end
+    end
+
+    it "passes :method \"M-SEARCH\" and \"!~\" to routing, which answers 404" do
+      with_h2c_client do |client|
+        client.response(client.send_request("M-SEARCH", "/request-line/elsewhere")).status.should eq 404
+        client.response(client.send_request("!~", "/elsewhere")).status.should eq 404
+        LIST_OF_SERVED_TARGETS.should be_empty
+      end
+    end
+  end
+
+  context "just past the boundary: a control byte, SP, DEL or a byte above 0x7E in :method or :path" do
+    { {"GET", "/request-line/a\vb"}, {"GET", "/request-line/a\fb"}, {"GET", "/request-line/a\tb"},
+     {"GET", "/request-line/a\x1Fb"}, {"GET", "/request-line/a b"}, {"GET", "/request-line/a\x7Fb"},
+     {"GET", "/request-line/a\x80b"}, {"GE\vT", "/request-line/a"}, {"GE\x1FT", "/request-line/a"},
+     {"G(T", "/request-line/a"}, {"GE\x7FT", "/request-line/a"}, {"GE\x80T", "/request-line/a"} }.each do |method, path|
+      it "resets :method #{method.inspect} :path #{path.inspect} with PROTOCOL_ERROR and keeps serving" do
+        with_h2c_client do |client|
+          result = client.response(client.send_request(method, path))
+          result.header(":status").should be_nil
+          result.reset_code.should eq Mica::HTTP2::ErrorCode::ProtocolError.value
+          LIST_OF_SERVED_TARGETS.should be_empty
+          client.response(client.send_request("GET", "/request-line/next")).status.should eq 200
+          LIST_OF_SERVED_TARGETS.should eq ["/request-line/next"]
         end
       end
     end
