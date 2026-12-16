@@ -125,7 +125,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
       end
       client = h2c_client(server.port)
       block_runs = 0
-      expect_raises(Amber::HTTP2::Client::ConnectionLostError) do
+      expect_raises(Amber::HTTP2::Client::ConnectionLostError, "The server went away after its response on stream 1 began") do
         client.post("/charge", body: "amount=100") do |response|
           block_runs += 1
           response.body_io.gets_to_end
@@ -172,8 +172,8 @@ describe "Amber::HTTP2::Client request lifecycle" do
         end
       end
       client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, max_response_body_bytesize: 1_000_i64)
-      expect_raises(Amber::HTTP2::Client::ResponseTooLargeError) { client.get("/plain") }
-      expect_raises(Amber::HTTP2::Client::ResponseTooLargeError) { client.get("/gzip") }
+      expect_raises(Amber::HTTP2::Client::ResponseTooLargeError, "The response body is larger than max_response_body_bytesize (1000 bytes)") { client.get("/plain") }
+      expect_raises(Amber::HTTP2::Client::ResponseTooLargeError, "The response body is larger than max_response_body_bytesize (1000 bytes)") { client.get("/gzip") }
       # The block form streams, so the bound does not apply.
       client.get("/plain") { |response| response.body_io.gets_to_end.bytesize }.should eq 5_000
       client.max_response_body_bytesize = 10_000_i64
@@ -185,7 +185,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
     it "bounds the bodies the non-block forms read over HTTP/1.1" do
       serving_http1(->(context : HTTP::Server::Context) { context.response.print "y" * 5_000 }) do |port|
         client = Amber::HTTP2::Client.new("127.0.0.1", port, max_response_body_bytesize: 1_000_i64)
-        expect_raises(Amber::HTTP2::Client::ResponseTooLargeError) { client.get("/") }
+        expect_raises(Amber::HTTP2::Client::ResponseTooLargeError, "The response body is larger than max_response_body_bytesize (1000 bytes)") { client.get("/") }
         client.close
       end
     end
@@ -260,7 +260,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
         sleep 2.seconds
       end
       client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port, read_timeout: 300.milliseconds)
-      expect_raises(Amber::HTTP2::Client::TimeoutError) { client.get("/") }
+      expect_raises(Amber::HTTP2::Client::TimeoutError, "No HTTP/1.1 response bytes arrived within the read timeout of 00:00:00.300000000") { client.get("/") }
       client.close
       server.close
     end
@@ -575,7 +575,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
         sleep 300.milliseconds
         client.close
       end
-      expect_raises(Amber::HTTP2::Client::ConnectionLostError) { client.get("/stream") }
+      expect_raises(Amber::HTTP2::Client::ConnectionLostError, "The HTTP/1.1 client was closed while the response body was read") { client.get("/stream") }
       server.close
     end
 
@@ -613,7 +613,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
       serving_http1(->(context : HTTP::Server::Context) { context.response.print "ok" }) do |port|
         client = Amber::HTTP2::Client.new("127.0.0.1", port)
         client.spec_closes_before_dial = true
-        expect_raises(Amber::HTTP2::Client::ConnectionLostError) { client.get("/") }
+        expect_raises(Amber::HTTP2::Client::ConnectionLostError, "The HTTP/2 client was closed while it connected") { client.get("/") }
         client.spec_http1_dial_count.should eq 0
         client.get("/").body.should eq "ok"
         client.spec_http1_dial_count.should eq 0
@@ -732,7 +732,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
         end
       end
       client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, max_response_body_bytesize: 1_000_i64)
-      expect_raises(Amber::HTTP2::Client::DecodingError) do
+      expect_raises(Amber::HTTP2::Client::DecodingError, "The response body could not be decoded: Trailing data after the end of the stream (byte 13)") do
         client.get("/") { |response| response.body_io.gets_to_end }
       end
       client.close
@@ -752,7 +752,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
       limits = ::Mica::Deflate::DecodeLimits.custom(max_output_bytes: 1_000_i64)
       client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, deflate_decode_limits: limits)
       client.deflate_decode_limits.max_output_bytes.should eq 1_000
-      expect_raises(Amber::HTTP2::Client::DecodingError) { client.get("/gzip") }
+      expect_raises(Amber::HTTP2::Client::DecodingError, "The response body could not be decoded: Output would pass max_output_bytes (1000) (byte 26)") { client.get("/gzip") }
       client.close
       server.close
     end

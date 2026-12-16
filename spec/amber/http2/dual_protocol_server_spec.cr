@@ -710,7 +710,7 @@ describe Amber::HTTP2::DualProtocolServer do
           fail "listen did not return after the drain"
         end
         server.http2_connection_count.should eq 0
-        expect_raises(Socket::ConnectError) { TCPSocket.new("127.0.0.1", port) }
+        expect_raises(Socket::ConnectError, /\AError connecting to '127\.0\.0\.1:#{port}': Connection refused\z/) { TCPSocket.new("127.0.0.1", port) }
       end
     end
 
@@ -1166,7 +1166,7 @@ describe Amber::HTTP2::DualProtocolServer do
         other_client = h2c_client(port)
         stream_id = other_client.send_request("GET", "/slow")
         eventually { handler.slow_started.get == 1 }.should be_true
-        expect_raises(IO::Error) { kept_output.print "SECRET-OF-A;" }
+        expect_raises(IO::Error, /\AClosed stream\z/) { kept_output.print "SECRET-OF-A;" }
         other_client.response(stream_id).body_text.should eq "slow done"
         first_client.close
         other_client.close
@@ -1183,7 +1183,7 @@ describe Amber::HTTP2::DualProtocolServer do
         other_client = h2c_client(port)
         stream_id = other_client.send_request("GET", "/slow")
         eventually { handler.slow_started.get == 1 }.should be_true
-        expect_raises(IO::Error) { kept_output.print "SECRET-OF-A;" }
+        expect_raises(IO::Error, /\AClosed stream\z/) { kept_output.print "SECRET-OF-A;" }
         other_client.response(stream_id).body_text.should eq "slow done"
         first_client.close
         other_client.close

@@ -382,7 +382,10 @@ describe Amber::HTTP2::Client do
       port = server.local_address.port
       server.close
       client = h2c_client(port)
-      expect_raises(Amber::HTTP2::Client::ConnectionFailedError) { client.get("/") }
+      # The cause after "failed: " is Crystal's and differs between versions
+      # (1.20 reports a setsockopt error for the closed port), so the
+      # pattern anchors the client's own text.
+      expect_raises(Amber::HTTP2::Client::ConnectionFailedError, /\AConnecting to 127\.0\.0\.1:#{port} failed: /) { client.get("/") }
     end
   end
 end

@@ -165,7 +165,7 @@ describe "Amber::HTTP2::Client abandon" do
       client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 1, read_timeout: 30.seconds)
       abandon = Channel(Nil).new
       read_count = 0
-      expect_raises(Amber::HTTP2::Client::AbandonedError) do
+      expect_raises(Amber::HTTP2::Client::AbandonedError, "GET /partial was abandoned by its caller") do
         client.exec(HTTP::Request.new("GET", "/partial"), abandon: abandon) do |response|
           body_io = response.body_io
           read_count += body_io.read(Bytes.new(100))

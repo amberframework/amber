@@ -82,7 +82,7 @@ describe Amber::Assets do
 
   it "does not treat executable URL schemes as public asset references" do
     Amber::Assets.public_reference?("javascript:alert(1)").should be_false
-    expect_raises(Amber::Assets::MissingAsset) do
+    expect_raises(Amber::Assets::MissingAsset, %(Asset "javascript:alert(1)" is missing from the asset manifest. Add the file under app/assets and rebuild assets.)) do
       Amber::Assets.resolve("javascript:alert(1)")
     end
   end
