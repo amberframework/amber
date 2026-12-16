@@ -341,6 +341,70 @@ describe "a request whose body framing Crystal may misread" do
   end
 end
 
+# RFC 9112 §6.1: an HTTP/1.0 request with Transfer-Encoding has faulty
+# framing. Amber's request loop refuses it from Crystal 1.22 and the
+# misread-framing check before that (#2117, decision 0054), so this runs on
+# every compiler CI uses.
+#
+# Before Crystal 1.22, when the parser builds no body (any coding but exactly
+# `chunked`), `HTTP::Request#body=(nil)` adds `Content-Length: 0` to a POST or
+# PUT, and the stdlib request processor refuses Content-Length together with
+# Transfer-Encoding with a bare 400 and closes before Amber sees the request,
+# so that answer has no `Connection: close` field. A GET reaches Amber's
+# refusal on every version.
+{% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+  private STDLIB_REFUSES_A_BODILESS_POST_OR_PUT = true
+{% else %}
+  private STDLIB_REFUSES_A_BODILESS_POST_OR_PUT = false
+{% end %}
+
+describe "an HTTP/1.0 request with Transfer-Encoding" do
+  {"on" => DEADLINES_ON, "off" => DEADLINES_OFF}.each do |state, timeouts|
+    {"chunked", "gzip", "Chunked"}.each do |coding|
+      {"POST", "PUT", "GET"}.each do |method|
+        it "gets exactly 400 and a close for a #{method} with #{coding.inspect}, with connection deadlines #{state}" do
+          with_server(unread_body_pipeline, timeouts) do |port|
+            HELD_REQUEST_RUNS.set(0)
+            # Nothing follows the head, so no unread byte can reset the answer away.
+            received, has_server_closed = exchange(port, "#{method} /unread-body/ignore HTTP/1.0\r\nHost: x\r\n" \
+                                                         "Connection: keep-alive\r\nTransfer-Encoding: #{coding}\r\n\r\n")
+            has_server_closed.should be_true
+            received.should match(/\AHTTP\/1\.[01] 400 Bad Request\r\n/)
+            unless STDLIB_REFUSES_A_BODILESS_POST_OR_PUT && method.in?("POST", "PUT") && coding != "chunked"
+              received.should contain("\r\nConnection: close\r\n")
+            end
+            received.scan(/HTTP\/1\.[01] /).size.should eq 1
+          end
+        end
+      end
+
+      it "never runs a request held in its body for #{coding.inspect}, with connection deadlines #{state}" do
+        with_server(unread_body_pipeline, timeouts) do |port|
+          HELD_REQUEST_RUNS.set(0)
+          body = coding == "gzip" ? HELD_REQUEST : "#{HELD_REQUEST.bytesize.to_s(16)}\r\n#{HELD_REQUEST}\r\n0\r\n\r\n"
+          received, has_server_closed = exchange(port, "POST /unread-body/ignore HTTP/1.0\r\nHost: x\r\n" \
+                                                       "Connection: keep-alive\r\nTransfer-Encoding: #{coding}\r\n\r\n#{body}#{HELD_REQUEST}")
+          has_server_closed.should be_true
+          HELD_REQUEST_RUNS.get.should eq 0
+          # A reset after the answer can take it from the client's buffer.
+          received.should match(/\AHTTP\/1\.[01] 400 Bad Request\r\n/) unless received.empty?
+          received.scan(/HTTP\/1\.[01] /).size.should be <= 1
+        end
+      end
+    end
+
+    it "keeps serving an HTTP/1.0 request framed by Content-Length, with connection deadlines #{state}" do
+      with_server(unread_body_pipeline, timeouts) do |port|
+        HELD_REQUEST_RUNS.set(0)
+        received, _ = exchange(port, "POST /unread-body/read HTTP/1.0\r\nHost: x\r\nConnection: keep-alive\r\n" \
+                                     "Content-Length: 3\r\n\r\nabc#{HELD_REQUEST}")
+        HELD_REQUEST_RUNS.get.should eq 1
+        received.should start_with("HTTP/1.0 200 OK\r\n")
+      end
+    end
+  end
+end
+
 describe "a chunked body that the action reads to its end" do
   {"on" => DEADLINES_ON, "off" => DEADLINES_OFF}.each do |state, timeouts|
     it "ends the connection after an invalid trailer, with connection deadlines #{state}" do
