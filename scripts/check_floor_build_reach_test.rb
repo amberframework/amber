@@ -378,17 +378,323 @@ class FloorBuildReachTest < Minitest::Test
     assert_equal [[2, "enum Mode", nil], [7, "def fast? : Bool", nil], [10, "constant MAX", nil]], plants(text)
   end
 
-  def test_a_type_plant_renames_the_type_and_is_reached_only_by_a_use
+  def test_a_multi_line_statement_that_only_reads_the_version_is_skipped_and_a_split_condition_is_refused
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        {%
+          raise "needs Crystal 1.22, got \#{Crystal::VERSION}"
+        %}
+        patched
+      {% end %}
+    CRYSTAL
+    assert_equal [[5, "code: patched", nil]], plants(text)
+    split_unless = "{%-\n  unless Crystal::VERSION == \"1.20.0\" %}\nx\n{% end %}\n"
+    assert_equal %(line 1: write a 1.22 check on one line, as {% if compare_versions(Crystal::VERSION, "1.22.N") < 0 %} or >= 0; ) +
+                 "got a tag that runs to line 2", refusal(split_unless)
+  end
+
+  def test_a_class_or_struct_alone_in_a_region_gets_a_type_plant_and_no_first_line_plant
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        class Store
+          include Enumerable(Int32)
+        end
+        private abstract struct HTTP::Slot
+        end
+      {% end %}
+    CRYSTAL
+    assert_equal [[2, "class Store", nil], [5, "struct HTTP::Slot", nil]], plants(text)
+    targets = FloorBuildReach.targets_in("src/a.cr", text)
+    assert_equal [%w[Store class], %w[HTTP::Slot struct]], targets.map { |target| [target.constant, target.type_keyword] }
+    assert_equal "  class Store_AMBER_FLOOR_PROBE_1\n", FloorBuildReach.planted("  class Store\n", 1, 1, "Store", "class")
+  end
+
+  def test_a_class_in_a_region_with_a_def_gets_no_plant_of_its_own
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        class Store
+          def size : Int32
+            1
+          end
+        end
+      {% end %}
+    CRYSTAL
+    assert_equal [[4, "def size : Int32", nil]], plants(text)
+  end
+
+  def test_a_slash_that_shares_its_line_with_a_second_statement_is_refused
+    message = "a `/` and a `;` share this line; put each statement on its own line"
+    [
+      %(  line.matches? /"#/; LIM2 = 4),
+      %(  half = size.not_nil! / 2; LIMIT = 3),
+      %(  half = ready? / 2; LIMIT = 3),
+      %(  R = /"/; MAP = 1),
+      %(  ratio = total / count; MAX = 3),
+      %(  MAX = size / 2 # LIMIT; 3)
+    ].each do |line|
+      assert_equal "line 2: #{message}; got #{line.strip}", refusal(in_region(line)), line
+    end
+  end
+
+  def test_a_slash_inside_a_string_a_char_or_a_comment_and_a_slash_alone_are_read
+    assert_equal [[2, "constant Y", nil]], plants(in_region(%(  x = "a/b"; Y = 1)))
+    assert_equal [[2, "constant Y", nil]], plants(in_region(%(  x = '/'; Y = 1)))
+    assert_equal [[2, "constant Y", nil]], plants(in_region(%(  x = "a\\"/"; Y = 1)))
+    assert_equal [[2, "code: # a/b; c", nil]], plants(in_region(%(  # a/b; c)))
+    assert_equal [[2, "constant MAX", nil]], plants(in_region(%(  MAX = size / 2 # LIMIT = 3)))
+    assert_equal [[2, "constant LIMIT", nil]], plants(in_region(%(  LIMIT = 3; half = size / 2)))
+  end
+
+  def test_a_regex_hides_nothing_after_it_on_a_line_with_one_statement
+    assert_equal [[2, "constant X", nil]], plants(in_region(%(  X = /"#/)))
+    assert_equal [[2, "constant X", nil]], plants(in_region(%(  X = /a\\/"b/)))
+    assert_equal %(ok = !//.matches?(x)), FloorBuildReach.code_only(%(ok = !/"#/.matches?(x)))
+    assert_equal %(ok = x ? // : y), FloorBuildReach.code_only(%(ok = x ? /"#/ : y))
+    assert_equal %(half = size.not_nil! / 2 ), FloorBuildReach.code_only(%(half = size.not_nil! / 2 # "))
+    %w[when return if elsif unless then while until and or not].each do |keyword|
+      assert_equal %(#{keyword} //.matches?(x)), FloorBuildReach.code_only(%(#{keyword} /"#/.matches?(x))), keyword
+    end
+  end
+
+  def test_a_type_plant_renames_the_type_and_is_reached_by_any_use
     text = "  record Point, x : Int32\n  Point.new(1)\n"
     assert_equal "  record Point_AMBER_FLOOR_PROBE_2, x : Int32\n  Point.new(1)\n",
                  FloorBuildReach.planted(text, 1, 2, "Point", "record")
-    assert_equal "alias Slots_AMBER_FLOOR_PROBE_2 = Array(Slots)\n",
+    assert_equal "alias Slots_AMBER_FLOOR_PROBE_2 = Array(Slots_AMBER_FLOOR_PROBE_2)\n",
                  FloorBuildReach.planted("alias Slots = Array(Slots)\n", 1, 2, "Slots", "alias")
     assert_equal "private enum Mode_AMBER_FLOOR_PROBE_2\n", FloorBuildReach.planted("private enum Mode\n", 1, 2, "Mode", "enum")
-    target = FloorBuildReach::Target.new("src/a.cr", 1, "record Point", nil, "Point", "record")
+    target = FloorBuildReach::Target.new("src/a.cr", 1, "record Point", nil, "Point", "record", 1..1)
     assert FloorBuildReach.reached?("Error: undefined constant Point", target, 2)
     refute FloorBuildReach.reached?("Error: undefined constant PointSet", target, 2)
     refute FloorBuildReach.reached?("", target, 2)
+  end
+
+  # Outputs of `crystal build --no-codegen` for a file planted as in
+  # test_a_type_plant_renames_every_use_in_its_region, captured from
+  # crystal-alpha 1.22.3 and Crystal 1.20.0 (the same text from both).
+  SELF_AND_SIBLING_ONLY = ""
+  USE_FROM_ANOTHER_MACRO_EXPANSION = <<~OUTPUT
+    Showing last frame. Use --error-trace for full trace.
+
+    In src/a.cr:14:18
+
+     14 | getter store : Store?
+                         ^----
+    Error: undefined constant Store
+  OUTPUT
+  OUTSIDE_USE_OF_STORE = <<~OUTPUT
+    Showing last frame. Use --error-trace for full trace.
+
+    In src/a.cr:13:1
+
+     13 | Store.new
+          ^----
+    Error: undefined constant Store
+  OUTPUT
+
+  # A def in the region whose body uses the type, called from outside
+  # (`Holder.new.make`), after planting `class Store` over lines 1..11;
+  # captured from crystal-alpha 1.22.3 and Crystal 1.20.0 (the same text).
+  DEF_USE_CALLED_FROM_OUTSIDE = <<~OUTPUT
+    Showing last frame. Use --error-trace for full trace.
+
+    In src/a.cr:10:5
+
+     10 | Store.new
+          ^----
+    Error: undefined constant Store
+  OUTPUT
+
+  def test_a_type_plant_leaves_def_lines_and_bodies_as_written
+    text = <<~CRYSTAL
+      class Store
+        def self.build : Store
+          Store.new
+        end
+        abstract def copy : Store
+        def size : Int32; Store.count; end
+      end
+      class Holder
+        getter store : Store? = nil
+
+        def make
+          Store.new
+        end
+      end
+      Holder.new.make
+    CRYSTAL
+    planted = FloorBuildReach.planted(text, 1, 7, "Store", "class", 1..14)
+    renamed = planted.lines.each_index.reject { |index| planted.lines[index] == text.lines[index] }.map { |index| index + 1 }
+    assert_equal [1, 9], renamed
+    target = FloorBuildReach::Target.new("src/a.cr", 1, "class Store", nil, "Store", "class", 1..14, 1)
+    assert FloorBuildReach.reached?(DEF_USE_CALLED_FROM_OUTSIDE, target, 7)
+  end
+
+  def test_a_def_whose_end_is_not_in_the_region_is_refused_when_planted
+    text = "class Store\n  def build : Store\n    Store.new\nend\n"
+    error = assert_raises(ArgumentError) { FloorBuildReach.planted(text, 1, 7, "Store", "class", 1..4) }
+    assert_equal "line 2: no `end` at the def's indentation in its region", error.message
+  end
+
+  def test_a_type_plant_renames_the_bare_name_and_refuses_the_name_behind_a_namespace_in_its_region
+    assert_equal "class Store_AMBER_FLOOR_PROBE_3\n  getter parent : Store_AMBER_FLOOR_PROBE_3?\n  getter set : StoreSet?\nend\n",
+                 FloorBuildReach.planted("class Store\n  getter parent : Store?\n  getter set : StoreSet?\nend\n", 1, 3, "Store", "class", 1..4)
+    [
+      ["class Store\n  getter root : ::Store?\nend\n", "line 2: write `Store` without a namespace inside the region that defines it; got getter root : ::Store?"],
+      ["class Store\n  getter io : IO::Store?\nend\n", "line 2: write `Store` without a namespace inside the region that defines it; got getter io : IO::Store?"],
+      ["class Store\n  def self.build : Amber::Store\n    new\n  end\nend\n", "line 2: write `Store` without a namespace inside the region that defines it; got def self.build : Amber::Store"],
+      ["class Store\n  def make\n    Amber::Store.new\n  end\nend\n", "line 3: write `Store` without a namespace inside the region that defines it; got Amber::Store.new"],
+      ["class HTTP::Store\nend\n", "line 1: write `Store` without a namespace inside the region that defines it; got class HTTP::Store"],
+      ["class Store\n  NAME = \"IO::Store\"\nend\n", "line 2: write `Store` without a namespace inside the region that defines it; got NAME = \"IO::Store\""],
+      ["class Store\n  # see ::Store\nend\n", "line 2: write `Store` without a namespace inside the region that defines it; got # see ::Store"],
+    ].each do |text, message|
+      error = assert_raises(ArgumentError) { FloorBuildReach.planted(text, 1, 3, text[/class ([\w:]+)/, 1], "class", 1..text.lines.size) }
+      assert_equal message, error.message
+    end
+    assert_equal "class Store_AMBER_FLOOR_PROBE_3\n  getter set : IO::StoreSet?\n  getter mine : MyStore?\n  NAME = \"IO::StoreSet # ::Stores\"\nend\n",
+                 FloorBuildReach.planted("class Store\n  getter set : IO::StoreSet?\n  getter mine : MyStore?\n  NAME = \"IO::StoreSet # ::Stores\"\nend\n", 1, 3, "Store", "class", 1..5)
+  end
+
+  def test_a_namespaced_use_the_compiler_types_inside_a_string_a_macro_or_after_a_slash_symbol_is_refused
+    [
+      ["  @@label = \"\#{Amber::Point.new(1)}\"\n", "write `Point` without a namespace"],
+      ["puts \"\#{Amber::Point.new(1)}\"\n", "write `Point` without a namespace"],
+      ["  getter a : {{ \"Amber::Point\".id }}?\n", "write `Point` without a namespace"],
+      ["  @@a = 1.responds_to?(:/) ? Amber::Point.new(1) : nil\n", "write `Point` without a namespace"],
+      ["  getter a : Amber::{{ POINT_NAME.id }}?\n", "a namespace followed by a macro expression; write the type name out"],
+      ["  getter a : Amber:: Point?\n", "write `Point` without a namespace"],
+      ["  getter a : Amber:: {{ POINT_NAME.id }}?\n", "a namespace followed by a macro expression; write the type name out"],
+    ].each do |line, refusal|
+      text = "record Point, x : Int32\nclass Holder\n#{line}end\n"
+      error = assert_raises(ArgumentError) { FloorBuildReach.planted(text, 1, 5, "Point", "record", 1..4) }
+      expected = refusal.start_with?("write") ? "#{refusal} inside the region that defines it" : refusal
+      assert_equal "line 3: #{expected}; got #{line.strip}", error.message
+    end
+  end
+
+  # Outputs for `record Point` under `module Amber` / `module HTTP` with a
+  # sibling's bare `getter a : Point?`, planted over its region, captured
+  # from crystal-alpha 1.22.3 and Crystal 1.20.0 (the same text): no use
+  # outside the region, then an outside `Amber::HTTP::Point.new(1)`.
+  BARE_SELF_REFERENCES_ONLY = ""
+  QUALIFIED_OUTSIDE_USE = <<~OUTPUT
+    Showing last frame. Use --error-trace for full trace.
+
+    In src/a.cr:9:1
+
+     9 | Amber::HTTP::Point.new(1)
+         ^-----------------
+    Error: undefined constant Amber::HTTP::Point
+  OUTPUT
+
+  def test_a_qualified_self_reference_is_refused_whatever_namespaces_close_before_the_region
+    layouts = [
+      "module Amber\n  class Foo\n  end\n\n  {% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n    record Point, x : Int32\n\n    class Holder\n      getter a : Amber::Point?\n    end\n  {% end %}\nend\n",
+      "module Amber\n  struct Wire; end\n\n  {% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n    record Point, x : Int32\n\n    class Holder\n      getter a : ::Amber::Point?\n    end\n  {% end %}\nend\n",
+      "module Amber\n  class A\n    module B\n    end\n  end\n\n  {% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n    record Point, x : Int32\n\n    class Holder\n      getter a : Amber::Point?\n    end\n  {% end %}\nend\n",
+      "class Amber\n  class Gone\n  end\n\n  {% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n    record Point, x : Int32\n\n    class Holder\n      getter a : Amber::Point?\n    end\n  {% end %}\nend\n",
+    ]
+    layouts.each do |text|
+      point = FloorBuildReach.targets_in("src/a.cr", text).find { |target| target.constant == "Point" }
+      line = text.lines.index { |each| each.include?("getter a") } + 1
+      error = assert_raises(ArgumentError) do
+        FloorBuildReach.planted(text, point.line_number, 5, point.constant, point.type_keyword, point.region_lines)
+      end
+      assert_equal "line #{line}: write `Point` without a namespace inside the region that defines it; got #{text.lines[line - 1].strip}", error.message
+    end
+
+    text = <<~CRYSTAL
+      module Amber
+        module HTTP
+          {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+            record Point, x : Int32
+
+            class Sibling
+              getter a : Point?
+            end
+          {% end %}
+        end
+      end
+    CRYSTAL
+    point = FloorBuildReach.targets_in("src/a.cr", text).find { |target| target.constant == "Point" }
+    planted = FloorBuildReach.planted(text, point.line_number, 5, point.constant, point.type_keyword, point.region_lines)
+    assert_equal text.gsub("record Point,", "record Point_AMBER_FLOOR_PROBE_5,").gsub(": Point?", ": Point_AMBER_FLOOR_PROBE_5?"), planted
+    out = StringIO.new
+    FloorBuildReach.report([[point, FloorBuildReach.reached?(BARE_SELF_REFERENCES_ONLY, point, 5), "the build passed"]], out)
+    assert_equal "MISSED  src/a.cr:4 record Point (the build passed)\n1 plants, 1 missed\n", out.string
+    out = StringIO.new
+    FloorBuildReach.report([[point, FloorBuildReach.reached?(QUALIFIED_OUTSIDE_USE, point, 5), nil]], out)
+    assert_equal "reached src/a.cr:4 record Point\n1 plants, 0 missed\n", out.string
+  end
+
+  def test_one_reached_type_plant_covers_the_other_type_plants_of_its_region
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        class Store
+        end
+        class Holder
+          getter store : Store?
+        end
+      {% end %}
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        class Lone
+        end
+      {% end %}
+    CRYSTAL
+    store, holder, lone = FloorBuildReach.targets_in("src/a.cr", text)
+    assert_equal store.type_group, holder.type_group
+    refute_equal store.type_group, lone.type_group
+    out = StringIO.new
+    status = FloorBuildReach.report([[store, false, "the build passed"], [holder, true, nil], [lone, false, "the build passed"]], out)
+    assert_equal 1, status
+    assert_equal ["reached src/a.cr:4 class Holder",
+                  "other   src/a.cr:2 class Store (another type plant of the same region was reached)",
+                  "MISSED  src/a.cr:9 class Lone (the build passed)", "3 plants, 1 missed"].sort,
+                 out.string.lines.map(&:chomp).sort
+  end
+
+  def test_a_type_plant_renames_every_use_in_its_region
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        class Store
+          getter parent : Store?
+          include Comparable(Store)
+        end
+        class Sibling
+          getter store : Store?
+          getter point : HTTP::Point?
+        end
+      {% end %}
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        record HTTP::Point, x : Int32
+        class Holder
+          getter point : Point?
+        end
+      {% end %}
+      Store.new
+      StoreSet.new
+    CRYSTAL
+    targets = FloorBuildReach.targets_in("src/a.cr", text)
+    assert_equal %w[Store Sibling HTTP::Point], targets.map(&:constant)
+    store = targets.find { |target| target.constant == "Store" }
+    point = targets.find { |target| target.constant == "HTTP::Point" }
+    assert_equal 2..9, store.region_lines
+    assert_equal 12..15, point.region_lines
+    planted = FloorBuildReach.planted(text, store.line_number, 7, store.constant, store.type_keyword, store.region_lines)
+    renamed = planted.lines.each_index.select { |index| planted.lines[index] != text.lines[index] }.map { |index| index + 1 }
+    assert_equal [2, 3, 4, 7], renamed
+    assert_includes planted, "include Comparable(Store_AMBER_FLOOR_PROBE_7)"
+    assert_equal "class Store_AMBER_FLOOR_PROBE_7\n  getter set : StoreSet?\nend\n",
+                 FloorBuildReach.planted("class Store\n  getter set : StoreSet?\nend\n", 1, 7, "Store", "class", 1..3)
+    assert_includes planted, "\nStore.new\nStoreSet.new\n"
+    error = assert_raises(ArgumentError) do
+      FloorBuildReach.planted(text, point.line_number, 8, point.constant, point.type_keyword, point.region_lines)
+    end
+    assert_equal "line 12: write `Point` without a namespace inside the region that defines it; got record HTTP::Point, x : Int32", error.message
+
+    refute FloorBuildReach.reached?(SELF_AND_SIBLING_ONLY, store, 7)
+    assert FloorBuildReach.reached?(USE_FROM_ANOTHER_MACRO_EXPANSION, store, 7)
+    assert FloorBuildReach.reached?(OUTSIDE_USE_OF_STORE, store, 7)
   end
 
   def test_a_capitalized_assignment_in_a_comment_or_a_string_defines_nothing
