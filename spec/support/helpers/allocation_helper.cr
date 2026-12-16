@@ -13,22 +13,38 @@ module AllocationHelper
     GC.stats.total_bytes - before
   end
 
+  # The number of samples `bytes_allocated_per_call` takes; it keeps the
+  # smallest.
+  MEASUREMENT_SAMPLES = 5_u8
+
   # Returns the bytes the garbage collector handed out per call of the
-  # block, averaged over *calls* calls. One call runs first and is not
-  # counted, so code that loads on first use (constants, lazily built
-  # tables) is left out. The collector counts small objects by the block it
-  # carves them from, so a single call can read a few KiB high or low;
-  # averaging over many calls spreads that out.
+  # block. One call runs first and is not counted, so code that loads on
+  # first use (constants, lazily built tables) is left out. Then the block
+  # runs *calls* times in each of `MEASUREMENT_SAMPLES` samples, and the
+  # smallest sample, divided by *calls*, is returned.
+  #
+  # The collector's byte count covers the whole process, so an allocation
+  # another fiber or thread makes during a sample lands in that sample. Such
+  # noise only ever adds bytes, so the smallest sample is the block's own
+  # cost. The collector also counts small objects by the block of memory it
+  # refills them from, so a sample of a few small objects can read 0 or a
+  # few KiB: give *calls* enough that one sample allocates well over 8 KiB
+  # when the block allocates at all (1000 calls of a 16-byte object read
+  # 16384 bytes on every sample).
   #
   # Raises `ArgumentError` when *calls* is below 1.
   def bytes_allocated_per_call(calls : Int32, &) : UInt64
     raise ArgumentError.new("calls must be at least 1, got #{calls}") if calls < 1
 
     yield
-    total = bytes_allocated_by do
-      calls.times { yield }
+    fewest_bytes = UInt64::MAX
+    MEASUREMENT_SAMPLES.times do
+      sample_bytes = bytes_allocated_by do
+        calls.times { yield }
+      end
+      fewest_bytes = sample_bytes if sample_bytes < fewest_bytes
     end
-    total // calls
+    fewest_bytes // calls
   end
 
   # Measures the block with `bytes_allocated_per_call` and fails the example
