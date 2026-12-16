@@ -1,5 +1,6 @@
 require "../../spec_helper"
 require "../../support/observed_request_socket"
+require "../../support/server_closed_transport"
 
 # Observes the real preface loop on a TCP connection. The second read
 # requests exactly the 23 bytes left after the initial P was consumed.
@@ -188,9 +189,9 @@ describe "Amber::HTTP2::PendingProtocolReads" do
         await_protocol_clients(server, limit, 0_u8)
         pending.size.should eq 0_u32
         input.closed?.should be_true
-        # The closed transport reaches the remote end as end of stream.
+        # The closed transport reaches the remote end as end of stream or a reset.
         peer.read_timeout = 3.seconds
-        peer.read_byte.should be_nil
+        server_closed_transport?(peer).should be_true
         server.http2_connection_count.should eq 0
         calls.should eq 0_u8
       ensure

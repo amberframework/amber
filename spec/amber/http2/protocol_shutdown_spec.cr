@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/server_closed_transport"
 
 # A listener can reserve a slot before a client connects. Count only
 # accepted connections, plus the reaper's own registrations when enabled.
@@ -115,9 +116,9 @@ describe "HTTP/1 and HTTP/2 protocol selection during shutdown" do
           calls.should eq 0_u8
           server.close
           await_protocol_clients(server, limit, 0_u8)
-          # The server closed its end: the client reads end of stream.
+          # The server closed its end: the client reads end of stream or a reset.
           peer.read_timeout = 3.seconds
-          peer.read_byte.should be_nil
+          server_closed_transport?(peer).should be_true
           server.http2_connection_count.should eq 0
           calls.should eq 0_u8
         ensure
@@ -160,7 +161,7 @@ describe "HTTP/1 and HTTP/2 protocol selection during shutdown" do
         await_protocol_clients(server, limit, 1_u8)
         # The undecided client's transport was closed by the server.
         waiting.read_timeout = 3.seconds
-        waiting.read_byte.should be_nil
+        server_closed_transport?(waiting).should be_true
         finish.close
         reply = HTTP::Client::Response.from_io(active)
         reply.status_code.should eq 200
