@@ -85,6 +85,10 @@ describe "Amber::Schema::COSE Encrypt0 envelope limits (RFC 9052)" do
       Amber::Schema::COSE.decrypt0(IO::Memory.new(wire16), local_provider).should eq("sixteen".to_slice)
       # The tag authenticates these header bytes only.
       expect_invalid_encrypt0(envelope_with_headers(message.protected_bytes, [4_u8, 5_u8], message, sealed16), local_provider)
+      # The 16-byte header carrying the 17-byte header's seal is refused.
+      header17 = Bytes[0xbb, 0, 0, 0, 0, 0, 0, 0, 1, 0x1a, 0, 0, 0, 1, 0x19, 0, 24]
+      sealed17 = seal_under_header(header17, message, local_provider, "seventeen".to_slice)
+      expect_invalid_encrypt0(envelope_with_headers(header16, [4_u8, 5_u8], message, sealed17), local_provider)
     end
 
     it "opens a 17-byte encoding of {1: 24}, the first read into its own buffer" do
@@ -97,6 +101,10 @@ describe "Amber::Schema::COSE Encrypt0 envelope limits (RFC 9052)" do
       Amber::Schema::COSE.decrypt0(IO::Memory.new(wire17), local_provider).should eq("seventeen".to_slice)
       # The tag authenticates these header bytes only.
       expect_invalid_encrypt0(envelope_with_headers(message.protected_bytes, [4_u8, 5_u8], message, sealed17), local_provider)
+      # The 17-byte header carrying the 16-byte header's seal is refused.
+      header16 = Bytes[0xbb, 0, 0, 0, 0, 0, 0, 0, 1, 0x1a, 0, 0, 0, 1, 0x18, 24]
+      sealed16 = seal_under_header(header16, message, local_provider, "sixteen".to_slice)
+      expect_invalid_encrypt0(envelope_with_headers(header17, [4_u8, 5_u8], message, sealed16), local_provider)
     end
 
     it "retains the 64-byte ID and its message across the 65th byte and a key addition" do
