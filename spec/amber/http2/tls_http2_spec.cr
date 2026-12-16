@@ -38,9 +38,11 @@ module TLSHTTP2AppProbe
   end
 
   # The most bytes one handshake may allocate, client and server together,
-  # as the fixture measures it (decision 0067).
-  REVERSED_HANDSHAKE_CEILING = 4_194_304_u64
-  REFUSED_HANDSHAKE_CEILING  = 4_194_304_u64
+  # as the fixture measures it (decision 0067): the highest reading of 20
+  # runs on crystal-alpha and Crystal 1.22.1, plus 40 percent, rounded up
+  # to a KiB. Readings: accepted 193,952 to 218,704; refused 43,184 to 58,832.
+  REVERSED_HANDSHAKE_CEILING = 307_200_u64
+  REFUSED_HANDSHAKE_CEILING  =  82_944_u64
 
   # Returns `nil` when *value*, the byte count the fixture printed for
   # *key*, is at most *ceiling*, and the failure message otherwise,
