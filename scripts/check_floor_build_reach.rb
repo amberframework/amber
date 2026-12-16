@@ -81,9 +81,10 @@ module FloorBuildReach
   # *type_keyword* is `record`, `alias`, `enum`, `class` or `struct` when
   # *constant* names a type that keyword defines, nil otherwise.
   # *region_lines* is the range of code lines of a type target's region.
-  # Its plant renames the type's every use there as well as its definition
-  # (`getter parent : Store?`, a sibling's `getter store : Store?`), so
-  # only a use from outside the region can fail the build.
+  # Its plant renames the type's uses there outside `def` lines and bodies
+  # as well as its definition (`getter parent : Store?`, a sibling's
+  # `getter store : Store?`), so only a use from outside the region, or in
+  # a method that something calls, can fail the build.
   # *type_group* is the region of a type target: a sibling type that uses
   # it and is itself used from outside fails the build on its own name, so
   # one reached type plant covers every type plant of its region.
@@ -431,15 +432,17 @@ module FloorBuildReach
   # *text* with the call `amber_floor_probe_<id>` on its own line before
   # *line_number*, indented like that line; for a constant target, with the
   # constant's definition renamed so that any use of it fails; for a type
-  # target, with every whole-word use of the type's name on *region_lines*
-  # renamed, its definition and its uses inside the region alike.
+  # target, with the type's own names on *region_lines* renamed, its
+  # definition and its uses alike, except on `def` lines and in `def`
+  # bodies (`lines_outside_defs`).
   def self.planted(text, line_number, id, constant = nil, type_keyword = nil, region_lines = line_number..line_number)
     lines = text.lines
     if type_keyword
       name = constant.split("::").last
-      # The type's own qualified path (`HTTP::Point`) or its bare name, never
-      # another namespace's constant of the same name (`IO::Error`).
-      use = /(?<![\w:])(?:#{Regexp.escape(constant)}|#{Regexp.escape(name)})(?!\w)/
+      # The type's own qualified path (`HTTP::Point`, `::HTTP::Point`) or its
+      # bare name, never another namespace's constant of the same name
+      # (`IO::Error`, or `::Error` for `HTTP::Error`).
+      use = /(?<![\w:])(?:::#{Regexp.escape(constant)}|#{Regexp.escape(constant)}|#{Regexp.escape(name)})(?!\w)/
       lines.fetch(line_number - 1) # raises IndexError when the definition line is not in the text
       lines_outside_defs(lines, region_lines).each do |number|
         lines[number - 1] = lines[number - 1].gsub(use) { |found| "#{found}_AMBER_FLOOR_PROBE_#{id}" }
@@ -500,7 +503,8 @@ module FloorBuildReach
 
   # Prints one line per plant and a summary; a plant counts as missed when
   # the build did not name it, unless it is one of a tag's alternative
-  # branches and another branch of that tag was reached. Returns the exit code.
+  # branches and another branch of that tag was reached, or a type plant
+  # whose region had another type plant reached. Returns the exit code.
   def self.report(results, out)
     reached_groups = results.select { |target, reached, _| reached && target.alternative_group }
                             .map { |target, _, _| [target.path, target.alternative_group] }

@@ -553,9 +553,10 @@ class FloorBuildReachTest < Minitest::Test
         getter same : HTTP::Error?
         getter other : Other::Error?
         getter global : ::Error?
+        getter rooted : ::HTTP::Error?
       end
     CRYSTAL
-    planted = FloorBuildReach.planted(text, 1, 3, "HTTP::Error", "class", 1..7)
+    planted = FloorBuildReach.planted(text, 1, 3, "HTTP::Error", "class", 1..8)
     assert_equal <<~CRYSTAL, planted
       class HTTP::Error_AMBER_FLOOR_PROBE_3
         getter cause : Error_AMBER_FLOOR_PROBE_3?
@@ -563,8 +564,11 @@ class FloorBuildReachTest < Minitest::Test
         getter same : HTTP::Error_AMBER_FLOOR_PROBE_3?
         getter other : Other::Error?
         getter global : ::Error?
+        getter rooted : ::HTTP::Error_AMBER_FLOOR_PROBE_3?
       end
     CRYSTAL
+    assert_equal "class Store_AMBER_FLOOR_PROBE_3\n  getter root : ::Store_AMBER_FLOOR_PROBE_3?\n  getter io : IO::Store?\nend\n",
+                 FloorBuildReach.planted("class Store\n  getter root : ::Store?\n  getter io : IO::Store?\nend\n", 1, 3, "Store", "class", 1..4)
   end
 
   def test_one_reached_type_plant_covers_the_other_type_plants_of_its_region
