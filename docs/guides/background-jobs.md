@@ -205,7 +205,9 @@ decimal seconds. The settings are checked when the
 configuration is built: fewer than one worker, a polling or scheduler interval
 that is not above 0 and at most 86400 seconds (one day), or an `adapter` other
 than `memory` raises `Amber::Exceptions::ConfigurationError`. Setting an
-interval longer than one day in code raises it too. `Amber::Jobs.stop` ends a
+interval of zero or less, or longer than one day, in code raises it too, as
+does building an `Amber::Jobs::Worker` or `Amber::Jobs::Scheduler` with one.
+`Amber::Jobs.stop` ends a
 worker or scheduler waiting between polls at once, however long the interval. A
 `max_retained_jobs` below 1 or above 10000 raises it as the YAML loads, and so
 does its setter. A custom adapter is set in code with
