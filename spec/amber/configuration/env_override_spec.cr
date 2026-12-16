@@ -464,6 +464,21 @@ module Amber::Configuration
         end
       end
 
+      it "overrides jobs.max_retained_jobs from AMBER_JOBS_MAX_RETAINED_JOBS, and refuses 0, 10001, -1 and 70000" do
+        with_env({"AMBER_JOBS_MAX_RETAINED_JOBS" => "250"}) do
+          config = AppConfig.new
+          EnvOverride.apply_all(config)
+          config.jobs.max_retained_jobs.should eq 250_u16
+        end
+        ["0", "10001", "-1", "70000"].each do |written|
+          with_env({"AMBER_JOBS_MAX_RETAINED_JOBS" => written}) do
+            expect_raises(Amber::Exceptions::ConfigurationError, "jobs.max_retained_jobs must be between 1 and 10000, got #{written}") do
+              EnvOverride.apply_all(AppConfig.new)
+            end
+          end
+        end
+      end
+
       it "overrides mailer.adapter from AMBER_MAILER_ADAPTER" do
         with_env({"AMBER_MAILER_ADAPTER" => "smtp"}) do
           config = AppConfig.new
