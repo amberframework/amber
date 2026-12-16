@@ -322,7 +322,11 @@ Inherit from `Amber::Jobs::QueueAdapter` and implement all abstract methods.
 `enqueue(delay:)` and the worker's retries reach the adapter through
 `schedule`, so `promote_due_jobs` must move due scheduled jobs into their
 queues; the Scheduler calls it on each tick. An adapter whose `dequeue`
-already returns due scheduled jobs implements it as an empty method.
+already returns due scheduled jobs implements it as an empty method. When
+`schedule` raises for a worker's retry (a lost connection, for example), the
+worker records the job dead through `record_dead_job` with the reason
+"<job error>; its retry was refused: <adapter error>" and goes on to the next
+job.
 
 ```crystal
 class RedisQueueAdapter < Amber::Jobs::QueueAdapter

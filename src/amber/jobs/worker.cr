@@ -166,9 +166,10 @@ module Amber::Jobs
     # If the job has not exceeded its max retries, it is handed to the
     # adapter's `schedule` to run again after its backoff. Otherwise, it is
     # marked as dead. Either way the adapter receives the envelope with its
-    # attempt count and error. When the adapter refuses the retry with
-    # `PendingJobsLimitError` (its queues are full), the job is marked dead
-    # with its error and the refusal, so it is never lost.
+    # attempt count and error. When the adapter's `schedule` raises instead
+    # (`PendingJobsLimitError` from a full memory adapter, or an adapter's
+    # own error such as `IO::Error`), the job is marked dead with its error
+    # and the adapter's, so it is never lost and the worker keeps running.
     private def handle_failure(envelope : JobEnvelope, exception : Exception) : Nil
       error_message = "#{exception.class}: #{exception.message}"
 
@@ -184,7 +185,7 @@ module Amber::Jobs
         envelope.last_error = error_message
         begin
           @adapter.schedule(envelope, envelope.scheduled_at)
-        rescue refusal : PendingJobsLimitError
+        rescue refusal
           record_refused_retry(envelope, error_message, refusal)
           return
         end
@@ -193,10 +194,12 @@ module Amber::Jobs
       end
     end
 
-    # Records *envelope* as dead because the adapter refused its retry with
-    # *refusal*. The reason names the job's own error and the refusal.
-    private def record_refused_retry(envelope : JobEnvelope, error_message : String, refusal : PendingJobsLimitError) : Nil
-      reason = "#{error_message}; its retry was refused: #{refusal.message}"
+    # Records *envelope* as dead because the adapter's `schedule` raised
+    # *refusal* for its retry. The reason names the job's own error and the
+    # refusal's message, or the refusal's class when that message is blank.
+    private def record_refused_retry(envelope : JobEnvelope, error_message : String, refusal : Exception) : Nil
+      refusal_text = refusal.message.presence || refusal.class.name
+      reason = "#{error_message}; its retry was refused: #{refusal_text}"
       envelope.mark_as_dead(reason)
       @adapter.record_dead_job(envelope, reason)
       Log.error { "Job #{envelope.id} (#{envelope.job_class}) is dead: #{reason}" }
