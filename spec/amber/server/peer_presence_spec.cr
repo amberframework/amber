@@ -225,21 +225,23 @@ describe Amber::Server::PeerPresence do
 
     # Margins: `watch` looks first one poll interval after it starts, and a
     # timeout never ends early, so a client that has already gone is not
-    # reported at any moment before DEFAULT_POLL_INTERVAL; it must be
-    # reported within DEFAULT_POLL_INTERVAL plus 2 s, for a loaded runner.
+    # reported at any moment before DEFAULT_POLL_INTERVAL (checked every
+    # 10 ms until then, timed from before `watch` starts its poll); it must
+    # be reported within DEFAULT_POLL_INTERVAL plus 2 s, for a loaded runner.
     it "without an interval, reports a client gone before it started only at its first poll, one default interval in" do
       with_tcp_pair do |accepted_socket, client_socket|
         client_socket.close
         eventually? { Amber::Server::PeerPresence.tcp_connection_ended?(accepted_socket) }.should be_true
         peer_presence = Amber::Server::PeerPresence.new(accepted_socket)
         peer_presence.gone?.should be_true
+        started = Time.instant
         reported = peer_presence.watch do |gone_signal|
-          started = Time.instant
-          sleep 100.milliseconds
-          closed = gone_signal.closed?
-          # Read after closed?, so a report seen here came before this instant.
-          if Time.instant - started < Amber::Server::PeerPresence::DEFAULT_POLL_INTERVAL
+          loop do
+            closed = gone_signal.closed?
+            # Read after closed?, so a report seen here came before this instant.
+            break unless Time.instant - started < Amber::Server::PeerPresence::DEFAULT_POLL_INTERVAL
             closed.should be_false
+            sleep 10.milliseconds
           end
           select
           when gone_signal.receive?

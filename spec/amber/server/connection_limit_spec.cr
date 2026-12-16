@@ -1041,8 +1041,9 @@ describe Amber::Server::ConnectionReaper do
 
     # Margins: the reaper's fiber sleeps one interval before its first scan,
     # and a sleep never ends early, so a connection past its deadline is open
-    # at any moment before DEFAULT_INTERVAL; it must be closed within
-    # DEFAULT_INTERVAL plus 2 s, for a loaded runner.
+    # at every moment before DEFAULT_INTERVAL (checked every 10 ms until
+    # then); it must be closed within DEFAULT_INTERVAL plus 2 s, for a loaded
+    # runner.
     it "scans first one interval after start: an expired connection is open before it and closed after it" do
       reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 1.nanosecond))
       io = IO::Memory.new
@@ -1051,11 +1052,12 @@ describe Amber::Server::ConnectionReaper do
       started = Time.instant
       reaper.start
       begin
-        sleep 100.milliseconds
-        closed = io.closed?
-        # Read after closed?, so a close seen here happened before this instant.
-        if Time.instant - started < Amber::Server::ConnectionReaper::DEFAULT_INTERVAL
+        loop do
+          closed = io.closed?
+          # Read after closed?, so a close seen here happened before this instant.
+          break unless Time.instant - started < Amber::Server::ConnectionReaper::DEFAULT_INTERVAL
           closed.should be_false
+          sleep 10.milliseconds
         end
         wait_until("the reaper did not close the expired connection within DEFAULT_INTERVAL + 2 s", Amber::Server::ConnectionReaper::DEFAULT_INTERVAL + 2.seconds) { io.closed? }
         deadline.expired?.should be_true
