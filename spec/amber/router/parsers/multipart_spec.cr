@@ -180,7 +180,7 @@ module Amber::Router::Parsers
         end
       end
 
-      context "an error the caller's block raises" do
+      context "an error the caller's block raises (#2009)" do
         it "raises an ArgumentError from the block as it is, not as a malformed body" do
           request = disposition_request("form-data; name=a")
           error = expect_raises(ArgumentError, "collector failed") do
@@ -191,14 +191,17 @@ module Amber::Router::Parsers
           error.should_not be_a(Amber::Exceptions::BadRequest)
         end
 
-        it "still answers a size outside the UInt64 grammar with 400" do
-          request = disposition_request("form-data; name=a; size=bogus")
-          error = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
-          error.status_code.should eq 400
-          error.message.should eq %(The multipart body is malformed: Invalid UInt64: "bogus")
+        it "still answers a body that ends inside a part with 400" do
+          headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=field"}
+          request = HTTP::Request.new("POST", "/", headers, "--field\r\nContent-Disposition: form-data; name=a\r\n\r\npay")
+          expect_raises(Amber::Exceptions::BadRequest, "The multipart body is malformed: Failed to parse multipart message: EOF reading delimiter") do
+            request.params.multipart_form_params
+          end
         end
+      end
 
-        it "accepts the largest size and answers one past it with 400" do
+      context "at the boundary: a size of 18446744073709551615 (UInt64::MAX)" do
+        it "reads the declared size" do
           request = disposition_request("form-data; name=a; filename=f; size=#{UInt64::MAX}")
           sizes = [] of UInt64?
           Multipart.each_part(request, Amber::Configuration::ParamsConfig.new) do |part|
@@ -206,18 +209,17 @@ module Amber::Router::Parsers
             part.body.skip_to_end
           end
           sizes.should eq [UInt64::MAX]
-
-          past = disposition_request("form-data; name=a; filename=f; size=18446744073709551616")
-          error = expect_raises(Amber::Exceptions::BadRequest) { past.params.multipart_form_params }
-          error.message.should eq %(The multipart body is malformed: Invalid UInt64: "18446744073709551616")
         end
+      end
 
-        it "still answers a body that ends inside a part with 400" do
-          headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=field"}
-          request = HTTP::Request.new("POST", "/", headers, "--field\r\nContent-Disposition: form-data; name=a\r\n\r\npay")
-          error = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
-          error.status_code.should eq 400
-          error.message.to_s.should start_with "The multipart body is malformed: "
+      context "just past the boundary: a size of 18446744073709551616, or outside the grammar" do
+        it "answers 400 with the header reader's message" do
+          {"18446744073709551616", "bogus"}.each do |size|
+            request = disposition_request("form-data; name=a; filename=f; size=#{size}")
+            expect_raises(Amber::Exceptions::BadRequest, %(The multipart body is malformed: Invalid UInt64: "#{size}")) do
+              request.params.multipart_form_params
+            end
+          end
         end
       end
 

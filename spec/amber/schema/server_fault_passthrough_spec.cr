@@ -49,30 +49,26 @@ ensure
   Amber::Schema::Parser::ParserRegistry.request_body_parsers.delete(media_type)
 end
 
+private def sealed_message : Bytes
+  Amber::Schema::COSE.encrypt0(Amber::Schema::CBOR.encode({"a" => JSON::Any.new(1_i64)}), Amber::Schema::COSE::KeyProvider.new(SPEC_KEY, "spec-key"))
+end
+
 # Only a fault in the client's bytes is answered as a malformed body (400).
 # A failure of the server's own connection, key service or code is raised as
-# it is, so `Amber::Pipe::Error` answers it as a server error and logs it.
-describe "Schema body decoding and a server fault" do
-  describe "CBOR" do
+# it is, so `Amber::Pipe::Error` answers it as a server error and logs it
+# (decision record 0047).
+describe Amber::Schema::CBOR do
+  describe ".decode_object" do
+    it "decodes a one-entry map" do
+      bytes = Amber::Schema::CBOR.encode({"a" => JSON::Any.new(1_i64)})
+      Amber::Schema::CBOR.decode_object(IO::Memory.new(bytes)).should eq({"a" => JSON::Any.new(1_i64)})
+    end
+
     it "raises an IO::Error from the connection as it is" do
       error = expect_raises(IO::Error, "Connection reset by peer") do
         Amber::Schema::CBOR.decode_object(BodyOnAFailedConnection.new)
       end
       error.should_not be_a(Amber::Schema::CBOR::DecodeError)
-    end
-
-    it "raises an IO::Error from the connection as it is in a typed decode" do
-      error = expect_raises(IO::Error, "Connection reset by peer") do
-        Amber::Schema::CBOR.decode_typed(Int32, BodyOnAFailedConnection.new)
-      end
-      error.should_not be_a(Amber::Schema::CBOR::DecodeError)
-    end
-
-    it "raises an error from the type's after_initialize as it is" do
-      bytes = Amber::Schema::CBOR.encode({"name" => JSON::Any.new("Amber")})
-      expect_raises(ArgumentError, "after_initialize failed") do
-        Amber::Schema::CBOR.decode_typed(ServerFaultSpecFieldsThatFailAfterDecoding, IO::Memory.new(bytes))
-      end
     end
 
     it "raises an IO::Error from the connection as it is through a schema parse" do
@@ -88,20 +84,44 @@ describe "Schema body decoding and a server fault" do
         Amber::Schema::CBOR.decode_object(IO::Memory.new(Bytes[0xa1, 0x61]))
       end
     end
+  end
+
+  describe ".decode_typed" do
+    it "raises an IO::Error from the connection as it is" do
+      error = expect_raises(IO::Error, "Connection reset by peer") do
+        Amber::Schema::CBOR.decode_typed(Int32, BodyOnAFailedConnection.new)
+      end
+      error.should_not be_a(Amber::Schema::CBOR::DecodeError)
+    end
+
+    it "raises an error from the type's after_initialize as it is" do
+      bytes = Amber::Schema::CBOR.encode({"name" => JSON::Any.new("Amber")})
+      expect_raises(ArgumentError, "after_initialize failed") do
+        Amber::Schema::CBOR.decode_typed(ServerFaultSpecFieldsThatFailAfterDecoding, IO::Memory.new(bytes))
+      end
+    end
 
     it "still answers a malformed document with its decode error" do
       expect_raises(Amber::Schema::CBOR::DecodeError, "expected map") do
         Amber::Schema::CBOR.decode_typed(Hash(String, Int32), IO::Memory.new(Bytes[0x01]))
       end
     end
+  end
 
-    describe "a Float32 field at the edge of its range" do
-      it "accepts Float32::MAX and Float32::MIN" do
+  describe ".read_typed" do
+    it "reads 1.5 into a Float32 field" do
+      Amber::Schema::CBOR.decode_typed(Float32, IO::Memory.new(float64_document(1.5))).should eq 1.5_f32
+    end
+
+    context "at the boundary: Float32::MAX and Float32::MIN" do
+      it "reads each exactly" do
         Amber::Schema::CBOR.decode_typed(Float32, IO::Memory.new(float64_document(Float32::MAX.to_f64))).should eq Float32::MAX
         Amber::Schema::CBOR.decode_typed(Float32, IO::Memory.new(float64_document(Float32::MIN.to_f64))).should eq Float32::MIN
       end
+    end
 
-      it "refuses the next Float64 past either end as the client's fault" do
+    context "just past the boundary: the next Float64 past either end" do
+      it "refuses it as the client's fault" do
         [Float32::MAX.to_f64.next_float, Float32::MIN.to_f64.prev_float].each do |value|
           expect_raises(Amber::Schema::CBOR::DecodeError, "number exceeds Float32") do
             Amber::Schema::CBOR.decode_typed(Float32, IO::Memory.new(float64_document(value)))
@@ -110,12 +130,37 @@ describe "Schema body decoding and a server fault" do
       end
     end
   end
+end
 
-  describe "COSE" do
+describe Amber::Schema::COSE do
+  describe ".decrypt_object" do
+    it "decrypts a sealed map" do
+      provider = Amber::Schema::COSE::KeyProvider.new(SPEC_KEY, "spec-key")
+      Amber::Schema::COSE.decrypt_object(IO::Memory.new(sealed_message), provider).should eq({"a" => JSON::Any.new(1_i64)})
+    end
+
+    context "at the boundary: every byte of the message" do
+      it "decrypts it" do
+        message = sealed_message
+        provider = Amber::Schema::COSE::KeyProvider.new(SPEC_KEY, "spec-key")
+        Amber::Schema::COSE.decrypt_object(IO::Memory.new(message[0, message.size]), provider).should eq({"a" => JSON::Any.new(1_i64)})
+      end
+    end
+
+    context "just past the boundary: one byte short" do
+      it "refuses it as failed authentication, a 400" do
+        message = sealed_message
+        provider = Amber::Schema::COSE::KeyProvider.new(SPEC_KEY, "spec-key")
+        error = expect_raises(Amber::Schema::COSE::Error, "Encrypted request authentication failed") do
+          Amber::Schema::COSE.decrypt_object(IO::Memory.new(message[0, message.size - 1]), provider)
+        end
+        error.http_status.should eq 400
+      end
+    end
+
     it "raises an IO::Error from the key provider as it is" do
-      message = Amber::Schema::COSE.encrypt0(Amber::Schema::CBOR.encode({"a" => JSON::Any.new(1_i64)}), Amber::Schema::COSE::KeyProvider.new(SPEC_KEY, "spec-key"))
       error = expect_raises(IO::Error, "key service unavailable") do
-        Amber::Schema::COSE.decrypt_object(IO::Memory.new(message), KeyProviderWithItsServiceDown.new(SPEC_KEY, "spec-key"))
+        Amber::Schema::COSE.decrypt_object(IO::Memory.new(sealed_message), KeyProviderWithItsServiceDown.new(SPEC_KEY, "spec-key"))
       end
       error.should_not be_a(Amber::Schema::RequestParseError)
     end
@@ -125,25 +170,48 @@ describe "Schema body decoding and a server fault" do
         Amber::Schema::COSE.decrypt_object(BodyOnAFailedConnection.new, Amber::Schema::COSE::KeyProvider.new(SPEC_KEY, "spec-key"))
       end
     end
-
-    it "decrypts the whole message, and refuses it one byte short as failed authentication" do
-      provider = Amber::Schema::COSE::KeyProvider.new(SPEC_KEY, "spec-key")
-      message = Amber::Schema::COSE.encrypt0(Amber::Schema::CBOR.encode({"a" => JSON::Any.new(1_i64)}), provider)
-      Amber::Schema::COSE.decrypt_object(IO::Memory.new(message), provider).should eq({"a" => JSON::Any.new(1_i64)})
-
-      error = expect_raises(Amber::Schema::COSE::Error, "Encrypted request authentication failed") do
-        Amber::Schema::COSE.decrypt_object(IO::Memory.new(message[0, message.size - 1]), provider)
-      end
-      error.http_status.should eq 400
-    end
   end
 
-  describe "a registered body parser" do
+  describe ".decrypt0" do
+    it "opens a sealed plaintext" do
+      plaintext = Amber::Schema::CBOR.encode({"a" => JSON::Any.new(1_i64)})
+      provider = Amber::Schema::COSE::KeyProvider.new(SPEC_KEY, "spec-key")
+      Amber::Schema::COSE.decrypt0(IO::Memory.new(sealed_message), provider).should eq plaintext
+    end
+
+    context "at the boundary: every byte of the message" do
+      it "opens it" do
+        message = sealed_message
+        provider = Amber::Schema::COSE::KeyProvider.new(SPEC_KEY, "spec-key")
+        Amber::Schema::COSE.decrypt0(IO::Memory.new(message[0, message.size]), provider).size.should be > 0
+      end
+    end
+
+    context "just past the boundary: one byte short" do
+      it "refuses it as failed authentication" do
+        message = sealed_message
+        provider = Amber::Schema::COSE::KeyProvider.new(SPEC_KEY, "spec-key")
+        expect_raises(Amber::Schema::COSE::Error, "Encrypted request authentication failed") do
+          Amber::Schema::COSE.decrypt0(IO::Memory.new(message[0, message.size - 1]), provider)
+        end
+      end
+    end
+
+    it "raises an IO::Error from the key provider as it is" do
+      expect_raises(IO::Error, "key service unavailable") do
+        Amber::Schema::COSE.decrypt0(IO::Memory.new(sealed_message), KeyProviderWithItsServiceDown.new(SPEC_KEY, "spec-key"))
+      end
+    end
+  end
+end
+
+describe Amber::Schema::Parser::ParserRegistry do
+  describe ".parse_request with a registered body parser" do
     it "raises a NilAssertionError from the parser as it is" do
       parser = ->(_body : IO) : Hash(String, JSON::Any) { nil.as(Hash(String, JSON::Any)?).not_nil! }
       with_registered_parser("application/x-amber-nil-parser", parser) do
         request = registered_parser_request("application/x-amber-nil-parser", "x")
-        expect_raises(NilAssertionError) do
+        expect_raises(NilAssertionError, "Nil assertion failed") do
           Amber::Schema::Parser::ParserRegistry.parse_request(request)
         end
       end
