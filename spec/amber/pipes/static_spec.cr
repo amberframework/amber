@@ -711,6 +711,7 @@ module Amber
 
         it "sends as many ranges as MAX_RANGES, and the whole file for more" do
           Static::MAX_RANGES.should eq 100_u8
+          Static::MAX_RANGES.should be_a UInt8
           response = respond_to_range.call("bytes=" + Array.new(Static::MAX_RANGES, "0-0").join(','))
           response.status_code.should eq 206
           response.body.scan("Content-Range: bytes ").size.should eq Static::MAX_RANGES
@@ -718,6 +719,38 @@ module Amber
           response = respond_to_range.call("bytes=" + Array.new(Static::MAX_RANGES + 1, "0-0").join(','))
           response.status_code.should eq 200
           response.body.should eq content
+        end
+
+        it "sends the whole file for member counts past UInt8::MAX and still reads every member" do
+          [UInt8::MAX.to_i + 1, 300].each do |members|
+            response = respond_to_range.call("bytes=" + Array.new(members, "0-0").join(','))
+            response.status_code.should eq 200
+            response.body.should eq content
+            respond_to_range.call("bytes=" + Array.new(members, "0-0").join(',') + ",x").status_code.should eq 400
+          end
+        end
+
+        it "applies MAX_RANGES to an empty file: 100 members answer 416, 101 and 300 the empty file" do
+          file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+          File.write(file, "")
+          begin
+            empty_file_response = ->(members : Int32, tail : String) do
+              request = HTTP::Request.new("GET", "/#{filename}", HTTP::Headers{"Range" => "bytes=" + Array.new(members, "0-0").join(',') + tail})
+              create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+            end
+            at_limit = empty_file_response.call(Static::MAX_RANGES.to_i, "")
+            at_limit.status_code.should eq 416
+            at_limit.headers["Content-Range"]?.should eq "bytes */0"
+            [Static::MAX_RANGES.to_i + 1, 300].each do |members|
+              past_limit = empty_file_response.call(members, "")
+              past_limit.status_code.should eq 200
+              past_limit.headers["Content-Range"]?.should be_nil
+              past_limit.body.should eq ""
+              empty_file_response.call(members, ",x").status_code.should eq 400
+            end
+          ensure
+            File.delete?(file)
+          end
         end
 
         it "sends the whole file once for ranges that cover more bytes than it has" do
