@@ -123,11 +123,13 @@ module Amber::Router::Cookies
     end
 
     # Queues an expiration only after validating its response attributes.
+    # The size limit is not applied: the name came with the request, and
+    # an expiration must stay possible for any cookie the request carried.
     def delete(name : String, path : String = "/", domain : String? = nil) : String?
       return unless @cookies.has_key?(name)
 
       expiration = HTTP::Cookie.new(name, "", path, ::Time.unix(0), domain)
-      validate_response_cookie(expiration)
+      validate_response_cookie(expiration, checks_size: false)
       value = @cookies.delete(name)
       @set_cookies.delete(name)
       @delete_cookies[name] = expiration
@@ -163,11 +165,12 @@ module Amber::Router::Cookies
     # a cookie whose name and value together exceed 4096 octets. Amber
     # measures both as they will be sent, after any encoding, signature or
     # encryption, so it never queues a cookie the browser would drop.
-    private def validate_response_cookie(cookie : HTTP::Cookie) : Nil
+    # *checks_size* is false only for `#delete`'s expiration.
+    private def validate_response_cookie(cookie : HTTP::Cookie, checks_size : Bool = true) : Nil
       # RFC 6265bis-22 section 4.1.3: attributes set after construction
       # must still meet the __Secure- and __Host- prefix requirements.
       cookie.validate!
-      if cookie.name.bytesize.to_u64 + cookie.value.bytesize.to_u64 > MAX_COOKIE_SIZE
+      if checks_size && cookie.name.bytesize.to_u64 + cookie.value.bytesize.to_u64 > MAX_COOKIE_SIZE
         raise Exceptions::CookieOverflow.new(COOKIE_OVERFLOW_MESSAGE)
       end
 

@@ -264,6 +264,17 @@ describe Amber::Router::Cookies::Store do
     jar.get("n" * 4096).should eq ""
   end
 
+  it "still expires a request cookie whose name alone is past the limit" do
+    long_name = "n" * 4097
+    jar = Amber::Router::Cookies::Store.new
+    jar.update(Amber::Router::Cookies::Store.from_headers(HTTP::Headers{"Cookie" => "#{long_name}=v"}))
+    jar.delete(long_name).should eq "v"
+    jar.deleted?(long_name).should be_true
+    headers = HTTP::Headers.new
+    jar.write(headers)
+    headers.get("Set-Cookie").should eq ["#{long_name}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT"]
+  end
+
   it "checks the final sizes of signed, encrypted and permanent values" do
     jar = Amber::Router::Cookies::Store.new
     jar.signed.set("a", "")
