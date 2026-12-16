@@ -204,3 +204,60 @@ class TestController < Amber::Controller::Base
     "test action"
   end
 end
+
+describe Amber::Controller::SchemaParamsWrapper do
+  describe "#[]" do
+    it "returns an object value as JSON text that params.json reads back" do
+      wrapper = schema_integration_spec_wrapper({"address" => JSON.parse(%({"city":"Boston"}))})
+      wrapper["address"].should eq %({"city":"Boston"})
+      wrapper.json("address", SchemaIntegrationSpecAddress).city.should eq "Boston"
+    end
+
+    it "returns an array value as JSON text" do
+      wrapper = schema_integration_spec_wrapper({"address" => JSON.parse("[1,2]")})
+      wrapper["address"].should eq "[1,2]"
+      wrapper.json("address", Array(Int64)).should eq [1_i64, 2_i64]
+    end
+
+    it "keeps the text of strings, numbers and booleans" do
+      {JSON::Any.new("x") => "x", JSON::Any.new(7_i64) => "7", JSON::Any.new(1.5) => "1.5", JSON::Any.new(true) => "true"}.each do |value, text|
+        schema_integration_spec_wrapper({"address" => value})["address"].should eq text
+      end
+    end
+
+    context "at the boundary: an empty object, an empty array and a nested null" do
+      it "writes {}, [] and null as JSON" do
+        schema_integration_spec_wrapper({"address" => JSON.parse("{}")})["address"].should eq "{}"
+        schema_integration_spec_wrapper({"address" => JSON.parse("[]")})["address"].should eq "[]"
+        schema_integration_spec_wrapper({"address" => JSON.parse(%({"a":[{"b":null}]}))})["address"].should eq %({"a":[{"b":null}]})
+      end
+    end
+
+    context "just past the boundary: a declared field validation left out" do
+      it "raises KeyError instead of reading the query" do
+        wrapper = schema_integration_spec_wrapper({} of String => JSON::Any, URI::Params.encode({"address" => %({"city":"Boston"})}))
+        expect_raises(KeyError, %(Missing param name: "address")) { wrapper["address"] }
+      end
+    end
+  end
+
+  describe "#to_h" do
+    it "holds an object value as JSON text" do
+      schema_integration_spec_wrapper({"address" => JSON.parse(%({"city":"Boston"}))}).to_h["address"].should eq %({"city":"Boston"})
+    end
+
+    context "at the boundary: an empty object and a null value" do
+      it "holds {} as JSON text and null as nil" do
+        schema_integration_spec_wrapper({"address" => JSON.parse("{}")}).to_h["address"].should eq "{}"
+        schema_integration_spec_wrapper({"address" => JSON::Any.new(nil)}).to_h["address"].should be_nil
+      end
+    end
+
+    context "just past the boundary: a declared field validation left out" do
+      it "leaves the field out even when the query carries it" do
+        hash = schema_integration_spec_wrapper({} of String => JSON::Any, URI::Params.encode({"address" => %({"city":"Boston"})})).to_h
+        hash.has_key?("address").should be_false
+      end
+    end
+  end
+end

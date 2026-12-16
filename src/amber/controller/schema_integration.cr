@@ -143,7 +143,7 @@ module Amber::Controller
       elsif raw.is_a?(Int64) || raw.is_a?(Float64) || raw.is_a?(Bool)
         raw.to_s
       else
-        value.to_s
+        value.to_json
       end
     end
 
