@@ -10,8 +10,9 @@ module Amber::Router::Cookies
     getter cookies : Hash(String, String)
     # The key that signs and encrypts cookies in `#signed` and `#encrypted`.
     getter secret : String
-    # The request's host name without its port, or `nil` when the request
-    # had no single `Host` header.
+    # The request's host name without its port, or `nil` when there is none:
+    # a store made without a host, or a request with no single, well-formed
+    # `Host` header.
     property host : String?
     # Whether the request came over HTTPS; a secure cookie is written only
     # when this is `true`.
