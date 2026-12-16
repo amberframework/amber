@@ -116,8 +116,13 @@ module Amber::Jobs
     # scheduled set instead of the immediate queue. Otherwise, it is appended
     # to the back of the named queue.
     #
+    # A copy of the same job (same id) already waiting, queued or scheduled,
+    # is taken out first, so a job waits at most once.
+    #
     # Raises `PendingJobsLimitError` when `max_pending_jobs` jobs already wait,
-    # unless this job is one `dequeue` handed out, coming back once.
+    # unless this job is one `dequeue` handed out, coming back once. The
+    # waiting copy counts, so storing it again at the cap is refused and the
+    # copy stays.
     def enqueue(envelope : JobEnvelope) : Nil
       @mutex.synchronize do
         check_room_for_new_job(envelope)
@@ -164,6 +169,8 @@ module Amber::Jobs
     # Schedules a job envelope for execution at a specific time.
     #
     # Updates the envelope's `scheduled_at` and places it in the scheduled set.
+    # A copy of the same job already waiting, queued or scheduled, is taken
+    # out first, so a job waits at most once.
     # Raises `PendingJobsLimitError` when `max_pending_jobs` jobs already wait,
     # unless this job is one `dequeue` handed out, coming back once (a
     # worker's retry).
@@ -254,7 +261,9 @@ module Amber::Jobs
 
     # Re-enqueues a failed job for retry by its ID.
     #
-    # Resets the job's status to Pending and places it back in the immediate queue.
+    # Resets the job's status to Pending and places it back in the immediate
+    # queue, taking out a copy of it still waiting there or in the scheduled
+    # list.
     # If the job is not found in the failed set, this is a no-op. Raises
     # `PendingJobsLimitError` when `max_pending_jobs` jobs already wait; the
     # job then stays failed.
