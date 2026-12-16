@@ -109,7 +109,7 @@ class FloorBuildReachTest < Minitest::Test
         end
       {% end %}
     CRYSTAL
-    assert_equal [[2, "code: module HTTP", nil]], plants(text)
+    assert_equal [[3, "constant MAP", nil]], plants(text)
   end
 
   def test_a_macro_statement_over_several_lines_is_no_plant_site
@@ -183,6 +183,141 @@ class FloorBuildReachTest < Minitest::Test
     end
     # A value, not a branch: `{{ }}` decides no region.
     assert_empty plants(%(DEFLATE = {{ compare_versions(Crystal::VERSION, "1.22.0") >= 0 }}\n))
+  end
+
+  def refusal(text)
+    assert_raises(ArgumentError) { plants(text) }.message
+  end
+
+  def test_reversed_arguments_and_an_unspaced_check_are_refused
+    expected_start = %(line 1: write a 1.22 check as {% if compare_versions(Crystal::VERSION, "1.22.N") < 0 %} or >= 0, alone in its tag; got )
+    assert_equal expected_start + %({% if compare_versions("1.22.0", Crystal::VERSION) > 0 %}),
+                 refusal(%({% if compare_versions("1.22.0", Crystal::VERSION) > 0 %}\nx\n{% end %}\n))
+    assert_equal expected_start + %({% if compare_versions(Crystal::VERSION,"1.22.0")<0 %}),
+                 refusal(%({% if compare_versions(Crystal::VERSION,"1.22.0")<0 %}\nx\n{% end %}\n))
+    assert_equal expected_start + %({% if compare_versions( Crystal::VERSION, "1.22.0" ) < 0 %}),
+                 refusal(%({% if compare_versions( Crystal::VERSION, "1.22.0" ) < 0 %}\nx\n{% end %}\n))
+  end
+
+  # A file whose only 1.22 check is unspaced is still read, so the refusal reaches it.
+  def test_a_file_with_only_an_unspaced_check_is_read
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, "src"))
+      File.write(File.join(root, "src/a.cr"), %({% if compare_versions(Crystal::VERSION,"1.22.0")<0 %}\nx\n{% end %}\n))
+      assert_raises(ArgumentError) { FloorBuildReach.targets(root) }
+    end
+  end
+
+  def test_a_branch_body_on_a_1_22_tag_line_is_refused
+    {
+      %({% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %} patched {% end %}\n) => 1,
+      %({% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}\n  patched {% end %}\n) => 2,
+      %({% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}\n  new\n{% else %} patched\n{% end %}\n) => 3
+    }.each do |text, line_number|
+      body_line = text.lines[line_number - 1].strip
+      assert_equal "line #{line_number}: put the body of a 1.22 branch on its own lines; got #{body_line}", refusal(text)
+    end
+    # Code before an opening tag is the expression the tag gives a value to.
+    assert_equal [[2, "code: old", nil]],
+                 plants(%(value = {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}\n  old\n{% end %}\n))
+    # A tag of another condition on one line inside a region is not a 1.22 tag.
+    assert_equal [[2, "code: x = {% if flag?(:darwin) %} 1 {% else %} 2 {% end %}", nil]],
+                 plants(%({% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}\n  x = {% if flag?(:darwin) %} 1 {% else %} 2 {% end %}\n{% end %}\n))
+  end
+
+  def test_each_constant_in_a_region_gets_a_plant_and_a_region_with_one_gets_no_first_line_plant
+    text = <<~CRYSTAL
+      {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+        module HTTP
+          MAX_SIZE = 3
+          MAP = {% if flag?(:darwin) %}
+            1
+          {% end %}
+          SIZE == 3
+        end
+      {% end %}
+    CRYSTAL
+    assert_equal [[3, "constant MAX_SIZE", nil], [4, "constant MAP", nil]], plants(text)
+    targets = FloorBuildReach.targets_in("src/a.cr", text)
+    assert_equal %w[MAX_SIZE MAP], targets.map(&:constant)
+  end
+
+  def test_a_private_a_camel_case_and_a_one_line_module_constant_get_constant_plants
+    {
+      "  private MAP = 1\n" => "MAP",
+      "  Map = 1\n" => "Map",
+      "  module HTTP; MAP = 1; end\n" => "MAP"
+    }.each do |definition, name|
+      text = %({% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}\n#{definition}{% end %}\n)
+      assert_equal [[2, "constant #{name}", nil]], plants(text), definition
+      assert_equal definition.sub(name, "#{name}_AMBER_FLOOR_PROBE_1"),
+                   FloorBuildReach.planted(definition, 1, 1, name), definition
+    end
+    # A comparison, a match and a hash arrow are no definitions.
+    %w[== =~ =>].each do |operator|
+      text = %({% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}\n  Map #{operator} 1\n{% end %}\n)
+      assert_equal [[2, "code: Map #{operator} 1", nil]], plants(text), operator
+    end
+  end
+
+  def in_region(line)
+    %({% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}\n#{line}\n{% end %}\n)
+  end
+
+  def test_a_namespaced_definition_plants_its_name_and_is_reached_with_or_without_the_namespace
+    assert_equal [[2, "constant HTTP::MAP", nil]], plants(in_region("  HTTP::MAP = 1"))
+    assert_equal "  HTTP::MAP_AMBER_FLOOR_PROBE_2 = 1\n  HTTP::MAP\n",
+                 FloorBuildReach.planted("  HTTP::MAP = 1\n  HTTP::MAP\n", 1, 2, "HTTP::MAP")
+    target = FloorBuildReach::Target.new("src/a.cr", 2, "constant HTTP::MAP", nil, "HTTP::MAP")
+    assert FloorBuildReach.reached?("Error: undefined constant HTTP::MAP", target, 2)
+    assert FloorBuildReach.reached?("Error: undefined constant MAP", target, 2)
+    refute FloorBuildReach.reached?("Error: undefined constant HTTP::MAPS", target, 2)
+  end
+
+  def test_a_constant_plant_renames_the_definition_and_not_another_name_on_its_line
+    assert_equal "  module Store; MAP_AMBER_FLOOR_PROBE_3 = 1; end\n",
+                 FloorBuildReach.planted("  module Store; MAP = 1; end\n", 1, 3, "MAP")
+    assert_equal "  check MAP; MAP_AMBER_FLOOR_PROBE_3 = 1\n",
+                 FloorBuildReach.planted("  check MAP; MAP = 1\n", 1, 3, "MAP")
+    assert_equal "  check(MAP == 1); MAP_AMBER_FLOOR_PROBE_3 = 1\n",
+                 FloorBuildReach.planted("  check(MAP == 1); MAP = 1\n", 1, 3, "MAP")
+  end
+
+  def test_a_local_with_a_capital_inside_its_name_is_no_definition
+    assert_equal [[2, "code: fooBar = 1", nil]], plants(in_region("  fooBar = 1"))
+  end
+
+  def test_a_typed_default_is_no_definition
+    assert_equal [[3, "def read(size : Int32 = 1, mode : Symbol | Nil = nil)", nil]],
+                 plants(in_region("  def read(size : Int32 = 1, mode : Symbol | Nil = nil)\n    size\n  end"))
+  end
+
+  def test_a_capitalized_assignment_the_check_cannot_plant_is_refused
+    {
+      "  A = 1; B = 2" => "line 2: write one constant definition per line; got A = 1; B = 2",
+      "  module Map; Map = 1; end" =>
+        "line 2: a module or class on this line has the constant's name Map; define the constant on its own line; " \
+        "got module Map; Map = 1; end",
+      "  value = MAP = 1" =>
+        "line 2: write a constant definition at the start of its line or after `;`, as NAME = value or Ns::NAME = value; " \
+        "got value = MAP = 1",
+      "  if MAP = 1" =>
+        "line 2: write a constant definition at the start of its line or after `;`, as NAME = value or Ns::NAME = value; " \
+        "got if MAP = 1"
+    }.each do |line, message|
+      assert_equal message, refusal(in_region(line)), line
+    end
+  end
+
+  def test_a_constant_plant_renames_the_definition_and_is_reached_only_by_a_use
+    text = "module HTTP\n  MAP = 1\n  MAPPING = 2\nend\n"
+    assert_equal "module HTTP\n  MAP_AMBER_FLOOR_PROBE_4 = 1\n  MAPPING = 2\nend\n", FloorBuildReach.planted(text, 2, 4, "MAP")
+    target = FloorBuildReach::Target.new("src/a.cr", 2, "constant MAP", nil, "MAP")
+    assert FloorBuildReach.reached?("Error: undefined constant HTTP::MAP", target, 4)
+    assert FloorBuildReach.reached?("Error: undefined constant MAP\n", target, 4)
+    refute FloorBuildReach.reached?("Error: undefined constant HTTP::MAPPING", target, 4)
+    refute FloorBuildReach.reached?("", target, 4)
+    refute FloorBuildReach.reached?("Error: undefined local variable or method 'amber_floor_probe_4'", target, 4)
   end
 
   def test_a_plant_goes_on_its_own_line_with_the_line_indentation
