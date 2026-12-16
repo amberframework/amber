@@ -8,20 +8,50 @@ module GuideRedisQueueAdapterExample
   module Redis
     # The Redis commands the guide's example sends, kept in memory. `multi`
     # runs its block at once, which is what a transaction looks like to one
-    # client.
+    # client, and keeps WATCH's rule: when a key watched since `watch` was
+    # written before `multi`, the transaction does not run and `multi`
+    # returns nil, as EXEC does.
     class Client
       @hashes = Hash(String, Hash(String, String)).new
       @lists = Hash(String, Deque(String)).new
       @sorted_sets = Hash(String, Hash(String, Float64)).new
+      # How many writes each key has had, so `multi` can tell a watched key
+      # was written.
+      @write_count_by_key = Hash(String, UInt64).new(0_u64)
+      @watched_write_count_by_key : Hash(String, UInt64)? = nil
 
-      def multi(& : Client ->) : Nil
+      # Runs once, at the start of the next `multi`, as another client's
+      # commands landing between a read and EXEC. Its own commands see no
+      # watch.
+      property between_read_and_exec : Proc(Nil)? = nil
+
+      def watch(key : String) : String
+        (@watched_write_count_by_key ||= Hash(String, UInt64).new)[key] = @write_count_by_key[key]
+        "OK"
+      end
+
+      def unwatch : String
+        @watched_write_count_by_key = nil
+        "OK"
+      end
+
+      def multi(& : Client ->) : Array(String)?
+        watched = @watched_write_count_by_key
+        @watched_write_count_by_key = nil
+        if other_client = @between_read_and_exec
+          @between_read_and_exec = nil
+          other_client.call
+        end
+        return nil if watched && watched.any? { |key, count| @write_count_by_key[key] != count }
         yield self
+        [] of String
       end
 
       def hset(key : String, field : String, value : String) : Int64
         bucket = (@hashes[key] ||= Hash(String, String).new)
         is_new = !bucket.has_key?(field)
         bucket[field] = value
+        written(key)
         is_new ? 1_i64 : 0_i64
       end
 
@@ -30,7 +60,9 @@ module GuideRedisQueueAdapterExample
       end
 
       def hdel(key : String, field : String) : Int64
-        @hashes[key]?.try(&.delete(field)) ? 1_i64 : 0_i64
+        return 0_i64 unless @hashes[key]?.try(&.delete(field))
+        written(key)
+        1_i64
       end
 
       def hexists(key : String, field : String) : Int64
@@ -48,11 +80,14 @@ module GuideRedisQueueAdapterExample
       def lpush(key : String, value : String) : Int64
         list = (@lists[key] ||= Deque(String).new)
         list.unshift(value)
+        written(key)
         list.size.to_i64
       end
 
       def rpop(key : String) : String?
-        @lists[key]?.try(&.pop?)
+        popped = @lists[key]?.try(&.pop?)
+        written(key) if popped
+        popped
       end
 
       # Removes every element equal to *value* (a *count* of 0, as the guide
@@ -62,6 +97,7 @@ module GuideRedisQueueAdapterExample
         return 0_i64 unless list
         before = list.size
         list.reject! { |element| element == value }
+        written(key) if list.size < before
         (before - list.size).to_i64
       end
 
@@ -71,6 +107,7 @@ module GuideRedisQueueAdapterExample
 
       def del(key : String) : Int64
         deleted = @lists.delete(key) || @hashes.delete(key) || @sorted_sets.delete(key)
+        written(key) if deleted
         deleted ? 1_i64 : 0_i64
       end
 
@@ -78,11 +115,14 @@ module GuideRedisQueueAdapterExample
         set = (@sorted_sets[key] ||= Hash(String, Float64).new)
         is_new = !set.has_key?(member)
         set[member] = score
+        written(key)
         is_new ? 1_i64 : 0_i64
       end
 
       def zrem(key : String, member : String) : Int64
-        @sorted_sets[key]?.try(&.delete(member)) ? 1_i64 : 0_i64
+        return 0_i64 unless @sorted_sets[key]?.try(&.delete(member))
+        written(key)
+        1_i64
       end
 
       # Members scored from *min* ("-inf" or a number) to *max*, lowest first.
@@ -92,6 +132,10 @@ module GuideRedisQueueAdapterExample
         set = @sorted_sets[key]?
         return [] of String unless set
         set.select { |_, score| lowest <= score <= highest }.to_a.sort_by!(&.[1]).map(&.[0])
+      end
+
+      private def written(key : String) : Nil
+        @write_count_by_key[key] += 1_u64
       end
     end
   end
@@ -272,6 +316,17 @@ describe "The guide's RedisQueueAdapter dead records leave no id stored (#2216)"
 
         client.llen("queue:default").should eq 0
       end
+
+      it "removes its id from the queue it was requeued under, not only the worker's copy's queue (#2257)" do
+        client, adapter, taken = guide_adapter_with_taken_job
+        requeued = taken
+        requeued.queue = "mail"
+        adapter.enqueue(requeued)
+        adapter.record_dead_job(taken, "boom")
+
+        client.llen("queue:mail").should eq 0
+        client.llen("queue:default").should eq 0
+      end
     end
 
     context "just past the boundary: another job waiting in the same queue" do
@@ -345,5 +400,165 @@ class GuideRedisQueueAdapterWithoutDeadRecord < GuideRedisQueueAdapterExample::R
 
   def mark_dead(id : String, error : String) : Nil
     mark_failed(id, error)
+  end
+end
+
+# A job stored under "default" and never taken.
+private def guide_adapter_with_queued_job : {GuideRedisQueueAdapterExample::Redis::Client, GuideRedisQueueAdapterExample::RedisQueueAdapter, Amber::Jobs::JobEnvelope}
+  client = GuideRedisQueueAdapterExample::Redis::Client.new
+  adapter = GuideRedisQueueAdapterExample::RedisQueueAdapter.new(client)
+  envelope = Amber::Jobs::JobEnvelope.new(job_class: "GuideJob", payload: "{}")
+  adapter.enqueue(envelope)
+  {client, adapter, envelope}
+end
+
+# Every id the guide adapter's `dequeue` returns from *queue* until it
+# returns nil.
+private def drained_ids(adapter : GuideRedisQueueAdapterExample::RedisQueueAdapter, queue : String) : Array(String)
+  list_of_ids = [] of String
+  while envelope = adapter.dequeue(queue)
+    list_of_ids << envelope.id
+  end
+  list_of_ids
+end
+
+describe "The guide's RedisQueueAdapter promotion and requeue (#2257)" do
+  describe "#promote_due_jobs" do
+    it "moves a due retry into its queue once" do
+      _client, adapter, taken = guide_adapter_with_taken_job
+      adapter.schedule(taken, Time.utc - 1.second)
+      adapter.promote_due_jobs
+
+      drained_ids(adapter, "default").should eq [taken.id]
+    end
+
+    context "at the boundary: another client writes the scheduled set between promotion's read and EXEC" do
+      it "hands a job recorded dead and enqueued again in that window out once" do
+        client, adapter, taken = guide_adapter_with_taken_job
+        adapter.schedule(taken, Time.utc - 1.second)
+        client.between_read_and_exec = -> do
+          adapter.record_dead_job(taken, "boom")
+          adapter.enqueue(taken)
+          nil
+        end
+        adapter.promote_due_jobs
+
+        client.between_read_and_exec.should be_nil
+        drained_ids(adapter, "default").should eq [taken.id]
+      end
+
+      it "hands a retry another instance promoted in that window out once" do
+        client, adapter, taken = guide_adapter_with_taken_job
+        adapter.schedule(taken, Time.utc - 1.second)
+        other_instance = GuideRedisQueueAdapterExample::RedisQueueAdapter.new(client)
+        client.between_read_and_exec = -> do
+          other_instance.promote_due_jobs
+          nil
+        end
+        adapter.promote_due_jobs
+
+        client.between_read_and_exec.should be_nil
+        drained_ids(adapter, "default").should eq [taken.id]
+      end
+
+      it "reads the set again and promotes a job scheduled in that window on the same call" do
+        client, adapter, taken = guide_adapter_with_taken_job
+        adapter.schedule(taken, Time.utc - 2.seconds)
+        later = Amber::Jobs::JobEnvelope.new(job_class: "LaterGuideJob", payload: "{}")
+        client.between_read_and_exec = -> do
+          adapter.schedule(later, Time.utc - 1.second)
+          nil
+        end
+        adapter.promote_due_jobs
+
+        scheduled_ids(client).should be_empty
+        drained_ids(adapter, "default").should eq [taken.id, later.id]
+      end
+    end
+
+    context "just past the boundary: a due id whose stored body is not JSON" do
+      it "raises before its transaction, so the id stays scheduled" do
+        client, adapter, taken = guide_adapter_with_taken_job
+        adapter.schedule(taken, Time.utc - 1.second)
+        client.hset("jobs", taken.id, "not json")
+        error = expect_raises(JSON::ParseException) { adapter.promote_due_jobs }
+        error.message.should eq "Unexpected char 'o' at line 1, column 2"
+
+        scheduled_ids(client).should eq [taken.id]
+        client.llen("queue:default").should eq 0
+      end
+    end
+  end
+
+  describe "#enqueue" do
+    it "moves a waiting job requeued under another queue name, so it is dequeued once" do
+      client, adapter, envelope = guide_adapter_with_queued_job
+      requeued = envelope
+      requeued.queue = "mail"
+      adapter.enqueue(requeued)
+
+      client.llen("queue:default").should eq 0
+      drained_ids(adapter, "mail").should eq [envelope.id]
+    end
+
+    context "at the boundary: requeued under the same queue name" do
+      it "keeps one id there" do
+        _client, adapter, envelope = guide_adapter_with_queued_job
+        adapter.enqueue(envelope)
+
+        drained_ids(adapter, "default").should eq [envelope.id]
+      end
+    end
+
+    context "just past the boundary: the stored body is not JSON" do
+      it "raises before its transaction, so the stored id stays where it was" do
+        client, adapter, envelope = guide_adapter_with_queued_job
+        client.hset("jobs", envelope.id, "not json")
+        requeued = envelope
+        requeued.queue = "mail"
+        error = expect_raises(JSON::ParseException) { adapter.enqueue(requeued) }
+        error.message.should eq "Unexpected char 'o' at line 1, column 2"
+
+        client.llen("queue:default").should eq 1
+        client.llen("queue:mail").should eq 0
+      end
+    end
+  end
+
+  describe "#schedule" do
+    it "takes a waiting job's id out of its old queue when it is scheduled under another" do
+      client, adapter, envelope = guide_adapter_with_queued_job
+      requeued = envelope
+      requeued.queue = "mail"
+      adapter.schedule(requeued, Time.utc - 1.second)
+      adapter.promote_due_jobs
+
+      client.llen("queue:default").should eq 0
+      drained_ids(adapter, "mail").should eq [envelope.id]
+    end
+
+    context "at the boundary: scheduled under the same queue name" do
+      it "keeps one id once promoted" do
+        _client, adapter, envelope = guide_adapter_with_queued_job
+        adapter.schedule(envelope, Time.utc - 1.second)
+        adapter.promote_due_jobs
+
+        drained_ids(adapter, "default").should eq [envelope.id]
+      end
+    end
+
+    context "just past the boundary: the stored body is not JSON" do
+      it "raises before its transaction, so nothing is scheduled" do
+        client, adapter, envelope = guide_adapter_with_queued_job
+        client.hset("jobs", envelope.id, "not json")
+        requeued = envelope
+        requeued.queue = "mail"
+        error = expect_raises(JSON::ParseException) { adapter.schedule(requeued, Time.utc - 1.second) }
+        error.message.should eq "Unexpected char 'o' at line 1, column 2"
+
+        scheduled_ids(client).should be_empty
+        client.llen("queue:default").should eq 1
+      end
+    end
   end
 end
