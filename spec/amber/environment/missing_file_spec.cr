@@ -34,11 +34,18 @@ private def read_settings(root : String, binary : String, environment : String,
   run = Process.run(binary, env: variables, clear_env: true, chdir: root, output: output, error: output)
   run.exit_code.should eq(0), output.to_s
   lines = output.to_s.lines
-  lines.any?(&.ends_with?(" - loaded=false->true host=localhost port=#{expected_port} configured=#{override_secret}")).should be_true, output.to_s
+  first_read = lines.index(&.ends_with?(" - loaded=false->true host=localhost port=#{expected_port} configured=#{override_secret}"))
+  first_read.should_not be_nil, output.to_s
   lines.any?(&.ends_with?(" - override=true")).should be_true, output.to_s if override_secret
-  lines.any?(&.ends_with?(" - cached=true port=4212")).should be_true, output.to_s
+  second_read = lines.index(&.ends_with?(" - cached=true port=4212"))
+  second_read.should_not be_nil, output.to_s
+  return [] of String unless first_read && second_read
 
-  lines.select(&.includes?(" WARN ")).map { |line| line.partition(" WARN ")[2] }
+  # The warning belongs to the first lookup: it must come before the first
+  # read's marker, and nothing may warn from that marker to the process end.
+  warnings_after_first_read = lines[first_read..].select(&.includes?(" WARN "))
+  warnings_after_first_read.should be_empty, output.to_s
+  lines[0...first_read].select(&.includes?(" WARN ")).map { |line| line.partition(" WARN ")[2] }
 end
 
 describe "Amber.settings" do
