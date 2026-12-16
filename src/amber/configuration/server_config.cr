@@ -428,8 +428,8 @@ module Amber::Configuration
     end
 
     # Raises `Amber::Exceptions::ConfigurationError` when a server listening
-    # on `unix_socket` would also terminate TLS or run more than one process,
-    # listing both when both hold.
+    # on `unix_socket` would also terminate TLS or run a *process_count* other
+    # than 1, listing both when both hold.
     # `Amber::Server#run` calls it with the effective settings before it
     # forks or binds.
     def self.check_unix_socket!(terminates_tls : Bool, process_count : Int32) : Nil
