@@ -88,7 +88,7 @@ describe Contributing::CitedLinesInDocument do
       problems_in(%([src/amber/example.cr:2](../src/amber/example.cr#L2 "line two"))).should be_empty
     end
 
-    it "accepts a range label whose anchor names the range's first line" do
+    it "accepts a range label in backticks whose anchor names the range's two ends" do
       problems_in(%([`src/amber/example.cr:2-3`](../src/amber/example.cr#L2-L3))).should be_empty
     end
 
