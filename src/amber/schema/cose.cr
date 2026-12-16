@@ -22,15 +22,15 @@ module Amber::Schema::COSE
     end
   end
 
-  # A process-wide provider contains immutable key material and supports an old
-  # key grace window during rotation. A fresh nonce and cipher context are still
-  # created for every message.
   # Raised when a `KeyProvider` fails to look up a key, for example because
   # the key service it asks is down. It is the server's fault, never the
   # client's, so the schema parser raises it as it is (decision record 0047).
   class KeyProviderError < Exception
   end
 
+  # A process-wide provider contains immutable key material and supports an old
+  # key grace window during rotation. A fresh nonce and cipher context are still
+  # created for every message.
   class KeyProvider
     getter key_id : String
 
