@@ -229,11 +229,13 @@ module Amber
             synchronize_calls do
               unless closed?
                 slot_response.headers.delete("Transfer-Encoding")
+                announce_close_for_a_buffered_body_off_its_length
                 super
                 refuse_short_body
               end
             end
           else
+            announce_close_for_a_buffered_body_off_its_length
             super
             refuse_short_body
           end
@@ -241,6 +243,27 @@ module Amber
           raise error # re-raised as is: the IO::Error clause below would turn it into a ClientError
         rescue error : IO::Error
           fail_header_write(error)
+        end
+
+        # RFC 9112 §9.6. While the whole body is still in the buffer, the
+        # server knows before the head is written whether the body matches
+        # the `Content-Length` the handler declared. A body short of it or
+        # past it makes this the last response on the connection, and the
+        # head says so with `Connection: close`. A head that
+        # a flush already sent is final: `#refuse_short_body` and
+        # `#write_within_declared_length` still close the connection after
+        # it. A HEAD response, a 1xx, 204 or 304, and a body framed by a
+        # transfer coding have no length to miss. A value that is not
+        # 1*DIGIT within `UInt64` raises `InvalidContentLength` here, as
+        # `SlotResponse#write_headers` would a moment later.
+        # collar: none, private, called only by #close before the headers commit; response_content_length_spec.cr drives 9, 10 and 11 buffered bytes of 10, 5 and 15 of 10, 0 of 10, a flushed head, HEAD, 304, chunked with a length, and "5x"
+        private def announce_close_for_a_buffered_body_off_its_length : Nil
+          owner = slot_response
+          return if owner.headers_written? || owner.discards_its_body? || owner.commits_only_headers?
+          # RFC 9112 §6.2: on HTTP/1.1 a transfer coding replaces the length.
+          return if owner.version != "HTTP/1.0" && owner.headers.has_key?("Transfer-Encoding")
+          declared = InvalidContentLength.declared_length(owner.headers)
+          owner.close_after_response if declared && declared != @out_count.to_u64
         end
 
         # Marks the connection to close after this response and raises

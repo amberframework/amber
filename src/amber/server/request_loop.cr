@@ -550,7 +550,14 @@ module Amber
           end
           Log.debug { "Response output still busy at the end of its request" } unless closed
           closed
+        rescue error : ResponseLengthExceeded | ResponseLengthShort
+          # A handler wrote a body that does not match its Content-Length:
+          # an application bug, logged at error as HTTP/2 logs it
+          # (`Stream#finish_response`), with the byte count (decision 0049).
+          Log.error(exception: error) { "Response output did not close cleanly: #{error.message}" }
+          false
         rescue error : IO::Error | HTTP::Server::ClientError
+          # A client that went away mid-response is routine.
           Log.debug(exception: error) { "Response output did not close cleanly" }
           false
         rescue error
