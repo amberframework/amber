@@ -13,7 +13,14 @@ module Amber
         @reading_head = false
         @request_line_pending = false
         @invalid_whitespace = false
+        @section_too_large = false
+        # Bytes of the field lines read so far in this head, each with its
+        # line ending, on whichever path Crystal read it (see #gets).
+        @section_byte_count = 0_u32
         @read_failure : ArgumentError? = nil
+
+        private TRANSFER_ENCODING_NAME = "transfer-encoding".to_slice
+        private CHUNKED_CODING         = "chunked".to_slice
 
         # Shares the transport's buffers and addresses. The read side can
         # be a raw socket beneath TLS, replay or a deadline wrapper.
@@ -55,12 +62,13 @@ module Amber
           # The peer or the deadline reaper already closed it.
         end
 
-        # Keeps Crystal's status for an oversized line or section. A body
-        # can retain this IO, so stop inspecting lines before dispatch.
+        # Answers 431 for a section this IO found too large, else Crystal's
+        # status. A body can retain this IO, so stop inspecting lines before dispatch.
         def parse(& : -> HTTP::Request | HTTP::Status | Nil) : HTTP::Request | HTTP::Status | Nil
           @reading_head = true
           @request_line_pending = true
           request = yield
+          return HTTP::Status::REQUEST_HEADER_FIELDS_TOO_LARGE if @section_too_large
           return HTTP::Status::BAD_REQUEST if @invalid_whitespace && request.is_a?(HTTP::Request)
           request
         rescue error : ArgumentError
@@ -75,6 +83,8 @@ module Amber
           @reading_head = false
           @request_line_pending = false
           @invalid_whitespace = false
+          @section_too_large = false
+          @section_byte_count = 0_u32
           @read_failure = nil
         end
 
@@ -91,14 +101,39 @@ module Amber
 
         # Matches the signed limit that HTTP::Request passes to IO#gets.
         # With chomp enabled the line separator has already been removed.
+        #
+        # RFC 9112 §5 and RFC 9110 §5.4: the header section limit counts
+        # each field line with its CRLF on every path. Crystal charges a
+        # line it peeks with its line ending, but one it reads with gets
+        # (a line that spans input splits, or a reader without peek)
+        # without it, and answers an over-long gets line with 400; its two
+        # counts also never meet when a head mixes the paths. This IO keeps
+        # the one count itself (`@section_byte_count` against the
+        # `max_headers_size` it was given): a field line read here is read
+        # with its ending and charged in full, a peeked one is charged in
+        # `#checked_peek`, and a line past the limit stops the parser so
+        # `parse` answers 431. The blank line that ends the head is never
+        # charged, as on Crystal's peek path. A line returned is never longer than *limit* allows.
         def gets(limit : Int32, chomp : Bool = false) : String?
-          head_read { checked_gets(super, chomp) }
+          head_read do
+            if @reading_head && chomp && !@request_line_pending
+              remaining = section_bytes_left
+              checked_gets(charged_field_line(super(read_window(remaining), false), remaining), chomp)
+            else
+              checked_gets(super, chomp)
+            end
+          end
         end
 
         private def checked_peek(bytes : Bytes?) : Bytes?
           if @reading_head && bytes && (lf = bytes.index('\n'.ord.to_u8))
             length = lf.to_u32
             length -= 1_u32 if length > 0 && bytes[length - 1_u32] == '\r'.ord
+            # Crystal's read_header_line skips a peeked field line whole once it
+            # parses it, so it is charged here; past the limit, an empty peek ends the parse (431).
+            unless @request_line_pending || length == 0
+              return Bytes.empty unless charged?(lf.to_u32 + 1_u32)
+            end
             line = refused_line(bytes[0, lf + 1], length) || bytes
             if adjusted = normalized_line(line[0, lf + 1], length)
               return adjusted
@@ -106,6 +141,51 @@ module Amber
             return line
           end
           bytes
+        end
+
+        # The section bytes still free under the `max_headers_size` limit.
+        private def section_bytes_left : UInt32
+          @section_byte_count < @field_limit ? @field_limit - @section_byte_count : 0_u32
+        end
+
+        # Bytes a gets-path read may take: enough for a line that fits
+        # *remaining*, or for the blank line, plus one to see a longer
+        # line. Capped at Int32::MAX, the most IO#gets takes.
+        private def read_window(remaining : UInt32) : Int32
+          Math.min(Math.max(remaining, 2_u32).to_u64 + 1_u64, Int32::MAX.to_u64).to_i32
+        end
+
+        # Charges *size* bytes of one field line. Returns false, marking the
+        # section too large, when they do not fit.
+        private def charged?(size : UInt32) : Bool
+          if @section_too_large || size > section_bytes_left
+            @section_too_large = true
+            return false
+          end
+          @section_byte_count += size
+          true
+        end
+
+        # Charges a field line read with its ending against *remaining*
+        # and returns it without the ending, the form Crystal expects from
+        # `gets(chomp: true)`. Returns nil, which ends the parse, for a
+        # line past the limit: complete and longer than *remaining*, or
+        # with no LF within the bytes read. A line cut short by the end of
+        # input passes unchanged, so Crystal refuses it as before.
+        private def charged_field_line(line : String?, remaining : UInt32) : String?
+          return line unless line
+          return if @section_too_large
+          size = line.bytesize.to_u32
+          unless line.ends_with?('\n')
+            return line if size <= Math.max(remaining, 2_u32)
+            @section_too_large = true
+            return
+          end
+
+          ending = line.ends_with?("\r\n") ? 2_u32 : 1_u32
+          return "" if size == ending
+          return unless charged?(size)
+          line.byte_slice(0, size - ending)
         end
 
         private def checked_gets(line : String?, chomp : Bool) : String?
@@ -143,6 +223,11 @@ module Amber
             return
           end
           return if length == 0 || length > @field_limit
+          moved = padding_moved_to_front(bytes, length)
+          lowercased_chunked(moved || bytes, length, copy: moved.nil?) || moved
+        end
+
+        private def padding_moved_to_front(bytes : Bytes, length : UInt32) : Bytes?
           return unless padding?(bytes[length - 1_u32])
           colon = bytes.index(':'.ord.to_u8) || return
           start = colon.to_u32 + 1_u32
@@ -159,6 +244,41 @@ module Amber
           adjusted[start, padding].fill(' '.ord.to_u8)
           adjusted[start + padding, stop - start].copy_from(bytes[start, stop - start])
           adjusted
+        end
+
+        # RFC 9112 §7: transfer-coding names are case-insensitive, but
+        # Crystal builds a request body only for a Transfer-Encoding value
+        # of exactly `chunked` and answers 501 for any other spelling. A
+        # field line whose whole value is `chunked` in any letter case gets
+        # the lowercase name, in a private copy unless *copy* is false
+        # (the line is already a copy). Any other value is left to Crystal.
+        private def lowercased_chunked(line : Bytes, length : UInt32, *, copy : Bool) : Bytes?
+          name = TRANSFER_ENCODING_NAME
+          return unless length > name.size && line[name.size] == ':'.ord
+          return unless same_letters?(line[0, name.size], name)
+          start = name.size.to_u32 + 1_u32
+          stop = length
+          while start < stop && padding?(line[start])
+            start += 1_u32
+          end
+          while stop > start && padding?(line[stop - 1_u32])
+            stop -= 1_u32
+          end
+          value = line[start, stop - start]
+          return unless value.size == CHUNKED_CODING.size && same_letters?(value, CHUNKED_CODING)
+          return if value == CHUNKED_CODING
+          adjusted = copy ? line.dup : line
+          adjusted[start, CHUNKED_CODING.size].copy_from(CHUNKED_CODING)
+          adjusted
+        end
+
+        # Compares ASCII letters in any case with *lowercase*.
+        private def same_letters?(bytes : Bytes, lowercase : Bytes) : Bool
+          bytes.each_with_index do |byte, index|
+            byte += 32_u8 if 'A'.ord <= byte <= 'Z'.ord
+            return false unless byte == lowercase[index]
+          end
+          true
         end
 
         # Marks an ArgumentError raised while reading the head, so parse

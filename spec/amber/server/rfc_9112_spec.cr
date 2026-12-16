@@ -527,8 +527,8 @@ require "../../support/fragmented_request"
       end
 
       it "charges split length padding up to the last byte before a complete field" do
-        # Crystal charges a split line after chomp. Content-Length through
-        # both padding bytes is 19. The following complete Host costs 9.
+        # Each field line is charged with its CRLF on every read path (#1975):
+        # Content-Length through both padding bytes is 21, Host 9.
         prefix = "POST / HTTP/1.1\r\nContent-Length: 1"
         input = FragmentedRequest.new(prefix + "\t \r\nHost: x\r\n\r\nx" + NEXT_REQUEST, prefix.bytesize.to_u8)
         output = IO::Memory.new
@@ -540,7 +540,7 @@ require "../../support/fragmented_request"
             payload = body.gets_to_end
           end
         end
-        processor.max_headers_size = 28
+        processor.max_headers_size = 30
         processor.process(input, output)
         calls.should eq 2_u8
         payload.should eq "x"
@@ -553,7 +553,7 @@ require "../../support/fragmented_request"
         output = IO::Memory.new
         calls = 0_u8
         processor = Amber::Server::RequestLoop.new { calls += 1_u8 }
-        processor.max_headers_size = 28
+        processor.max_headers_size = 30
         processor.process(input, output)
         calls.should eq 0_u8
         output.to_s.should eq "HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Type: text/plain\r\n" \
@@ -2334,6 +2334,91 @@ require "../../support/fragmented_request"
       @flushes += 1_u8
       @first_flush = to_s if @flushes == 1_u8
       super
+    end
+  end
+
+  describe Amber::Server::RequestLoop do
+    # RFC 9112 §5.1: a field name is a token, and "No whitespace is allowed
+    # between the field name and colon" (#1976).
+    context "RFC 9112 §5.1 field names" do
+      {"X", "!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"}.each do |name|
+        it "at the boundary: dispatches the token name #{name.inspect} once" do
+          calls = 0_u8
+          value = nil
+          bytes = serve_request("GET / HTTP/1.1\r\nHost: x\r\n#{name}: 1\r\n\r\n") do |context|
+            calls += 1_u8
+            value = context.request.headers[name]?
+          end
+          calls.should eq 1
+          value.should eq "1"
+          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+        end
+      end
+
+      {": 1", "X : 1", "X\t: 1", "X(: 1"}.each do |field|
+        it "just past the boundary: refuses #{field.inspect} with exactly 400 and close" do
+          expect_refusal("GET / HTTP/1.1\r\nHost: x\r\n#{field}\r\n\r\n")
+        end
+      end
+    end
+
+    # RFC 9112 §5.2: a server "MUST either reject the message by sending a
+    # 400 (Bad Request) ... or replace each received obs-fold" (#1977).
+    # Amber rejects it.
+    context "RFC 9112 §5.2 obs-fold" do
+      {"b", "b\tc"}.each do |value|
+        it "at the boundary: dispatches the one-line value #{value.inspect} once" do
+          calls = 0_u8
+          observed = nil
+          bytes = serve_request("GET / HTTP/1.1\r\nHost: x\r\nX: #{value}\r\n\r\n") do |context|
+            calls += 1_u8
+            observed = context.request.headers["X"]?
+          end
+          calls.should eq 1
+          observed.should eq value
+          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+        end
+      end
+
+      {" c", "\tc"}.each do |fold|
+        it "just past the boundary: refuses a value folded onto a line starting #{fold[0].inspect} with exactly 400, close and the next request unread" do
+          expect_refusal("GET / HTTP/1.1\r\nHost: x\r\nX: b\r\n#{fold}\r\n\r\n")
+        end
+      end
+    end
+
+    # RFC 9112 §7: "All transfer-coding names are case-insensitive". Amber
+    # builds a request body for `chunked` in any letter case and answers
+    # 501 for every other value (#1979, decision 0044).
+    context "RFC 9112 §§6.1 and 7 request Transfer-Encoding" do
+      # The field name is compared in any case too (RFC 9110 §5.1).
+      {
+        "Transfer-Encoding:chunked", "Transfer-Encoding:Chunked", "Transfer-Encoding:CHUNKED",
+        "Transfer-Encoding: \tcHuNkEd\t ", "transfer-encoding: Chunked", "TRANSFER-ENCODING: chunked",
+      }.each do |field|
+        it "at the boundary: decodes a #{field.inspect} body, dispatches once and keeps the connection" do
+          list_of_bodies = [] of String
+          list_of_codings = [] of String?
+          raw = "POST / HTTP/1.1\r\nHost: x\r\n#{field}\r\n\r\n3\r\nabc\r\n0\r\n\r\n"
+          bytes = serve_request(raw + NEXT_REQUEST) do |context|
+            list_of_codings << context.request.headers["Transfer-Encoding"]?
+            list_of_bodies << (context.request.body.try(&.gets_to_end) || "")
+          end
+          list_of_bodies.should eq ["abc", ""]
+          list_of_codings.should eq ["chunked", nil]
+          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" * 2
+        end
+      end
+
+      {"gzip", "identity", "", "Chunkedx", "chunke", "chunked;x=1", "Chunked, gzip", "gzip, Chunked"}.each do |value|
+        it "just past the boundary: answers #{value.inspect} with exactly 501, close and zero calls" do
+          expect_refusal("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: #{value}\r\n\r\n3\r\nabc\r\n0\r\n\r\n", "501 Not Implemented")
+        end
+      end
+
+      it "just past the boundary: refuses CHUNKED next to a Content-Length with exactly 400 and close" do
+        expect_refusal("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: CHUNKED\r\nContent-Length: 3\r\n\r\nabc")
+      end
     end
   end
 {% end %}
