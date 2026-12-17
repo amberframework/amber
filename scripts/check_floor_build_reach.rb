@@ -82,9 +82,10 @@ module FloorBuildReach
   # The start of a heredoc (`<<-TEXT`, `<<-'TEXT'`), whose text runs on
   # the lines after it.
   HEREDOC_START = /<<-['"]?[A-Za-z_]/.freeze
-  # The message for a string that runs past the end of the line it opens on.
-  STRING_PAST_ITS_LINE = "close this string on the line that opens it, joining one-line strings with `+`; " \
-                         "the line scanners read each line alone, so text a string or heredoc carries onto " \
+  # The message for a string or regex that runs past the end of the line it
+  # opens on.
+  STRING_PAST_ITS_LINE = "close this string or regex on the line that opens it, joining one-line strings with `+`; " \
+                         "the line scanners read each line alone, so text a string, regex or heredoc carries onto " \
                          "later lines (`def x`, `{{`) would be read as code"
   # A `macro` definition, maybe `private`.
   MACRO_LINE = /\A\s*(?:private\s+)?macro\s/.freeze
@@ -342,13 +343,13 @@ module FloorBuildReach
                          "got #{line.strip}"
   end
 
-  # A double-quoted string still open at the end of a code line below
-  # 1.22, or a heredoc, carries text onto the lines after it that the line
+  # A double-quoted string or a regex still open at the end of a code line
+  # below 1.22, or a heredoc, carries text onto the lines after it that the line
   # scanners would read as code (`def x` taken for a `def`, hiding a `{{`
   # from `refuse_macro_built_names`), so the line that opens it is refused.
   def self.refuse_string_past_its_line(line, index)
     code, open_literal = code_and_open_literal(line)
-    return unless open_literal == '"' || HEREDOC_START.match?(code)
+    return unless open_literal || HEREDOC_START.match?(code)
 
     raise ArgumentError, "line #{index + 1}: #{STRING_PAST_ITS_LINE}; got #{line.strip}"
   end

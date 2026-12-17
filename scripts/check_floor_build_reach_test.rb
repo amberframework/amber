@@ -738,8 +738,8 @@ class FloorBuildReachTest < Minitest::Test
   # `def x` hid the getter after it from the rename, or its `{{` from the
   # macro refusal. The line that opens the string is refused.
   def test_a_string_that_runs_past_its_line_is_refused_where_it_opens
-    past = "close this string on the line that opens it, joining one-line strings with `+`; the line scanners " \
-           "read each line alone, so text a string or heredoc carries onto later lines (`def x`, `{{`) would be read as code"
+    past = "close this string or regex on the line that opens it, joining one-line strings with `+`; the line " \
+           "scanners read each line alone, so text a string, regex or heredoc carries onto later lines (`def x`, `{{`) would be read as code"
     probe = lambda do |getter|
       "module Probe\n  {% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  record Point, x : Int32\n" \
         "  class Holder\n    DOC = \"\n    def x\"\n    #{getter}\n    struct Inner\n    end\n  end\n  {% end %}\nend\n"
@@ -755,6 +755,7 @@ class FloorBuildReachTest < Minitest::Test
       "text = <<-TEXT",
       "text = <<-'TEXT'",
       "puts(<<-TEXT)",
+      "ok = x =~ /ab",
     ].each do |line|
       text = "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  def make\n    #{line}\n  end\n{% end %}\n"
       error = assert_raises(ArgumentError, line) { FloorBuildReach.targets_in("src/a.cr", text) }
