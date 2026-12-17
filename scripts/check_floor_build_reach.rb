@@ -101,8 +101,9 @@ module FloorBuildReach
   SLASH_AFTER_A_NAME = "after a name and a space, a `/` with no space after it starts a regex when the name is a call; " \
                        "write a division with a space after the `/` (`size / 2`) and a regex argument in parentheses " \
                        "(`foo(/ab/)`)"
-  # An `alias` line, maybe `private`: the alias name and its value.
-  ALIAS_LINE = /\A\s*(?:private\s+)?alias\s+([A-Z]\w*(?:::[A-Z]\w*)*)\s*=(.*)/.freeze
+  # An `alias` definition, maybe `private`, at the start of a line's code
+  # or after a `;`: the alias name.
+  ALIAS_DEFINITION = /(?:\A|;)\s*(?:private\s+)?alias\s+([A-Z]\w*(?:::[A-Z]\w*)*)\s*=/.freeze
   # A `macro` line, maybe `private`, and the macro's name.
   MACRO_NAME_LINE = /\A(\s*)(?:private\s+)?macro\s+(\w+[?!]?)/.freeze
   # A line of `--error-trace` output that names where a frame is.
@@ -447,28 +448,42 @@ module FloorBuildReach
   # one. A macro's body runs to the `end` indented like its `macro` line,
   # or to the end of the file when there is none. An alias's value runs on
   # while a bracket it opens is still open and after a line whose code ends
-  # in `|`, `=`, `,` or `(`, as Crystal's parser reads it. A macro writes an alias when its body holds `alias` or
-  # calls another macro that writes one.
+  # in `|`, `=`, `,` or `(`, as Crystal's parser reads it. An alias after a
+  # `;` (`X = 1; alias P = Point`) is read too, its value ending at the
+  # next `;`. A macro writes an alias when its body holds `alias` or calls
+  # another macro that writes one.
   def self.outside_names_in(texts)
     found = texts.flat_map do |path, text|
       lines = text.lines
-      lines.each_with_index.map do |line, index|
-        if (alias_line = ALIAS_LINE.match(line))
-          last = alias_value_end(lines, index)
-          OutsideName.new("alias", alias_line[1], path, index + 1, lines[index..last].join, last + 1)
+      lines.each_with_index.flat_map do |line, index|
+        code = code_only(line)
+        definitions = code.to_enum(:scan, ALIAS_DEFINITION).map { Regexp.last_match }
+        if definitions.any?
+          definitions.map do |definition|
+            value_end = code.index(";", definition.end(0))
+            if value_end
+              OutsideName.new("alias", definition[1], path, index + 1, code[definition.begin(0)...value_end], index + 1)
+            else
+              last = alias_value_end(lines, index)
+              text = code[definition.begin(0)..-1] + lines[index + 1..last].join
+              OutsideName.new("alias", definition[1], path, index + 1, text, last + 1)
+            end
+          end
         elsif (macro_line = MACRO_NAME_LINE.match(line))
           last = index
           unless code_only(line).match?(/\bend\s*\z/)
             closing = /\A#{macro_line[1]}end\b/
             last = (index + 1...lines.size).find { |current| closing.match?(lines[current]) } || (lines.size - 1)
           end
-          OutsideName.new("macro", macro_line[2], path, index + 1, lines[index..last].join, last + 1)
+          [OutsideName.new("macro", macro_line[2], path, index + 1, lines[index..last].join, last + 1)]
         elsif (opening = MACRO_TAG.match(line.gsub("\\{%", ""))) && %w[if unless for begin].include?(opening[1])
           block = tag_block(lines, index)
           body = lines[block.first - 1..block.last - 1].join
-          OutsideName.new("alias block", opening[0], path, index + 1, body, block.last) if WRITES_AN_ALIAS.match?(body)
+          WRITES_AN_ALIAS.match?(body) ? [OutsideName.new("alias block", opening[0], path, index + 1, body, block.last)] : []
+        else
+          []
         end
-      end.compact
+      end
     end
     macros = found.select { |outside| outside.kind == "macro" }
     writers = macros.select { |outside| WRITES_AN_ALIAS.match?(outside.text.lines.drop(1).join) }

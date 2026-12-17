@@ -1026,6 +1026,9 @@ class FloorBuildReachTest < Minitest::Test
       "alias P = Int32 |\nProbe::Point\n\nmodule Probe\n#{region}" => "line 6: record Point is named by alias P at src/a.cr:1, ",
       "module Probe\n  alias P = Array( # )\n  Point)\n\n#{region}" => "line 6: record Point is named by alias P at src/a.cr:2, ",
       "alias P = Tuple(Int32\nProbe::Point)\n\nmodule Probe\n#{region}" => "line 6: record Point is named by alias P at src/a.cr:1, ",
+      # The confirm review of #2271: an alias after a `;`.
+      "module Probe\n  X = 1; alias P = Point\n#{region}" => "line 4: record Point is named by alias P at src/a.cr:2, ",
+      "module Probe\n  alias Q = Int32; alias P = Point\n#{region}" => "line 4: record Point is named by alias P at src/a.cr:2, ",
       "macro write_alias(name, type)\n  alias {{name}} = {{type}}\nend\n\nmacro wrap(name, type)\n  write_alias {{name}}, {{type}}\nend\n\n" \
       "module Probe\n  wrap P, Point\n\n#{region}" =>
         "line 13: record Point is named by a call to macro wrap, which writes an alias, at src/a.cr:10, outside its region; ",
@@ -1039,6 +1042,7 @@ class FloorBuildReachTest < Minitest::Test
       "macro make_alias(name, type)\n  alias {{name}} = {{type}}\nend\n\nmodule Probe\n  make_alias P, Int32\n\n#{region}",
       "module Probe\n  {% for n in %w(Int32) %}\n    alias P{{n.id}} = {{n.id}}\n  {% end %}\n\n#{region}",
       "module Probe\n  alias P = Int32 # |\n  Point = 1\n#{region}",
+      "module Probe\n  alias P = Int32; X = Point\n#{region}",
     ].each do |text|
       assert_equal ["record Point"], FloorBuildReach.targets_in("src/a.cr", text).map(&:description).select { |each| each.start_with?("record") }, text
     end
