@@ -761,7 +761,7 @@ class FloorBuildReachTest < Minitest::Test
       assert_equal "line 3: #{past}; got #{line}", error.message
     end
     ["DOC = \"def x\"", "DOC = \"a \\\"b\"", "quote = '\"'", "ok = x =~ /\"/", "DOC = \"a\" # \"",
-     "shifted = bits << 2", "list << -1"].each do |line|
+     "shifted = bits << 2", "list << -1", "shifted = bits <<SHIFT", "note = \"<<-TEXT\" # <<-TEXT"].each do |line|
       text = "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  #{line}\n{% end %}\n"
       assert_equal 1, FloorBuildReach.targets_in("src/a.cr", text).size, line
     end
