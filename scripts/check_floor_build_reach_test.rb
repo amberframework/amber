@@ -526,7 +526,7 @@ class FloorBuildReachTest < Minitest::Test
     planted = FloorBuildReach.planted(text, 1, 7, "Store", "class", 1..14)
     renamed = planted.lines.each_index.reject { |index| planted.lines[index] == text.lines[index] }.map { |index| index + 1 }
     assert_equal [1, 9], renamed
-    target = FloorBuildReach::Target.new("src/a.cr", 1, "class Store", nil, "Store", "class", 1..14, 1)
+    target = FloorBuildReach::Target.new("src/a.cr", 1, "class Store", nil, "Store", "class", 1..14)
     assert FloorBuildReach.reached?(DEF_USE_CALLED_FROM_OUTSIDE, target, 7)
   end
 
@@ -627,30 +627,215 @@ class FloorBuildReachTest < Minitest::Test
     assert_equal "reached src/a.cr:4 record Point\n1 plants, 0 missed\n", out.string
   end
 
-  def test_one_reached_type_plant_covers_the_other_type_plants_of_its_region
+  # Outputs for `class Store` and `class Holder` in one region, where
+  # Holder declares `getter store : Store? = nil` and only `Holder.new` is
+  # outside the region, planting each in turn. Captured from Crystal 1.20.0
+  # and from crystal-alpha 1.22.3 with the condition swapped to
+  # `{% if true %}` on the same lines (the same text).
+  STORE_PLANTED_HOLDER_USED = ""
+  HOLDER_PLANTED_HOLDER_USED = <<~OUTPUT
+    Showing last frame. Use --error-trace for full trace.
+
+    In src/a.cr:9:1
+
+     9 | Holder.new
+         ^-----
+    Error: undefined constant Holder
+  OUTPUT
+
+  def test_each_type_plant_needs_a_use_of_its_own_type_from_outside_the_region
     text = <<~CRYSTAL
       {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
         class Store
         end
+
         class Holder
-          getter store : Store?
+          getter store : Store? = nil
         end
       {% end %}
+      Holder.new
+    CRYSTAL
+    store, holder = FloorBuildReach.targets_in("src/a.cr", text)
+    assert_equal ["class Store", "class Holder"], [store.description, holder.description]
+    results = [[store, FloorBuildReach.reached?(STORE_PLANTED_HOLDER_USED, store, 6), "the build passed"],
+               [holder, FloorBuildReach.reached?(HOLDER_PLANTED_HOLDER_USED, holder, 6), nil]]
+    out = StringIO.new
+    assert_equal 1, FloorBuildReach.report(results, out)
+    assert_equal "MISSED  src/a.cr:2 class Store (the build passed)\nreached src/a.cr:5 class Holder\n2 plants, 1 missed\n", out.string
+    out = StringIO.new
+    assert_equal 0, FloorBuildReach.report([[store, FloorBuildReach.reached?(OUTSIDE_USE_OF_STORE, store, 6), nil], results[1]], out)
+    assert_equal "reached src/a.cr:2 class Store\nreached src/a.cr:5 class Holder\n2 plants, 0 missed\n", out.string
+  end
+
+  def test_a_class_alone_in_its_region_that_reopens_a_type_defined_elsewhere_is_refused
+    region = <<~CRYSTAL
       {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
-        class Lone
+        class Server
+          include Comparable(Server)
         end
       {% end %}
     CRYSTAL
-    store, holder, lone = FloorBuildReach.targets_in("src/a.cr", text)
-    assert_equal store.type_group, holder.type_group
-    refute_equal store.type_group, lone.type_group
-    out = StringIO.new
-    status = FloorBuildReach.report([[store, false, "the build passed"], [holder, true, nil], [lone, false, "the build passed"]], out)
-    assert_equal 1, status
-    assert_equal ["reached src/a.cr:4 class Holder",
-                  "other   src/a.cr:2 class Store (another type plant of the same region was reached)",
-                  "MISSED  src/a.cr:9 class Lone (the build passed)", "3 plants, 1 missed"].sort,
-                 out.string.lines.map(&:chomp).sort
+    error = assert_raises(ArgumentError) do
+      FloorBuildReach.targets_in("src/a.cr", region, FloorBuildReach.definitions_in("src/a.cr" => region, "src/b.cr" => "module Web\n  class Server\n  end\nend\n"))
+    end
+    assert_equal "line 2: class Server reopens a type defined at src/b.cr:2; give its region a `def`, or define the type first in the region", error.message
+    error = assert_raises(ArgumentError) do
+      FloorBuildReach.targets_in("src/a.cr", region, FloorBuildReach.definitions_in("src/b.cr" => "class Web::Server\nend\n"))
+    end
+    assert_equal "line 2: class Server reopens a type defined at src/b.cr:1; give its region a `def`, or define the type first in the region", error.message
+    error = assert_raises(ArgumentError) do
+      FloorBuildReach.targets_in("src/a.cr", region, FloorBuildReach.definitions_in("src/c.cr" => "annotation Server\nend\n"))
+    end
+    assert_equal "line 2: class Server reopens a type defined at src/c.cr:1; give its region a `def`, or define the type first in the region", error.message
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, "src"))
+      File.write(File.join(root, "src/a.cr"), region)
+      File.write(File.join(root, "src/b.cr"), "struct Server\nend\n")
+      error = assert_raises(ArgumentError) { FloorBuildReach.targets(root) }
+      assert_equal "line 2: class Server reopens a type defined at src/b.cr:1; give its region a `def`, or define the type first in the region", error.message
+    end
+    same_file = "class Server\nend\n#{region}"
+    error = assert_raises(ArgumentError) { FloorBuildReach.targets_in("src/a.cr", same_file) }
+    assert_equal "line 4: class Server reopens a type defined at src/a.cr:1; give its region a `def`, or define the type first in the region", error.message
+    error = assert_raises(ArgumentError) { FloorBuildReach.targets_in("src/a.cr", "#{region}\nrecord Server, x : Int32\n") }
+    assert_equal "line 2: class Server reopens a type defined at src/a.cr:7; give its region a `def`, or define the type first in the region", error.message
+
+    first = FloorBuildReach.targets_in("src/a.cr", region, FloorBuildReach.definitions_in("src/a.cr" => region, "src/b.cr" => "class ServerSet\nend\n# class Server\n"))
+    assert_equal [["class Server", 2]], first.map { |target| [target.description, target.line_number] }
+    twice = region.sub("  end\n", "  end\n\n  class Server\n  end\n")
+    assert_equal [2, 6], FloorBuildReach.targets_in("src/a.cr", twice).map(&:line_number)
+    with_def = region.sub("  end\n", "  end\n\n  def self.make\n    1\n  end\n")
+    assert_equal ["def self.make"], FloorBuildReach.targets_in("src/a.cr", with_def, FloorBuildReach.definitions_in("x.cr" => "class Server\nend\n")).map(&:description)
+  end
+
+  # A class alone in its region that reopens a type the standard library or
+  # a shard defines is refused too: definitions are read from `lib/*/src`
+  # and from the compiler's CRYSTAL_PATH folders (`standard_library_folders`).
+  def test_a_class_alone_in_its_region_that_reopens_a_standard_library_or_shard_type_is_refused
+    reopening = "give its region a `def`, or define the type first in the region"
+    region = lambda do |definition|
+      "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  #{definition}\n    include Comparable(Int32)\n  end\n{% end %}\n"
+    end
+    Dir.mktmpdir do |root|
+      std = File.join(root, "crystal/src")
+      app = File.join(root, "app")
+      FileUtils.mkdir_p(File.join(std, "http"))
+      File.write(File.join(std, "time.cr"), "struct Time\nend\n")
+      File.write(File.join(std, "http/request.cr"), "module HTTP\n  class Request\n  end\nend\n")
+      FileUtils.mkdir_p(File.join(app, "lib/widgets/src"))
+      File.write(File.join(app, "lib/widgets/src/widgets.cr"), "module Widgets\n  class Widget\n  end\nend\n")
+      FileUtils.mkdir_p(File.join(app, "src"))
+      {
+        "struct Time" => "#{std}/time.cr:1",
+        "class HTTP::Request" => "#{std}/http/request.cr:2",
+        "class Widgets::Widget" => "lib/widgets/src/widgets.cr:2",
+      }.each do |definition, defined_at|
+        File.write(File.join(app, "src/a.cr"), region.call(definition))
+        error = assert_raises(ArgumentError, definition) { FloorBuildReach.targets(app, [std]) }
+        assert_equal "line 2: #{definition} reopens a type defined at #{defined_at}; #{reopening}", error.message
+      end
+      File.write(File.join(app, "src/a.cr"), region.call("class Store"))
+      assert_equal [["src/a.cr", 2, "class Store"]], FloorBuildReach.targets(app, [std]).map { |target| [target.path, target.line_number, target.description] }
+      File.write(File.join(app, "src/a.cr"), region.call("struct Time"))
+      assert_equal [2], FloorBuildReach.targets(app).map(&:line_number), "no standard library folder given"
+
+      compiler = File.join(root, "crystal-env")
+      File.write(compiler, "#!/bin/sh\necho \"lib:#{std}:relative/src:#{root}/missing\"\n")
+      File.chmod(0o755, compiler)
+      assert_equal [std], FloorBuildReach.standard_library_folders(compiler)
+      File.write(compiler, "#!/bin/sh\necho lib\n")
+      error = assert_raises(ArgumentError) { FloorBuildReach.standard_library_folders(compiler) }
+      assert_equal "#{compiler} env CRYSTAL_PATH named no source folder; got \"lib\"", error.message
+      File.write(compiler, "#!/bin/sh\necho lib:crystal/src\n")
+      error = Dir.chdir(root) { assert_raises(ArgumentError) { FloorBuildReach.standard_library_folders(compiler) } }
+      assert_equal "#{compiler} env CRYSTAL_PATH named no source folder; got \"lib:crystal/src\"", error.message
+      File.write(compiler, "#!/bin/sh\necho \"lib:#{std}\"\n")
+      error = assert_raises(ArgumentError) { FloorBuildReach.run(compiler, FloorBuildReach::ENTRY, StringIO.new, app) }
+      assert_equal "line 2: struct Time reopens a type defined at #{std}/time.cr:1; #{reopening}", error.message, "run reads the compiler folders"
+    end
+  end
+
+  def test_a_percent_literal_or_a_quote_in_an_interpolation_on_a_region_line_is_refused
+    percent = "write this percent literal with quotes (\"...\", [\"a\", \"b\"]) or slashes (/.../)"
+    quote = "assign the interpolated value to a local on its own line and interpolate the local"
+    [
+      ["x = %(#); MAX = 3", percent],
+      ["NAMES = %w[a b]", percent],
+      ["matches = foo %r{a\"b}", percent],
+      ["x = %q|a|", percent],
+      ["x = %<a>", percent],
+      ["x = [%i(a)]", percent],
+      ["label = \"\#{'\"'}\"; MAX = 3", quote],
+      ["label = \"\#{h[\"a\"]}\"", quote],
+      ["label = \"\#{ {1 => 2}[1] + h[\"a\"] }\"", quote],
+      ["label = \"rate %(x)\"", percent],
+    ].each do |line, message|
+      text = "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  #{line}\n{% end %}\n"
+      error = assert_raises(ArgumentError, line) { FloorBuildReach.targets_in("src/a.cr", text) }
+      assert_equal "line 2: #{message}; got #{line}", error.message
+    end
+    ["half = size % 2", "half = size%(2)", "rest = (a)%(b)", "rest = list[0]%(2)", "label = \"100%\"",
+     "label = \"\#{name} \#{count}\"", "label = \"\#{name}\" + 'a'"].each do |line|
+      text = "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  #{line}\n{% end %}\n"
+      assert_equal 1, FloorBuildReach.targets_in("src/a.cr", text).size, line
+    end
+  end
+
+  # The judge's probes V2 and V2b (#2238): a string whose second line reads
+  # `def x` hid the getter after it from the rename, or its `{{` from the
+  # macro refusal. The line that opens the string is refused.
+  def test_a_string_that_runs_past_its_line_is_refused_where_it_opens
+    past = "close this string or regex on the line that opens it, joining one-line strings with `+`; the line " \
+           "scanners read each line alone, so text a string, regex or heredoc carries onto later lines (`def x`, `{{`) would be read as code"
+    probe = lambda do |getter|
+      "module Probe\n  {% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  record Point, x : Int32\n" \
+        "  class Holder\n    DOC = \"\n    def x\"\n    #{getter}\n    struct Inner\n    end\n  end\n  {% end %}\nend\n"
+    end
+    ["getter p : Point? = nil", "getter q : {{ \"Po\".id }}int? = nil"].each do |getter|
+      error = assert_raises(ArgumentError, getter) { FloorBuildReach.targets_in("src/probe.cr", probe.call(getter)) }
+      assert_equal "line 5: #{past}; got DOC = \"", error.message
+    end
+    [
+      "DOC = \"",
+      "DOC = \"a \\\"b",
+      "DOC = \"a\\",
+      "text = <<-TEXT",
+      "text = <<-'TEXT'",
+      "puts(<<-TEXT)",
+      "ok = x =~ /ab",
+    ].each do |line|
+      text = "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  def make\n    #{line}\n  end\n{% end %}\n"
+      error = assert_raises(ArgumentError, line) { FloorBuildReach.targets_in("src/a.cr", text) }
+      assert_equal "line 3: #{past}; got #{line}", error.message
+    end
+    ["DOC = \"def x\"", "DOC = \"a \\\"b\"", "quote = '\"'", "ok = x =~ /\"/", "DOC = \"a\" # \"",
+     "shifted = bits << 2", "list << -1", "shifted = bits <<SHIFT", "note = \"<<-TEXT\" # <<-TEXT"].each do |line|
+      text = "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  #{line}\n{% end %}\n"
+      assert_equal 1, FloorBuildReach.targets_in("src/a.cr", text).size, line
+    end
+    assert_equal ["x = \"\"", nil], FloorBuildReach.code_and_open_literal("x = \"a\"")
+    assert_equal ["x = \"\"", "\""], FloorBuildReach.code_and_open_literal("x = \"a")
+  end
+
+  def test_a_macro_built_name_or_a_macro_in_a_type_s_region_is_refused_outside_def_bodies
+    built = "write the type name out instead of building it with a macro in the region that defines it"
+    [
+      "  X = {{ (\"Amber::Poi\" + \"nt\").id }}",
+      "  getter a : {{ PATH.id }}?",
+      "  getter a : {{ NAME.id }}?",
+      "  {% a = parse_type(PATH) %}",
+      "  getter a : {{ \"Amber::Po\".id }}int?",
+      "  abstract def make : {{ NAME.id }}",
+    ].each do |line|
+      text = "record Point, x : Int32\nclass Holder\n#{line}\nend\n"
+      error = assert_raises(ArgumentError, line) { FloorBuildReach.planted(text, 1, 5, "Point", "record", 1..4) }
+      assert_equal "line 3: #{built}; got #{line.strip}", error.message
+    end
+    text = "record Point, x : Int32\nmacro build_point\n  Point.new(1)\nend\n"
+    error = assert_raises(ArgumentError) { FloorBuildReach.planted(text, 1, 5, "Point", "record", 1..4) }
+    assert_equal "line 2: define this macro outside the version region of a type; got macro build_point", error.message
+    text = "record Point, x : Int32\nclass Holder\n  def make\n    {{ NAME.id }}.new(1)\n  end\nend\n"
+    assert_equal text.sub("record Point,", "record Point_AMBER_FLOOR_PROBE_5,"), FloorBuildReach.planted(text, 1, 5, "Point", "record", 1..6)
   end
 
   def test_a_type_plant_renames_every_use_in_its_region
