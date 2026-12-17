@@ -464,9 +464,14 @@ class FloorBuildReachTest < Minitest::Test
                  FloorBuildReach.planted("alias Slots = Array(Slots)\n", 1, 2, "Slots", "alias")
     assert_equal "private enum Mode_AMBER_FLOOR_PROBE_2\n", FloorBuildReach.planted("private enum Mode\n", 1, 2, "Mode", "enum")
     target = FloorBuildReach::Target.new("src/a.cr", 1, "record Point", nil, "Point", "record", 1..1)
-    assert FloorBuildReach.reached?("Error: undefined constant Point", target, 2)
-    refute FloorBuildReach.reached?("Error: undefined constant PointSet", target, 2)
+    assert FloorBuildReach.reached?("In src/a.cr:2:3\nError: undefined constant Point", target, 2)
+    refute FloorBuildReach.reached?("In src/a.cr:2:3\nError: undefined constant PointSet", target, 2)
     refute FloorBuildReach.reached?("", target, 2)
+    # With no trace frame the error's start is unknown, so it reads MISSED.
+    refute FloorBuildReach.reached?("Error: undefined constant Point", target, 2)
+    failed = Struct.new(:success?).new(false)
+    assert_equal "the error names the type but its trace has no `In <file>:<line>:<column>` frame",
+                 FloorBuildReach.missed_reason("Error: undefined constant Point", failed, target)
   end
 
   BELOW = "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}"
@@ -824,6 +829,9 @@ class FloorBuildReachTest < Minitest::Test
       ["label = \"\#{'\"'}\"; MAX = 3", quote],
       ["label = \"\#{h[\"a\"]}\"", quote],
       ["label = \"\#{ {1 => 2}[1] + h[\"a\"] }\"", quote],
+      ["x = \"\#{foo /ab}\"", quote],
+      ["x = \"\#{`ls}\"", quote],
+      ["x = \"\#{size / 2}\"", quote],
       ["label = \"rate %(x)\"", percent],
     ].each do |line, message|
       text = "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  #{line}\n{% end %}\n"
@@ -991,6 +999,24 @@ class FloorBuildReachTest < Minitest::Test
                  error.message
     unused_alias = "alias Points = Array(Point)\n{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  record Point, x : Int32\n{% end %}\n"
     assert_match(/\Aline 3: record Point is named by alias Points at src\/a.cr:1, /, assert_raises(ArgumentError) { FloorBuildReach.targets_in("src/a.cr", unused_alias) }.message)
+    # Aliases written over several lines, as `crystal tool format` keeps
+    # them, and an alias a macro called outside the region writes (the
+    # review of #2271).
+    region = "  {% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  record Point, x : Int32\n  {% end %}\nend\n"
+    {
+      "module Probe\n  alias P = Int32 |\n            Point\n\n#{region}" => "line 6: record Point is named by alias P at src/a.cr:2, ",
+      "module Probe\n  alias Points = Hash(\n    String,\n    Point)\n\n#{region}" => "line 7: record Point is named by alias Points at src/a.cr:2, ",
+      "alias Points = Array(\nPoint)\nmodule Probe\n#{region}" => "line 5: record Point is named by alias Points at src/a.cr:1, ",
+      "module Probe\n  alias Points = Hash(\n    String,\n    Int32,\n  )\n  alias Other = Array(\n    Point,\n  )\n#{region}" =>
+        "line 10: record Point is named by alias Other at src/a.cr:6, ",
+      "macro make_alias(name)\n  alias {{name}} = Point\nend\n\nmodule Probe\n  make_alias P\n\n#{region}" =>
+        "line 9: record Point is named by an alias that macro make_alias at src/a.cr:1 writes, outside its region; ",
+    }.each do |text, start|
+      error = assert_raises(ArgumentError, text) { FloorBuildReach.targets_in("src/a.cr", text) }
+      assert error.message.start_with?(start), error.message
+    end
+    kept = "module Probe\n  alias Points = Hash(\n    String,\n    Int32,\n  )\n\n  def size\n    Point\n  end\n#{region}"
+    assert_equal ["record Point"], FloorBuildReach.targets_in("src/a.cr", kept).map(&:description)
     through_macro = "macro point_type\n  Point\nend\nalias P = Array(point_type)\n" \
                     "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  record Point, x : Int32\n{% end %}\n"
     assert_match(/\Aline 6: record Point is named by alias P at src\/a.cr:4, /, assert_raises(ArgumentError) { FloorBuildReach.targets_in("src/a.cr", through_macro) }.message)

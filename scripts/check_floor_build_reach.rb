@@ -80,8 +80,10 @@ module FloorBuildReach
   # A quote or a nested brace inside an interpolation (`"#{'"'}"`,
   # `"#{h["a"]}"`, `"#{ {1 => 2}[1] }"`): a quote there ends no string, and
   # a brace hides where the interpolation ends, so the line scanners would
-  # read the rest of the line wrongly.
-  QUOTE_IN_INTERPOLATION = /#\{[^}]*["'{]/.freeze
+  # read the rest of the line wrongly. A `/` or a backtick there
+  # (`"#{foo /ab}"`, `"#{`ls}"`) may open a regex or a command the
+  # scanners never see, whose text runs onto the next lines (#2269).
+  QUOTE_IN_INTERPOLATION = /#\{[^}]*["'{\/`]/.freeze
   # The start of a heredoc (`<<-TEXT`, `<<-'TEXT'`), whose text runs on
   # the lines after it.
   HEREDOC_START = /<<-['"]?[A-Za-z_]/.freeze
@@ -432,13 +434,26 @@ module FloorBuildReach
 
   # Every `alias` and `macro` defined in *texts* (path => text). A macro's
   # body runs to the `end` indented like its `macro` line, or to the end of
-  # the file when there is none.
+  # the file when there is none. An alias's value runs on over the lines
+  # indented deeper than its `alias` line and while a bracket it opens is
+  # still open (`alias P = Int32 |` / `Point`, `alias Points = Hash(` ...).
   def self.outside_names_in(texts)
     texts.flat_map do |path, text|
       lines = text.lines
       lines.each_with_index.map do |line, index|
         if (alias_line = ALIAS_LINE.match(line))
-          OutsideName.new("alias", alias_line[1], path, index + 1, line)
+          indent = line[/\A[ \t]*/].size
+          depth = line.count("([{") - line.count(")]}")
+          last = index
+          while last + 1 < lines.size
+            following = lines[last + 1]
+            deeper = !following.strip.empty? && following[/\A[ \t]*/].size > indent
+            break unless deeper || depth.positive?
+
+            last += 1
+            depth += following.count("([{") - following.count(")]}")
+          end
+          OutsideName.new("alias", alias_line[1], path, index + 1, lines[index..last].join)
         elsif (macro_line = MACRO_NAME_LINE.match(line))
           last = index
           unless code_only(line).match?(/\bend\s*\z/)
@@ -485,6 +500,14 @@ module FloorBuildReach
       raise ArgumentError, "line #{target.line_number}: #{target.description} is named by alias #{outside.name} at " \
                            "#{outside.path}:#{outside.line_number}, outside its region; the compiler resolves every alias " \
                            "on each build, so the alias would read as a use of #{name} from outside; define the alias in the region"
+    end
+    # A macro that writes an alias naming the type may be called anywhere
+    # outside the region, where that alias would read as a use; it is
+    # refused whether or not something calls it.
+    naming.select { |outside| outside.kind == "macro" && outside.text.match?(/(?<![\w@$])alias\s/) }.each do |outside|
+      raise ArgumentError, "line #{target.line_number}: #{target.description} is named by an alias that macro #{outside.name} " \
+                           "at #{outside.path}:#{outside.line_number} writes, outside its region; the compiler resolves every " \
+                           "alias on each build, so the alias would read as a use of #{name} from outside; define the alias in the region"
     end
     macros = naming.select { |outside| outside.kind == "macro" }
     return if macros.empty?
@@ -831,11 +854,19 @@ module FloorBuildReach
   # error comes from a use outside it, unless the error's trace starts in
   # the region's own code (`trace_starts_in_region`): then nothing outside
   # needed the type for the build to fail there (#2267).
+  # An output that names the type but holds no trace frame cannot show
+  # where its error started, so it reads MISSED.
   def self.reached?(output, target, id)
     return output.include?("#{PROBE_PREFIX}#{id}") unless target.constant
     return false unless names_constant?(output, target)
+    return true unless target.type_keyword
 
-    !(target.type_keyword && trace_starts_in_region(output, target))
+    trace_frame(output) && !trace_starts_in_region(output, target)
+  end
+
+  # The first `In <file>:<line>:<column>` line of *output*, colors removed.
+  def self.trace_frame(output)
+    TRACE_FRAME.match(output.gsub(/\e\[[0-9;]*m/, ""))
   end
 
   # Whether *output* says the compiler cannot find *target*'s constant, by
@@ -851,7 +882,7 @@ module FloorBuildReach
   # there began with the region's own code: a macro call expanded in it, a
   # class variable's value or a top-level call there.
   def self.trace_starts_in_region(output, target)
-    frame = TRACE_FRAME.match(output.gsub(/\e\[[0-9;]*m/, ""))
+    frame = trace_frame(output)
     return nil unless frame
 
     path = frame[1]
@@ -863,7 +894,10 @@ module FloorBuildReach
   def self.missed_reason(output, status, target)
     return "the build passed" if status.success?
 
-    started = target.type_keyword && names_constant?(output, target) && trace_starts_in_region(output, target)
+    named = target.type_keyword && names_constant?(output, target)
+    return "the error names the type but its trace has no `In <file>:<line>:<column>` frame" if named && !trace_frame(output)
+
+    started = named && trace_starts_in_region(output, target)
     return "the first error starts in the region's own code at #{started}; only a use from outside counts" if started
 
     "another error: #{output.lines.last.to_s.strip}"
