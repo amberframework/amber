@@ -490,12 +490,12 @@ class FloorBuildReachTest < Minitest::Test
     "top_level_call_in_region" => ["#{BELOW}\n  record Point, x : Int32\n\n  class Holder\n    def initialize\n      @p = Point.new(1)\n    end\n  end\n\n  Holder.new\n{% end %}\n", "Point"],
     "class_variable_in_region" => ["def make_point\n  Point.new(1)\nend\n\n#{BELOW}\n  record Point, x : Int32\n\n  class Holder\n    @@point = make_point\n  end\n{% end %}\n", "Point"],
     "outer_tag_around_region_and_use" => ["{% unless flag?(:without_points) %}\n  #{BELOW}\n    record Point, x : Int32\n  {% end %}\n\n  class User\n    getter point : Point? = nil\n  end\n{% end %}\n", "Point"],
-    # The judge's probes from the review of #2238 (probe_reach/gen.rb) that
+    # The probes from the review of #2238 (its probe_reach/gen.rb) that
     # the check plants; nothing outside their regions uses Point.
-    "judge_C" => ["module Probe\n  #{BELOW}\n  record Point, x : Int32\n  class Holder\n  end\n  {% end %}\nend\n", "Point"],
-    "judge_V3" => ["module Probe\n  #{BELOW}\n  record Point, x : Int32\n  class Holder\n    def initialize\n      @p = Point.new(1)\n    end\n  end\n  {% end %}\nend\n", "Point"],
-    "judge_V3b" => ["module Probe\n  #{BELOW}\n  record Point, x : Int32\n  class Holder\n    def initialize\n      @p = {{ \"Po\".id }}int.new(1)\n    end\n  end\n  {% end %}\nend\n", "Point"],
-    "judge_V4" => ["module Probe\n  #{BELOW}\n  record Point, x : Int32\n  abstract class Shape\n    abstract def origin : Point\n  end\n\n  class Square < Shape\n    def origin : Point\n      Point.new(0)\n    end\n  end\n  {% end %}\nend\n", "Point"],
+    "probe_C" => ["module Probe\n  #{BELOW}\n  record Point, x : Int32\n  class Holder\n  end\n  {% end %}\nend\n", "Point"],
+    "probe_V3" => ["module Probe\n  #{BELOW}\n  record Point, x : Int32\n  class Holder\n    def initialize\n      @p = Point.new(1)\n    end\n  end\n  {% end %}\nend\n", "Point"],
+    "probe_V3b" => ["module Probe\n  #{BELOW}\n  record Point, x : Int32\n  class Holder\n    def initialize\n      @p = {{ \"Po\".id }}int.new(1)\n    end\n  end\n  {% end %}\nend\n", "Point"],
+    "probe_V4" => ["module Probe\n  #{BELOW}\n  record Point, x : Int32\n  abstract class Shape\n    abstract def origin : Point\n  end\n\n  class Square < Shape\n    def origin : Point\n      Point.new(0)\n    end\n  end\n  {% end %}\nend\n", "Point"],
   }
   TRACES = {
     "store_planted_holder_used" => "",
@@ -508,10 +508,10 @@ class FloorBuildReachTest < Minitest::Test
     "top_level_call_in_region" => "In src/a.cr:1:1\n 1 | #{BELOW}\n     ^\nError: undefined constant Point\n",
     "class_variable_in_region" => "In src/a.cr:5:1\n 5 | #{BELOW}\n     ^\nError: undefined constant Point\n",
     "outer_tag_around_region_and_use" => "In src/a.cr:1:1\n 1 | {% unless flag?(:without_points) %}\n     ^\nError: undefined constant Point\n",
-    "judge_C" => "",
-    "judge_V3" => "",
-    "judge_V3b" => "",
-    "judge_V4" => "In src/a.cr:2:3\n 2 |   #{BELOW}\n       ^\nError: can't resolve return type Point\n",
+    "probe_C" => "",
+    "probe_V3" => "",
+    "probe_V3b" => "",
+    "probe_V4" => "In src/a.cr:2:3\n 2 |   #{BELOW}\n       ^\nError: can't resolve return type Point\n",
   }
 
   # The type target of a TRACE_SOURCES entry, read without the refusal of
@@ -540,10 +540,10 @@ class FloorBuildReachTest < Minitest::Test
         "the first error starts in the region's own code at src/a.cr:5; only a use from outside counts",
       "outer_tag_around_region_and_use" =>
         "the first error starts in the region's own code at src/a.cr:1; only a use from outside counts",
-      "judge_C" => "the build passed",
-      "judge_V3" => "the build passed",
-      "judge_V3b" => "the build passed",
-      "judge_V4" => "another error: Error: can't resolve return type Point",
+      "probe_C" => "the build passed",
+      "probe_V3" => "the build passed",
+      "probe_V3b" => "the build passed",
+      "probe_V4" => "another error: Error: can't resolve return type Point",
     }.each do |name, reason|
       target = trace_target(name)
       refute FloorBuildReach.reached?(TRACES.fetch(name), target, 0), name
@@ -897,7 +897,7 @@ class FloorBuildReachTest < Minitest::Test
     end
     assert FloorBuildReach.code_and_open_literal("x = foo /ab")[2]
     refute FloorBuildReach.code_and_open_literal("x = foo / ab")[2]
-    # The text the judge's string probes (V2, V2b) carried onto a `def x`
+    # The text the string probes V2 and V2b of #2238 carried onto a `def x`
     # line, opened by a `/` after a call name or by a backtick instead.
     ["DOC = foo /ab", "DOC = `ab"].each do |opening|
       text = "module Probe\n  {% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  record Point, x : Int32\n" \
@@ -971,7 +971,7 @@ class FloorBuildReachTest < Minitest::Test
       "#{before}module Probe\n  {% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  record Point, x : Int32\n" \
         "  class Holder\n    #{body}\n  end\n  {% end %}\nend\n"
     end
-    # The judge's probe V1 from the review of #2238.
+    # Probe V1 from the review of #2238.
     v1 = probe.call("macro point_getter\n  getter p : Point? = nil\nend\n\n", "point_getter")
     error = assert_raises(ArgumentError) { FloorBuildReach.targets_in("src/probe.cr", v1) }
     assert_equal "line 9: macro point_getter, defined outside the region at src/probe.cr:1, names Point, a type this region " \
