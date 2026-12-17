@@ -156,9 +156,12 @@ module GuideRedisQueueAdapterExample
     # shard, and `watch` in its block form only.
     class Client
       getter store = Store.new
+      # A pool of one: every `watch` checks out this connection, so a WATCH
+      # a block leaves on it is still there for the next user, as in the
+      # real pool. Specs read what it still watches.
+      getter(connection : Connection) { Connection.new(@store) }
 
       def watch(*keys : String, & : Connection -> T) : T forall T
-        connection = Connection.new(@store)
         keys.each { |key| connection.watch(key) }
         yield connection
       end
@@ -209,6 +212,10 @@ module GuideRedisQueueAdapterExample
       def unwatch : String
         @watched_write_count_by_key.clear
         "OK"
+      end
+
+      def watched_keys : Array(String)
+        @watched_write_count_by_key.keys
       end
 
       def get(key : String) : String?
@@ -884,6 +891,171 @@ describe "The guide's RedisQueueAdapter promotion and requeue (#2257)" do
 
         adapter.dead_jobs.should be_empty
         client.llen("queue:default").should eq 1
+      end
+    end
+  end
+end
+
+# A client and adapter whose stored job *envelope* has JSON that cannot be
+# parsed and no "job_queue:<id>" key, so reading its stored queue raises
+# inside the WATCH block, before MULTI.
+private def guide_adapter_with_unreadable_job : {GuideRedisQueueAdapterExample::Redis::Client, GuideRedisQueueAdapterExample::RedisQueueAdapter, Amber::Jobs::JobEnvelope}
+  client = GuideRedisQueueAdapterExample::Redis::Client.new
+  adapter = GuideRedisQueueAdapterExample::RedisQueueAdapter.new(client)
+  envelope = Amber::Jobs::JobEnvelope.new(job_class: "UnreadableGuideJob", payload: "{}")
+  client.hset("jobs", envelope.id, "not json")
+  {client, adapter, envelope}
+end
+
+describe "The guide's RedisQueueAdapter hands its connection back unwatched (#2264)" do
+  describe "#enqueue" do
+    it "leaves no key watched after it commits" do
+      client, adapter, envelope = guide_adapter_with_queued_job
+      adapter.enqueue(envelope)
+
+      client.connection.watched_keys.should be_empty
+    end
+
+    context "at the boundary: it commits on its last attempt" do
+      it "leaves no key watched" do
+        client, adapter, envelope = guide_adapter_with_queued_job
+        conflict_on_stored_queue(client, envelope.id, guide_attempts - 1)
+        adapter.enqueue(envelope)
+
+        client.store.list_of_other_clients.should be_empty
+        client.connection.watched_keys.should be_empty
+      end
+    end
+
+    context "just past the boundary: the block raises before MULTI" do
+      it "raises the parse error and leaves no key watched" do
+        client, adapter, envelope = guide_adapter_with_unreadable_job
+        error = expect_raises(JSON::ParseException) { adapter.enqueue(envelope) }
+        error.message.should eq "Unexpected char 'o' at line 1, column 2"
+
+        client.connection.watched_keys.should be_empty
+      end
+    end
+  end
+
+  describe "#schedule" do
+    it "leaves no key watched after it commits" do
+      client, adapter, envelope = guide_adapter_with_queued_job
+      adapter.schedule(envelope, Time.utc + 1.minute)
+
+      client.connection.watched_keys.should be_empty
+    end
+
+    context "at the boundary: it commits on its last attempt" do
+      it "leaves no key watched" do
+        client, adapter, envelope = guide_adapter_with_queued_job
+        conflict_on_stored_queue(client, envelope.id, guide_attempts - 1)
+        adapter.schedule(envelope, Time.utc + 1.minute)
+
+        client.store.list_of_other_clients.should be_empty
+        client.connection.watched_keys.should be_empty
+      end
+    end
+
+    context "just past the boundary: the block raises before MULTI" do
+      it "raises the parse error and leaves no key watched" do
+        client, adapter, envelope = guide_adapter_with_unreadable_job
+        error = expect_raises(JSON::ParseException) { adapter.schedule(envelope, Time.utc + 1.minute) }
+        error.message.should eq "Unexpected char 'o' at line 1, column 2"
+
+        client.connection.watched_keys.should be_empty
+      end
+    end
+  end
+
+  describe "#promote_due_jobs" do
+    it "leaves no key watched after it moves a due job" do
+      client, adapter, taken = guide_adapter_with_taken_job
+      adapter.schedule(taken, Time.utc - 1.second)
+      adapter.promote_due_jobs
+
+      drained_ids(adapter, "default").should eq [taken.id]
+      client.connection.watched_keys.should be_empty
+    end
+
+    context "at the boundary: nothing is due, so it writes nothing" do
+      it "leaves no key watched" do
+        client = GuideRedisQueueAdapterExample::Redis::Client.new
+        adapter = GuideRedisQueueAdapterExample::RedisQueueAdapter.new(client)
+        adapter.promote_due_jobs
+
+        client.connection.watched_keys.should be_empty
+      end
+    end
+
+    context "just past the boundary: the block raises before MULTI" do
+      it "raises the parse error and leaves no key watched" do
+        client, adapter, envelope = guide_adapter_with_unreadable_job
+        client.store.zadd("scheduled", (Time.utc - 1.second).to_unix_f, envelope.id)
+        error = expect_raises(JSON::ParseException) { adapter.promote_due_jobs }
+        error.message.should eq "Unexpected char 'o' at line 1, column 2"
+
+        client.connection.watched_keys.should be_empty
+      end
+    end
+  end
+
+  describe "#record_dead_job" do
+    it "leaves no key watched after it commits" do
+      client, adapter, envelope = guide_adapter_with_queued_job
+      adapter.record_dead_job(envelope, "boom")
+
+      client.connection.watched_keys.should be_empty
+    end
+
+    context "at the boundary: it commits on its last attempt" do
+      it "leaves no key watched" do
+        client, adapter, envelope = guide_adapter_with_queued_job
+        conflict_on_stored_queue(client, envelope.id, guide_attempts - 1)
+        adapter.record_dead_job(envelope, "boom")
+
+        client.store.list_of_other_clients.should be_empty
+        client.connection.watched_keys.should be_empty
+      end
+    end
+
+    context "just past the boundary: the block raises before MULTI" do
+      it "raises the parse error and leaves no key watched" do
+        client, adapter, envelope = guide_adapter_with_unreadable_job
+        error = expect_raises(JSON::ParseException) { adapter.record_dead_job(envelope, "boom") }
+        error.message.should eq "Unexpected char 'o' at line 1, column 2"
+
+        client.connection.watched_keys.should be_empty
+      end
+    end
+  end
+
+  describe "#mark_dead" do
+    it "leaves no key watched after it commits" do
+      client, adapter, envelope = guide_adapter_with_queued_job
+      adapter.mark_dead(envelope.id, "boom")
+
+      client.connection.watched_keys.should be_empty
+    end
+
+    context "at the boundary: it commits on its last attempt" do
+      it "leaves no key watched" do
+        client, adapter, envelope = guide_adapter_with_queued_job
+        conflict_on_stored_queue(client, envelope.id, guide_attempts - 1)
+        adapter.mark_dead(envelope.id, "boom")
+
+        client.store.list_of_other_clients.should be_empty
+        client.connection.watched_keys.should be_empty
+      end
+    end
+
+    context "just past the boundary: the block raises before MULTI" do
+      it "raises the parse error and leaves no key watched" do
+        client, adapter, envelope = guide_adapter_with_unreadable_job
+        error = expect_raises(JSON::ParseException) { adapter.mark_dead(envelope.id, "boom") }
+        error.message.should eq "Unexpected char 'o' at line 1, column 2"
+
+        client.connection.watched_keys.should be_empty
       end
     end
   end

@@ -352,8 +352,12 @@ end
 ```crystal
 # Written for the jgaskins/redis shard (`redis`, 0.16.0). Its `Redis::Client`
 # runs each command on a connection from its pool, so a method that reads and
-# then writes does both inside `@redis.watch(...) do |connection|`, on the one
-# connection that holds the WATCH.
+# then writes does both inside `watching(...) do |connection|`, on the one
+# connection that holds the WATCH; `watching` sends UNWATCH when the block
+# ends, so a block that raises hands no WATCH back to the pool. That shard
+# reconnects in place when a command meets `IO::Error`, and a reconnect
+# between WATCH and EXEC drops the WATCH without a signal this class could
+# read, so such a transaction commits unguarded.
 #
 # Queue lists and the scheduled sorted set hold job ids only; each job's
 # JSON lives in the "jobs" hash under its id, so a dead job's id can be
@@ -380,7 +384,7 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
 
   def enqueue(envelope : Amber::Jobs::JobEnvelope) : Nil
     commit_watched("enqueue of job #{envelope.id}") do
-      @redis.watch("job_queue:#{envelope.id}") do |connection|
+      watching("job_queue:#{envelope.id}") do |connection|
         earlier_queue = stored_queue(connection, envelope.id)
         connection.multi do |transaction|
           transaction.hset("jobs", envelope.id, envelope.to_json)
@@ -410,7 +414,7 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   def schedule(envelope : Amber::Jobs::JobEnvelope, at : Time) : Nil
     envelope.scheduled_at = at
     commit_watched("schedule of job #{envelope.id}") do
-      @redis.watch("job_queue:#{envelope.id}") do |connection|
+      watching("job_queue:#{envelope.id}") do |connection|
         earlier_queue = stored_queue(connection, envelope.id)
         connection.multi do |transaction|
           transaction.hset("jobs", envelope.id, envelope.to_json)
@@ -431,12 +435,9 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   # the transaction, and the set is read again.
   def promote_due_jobs : Nil
     commit_watched("promote_due_jobs") do
-      @redis.watch("scheduled") do |connection|
+      watching("scheduled") do |connection|
         list_of_due_ids = connection.zrange("scheduled", "-inf", Time.utc.to_unix_f.to_s, by: :score).map(&.as(String))
-        if list_of_due_ids.empty?
-          connection.unwatch
-          next [] of Redis::Value
-        end
+        next [] of Redis::Value if list_of_due_ids.empty?
         list_of_due_ids.each { |id| connection.watch("job_queue:#{id}") }
         list_of_moves = list_of_due_ids.compact_map { |id| stored_queue(connection, id).try { |queue| {id, queue} } }
         connection.multi do |transaction|
@@ -452,7 +453,7 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   def record_dead_job(envelope : Amber::Jobs::JobEnvelope, error : String) : Nil
     envelope.mark_as_dead(error)
     commit_watched("dead record of job #{envelope.id}") do
-      @redis.watch("job_queue:#{envelope.id}") do |connection|
+      watching("job_queue:#{envelope.id}") do |connection|
         earlier_queue = stored_queue(connection, envelope.id)
         connection.multi do |transaction|
           transaction.lrem("queue:#{earlier_queue}", 0, envelope.id) if earlier_queue && earlier_queue != envelope.queue
@@ -467,7 +468,7 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
 
   def mark_dead(id : String, error : String) : Nil
     commit_watched("dead mark of job #{id}") do
-      @redis.watch("job_queue:#{id}") do |connection|
+      watching("job_queue:#{id}") do |connection|
         earlier_queue = stored_queue(connection, id)
         connection.multi do |transaction|
           transaction.lrem("queue:#{earlier_queue}", 0, id) if earlier_queue
@@ -518,6 +519,19 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   # the watching connection.
   private def stored_queue(connection : Redis::Connection, id : String) : String?
     connection.get("job_queue:#{id}") || connection.hget("jobs", id).try { |data| Amber::Jobs::JobEnvelope.from_json(data).queue }
+  end
+
+  # Yields a pooled connection that WATCHes *keys*, and sends UNWATCH on
+  # it however the block ends; after EXEC or DISCARD that UNWATCH finds
+  # nothing left to clear.
+  private def watching(*keys : String, & : Redis::Connection -> Array(Redis::Value)?) : Array(Redis::Value)?
+    @redis.watch(*keys) do |connection|
+      begin
+        yield connection
+      ensure
+        connection.unwatch
+      end
+    end
   end
 
   # Runs the block (a WATCH block whose last expression is its MULTI) until
