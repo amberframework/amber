@@ -66,10 +66,12 @@ end
 
 describe Amber::WebSockets::Decoders::BinaryDecoder do
   describe "#decode" do
-    it "uses the configured message limit and accepts a complete zero-field record" do
+    it "uses the configured message limit and reads a complete zero-field record, which has no event" do
       decoder = Amber::WebSockets::Decoders::BinaryDecoder.new
       decoder.max_frame_bytes.should eq Amber.settings.params.max_websocket_message_bytes
-      decoder.decode("AAAAAA==").to_json.should eq "{}"
+      expect_raises(Amber::WebSockets::Decoders::DecoderError, %(Failed to decode binary message: missing "event")) do
+        decoder.decode("AAAAAA==")
+      end
     end
 
     context "at the boundary: the decoded payload fits the byte budget" do
@@ -84,7 +86,10 @@ describe Amber::WebSockets::Decoders::BinaryDecoder do
 
       it "accepts four bytes exactly and validates the structure at eight bytes" do
         decoder = Amber::WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 4)
-        decoder.decode("AAAAAA==").to_json.should eq "{}"
+        # The budget admits the four bytes; the record then lacks an event.
+        expect_raises(Amber::WebSockets::Decoders::DecoderError, %(Failed to decode binary message: missing "event")) do
+          decoder.decode("AAAAAA==")
+        end
         decoder = Amber::WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 8)
         error = expect_raises(Amber::WebSockets::Decoders::DecoderError) do
           decoder.decode("AAAAAAAAAAA=")
@@ -94,10 +99,20 @@ describe Amber::WebSockets::Decoders::BinaryDecoder do
     end
 
     context "at the boundary: the smallest complete one-field record" do
-      it "decodes a field count and two empty length-prefixed strings in 12 bytes" do
+      it "reads a field count and two empty length-prefixed strings in 12 bytes, a record with no event" do
         decoder = Amber::WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 12)
         encoded = Base64.strict_encode(Bytes[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])
-        decoder.decode(encoded).to_json.should eq %({"":""})
+        expect_raises(Amber::WebSockets::Decoders::DecoderError, %(Failed to decode binary message: missing "event")) do
+          decoder.decode(encoded)
+        end
+      end
+    end
+
+    context "at the boundary: the smallest whole message" do
+      it "decodes an empty event and topic in 30 bytes" do
+        decoder = Amber::WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 30)
+        encoded = decoder.encode({"event" => "", "topic" => ""})
+        decoder.decode(encoded).to_json.should eq %({"event":"","topic":""})
       end
     end
 

@@ -9,8 +9,7 @@ module WebSocketHelpersSpec
     end
 
     def handle_message(client_socket, msg)
-      topic = msg["topic"]?.try(&.as_s) || @topic_path
-      rebroadcast!(msg["payload"]? || msg, topic: topic)
+      rebroadcast!(msg.payload, topic: msg.topic)
     end
 
     def handle_leave(client_socket)

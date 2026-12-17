@@ -10,6 +10,29 @@ module Amber
         delivery.topic.should eq "ws_retry:1"
       end
 
+      describe "#message" do
+        it "is the whole message, for the default and a custom decoder alike" do
+          raw = %({"event":"message","topic":"ws_retry:1","payload":[null,{"custom":true}],"ref":"token"})
+          Amber::WebSockets::ChannelDelivery.new(Amber::WebSockets::Decoders::JsonDecoder.new, raw).message.to_json.should eq raw
+          Amber::WebSockets::ChannelDelivery.new(Amber::WebSockets::TokenDecoder.new, "deliver-token").message.to_json.should eq raw
+        end
+
+        context "at the boundary: an empty topic" do
+          it "is a message on the empty topic" do
+            delivery = Amber::WebSockets::ChannelDelivery.new(Amber::WebSockets::Decoders::JsonDecoder.new, %({"event":"message","topic":""}))
+            delivery.message.topic.should eq ""
+          end
+        end
+
+        context "just past the boundary: the default decoder's text has no topic" do
+          it "leaves the topic nil, so no operation reads the message" do
+            delivery = Amber::WebSockets::ChannelDelivery.new(Amber::WebSockets::Decoders::JsonDecoder.new, %({"event":"message"}))
+            delivery.topic.should be_nil
+            expect_raises(JSON::SerializableError, "Missing JSON attribute: topic") { delivery.message }
+          end
+        end
+      end
+
       context "at the boundary: a routing field is absent" do
         it "keeps absent fields distinct from the empty topic" do
           decoder = Amber::WebSockets::Decoders::JsonDecoder.new
@@ -53,6 +76,21 @@ module Amber
               topic_error.message.should eq "WebSocket topic must be a string"
             end
           end
+        end
+
+        it "names the socket's input in a custom decoder's plain DecoderError" do
+          error = expect_raises(Amber::WebSockets::Decoders::DecoderError, "Failed to decode JSON message: expected an object") do
+            Amber::WebSockets::ChannelDelivery.new(Amber::WebSockets::TokenDecoder.new, "array-token")
+          end
+          error.raw_message.should eq "array-token"
+        end
+
+        it "refuses a custom decoder's message without a topic with DecoderError, where the default decoder defers it" do
+          error = expect_raises(Amber::WebSockets::Decoders::DecoderError, %(Failed to decode JSON message: missing "topic")) do
+            Amber::WebSockets::ChannelDelivery.new(Amber::WebSockets::TokenDecoder.new, %({"event":"message"}))
+          end
+          error.raw_message.should eq %({"event":"message"})
+          Amber::WebSockets::ChannelDelivery.new(Amber::WebSockets::Decoders::JsonDecoder.new, %({"event":"message"})).topic.should be_nil
         end
 
         it "propagates the original decoder error" do

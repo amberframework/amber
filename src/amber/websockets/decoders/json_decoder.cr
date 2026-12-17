@@ -1,4 +1,5 @@
 require "./decoder"
+require "../message"
 
 module Amber
   module WebSockets
@@ -14,24 +15,26 @@ module Amber
       # ```
       # decoder = Amber::WebSockets::Decoders::JsonDecoder.new
       # decoded = decoder.decode(%|{"event":"message","topic":"room:1"}|)
-      # decoded["event"].as_s # => "message"
+      # decoded.event # => "message"
       #
       # encoded = decoder.encode({"event" => "message", "topic" => "room:1"})
       # # => "{\"event\":\"message\",\"topic\":\"room:1\"}"
       # ```
       class JsonDecoder < Decoder
-        def decode(raw : String) : JSON::Any
-          JSON.parse(raw)
-        rescue ex : JSON::ParseException
-          raise DecoderError.new("Failed to decode JSON message: #{ex.message}", raw)
+        # Parses *raw* as Amber's JSON message (`Message.parse`). Raises
+        # `DecoderError` when it is empty, not a JSON object, or has no
+        # string `event` or `topic`.
+        def decode(raw : String) : Message
+          Message.parse(raw)
         end
 
         def encode(payload : Hash) : String
           payload.to_json
         end
 
-        def encode(payload : JSON::Any) : String
-          payload.to_json
+        # Writes *message* as JSON text; a null payload is left out.
+        def encode(message : Message) : String
+          message.to_json
         end
 
         def content_type : String

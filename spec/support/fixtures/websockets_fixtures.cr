@@ -1,3 +1,10 @@
+# The payload the user room's clients send: `{"message":"..."}`.
+struct WebSocketsFixtureChat
+  include JSON::Serializable
+
+  getter message : String
+end
+
 struct UserSocket < Amber::WebSockets::ClientSocket
   property test_field = Array(String).new
   property list_of_errors = Array(Exception).new
@@ -136,7 +143,7 @@ class UserChannel < Amber::WebSockets::Channel
   end
 
   def handle_message(client_socket, msg)
-    test_field.push(msg["payload"]["message"].as_s)
+    test_field.push(msg.payload_as(WebSocketsFixtureChat).message)
   end
 end
 
@@ -152,7 +159,7 @@ class TextChannel < Amber::WebSockets::Channel
   end
 
   def handle_message(client_socket, msg)
-    test_field.push(msg["payload"]?.try(&.as_s) || "no payload")
+    test_field.push(msg.payload_as(String?) || "no payload")
   end
 end
 
@@ -215,13 +222,13 @@ end
 # the message's `subject`.
 class RelayRoomChannel < Amber::WebSockets::Channel
   def handle_message(client_socket, msg)
-    case msg["subject"].as_s
+    case msg.json_unmapped["subject"].as_s
     when "message"           then rebroadcast!(msg)
-    when "payload"           then rebroadcast!(msg["payload"])
-    when "payload_to_topic"  then rebroadcast!(msg["payload"], msg["topic"].as_s)
-    when "broadcast_payload" then broadcast!(msg["payload"], msg["topic"].as_s)
+    when "payload"           then rebroadcast!(msg.payload)
+    when "payload_to_topic"  then rebroadcast!(msg.payload, msg.topic)
+    when "broadcast_payload" then broadcast!(msg.payload, msg.topic)
     when "message_to_topic"  then rebroadcast!(msg, "relay_room:archive")
-    when "payload_as_h"      then rebroadcast!(msg["payload"].as_h)
+    when "payload_as_h"      then rebroadcast!(msg.payload.as_h)
     end
   end
 end

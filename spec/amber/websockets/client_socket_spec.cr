@@ -28,7 +28,7 @@ private def server_web_socket(wire : IO) : HTTP::WebSocket
 end
 
 module Amber
-  describe WebSockets::ClientSocket do
+  describe Amber::WebSockets::ClientSocket do
     after_each do
       Amber::WebSockets::ClientSockets.client_sockets.keys.size.should eq 0
     end
@@ -52,7 +52,7 @@ module Amber
       end
     end
 
-    describe "#broadcast" do
+    describe ".broadcast" do
       it "should broadcast the message to all subscribers" do
         chan = Channel(String).new
         http_server, ws = create_socket_server
@@ -70,6 +70,42 @@ module Amber
 
         client_socket.disconnect!
         http_server.close
+      end
+
+      context "at the boundary: an empty subject and payload" do
+        it "sends event, topic, subject and payload in that order" do
+          chan = Channel(String).new(1)
+          http_server, ws = create_socket_server
+          client_socket = Amber::WebSockets::ClientSockets.client_sockets.values.first
+          client_socket.on_message({event: "join", topic: "user_room:940"}.to_json)
+          ws.on_message &->(msg : String) { chan.send(msg) }
+          UserSocket.broadcast("message", "user_room:940", "", {} of String => String)
+
+          chan.receive.should eq %({"event":"message","topic":"user_room:940","subject":"","payload":{}})
+          client_socket.disconnect!
+          http_server.close
+        end
+      end
+
+      context "just past the boundary: a topic no channel of the socket binds" do
+        it "sends nothing" do
+          chan = Channel(String).new(1)
+          http_server, ws = create_socket_server
+          client_socket = Amber::WebSockets::ClientSockets.client_sockets.values.first
+          client_socket.on_message({event: "join", topic: "user_room:941"}.to_json)
+          ws.on_message &->(msg : String) { chan.send(msg) }
+          UserSocket.broadcast("message", "other_room:941", "msg:new", {"message" => "test"})
+
+          received = select
+          when message = chan.receive
+            message
+          when timeout(200.milliseconds)
+            nil
+          end
+          received.should be_nil
+          client_socket.disconnect!
+          http_server.close
+        end
       end
     end
 
