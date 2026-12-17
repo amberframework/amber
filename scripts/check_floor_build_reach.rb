@@ -498,9 +498,10 @@ module FloorBuildReach
   end
 
   # Raises when the class or struct of *target* has its name defined
-  # anywhere outside its region (`definitions_in`). A name defined in
-  # another namespace counts as well, which may refuse a first definition,
-  # never pass a reopening.
+  # anywhere outside its region (`definitions_in`): in `src/`, in a shard
+  # under `lib/` or in the standard library. A name defined in another
+  # namespace counts as well, which may refuse a first definition, never
+  # pass a reopening.
   def self.refuse_reopening(target, definitions)
     name = target.constant.split("::").last
     elsewhere = definitions[name].find do |path, line_number|
@@ -512,9 +513,35 @@ module FloorBuildReach
                          "#{elsewhere.join(":")}; give its region a `def`, or define the type first in the region"
   end
 
-  def self.targets(root = ROOT)
+  # The absolute source folders of *compiler*'s `CRYSTAL_PATH`, the
+  # standard library's among them. The relative `lib` entry is the shards
+  # folder, which `targets` reads itself. Raises when the compiler names no
+  # such folder, since reopenings of standard-library types would then go
+  # unseen.
+  def self.standard_library_folders(compiler)
+    output, status = Open3.capture2(compiler, "env", "CRYSTAL_PATH")
+    folders = output.strip.split(File::PATH_SEPARATOR).select do |folder|
+      folder.start_with?(File::SEPARATOR) && Dir.exist?(folder)
+    end
+    return folders if status.success? && !folders.empty?
+
+    raise ArgumentError, "#{compiler} env CRYSTAL_PATH named no source folder; got #{output.strip.inspect}"
+  end
+
+  # Every plant in `src/` under *root*. Type and namespace definitions are
+  # indexed from `src/`, from each shard's `lib/*/src` and from
+  # *list_of_library_folders* (`standard_library_folders`), so that a class
+  # alone in its region that reopens any of them is refused
+  # (`refuse_reopening`).
+  def self.targets(root = ROOT, list_of_library_folders = [])
     texts = Dir.glob("src/**/*.cr", base: root).sort.map { |path| [path, File.read(File.join(root, path))] }.to_h
-    definitions = definitions_in(texts)
+    library_texts = Dir.glob("lib/*/src/**/*.cr", base: root).sort.map { |path| [path, File.read(File.join(root, path))] }
+    list_of_library_folders.each do |folder|
+      Dir.glob("**/*.cr", base: folder).sort.each do |path|
+        library_texts << [File.join(folder, path), File.read(File.join(folder, path))]
+      end
+    end
+    definitions = definitions_in(texts.merge(library_texts.to_h))
     texts.flat_map do |path, text|
       next [] unless ANY_VERSION_CHECK.match?(text) || VERSION_READ.match?(text)
 
@@ -663,11 +690,11 @@ module FloorBuildReach
   end
 
   def self.run(compiler, entry = ENTRY, out = $stdout, root = ROOT)
-    list_of_targets = targets(root)
-    if list_of_targets.empty?
+    if targets(root).empty?
       out.puts "no code below Crystal 1.22 found in src/; the region finder needs checking"
       return 1
     end
+    list_of_targets = targets(root, standard_library_folders(compiler))
     Dir.mktmpdir("floor-build-reach") do |scratch|
       tree = File.join(scratch, "tree")
       FileUtils.mkdir_p(File.join(tree, "scripts"))

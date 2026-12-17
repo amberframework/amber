@@ -708,6 +708,53 @@ class FloorBuildReachTest < Minitest::Test
     assert_equal ["def self.make"], FloorBuildReach.targets_in("src/a.cr", with_def, FloorBuildReach.definitions_in("x.cr" => "class Server\nend\n")).map(&:description)
   end
 
+  # A class alone in its region that reopens a type the standard library or
+  # a shard defines is refused too: definitions are read from `lib/*/src`
+  # and from the compiler's CRYSTAL_PATH folders (`standard_library_folders`).
+  def test_a_class_alone_in_its_region_that_reopens_a_standard_library_or_shard_type_is_refused
+    reopening = "give its region a `def`, or define the type first in the region"
+    region = lambda do |definition|
+      "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  #{definition}\n    include Comparable(Int32)\n  end\n{% end %}\n"
+    end
+    Dir.mktmpdir do |root|
+      std = File.join(root, "crystal/src")
+      app = File.join(root, "app")
+      FileUtils.mkdir_p(File.join(std, "http"))
+      File.write(File.join(std, "time.cr"), "struct Time\nend\n")
+      File.write(File.join(std, "http/request.cr"), "module HTTP\n  class Request\n  end\nend\n")
+      FileUtils.mkdir_p(File.join(app, "lib/widgets/src"))
+      File.write(File.join(app, "lib/widgets/src/widgets.cr"), "module Widgets\n  class Widget\n  end\nend\n")
+      FileUtils.mkdir_p(File.join(app, "src"))
+      {
+        "struct Time" => "#{std}/time.cr:1",
+        "class HTTP::Request" => "#{std}/http/request.cr:2",
+        "class Widgets::Widget" => "lib/widgets/src/widgets.cr:2",
+      }.each do |definition, defined_at|
+        File.write(File.join(app, "src/a.cr"), region.call(definition))
+        error = assert_raises(ArgumentError, definition) { FloorBuildReach.targets(app, [std]) }
+        assert_equal "line 2: #{definition} reopens a type defined at #{defined_at}; #{reopening}", error.message
+      end
+      File.write(File.join(app, "src/a.cr"), region.call("class Store"))
+      assert_equal [["src/a.cr", 2, "class Store"]], FloorBuildReach.targets(app, [std]).map { |target| [target.path, target.line_number, target.description] }
+      File.write(File.join(app, "src/a.cr"), region.call("struct Time"))
+      assert_equal [2], FloorBuildReach.targets(app).map(&:line_number), "no standard library folder given"
+
+      compiler = File.join(root, "crystal-env")
+      File.write(compiler, "#!/bin/sh\necho \"lib:#{std}:relative/src:#{root}/missing\"\n")
+      File.chmod(0o755, compiler)
+      assert_equal [std], FloorBuildReach.standard_library_folders(compiler)
+      File.write(compiler, "#!/bin/sh\necho lib\n")
+      error = assert_raises(ArgumentError) { FloorBuildReach.standard_library_folders(compiler) }
+      assert_equal "#{compiler} env CRYSTAL_PATH named no source folder; got \"lib\"", error.message
+      File.write(compiler, "#!/bin/sh\necho lib:crystal/src\n")
+      error = Dir.chdir(root) { assert_raises(ArgumentError) { FloorBuildReach.standard_library_folders(compiler) } }
+      assert_equal "#{compiler} env CRYSTAL_PATH named no source folder; got \"lib:crystal/src\"", error.message
+      File.write(compiler, "#!/bin/sh\necho \"lib:#{std}\"\n")
+      error = assert_raises(ArgumentError) { FloorBuildReach.run(compiler, FloorBuildReach::ENTRY, StringIO.new, app) }
+      assert_equal "line 2: struct Time reopens a type defined at #{std}/time.cr:1; #{reopening}", error.message, "run reads the compiler folders"
+    end
+  end
+
   def test_a_percent_literal_or_a_quote_in_an_interpolation_on_a_region_line_is_refused
     percent = "write this percent literal with quotes (\"...\", [\"a\", \"b\"]) or slashes (/.../)"
     quote = "assign the interpolated value to a local on its own line and interpolate the local"
