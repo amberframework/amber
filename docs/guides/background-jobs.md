@@ -527,7 +527,8 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   # on a new connection, when it loses one (`DB::PoolResourceLost`, for
   # example from that UNWATCH on a dead socket). Once the block has
   # returned, a rerun only sends UNWATCH and returns the first result, so
-  # a transaction that committed is not run a second time.
+  # a transaction that committed is not run a second time. A block that
+  # raised before it returned runs again in full.
   private def watching(*keys : String, & : Redis::Connection -> Array(Redis::Value)?) : Array(Redis::Value)?
     has_returned = false
     result = nil

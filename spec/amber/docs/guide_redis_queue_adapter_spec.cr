@@ -47,6 +47,10 @@ module GuideRedisQueueAdapterExample
       # socket does once jgaskins/redis's reconnects run out.
       property unwatches_to_lose : UInt8 = 0_u8
 
+      # How many watched GETs still to come lose their connection, before
+      # the block reaches its MULTI.
+      property reads_to_lose : UInt8 = 0_u8
+
       # How many MULTIs reached EXEC and wrote.
       getter exec_count : UInt32 = 0_u32
 
@@ -255,6 +259,10 @@ module GuideRedisQueueAdapterExample
       end
 
       def get(key : String) : String?
+        if @store.reads_to_lose > 0
+          @store.reads_to_lose -= 1
+          raise ResourceLost.new("the connection was lost at GET")
+        end
         @store.get(key)
       end
 
@@ -1144,6 +1152,34 @@ describe "The guide's RedisQueueAdapter commits once when the pool reruns a watc
 
         client.store.exec_count.should eq commits_before + 1
         drained_ids(adapter, "default").should eq [envelope.id]
+      end
+    end
+
+    context "at the boundary: the connection is lost at a read before MULTI on all but the last attempt" do
+      it "runs the block again, which commits without using up a transaction attempt" do
+        client, adapter, envelope = guide_adapter_with_queued_job
+        commits_before = client.store.exec_count
+        client.store.reads_to_lose = GuideRedisQueueAdapterExample::Redis::Client::WATCH_ATTEMPTS - 1
+        conflict_on_stored_queue(client, envelope.id, guide_attempts - 1)
+        adapter.enqueue(envelope)
+
+        client.store.reads_to_lose.should eq 0
+        client.store.list_of_other_clients.should be_empty
+        client.store.exec_count.should eq commits_before + 1
+        drained_ids(adapter, "default").should eq [envelope.id]
+      end
+    end
+
+    context "just past the boundary: the connection is lost at a read before MULTI on every attempt" do
+      it "refuses with the pool's whole message and commits nothing" do
+        client, adapter, envelope = guide_adapter_with_queued_job
+        commits_before = client.store.exec_count
+        client.store.reads_to_lose = GuideRedisQueueAdapterExample::Redis::Client::WATCH_ATTEMPTS
+        error = expect_raises(GuideRedisQueueAdapterExample::Redis::PoolRetryAttemptsExceeded) { adapter.enqueue(envelope) }
+        error.message.should eq "the pool lost a connection on each of 3 attempts"
+
+        client.store.exec_count.should eq commits_before
+        client.connection.watched_keys.should be_empty
       end
     end
   end
