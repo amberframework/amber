@@ -17,6 +17,10 @@ module Amber
       # server processes that share the pub/sub adapter.
       SESSION_ENDED_TOPIC = "amber:websockets:session_ended"
 
+      # The event of a session-end announcement; its payload is the ended
+      # session's digest, a string.
+      SESSION_ENDED_EVENT = "session_ended"
+
       # The pub/sub adapter this process listens to for announced session ends.
       @@session_end_adapter : Amber::Adapters::PubSubAdapter?
 
@@ -222,9 +226,10 @@ module Amber
       # Tells the other server processes, when a pub/sub adapter is
       # configured. A failing adapter is logged: it never fails the request
       # that ended the session.
+      # collar: none, end_connections_of_session calls it; authorization_boundaries_spec.cr covers the announcement, its event and digest, and ignored announcements
       private def announce_session_end(digest : String) : Nil
         if pubsub_adapter = Amber::Server.instance.adapter_based_pubsub
-          pubsub_adapter.publish(SESSION_ENDED_TOPIC, "amber", JSON::Any.new(digest))
+          pubsub_adapter.publish(SESSION_ENDED_TOPIC, "amber", Message.new(SESSION_ENDED_EVENT, SESSION_ENDED_TOPIC, digest))
         end
       rescue ex : Exception
         Log.error(exception: ex) { "Could not announce a session's end to the other server processes" }
@@ -238,12 +243,21 @@ module Amber
 
         @@session_end_adapter = pubsub_adapter
         pubsub_adapter.subscribe(SESSION_ENDED_TOPIC) do |_sender_id, message|
-          if digest = message.as_s?
+          if digest = announced_session_digest(message)
             end_connections_of_digest(digest)
           end
         end
       rescue ex : Exception
         Log.error(exception: ex) { "Could not listen for the session ends other server processes announce" }
+      end
+
+      # The session digest an announcement carries, or nil when *message* is
+      # not a session-end announcement with a string payload.
+      private def announced_session_digest(message : Message) : String?
+        return unless message.event == SESSION_ENDED_EVENT
+        message.payload_as(String)
+      rescue JSON::ParseException
+        nil
       end
 
       # Returns whether a disconnected connection exists for the given connection_id.

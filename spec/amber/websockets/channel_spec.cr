@@ -1,10 +1,32 @@
 require "../../spec_helper"
 
+# Records what a channel sends instead of writing it to sockets.
+private class RecordingChannel < Amber::WebSockets::Channel
+  getter list_of_sent = [] of {String, String}
+
+  def handle_message(client_socket, msg) : Nil
+  end
+
+  private def send_to_subscribers(topic, json : String) : Nil
+    list_of_sent << {topic, json}
+  end
+end
+
+# A typed payload a channel sends.
+private struct ChannelSpecNotice
+  include JSON::Serializable
+
+  getter text : String
+
+  def initialize(@text : String)
+  end
+end
+
 module Amber
-  describe WebSockets::Channel do
+  describe Amber::WebSockets::Channel do
     describe "#on_message" do
       it "should call `handle_message`" do
-        message = JSON.parse({"event" => "message", "topic" => "user_room:123", "subject" => "msg:new", "payload" => {"message" => "hey guys"}}.to_json)
+        message = Amber::WebSockets::Message.parse({"event" => "message", "topic" => "user_room:123", "subject" => "msg:new", "payload" => {"message" => "hey guys"}}.to_json)
         _, client_socket = create_user_socket
         Amber::WebSockets::ClientSockets.add_client_socket(client_socket)
 
@@ -65,9 +87,74 @@ module Amber
       end
     end
 
+    describe "#rebroadcast!" do
+      it "sends a Message as it is to its own topic" do
+        channel = RecordingChannel.new("room")
+        message = WebSockets::Message.parse(%({"event":"message","topic":"room:7","payload":{"text":"hi"},"ref":"r1"}))
+        channel.rebroadcast!(message)
+        channel.list_of_sent.should eq [{"room:7", %({"event":"message","topic":"room:7","payload":{"text":"hi"},"ref":"r1"})}]
+      end
+
+      it "sends a typed payload as a message event to the topic it names" do
+        channel = RecordingChannel.new("room")
+        channel.rebroadcast!(ChannelSpecNotice.new("saved"), "room:archive")
+        channel.list_of_sent.should eq [{"room:archive", %({"event":"message","topic":"room:archive","payload":{"text":"saved"}})}]
+      end
+
+      context "at the boundary: no topic and no sender" do
+        it "sends the payload to the channel's own path" do
+          channel = RecordingChannel.new("room")
+          channel.rebroadcast!("")
+          channel.list_of_sent.should eq [{"room", %({"event":"message","topic":"room","payload":""})}]
+        end
+
+        it "wraps a Message given with a topic as the payload" do
+          channel = RecordingChannel.new("room")
+          channel.rebroadcast!(WebSockets::Message.new("join", "room:1"), "room:archive")
+          channel.list_of_sent.should eq [{"room:archive", %({"event":"message","topic":"room:archive","payload":{"event":"join","topic":"room:1"}})}]
+        end
+      end
+
+      context "just past the boundary: a payload JSON cannot hold" do
+        it "refuses NaN with JSON::Error and sends nothing" do
+          channel = RecordingChannel.new("room")
+          expect_raises(JSON::Error, "NaN not allowed in JSON") do
+            channel.rebroadcast!(Float64::NAN, "room:1")
+          end
+          channel.list_of_sent.should be_empty
+        end
+      end
+    end
+
+    describe "#broadcast!" do
+      it "sends a Message as rebroadcast! does" do
+        channel = RecordingChannel.new("room")
+        channel.broadcast!(WebSockets::Message.new("message", "room:2", {"n" => 1}))
+        channel.list_of_sent.should eq [{"room:2", %({"event":"message","topic":"room:2","payload":{"n":1}})}]
+      end
+
+      context "at the boundary: a payload and a topic" do
+        it "sends the payload as a message event to the topic" do
+          channel = RecordingChannel.new("room")
+          channel.broadcast!({"n" => 0_u8}, "room:3")
+          channel.list_of_sent.should eq [{"room:3", %({"event":"message","topic":"room:3","payload":{"n":0}})}]
+        end
+      end
+
+      context "just past the boundary: a payload JSON cannot hold" do
+        it "refuses NaN with JSON::Error and sends nothing" do
+          channel = RecordingChannel.new("room")
+          expect_raises(JSON::Error, "NaN not allowed in JSON") do
+            channel.broadcast!(Float64::NAN)
+          end
+          channel.list_of_sent.should be_empty
+        end
+      end
+    end
+
     describe "#handle_message" do
       it "should process the message" do
-        message = JSON.parse({"event" => "message", "topic" => "user_room:123", "subject" => "msg:new", "payload" => {"message" => "hey guys"}}.to_json)
+        message = Amber::WebSockets::Message.parse({"event" => "message", "topic" => "user_room:123", "subject" => "msg:new", "payload" => {"message" => "hey guys"}}.to_json)
         _, client_socket = create_user_socket
         channel = client_socket.get_channel("user_room").not_nil!
 
@@ -296,7 +383,7 @@ module Amber
         join_and_wait(alice, "chat_room:quiet", 1)
         drain(alice_inbox)
 
-        ChatRoomChannel.new("chat_room").rebroadcast!(JSON::Any.new("no topic"))
+        ChatRoomChannel.new("chat_room").rebroadcast!("no topic")
 
         receive_within(alice_inbox, 200.milliseconds).should be_nil
       ensure

@@ -12,29 +12,39 @@ module Amber::Environment
   # when their environment file is missing. Every other environment refuses.
   LIST_OF_FALLBACK_ENVIRONMENTS = {"development", "test"}
 
+  # Returns the value of the `AMBER_ROOT` environment variable, or nil when
+  # it is unset: the application root that `config_directory` and
+  # `Amber::Support::FileEncryptor.list_of_key_file_paths` resolve from.
+  # This is the one place Amber reads `AMBER_ROOT`, as `Env` is for
+  # `AMBER_ENV`: the maintainer chose a process variable for it (#2129).
+  def self.amber_root : String?
+    ENV["AMBER_ROOT"]?
+  end
+
   # Returns the configuration directory for *amber_root*, the value of the
   # `AMBER_ROOT` environment variable: `<AMBER_ROOT>/config/environments`
   # (a relative root is expanded against the working directory), or
   # `WORKING_DIRECTORY_PATH` when *amber_root* is `nil`.
   #
   # Raises `Amber::Exceptions::AmberRootNotReadable` when *amber_root* is set
-  # (an empty string included) but is not a readable directory, including a
-  # path the process cannot look up at all (a parent it may not search, a
-  # symlink loop).
+  # (an empty string included) but is not a directory the process can enter
+  # and read, including a path it cannot look up at all (a parent it may not
+  # search, a symlink loop).
   def self.config_directory(amber_root : String?) : String
     return WORKING_DIRECTORY_PATH if amber_root.nil?
 
-    unless readable_directory?(amber_root)
+    unless usable_directory?(amber_root)
       raise Amber::Exceptions::AmberRootNotReadable.new(amber_root)
     end
     File.join(File.expand_path(amber_root), "config", "environments")
   end
 
-  # Returns true when *path* names a directory the process can read. A path
-  # whose lookup fails (`Dir.exists?` raises for errors other than "not
+  # Returns true when *path* names a directory the process can both enter
+  # (search permission, needed to open the files in it by name) and read. A
+  # path whose lookup fails (`Dir.exists?` raises for errors other than "not
   # found", such as permission denied on a parent or a symlink loop) is not.
-  private def self.readable_directory?(path : String) : Bool
-    Dir.exists?(path) && File::Info.readable?(path)
+  private def self.usable_directory?(path : String) : Bool
+    Dir.exists?(path) && File::Info.readable?(path) && File::Info.executable?(path)
   rescue File::Error
     false
   end
@@ -48,7 +58,7 @@ module Amber::Environment
     # `Amber::Environment.config_directory`, so it raises
     # `Amber::Exceptions::AmberRootNotReadable` for an unusable `AMBER_ROOT`.
     def self.path : String
-      @@path ||= Amber::Environment.config_directory(ENV["AMBER_ROOT"]?)
+      @@path ||= Amber::Environment.config_directory(Amber::Environment.amber_root)
     end
 
     # Sets the directory that holds the environment files. An assigned path

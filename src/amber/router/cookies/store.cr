@@ -101,12 +101,12 @@ module Amber::Router::Cookies
 
     # Sets the cookie *name* to *value* on this response. Both are
     # URI-encoded first. The cookie is checked before anything is queued:
-    # `__Secure-` and `__Host-` prefix rules, an encoded value of at most
-    # `MAX_COOKIE_SIZE` bytes, `SameSite=None` only with *secure*, and Path,
-    # Domain and extension values of at most 1024 bytes; a failed check
-    # raises and queues nothing. The cookie is queued for `#write` when its
-    # value differs from the request's, when *expires* is given, or when it
-    # was already queued.
+    # `__Secure-` and `__Host-` prefix rules, an encoded name and value of
+    # at most `MAX_COOKIE_SIZE` bytes together, `SameSite=None` only with
+    # *secure*, and Path, Domain and extension values of at most 1024 bytes;
+    # a failed check raises and queues nothing. The cookie is queued for
+    # `#write` when its value differs from the request's, when *expires* is
+    # given, or when it was already queued.
     def set(name : String, value : String, path : String = "/",
             expires : Time? = nil, domain : String? = nil,
             secure : Bool = false, http_only : Bool = false,
@@ -123,11 +123,13 @@ module Amber::Router::Cookies
     end
 
     # Queues an expiration only after validating its response attributes.
+    # The size limit is not applied: the name came with the request, and
+    # an expiration must stay possible for any cookie the request carried.
     def delete(name : String, path : String = "/", domain : String? = nil) : String?
       return unless @cookies.has_key?(name)
 
       expiration = HTTP::Cookie.new(name, "", path, ::Time.unix(0), domain)
-      validate_response_cookie(expiration)
+      validate_response_cookie(expiration, checks_size: false)
       value = @cookies.delete(name)
       @set_cookies.delete(name)
       @delete_cookies[name] = expiration
@@ -159,14 +161,17 @@ module Amber::Router::Cookies
       queue_cookie(name, checked_cookie)
     end
 
-    # RFC 6265 section 6.1 describes browser capacity. Amber measures the
-    # value as it will be sent, including any encoding or signature.
-    private def validate_response_cookie(cookie : HTTP::Cookie) : Nil
+    # draft-ietf-httpbis-rfc6265bis-22 section 5.6 step 5: a browser ignores
+    # a cookie whose name and value together exceed 4096 octets. Amber
+    # measures both as they will be sent, after any encoding, signature or
+    # encryption, so it never queues a cookie the browser would drop.
+    # *checks_size* is false only for `#delete`'s expiration.
+    private def validate_response_cookie(cookie : HTTP::Cookie, checks_size : Bool = true) : Nil
       # RFC 6265bis-22 section 4.1.3: attributes set after construction
       # must still meet the __Secure- and __Host- prefix requirements.
       cookie.validate!
-      if cookie.value.bytesize > MAX_COOKIE_SIZE
-        raise Exceptions::CookieOverflow.new("Encoded cookie value exceeds #{MAX_COOKIE_SIZE} bytes")
+      if checks_size && cookie.name.bytesize.to_u64 + cookie.value.bytesize.to_u64 > MAX_COOKIE_SIZE
+        raise Exceptions::CookieOverflow.new(COOKIE_OVERFLOW_MESSAGE)
       end
 
       # draft-ietf-httpbis-rfc6265bis-22 sections 5.6 and 5.7.

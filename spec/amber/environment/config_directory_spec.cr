@@ -2,7 +2,7 @@ require "file_utils"
 require "../../spec_helper"
 
 private def not_readable_message(value : String) : String
-  "AMBER_ROOT is #{value.inspect}, which is not a readable directory. " \
+  "AMBER_ROOT is #{value.inspect}, which is not a directory this process can enter and read. " \
   "Set AMBER_ROOT to the application's root directory (the one that holds config/environments), " \
   "or unset it to look in the working directory."
 end
@@ -26,9 +26,16 @@ describe Amber::Environment do
       end
     end
 
-    context "at the boundary: AMBER_ROOT unset or a readable directory (#2129)" do
+    context "at the boundary: AMBER_ROOT unset or a directory the process can enter and read (#2129, #2230)" do
       it "is the working directory's config/environments when AMBER_ROOT is unset" do
         Amber::Environment.config_directory(nil).should eq("./config/environments/")
+      end
+
+      it "accepts a directory with only read and search permission (mode 0500)" do
+        with_directory do |directory|
+          File.chmod(directory, 0o500)
+          Amber::Environment.config_directory(directory).should eq(File.join(File.expand_path(directory), "config", "environments"))
+        end
       end
 
       it "expands a relative AMBER_ROOT against the working directory" do
@@ -36,7 +43,7 @@ describe Amber::Environment do
       end
     end
 
-    context "just past the boundary: AMBER_ROOT set but not a readable directory (#2129)" do
+    context "just past the boundary: AMBER_ROOT set but not a directory the process can enter and read (#2129, #2230)" do
       it "refuses an empty AMBER_ROOT" do
         expect_raises(Amber::Exceptions::AmberRootNotReadable, not_readable_message("")) do
           Amber::Environment.config_directory("")
@@ -66,6 +73,26 @@ describe Amber::Environment do
         with_directory do |directory|
           File.chmod(directory, 0o000)
           pending!("running as a user that can read mode 000 directories") if File::Info.readable?(directory)
+          expect_raises(Amber::Exceptions::AmberRootNotReadable, not_readable_message(directory)) do
+            Amber::Environment.config_directory(directory)
+          end
+        end
+      end
+
+      it "refuses an AMBER_ROOT directory the process can read but not enter (mode 0444)" do
+        with_directory do |directory|
+          File.chmod(directory, 0o444)
+          pending!("running as a user that can enter mode 0444 directories") if File::Info.executable?(directory)
+          expect_raises(Amber::Exceptions::AmberRootNotReadable, not_readable_message(directory)) do
+            Amber::Environment.config_directory(directory)
+          end
+        end
+      end
+
+      it "refuses an AMBER_ROOT directory the process can enter but not read (mode 0111)" do
+        with_directory do |directory|
+          File.chmod(directory, 0o111)
+          pending!("running as a user that can read mode 0111 directories") if File::Info.readable?(directory)
           expect_raises(Amber::Exceptions::AmberRootNotReadable, not_readable_message(directory)) do
             Amber::Environment.config_directory(directory)
           end

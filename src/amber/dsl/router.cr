@@ -117,7 +117,19 @@ module Amber::DSL
       end
     {% end %}
 
-    macro resources(resource, controller, only = nil, except = nil, constraints = {} of String => Amber::Router::ParamConstraint, file = __FILE__, line = __LINE__)
+    # Draws the RESTful routes for *resource* (all seven actions, or those
+    # *only* names or *except* leaves out). Routes drawn in the block are
+    # scoped under the resource's path, as `namespace` scopes them, and are
+    # drawn before the resource's own routes, so `get "/profile"` in the
+    # block answers `/<resource>/profile` instead of `:show` taking it as
+    # an id.
+    macro resources(resource, controller, only = nil, except = nil, constraints = {} of String => Amber::Router::ParamConstraint, file = __FILE__, line = __LINE__, &block)
+      {% if block %}
+        {% block_path = (resource.is_a?(StringLiteral) && resource.starts_with?("/")) ? resource : "/#{resource.id}" %}
+        namespace {{block_path}} do
+          {{block.body}}
+        end
+      {% end %}
       {% actions = [:index, :new, :create, :show, :edit, :update, :destroy] %}
 
       {% if only %}

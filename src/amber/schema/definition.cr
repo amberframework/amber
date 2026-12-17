@@ -765,9 +765,7 @@ module Amber::Schema
           @errors << ::Amber::Schema::InvalidFormatError.new(field_name, "URL", string_value)
         end
       when "uuid"
-        begin
-          UUID.new(string_value)
-        rescue
+        unless ::Amber::Schema::TypeCoercion.parse_uuid?(string_value)
           @errors << ::Amber::Schema::InvalidFormatError.new(field_name, "UUID", string_value)
         end
       when "iso8601", "datetime"

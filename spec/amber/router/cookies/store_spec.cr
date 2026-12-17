@@ -138,11 +138,11 @@ describe Amber::Router::Cookies::Store do
       jar.has_cookies_to_write?.should be_true
     end
 
-    context "at the boundary: Amber's 4096-byte encoded value budget" do
+    context "at the boundary: Amber's 4096-byte budget for the encoded name and value" do
       it "accepts the last encoded byte" do
         jar = Amber::Router::Cookies::Store.new
-        jar.set("a", "x" * 4096)
-        jar.get("a").should eq "x" * 4096
+        jar.set("a", "x" * 4095)
+        jar.get("a").should eq "x" * 4095
       end
     end
 
@@ -152,7 +152,7 @@ describe Amber::Router::Cookies::Store do
         jar.set("a", "initial")
         jar.delete("a")
         jar.deleted?("a").should be_true
-        expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.set("a", "x" * 4097) }
+        expect_raises(Amber::Exceptions::CookieOverflow, "Cookie name and encoded value exceed 4096 bytes together") { jar.set("a", "x" * 4096) }
         jar.deleted?("a").should be_true
         jar.get("a").should be_nil
       end

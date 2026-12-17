@@ -1,59 +1,72 @@
 require "../../../spec_helper"
 
 module Amber
-  describe WebSockets::Decoders::TextDecoder do
+  describe Amber::WebSockets::Decoders::TextDecoder do
     describe "#decode" do
       it "wraps plain text in a message structure" do
         decoder = WebSockets::Decoders::TextDecoder.new
         result = decoder.decode("hello world")
 
-        result["event"].as_s.should eq "message"
-        result["payload"].as_s.should eq "hello world"
-        result["topic"].as_s.should eq ""
+        result.event.should eq "message"
+        result.payload_as(String).should eq "hello world"
+        result.topic.should eq ""
       end
 
-      it "passes through valid JSON unchanged" do
+      it "decodes a JSON message as JsonDecoder does" do
         decoder = WebSockets::Decoders::TextDecoder.new
         raw = %|{"event":"join","topic":"room:1"}|
         result = decoder.decode(raw)
 
-        result["event"].as_s.should eq "join"
-        result["topic"].as_s.should eq "room:1"
-      end
-
-      it "wraps empty string in a message structure" do
-        decoder = WebSockets::Decoders::TextDecoder.new
-        result = decoder.decode("")
-
-        result["event"].as_s.should eq "message"
-        result["payload"].as_s.should eq ""
+        result.event.should eq "join"
+        result.topic.should eq "room:1"
       end
 
       it "handles text with special characters" do
         decoder = WebSockets::Decoders::TextDecoder.new
         result = decoder.decode("hello <world> & \"friends\"")
 
-        result["payload"].as_s.should eq "hello <world> & \"friends\""
+        result.payload_as(String).should eq "hello <world> & \"friends\""
+      end
+
+      context "at the boundary: the shortest text" do
+        it "wraps an empty string in a message structure" do
+          result = WebSockets::Decoders::TextDecoder.new.decode("")
+
+          result.event.should eq "message"
+          result.payload_as(String).should eq ""
+        end
+
+        it "wraps text that only starts like JSON" do
+          WebSockets::Decoders::TextDecoder.new.decode("1 apple").payload_as(String).should eq "1 apple"
+        end
+      end
+
+      context "just past the boundary: JSON that is not a whole message" do
+        {
+          %|{"event":"message"}|       => %(missing "topic"),
+          %|{"topic":"room:1"}|        => %(missing "event"),
+          %|{"event":1,"topic":"r:1"}| => %("event" must be a string),
+          %|"hello"|                   => "expected an object",
+        }.each do |raw, reason|
+          it "refuses #{raw} with DecoderError naming the reason" do
+            error = expect_raises(WebSockets::Decoders::DecoderError, "Failed to decode JSON message: #{reason}") do
+              WebSockets::Decoders::TextDecoder.new.decode(raw)
+            end
+            error.raw_message.should eq raw
+          end
+        end
       end
     end
 
     describe "#encode" do
       it "encodes a Hash to JSON string" do
         decoder = WebSockets::Decoders::TextDecoder.new
-        result = decoder.encode({"event" => "message", "payload" => "hello"})
-        parsed = JSON.parse(result)
-
-        parsed["event"].as_s.should eq "message"
-        parsed["payload"].as_s.should eq "hello"
+        decoder.encode({"event" => "message", "payload" => "hello"}).should eq %|{"event":"message","payload":"hello"}|
       end
 
-      it "encodes a JSON::Any to JSON string" do
+      it "encodes a Message to JSON" do
         decoder = WebSockets::Decoders::TextDecoder.new
-        payload = JSON.parse(%|{"text":"hello"}|)
-        result = decoder.encode(payload)
-        parsed = JSON.parse(result)
-
-        parsed["text"].as_s.should eq "hello"
+        decoder.encode(WebSockets::Message.new("message", "", "hello")).should eq %|{"event":"message","topic":"","payload":"hello"}|
       end
     end
 

@@ -90,15 +90,50 @@ class RoomChannel < Amber::WebSockets::Channel
 end
 ```
 
+### Messages
+
+`handle_joined` and `handle_message` receive an `Amber::WebSockets::Message`:
+its `event` and `topic` are strings, and its `payload` is the application's
+own data, which Amber passes on without reading. Read the payload as your
+channel's type with `payload_as`; a payload that does not fit raises
+`JSON::SerializableError`, which reaches the channel's `on_error`. Fields
+other than `event`, `topic` and `payload` (a `"ref"` a client library adds)
+are kept in `message.json_unmapped` and sent on unchanged.
+
+```crystal
+struct ChatPayload
+  include JSON::Serializable
+  getter text : String
+end
+
+class ChatChannel < Amber::WebSockets::Channel
+  def handle_message(client_socket, message)
+    chat = message.payload_as(ChatPayload)
+    rebroadcast!(message) unless chat.text.blank?
+  end
+end
+```
+
 ### Broadcasting
 
 Send messages to all subscribers of a channel topic:
 
 ```crystal
+struct ChatNotice
+  include JSON::Serializable
+  getter text : String
+
+  def initialize(@text : String)
+  end
+end
+
 class ChatChannel < Amber::WebSockets::Channel
   def handle_message(client_socket, message)
-    # Send the message to every subscriber of the topic the sender joined
+    # Send the message, as it is, to every subscriber of its topic
     rebroadcast!(message)
+
+    # Send a typed payload as a "message" event to the topic the sender joined
+    rebroadcast!(ChatNotice.new("delivered"))
 
     # broadcast! is an alias for rebroadcast!
     broadcast!(message)
@@ -106,10 +141,12 @@ class ChatChannel < Amber::WebSockets::Channel
 end
 ```
 
-A message goes to the topic the channel names, or to the topic the sender
-joined. `rebroadcast!(message)` sends the received message to the topic the
-sender joined; `rebroadcast!(message["payload"], "chat:archive")` sends its
-payload, as the `payload` of a `"message"` event, to `chat:archive`.
+`rebroadcast!(message)` takes a `Message` and sends it as it is to its topic,
+which for the received message is the topic the sender joined. Any other
+value is a payload: `rebroadcast!(payload)` sends it as the `payload` of a
+`"message"` event to the topic the sender joined, and
+`rebroadcast!(message.payload, "chat:archive")` sends the received payload to
+`chat:archive`.
 
 ### Broadcasting from Outside a Channel
 
@@ -246,7 +283,7 @@ Decoders handle the serialization and deserialization of WebSocket messages. The
 ### Built-in Decoders
 
 - **JsonDecoder** (default) -- Encodes/decodes messages as JSON
-- **TextDecoder** -- Passes raw text through
+- **TextDecoder** -- Decodes JSON text as JsonDecoder does; wraps any other text as the payload of a `"message"` event
 - **BinaryDecoder** -- Handles binary WebSocket frames
 
 ### Overriding the Decoder
@@ -263,18 +300,23 @@ end
 
 ### Custom Decoder
 
+A decoder turns one raw socket message into an `Amber::WebSockets::Message`
+and raises `Amber::WebSockets::Decoders::DecoderError` when the message
+cannot be decoded or has no string `event` or `topic`; the socket's
+`handle_error` then hears of it with the context `"message_decoding"`.
+
 ```crystal
 class MsgPackDecoder < Amber::WebSockets::Decoders::Decoder
-  def decode(raw : String) : JSON::Any
-    # Decode MessagePack to JSON::Any
+  def decode(raw : String) : Amber::WebSockets::Message
+    # Decode MessagePack into a Message
   end
 
   def encode(payload : Hash) : String
     # Encode Hash to MessagePack string
   end
 
-  def encode(payload : JSON::Any) : String
-    # Encode JSON::Any to MessagePack string
+  def encode(message : Amber::WebSockets::Message) : String
+    # Encode a Message to MessagePack string
   end
 
   def content_type : String

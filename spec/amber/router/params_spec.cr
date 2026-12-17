@@ -1,4 +1,30 @@
 require "../../spec_helper"
+require "uuid/json"
+
+# The shape the `#json` examples parse a parameter into.
+private struct ParamsSpecAddress
+  include JSON::Serializable
+
+  getter city : String
+  getter floor : UInt8
+end
+
+# A shape with the two standard conversions that can refuse a JSON string.
+private struct ParamsSpecVisit
+  include JSON::Serializable
+
+  getter at : Time
+  getter id : UUID
+end
+
+# The params of a GET request whose query string carries *query*.
+private def params_spec_query_params(query : String) : Amber::Router::Params
+  HTTP::Request.new("GET", "/?#{query}").params
+end
+
+private def params_spec_address_query(json : String) : String
+  URI::Params.encode({"address" => json})
+end
 
 module Amber::Router
   describe Params do
@@ -23,6 +49,148 @@ module Amber::Router
       it "parses int value" do
         params["status"].to_i32.should eq 1234
         params["status"].to_i32?.should eq 1234
+      end
+    end
+
+    describe "#json" do
+      it "parses a well-formed parameter into the named type" do
+        address = params_spec_query_params(params_spec_address_query(%({"city":"New York","floor":3}))).json("address", ParamsSpecAddress)
+        address.city.should eq "New York"
+        address.floor.should eq 3_u8
+      end
+
+      it "reads the parameter named by a Symbol" do
+        params_spec_query_params(params_spec_address_query(%({"city":"Concord","floor":0}))).json(:address, ParamsSpecAddress).city.should eq "Concord"
+      end
+
+      context "at the boundary: the largest and smallest floor the type holds" do
+        it "accepts 255 and 0" do
+          params_spec_query_params(params_spec_address_query(%({"city":"Concord","floor":255}))).json("address", ParamsSpecAddress).floor.should eq 255_u8
+          params_spec_query_params(params_spec_address_query(%({"city":"Concord","floor":0}))).json("address", ParamsSpecAddress).floor.should eq 0_u8
+        end
+      end
+
+      context "just past the boundary: a value that does not fit the type" do
+        {
+          "a floor one past the largest, 256"  => %({"city":"Concord","floor":256}),
+          "a floor one below the smallest, -1" => %({"city":"Concord","floor":-1}),
+          "a missing required field"           => %({"city":"Concord"}),
+          "a wrong-typed field"                => %({"city":1,"floor":3}),
+          "an empty object"                    => %({}),
+          "text that is not JSON"              => %({"city":),
+        }.each do |description, json|
+          it "refuses #{description} with a 400 BadRequest" do
+            params = params_spec_query_params(params_spec_address_query(json))
+            error = expect_raises(Amber::Exceptions::BadRequest, %(Parameter "address" is not JSON of the expected shape)) do
+              params.json("address", ParamsSpecAddress)
+            end
+            error.status_code.should eq 400
+          end
+        end
+      end
+
+      context "at the boundary: a Time and a UUID that convert" do
+        it "accepts the last day of February and a 36-character UUID" do
+          visit = params_spec_query_params(URI::Params.encode({"visit" => %({"at":"2026-02-28T00:00:00Z","id":"00000000-0000-0000-0000-000000000001"})})).json("visit", ParamsSpecVisit)
+          visit.at.should eq Time.utc(2026, 2, 28)
+          visit.id.should eq UUID.new("00000000-0000-0000-0000-000000000001")
+        end
+      end
+
+      context "just past the boundary: a value that is not one JSON document of the type" do
+        {
+          "an impossible calendar day"        => %({"at":"2026-02-29T00:00:00Z","id":"00000000-0000-0000-0000-000000000001"}),
+          "a time that does not parse"        => %({"at":"nope","id":"00000000-0000-0000-0000-000000000001"}),
+          "a 35-character UUID"               => %({"at":"2026-02-28T00:00:00Z","id":"00000000-0000-0000-0000-00000000001"}),
+          "a second document after the first" => %({"at":"2026-02-28T00:00:00Z","id":"00000000-0000-0000-0000-000000000001"}, {}),
+        }.each do |description, json|
+          it "refuses #{description} with a 400 BadRequest" do
+            params = params_spec_query_params(URI::Params.encode({"visit" => json}))
+            error = expect_raises(Amber::Exceptions::BadRequest, %(Parameter "visit" is not JSON of the expected shape)) do
+              params.json("visit", ParamsSpecVisit)
+            end
+            error.status_code.should eq 400
+          end
+        end
+      end
+
+      context "at the boundary: a NamedTuple with every key" do
+        it "accepts a value that names each key" do
+          params_spec_query_params(params_spec_address_query(%({"city":"Concord","floor":2}))).json("address", NamedTuple(city: String, floor: UInt8)).should eq({city: "Concord", floor: 2_u8})
+          params_spec_query_params(params_spec_address_query(%({"city":"x"}))).json("address", NamedTuple(city: String)).should eq({city: "x"})
+        end
+      end
+
+      context "just past the boundary: a NamedTuple missing a key" do
+        {"one key missing" => %({"city":"Concord"}), "every key missing" => %({})}.each do |description, json|
+          it "refuses #{description} with a 400 BadRequest" do
+            params = params_spec_query_params(params_spec_address_query(json))
+            error = expect_raises(Amber::Exceptions::BadRequest, %(Parameter "address" is not JSON of the expected shape)) do
+              params.json("address", NamedTuple(city: String, floor: UInt8))
+            end
+            error.status_code.should eq 400
+          end
+        end
+
+        it "refuses {} for NamedTuple(city: String) with a 400 BadRequest" do
+          params = params_spec_query_params(params_spec_address_query(%({})))
+          error = expect_raises(Amber::Exceptions::BadRequest, %(Parameter "address" is not JSON of the expected shape)) do
+            params.json("address", NamedTuple(city: String))
+          end
+          error.status_code.should eq 400
+        end
+      end
+
+      context "just past the boundary: no value" do
+        {"an empty value" => "address=", "a missing parameter" => "other=1"}.each do |description, query|
+          it "refuses #{description} with a 400 BadRequest" do
+            params = params_spec_query_params(query)
+            error = expect_raises(Amber::Exceptions::BadRequest, %(Parameter "address" has no JSON value)) do
+              params.json("address", ParamsSpecAddress)
+            end
+            error.status_code.should eq 400
+          end
+        end
+      end
+    end
+
+    describe ".parse_json_value" do
+      it "parses the text of a parameter into the named type" do
+        Params.parse_json_value("address", %({"city":"Keene","floor":2}), ParamsSpecAddress).city.should eq "Keene"
+      end
+
+      context "at the boundary: the shortest JSON text the type accepts" do
+        it "parses a one-character number into UInt8" do
+          Params.parse_json_value("floor", "0", UInt8).should eq 0_u8
+        end
+      end
+
+      context "just past the boundary: no text, or text one step outside the type" do
+        it "refuses nil and an empty value, naming the parameter" do
+          [nil, ""].each do |value|
+            expect_raises(Amber::Exceptions::BadRequest, %(Parameter "floor" has no JSON value)) do
+              Params.parse_json_value(:floor, value, UInt8)
+            end
+          end
+        end
+
+        it "refuses a second value after the first and a string that is not UTF-8" do
+          expect_raises(Amber::Exceptions::BadRequest, %(Parameter "floor" is not JSON of the expected shape)) do
+            Params.parse_json_value("floor", "1, 2", UInt8)
+          end
+          invalid_utf8 = String.new(Bytes[0x22, 0xFF, 0x22])
+          expect_raises(Amber::Exceptions::BadRequest, %(Parameter "city" is not JSON of the expected shape)) do
+            Params.parse_json_value("city", invalid_utf8, String)
+          end
+        end
+
+        it "refuses 256 and -1 for a UInt8" do
+          {"256", "-1"}.each do |value|
+            expect_raises(Amber::Exceptions::BadRequest, %(Parameter "floor" is not JSON of the expected shape)) do
+              Params.parse_json_value("floor", value, UInt8)
+            end
+          end
+        end
       end
     end
 

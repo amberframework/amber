@@ -10,16 +10,16 @@ module Amber::Router::Parsers
       context "at the boundary: decimal index digits" do
         it "reserves index zero and retains it as the tenth digit expands the array" do
           budget = ParamBudget.new
-          list_of_items = [] of ::JSON::Any
-          first = budget.reserve_array_slot!(list_of_items, "0")
-          list_of_items[first] = ::JSON::Any.new("first")
+          list_of_items = [] of String?
+          first = budget.reserve_array_slot!(list_of_items, "0", nil)
+          list_of_items[first] = "first"
           budget.padding_used.should eq 0
-          last = budget.reserve_array_slot!(list_of_items, "0000000004")
+          last = budget.reserve_array_slot!(list_of_items, "0000000004", nil)
           last.should eq 4
           list_of_items.size.should eq 5
           budget.padding_used.should eq 3
-          list_of_items[first].should eq ::JSON::Any.new("first")
-          list_of_items[last].should eq ::JSON::Any.new(nil)
+          list_of_items[first].should eq "first"
+          list_of_items[last].should be_nil
           parsed = Amber::Schema::Parser::QueryParser.parse_query_string("items[0]=first&items[0000000004]=x&items[]=last")
           parsed["items"].to_json.should eq %(["first",null,null,null,"x","last"])
         end
@@ -28,15 +28,15 @@ module Amber::Router::Parsers
       context "just past the boundary: decimal index digits" do
         it "refuses a negative or eleven-digit index before padding" do
           budget = ParamBudget.new
-          list_of_items = [::JSON::Any.new("first")]
+          list_of_items = ["first"] of String?
           ["-1", "00000000004"].each do |digits|
             error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
-              budget.reserve_array_slot!(list_of_items, digits)
+              budget.reserve_array_slot!(list_of_items, digits, nil)
             end
             error.status_code.should eq 400
             error.limit_name.should eq "max_array_index"
             error.message.should eq "Request parameter array indices must be whole numbers from 0 to #{budget.limits.max_array_index} (max_array_index)."
-            list_of_items.should eq [::JSON::Any.new("first")]
+            list_of_items.should eq ["first"] of String?
             budget.padding_used.should eq 0
             failure = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
               Amber::Schema::Parser::QueryParser.parse_query_string("items[#{digits}]=x")
@@ -47,22 +47,31 @@ module Amber::Router::Parsers
         end
       end
 
+      it "pads with the filler the caller passes, in the caller's element type" do
+        budget = ParamBudget.new(Amber::Configuration::ParamsConfig.new)
+        list_of_counts = [7_u8]
+
+        budget.reserve_array_slot!(list_of_counts, "3", 0_u8).should eq 3
+        list_of_counts.should eq [7_u8, 0_u8, 0_u8, 0_u8]
+        budget.padding_used.should eq 2
+      end
+
       it "pads a short gap and returns the index" do
         budget = ParamBudget.new(Amber::Configuration::ParamsConfig.new)
-        list_of_items = [] of ::JSON::Any
+        list_of_items = [] of String?
 
-        budget.reserve_array_slot!(list_of_items, "2").should eq 2
+        budget.reserve_array_slot!(list_of_items, "2", nil).should eq 2
         list_of_items.size.should eq 3
         budget.padding_used.should eq 2
       end
 
       it "rejects an index above max_array_index without allocating for it" do
         budget = ParamBudget.new(Amber::Configuration::ParamsConfig.new)
-        list_of_items = [] of ::JSON::Any
+        list_of_items = [] of String?
 
         allocated = bytes_allocated_by do
           error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameter array indices must be whole numbers from 0 to 100 (max_array_index).") do
-            budget.reserve_array_slot!(list_of_items, "999999999")
+            budget.reserve_array_slot!(list_of_items, "999999999", nil)
           end
           error.status_code.should eq 400
           error.limit_name.should eq "max_array_index"
@@ -76,7 +85,7 @@ module Amber::Router::Parsers
         budget = ParamBudget.new(Amber::Configuration::ParamsConfig.new)
 
         error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameter array indices must be whole numbers from 0 to 100 (max_array_index).") do
-          budget.reserve_array_slot!([] of ::JSON::Any, "99999999999999999999999")
+          budget.reserve_array_slot!([] of String?, "99999999999999999999999", nil)
         end
         error.status_code.should eq 400
       end
@@ -87,7 +96,7 @@ module Amber::Router::Parsers
         budget = ParamBudget.new(config)
 
         error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_array_index_gap limit of 4.") do
-          budget.reserve_array_slot!([] of ::JSON::Any, "5")
+          budget.reserve_array_slot!([] of String?, "5", nil)
         end
         error.limit_name.should eq "max_array_index_gap"
       end
@@ -97,9 +106,9 @@ module Amber::Router::Parsers
         config.max_array_padding = 50
         budget = ParamBudget.new(config)
 
-        budget.reserve_array_slot!([] of ::JSON::Any, "30")
+        budget.reserve_array_slot!([] of String?, "30", nil)
         error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_array_padding limit of 50.") do
-          budget.reserve_array_slot!([] of ::JSON::Any, "30")
+          budget.reserve_array_slot!([] of String?, "30", nil)
         end
         error.limit_name.should eq "max_array_padding"
       end
@@ -486,11 +495,11 @@ module Amber::Router::Parsers
       config.max_array_index_gap = 0
       config.max_array_padding = 0
       budget = ParamBudget.new(config)
-      list_of_items = [] of ::JSON::Any
+      list_of_items = [] of String?
 
-      budget.reserve_array_slot!(list_of_items, "0").should eq 0
+      budget.reserve_array_slot!(list_of_items, "0", nil).should eq 0
       expect_raises(Amber::Exceptions::ParameterLimitExceeded, /max_array_index_gap/) do
-        budget.reserve_array_slot!(list_of_items, "2")
+        budget.reserve_array_slot!(list_of_items, "2", nil)
       end
     end
   end

@@ -585,6 +585,41 @@ module Amber::Schema
       end
     end
 
+    # Typed UUID fields and the `format: "uuid"` check share this routine (#1955).
+    describe ".parse_uuid?" do
+      it "returns the same UUID for the compact, hyphenated and URN spellings" do
+        expected = UUID.new("550e8400-e29b-41d4-a716-446655440000")
+        ["550e8400e29b41d4a716446655440000",
+         "550E8400-E29B-41D4-A716-446655440000",
+         "urn:uuid:550e8400-e29b-41d4-a716-446655440000"].each do |text|
+          TypeCoercion.parse_uuid?(text).should eq expected
+        end
+      end
+
+      context "at the boundary: the 45-byte URN form" do
+        it "returns the UUID the payload spells" do
+          TypeCoercion.parse_uuid?("urn:uuid:550e8400-e29b-41d4-a716-446655440000").should eq UUID.new("550e8400-e29b-41d4-a716-446655440000")
+        end
+      end
+
+      context "just past the boundary: the URN form" do
+        it "returns nil for a wrong separator at each of the four positions" do
+          ["urn:uuid:550e8400_e29b-41d4-a716-446655440000",
+           "urn:uuid:550e8400-e29b_41d4-a716-446655440000",
+           "urn:uuid:550e8400-e29b-41d4_a716-446655440000",
+           "urn:uuid:550e8400-e29b-41d4-a716_446655440000"].each do |text|
+            TypeCoercion.parse_uuid?(text).should be_nil
+          end
+        end
+
+        it "returns nil for one byte short, an uppercase prefix and empty text" do
+          TypeCoercion.parse_uuid?("urn:uuid:550e8400-e29b-41d4-a716-44665544000").should be_nil
+          TypeCoercion.parse_uuid?("URN:UUID:550e8400-e29b-41d4-a716-446655440000").should be_nil
+          TypeCoercion.parse_uuid?("").should be_nil
+        end
+      end
+    end
+
     describe ".coercion_error" do
       it "provides descriptive error information" do
         value = JSON::Any.new("not a number")

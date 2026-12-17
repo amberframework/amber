@@ -5,7 +5,7 @@ module Amber::WebSockets
   # Maps a custom wire token to an application-defined event payload.
   class TokenDecoder < Decoders::JsonDecoder
     # Decodes ordinary joins as JSON and the application token as a message.
-    def decode(raw : String) : JSON::Any
+    def decode(raw : String) : Message
       raise Decoders::DecoderError.new("invalid token") if raw == "invalid-token"
       return super("[]") if raw == "array-token"
       if raw == "join-token"

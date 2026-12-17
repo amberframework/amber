@@ -28,8 +28,17 @@ module Amber
 
     # NOTE: Any exceptions which aren't part of and http request cycle shouldn't inherit from Base.
     class EncryptionKeyMissing < Exception
-      def initialize(file_path, encrypt_env)
-        super(%(Encryption key not found. Please set it via '#{file_path}' or 'ENV[#{encrypt_env}]'.\n\n))
+      # Builds the error naming the one key file *file_path* and the variable
+      # *encrypt_env*.
+      def initialize(file_path : String, encrypt_env : String)
+        initialize([file_path], encrypt_env)
+      end
+
+      # Builds the error naming every key file in *list_of_file_paths*, in the
+      # order they were tried, and the variable *encrypt_env*.
+      def initialize(list_of_file_paths : Array(String), encrypt_env : String)
+        list_of_sources = list_of_file_paths.map { |path| "'#{path}'" }
+        super(%(Encryption key not found. Please set it via #{list_of_sources.join(" or ")} or 'ENV[#{encrypt_env}]'.\n\n))
       end
     end
 

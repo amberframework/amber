@@ -1165,3 +1165,203 @@ describe "Amber::Jobs::MemoryQueueAdapter a dead job leaves no stored copy (#219
     end
   end
 end
+
+describe "Amber::Jobs::MemoryQueueAdapter a job waits at most once (#2216)" do
+  describe "#schedule" do
+    it "takes the job's queued copy out when the same job is scheduled" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new
+      envelope = Amber::Jobs::JobEnvelope.new(job_class: "TwiceStoredJob", payload: "{}")
+      adapter.enqueue(envelope)
+      adapter.schedule(envelope, 1.hour.from_now)
+
+      adapter.size("default").should eq 0
+      adapter.scheduled_size.should eq 1
+    end
+
+    context "at the boundary: the same job scheduled twice, at two times" do
+      it "keeps only the later copy, which dequeue hands out once" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new
+        envelope = Amber::Jobs::JobEnvelope.new(job_class: "TwiceScheduledJob", payload: "{}")
+        adapter.schedule(envelope, 2.hours.ago)
+        adapter.schedule(envelope, 1.hour.ago)
+
+        adapter.scheduled_size.should eq 1
+        adapter.all_jobs.find! { |job| job.id == envelope.id }.scheduled_at.should be > 90.minutes.ago
+        dequeued_ids(adapter).should eq [envelope.id]
+      end
+    end
+
+    context "just past the boundary: the pending cap already reached" do
+      it "refuses to store the job again and leaves its queued copy waiting" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
+        envelope = Amber::Jobs::JobEnvelope.new(job_class: "CappedJob", payload: "{}")
+        adapter.enqueue(envelope)
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.schedule(envelope, 1.hour.from_now) }
+        error.message.should eq pending_limit_message(1_u32, envelope)
+
+        adapter.scheduled_size.should eq 0
+        dequeued_ids(adapter).should eq [envelope.id]
+      end
+    end
+  end
+
+  describe "#enqueue" do
+    it "keeps one queued copy of a job enqueued twice" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new
+      envelope = Amber::Jobs::JobEnvelope.new(job_class: "TwiceQueuedJob", payload: "{}")
+      adapter.enqueue(envelope)
+      adapter.enqueue(envelope)
+
+      dequeued_ids(adapter).should eq [envelope.id]
+    end
+
+    context "at the boundary: a scheduled job enqueued again to run now" do
+      it "takes the scheduled copy out" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new
+        envelope = scheduled_copy(adapter, "RescheduledJob", 1.hour.from_now)
+        adapter.enqueue(envelope)
+
+        adapter.scheduled_size.should eq 0
+        dequeued_ids(adapter).should eq [envelope.id]
+      end
+    end
+
+    context "just past the boundary: two jobs with their own ids" do
+      it "keeps both, and refuses a third at a cap of 2" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 2_u32)
+        first = Amber::Jobs::JobEnvelope.new(job_class: "FirstJob", payload: "{}")
+        second = Amber::Jobs::JobEnvelope.new(job_class: "SecondJob", payload: "{}")
+        adapter.enqueue(first)
+        adapter.enqueue(second)
+        refused = Amber::Jobs::JobEnvelope.new(job_class: "RefusedJob", payload: "{}")
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.enqueue(refused) }
+        error.message.should eq pending_limit_message(2_u32, refused)
+
+        dequeued_ids(adapter).should eq [first.id, second.id]
+      end
+    end
+  end
+
+  describe "#record_dead_job" do
+    it "leaves nothing to dequeue for a job enqueued and then scheduled" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new
+      envelope = Amber::Jobs::JobEnvelope.new(job_class: "TwiceStoredJob", payload: "{}")
+      adapter.enqueue(envelope)
+      adapter.schedule(envelope, 1.hour.ago)
+      adapter.record_dead_job(envelope, "boom")
+
+      dequeued_ids(adapter).should be_empty
+      adapter.dead_jobs.map(&.id).should eq [envelope.id]
+    end
+
+    context "at the boundary: the second copy scheduled for later" do
+      it "takes it out of the scheduled list" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new
+        envelope = Amber::Jobs::JobEnvelope.new(job_class: "LaterRetryJob", payload: "{}")
+        adapter.enqueue(envelope)
+        adapter.schedule(envelope, 1.hour.from_now)
+        adapter.record_dead_job(envelope, "boom")
+
+        adapter.scheduled_size.should eq 0
+        adapter.size("default").should eq 0
+        adapter.dead_jobs.map(&.id).should eq [envelope.id]
+      end
+    end
+
+    context "just past the boundary: another job waiting under its own id" do
+      it "leaves that job waiting, and its place still counts at the cap" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
+        dead = Amber::Jobs::JobEnvelope.new(job_class: "DeadJob", payload: "{}")
+        adapter.enqueue(dead)
+        adapter.dequeue("default")
+        kept = Amber::Jobs::JobEnvelope.new(job_class: "KeptJob", payload: "{}")
+        adapter.enqueue(kept)
+        adapter.record_dead_job(dead, "boom")
+        refused = Amber::Jobs::JobEnvelope.new(job_class: "RefusedJob", payload: "{}")
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.enqueue(refused) }
+        error.message.should eq pending_limit_message(1_u32, refused)
+
+        dequeued_ids(adapter).should eq [kept.id]
+      end
+    end
+  end
+
+  describe "#mark_dead" do
+    it "leaves nothing to dequeue for a job scheduled and then enqueued" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new
+      envelope = scheduled_copy(adapter, "TwiceStoredJob", 1.hour.ago)
+      adapter.enqueue(envelope)
+      adapter.mark_dead(envelope.id, "boom")
+
+      dequeued_ids(adapter).should be_empty
+      adapter.dead_jobs.map(&.id).should eq [envelope.id]
+    end
+
+    context "at the boundary: the second copy scheduled for later" do
+      it "takes it out of the scheduled list" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new
+        envelope = Amber::Jobs::JobEnvelope.new(job_class: "LaterRetryJob", payload: "{}")
+        adapter.enqueue(envelope)
+        adapter.schedule(envelope, 1.hour.from_now)
+        adapter.mark_dead(envelope.id, "boom")
+
+        adapter.scheduled_size.should eq 0
+        adapter.size("default").should eq 0
+        adapter.dead_jobs.map(&.id).should eq [envelope.id]
+      end
+    end
+
+    context "just past the boundary: a job taken by dequeue, with no copy waiting" do
+      it "records it dead, and the next job fits under a cap of 1 while a second is refused" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
+        taken = Amber::Jobs::JobEnvelope.new(job_class: "TakenJob", payload: "{}")
+        adapter.enqueue(taken)
+        adapter.dequeue("default")
+        adapter.mark_dead(taken.id, "boom")
+        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "NextJob", payload: "{}"))
+        refused = Amber::Jobs::JobEnvelope.new(job_class: "RefusedJob", payload: "{}")
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.enqueue(refused) }
+        error.message.should eq pending_limit_message(1_u32, refused)
+
+        adapter.dead_jobs.map(&.id).should eq [taken.id]
+      end
+    end
+  end
+
+  describe "#retry_failed" do
+    it "keeps one queued copy of a failed job that still waited" do
+      adapter = Amber::Jobs::MemoryQueueAdapter.new
+      envelope = Amber::Jobs::JobEnvelope.new(job_class: "FailedWaitingJob", payload: "{}")
+      adapter.enqueue(envelope)
+      adapter.mark_failed(envelope.id, "boom")
+      adapter.retry_failed(envelope.id)
+
+      dequeued_ids(adapter).should eq [envelope.id]
+    end
+
+    context "at the boundary: a failed job whose copy is still scheduled" do
+      it "moves it from the scheduled list to its queue" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new
+        envelope = scheduled_copy(adapter, "FailedScheduledJob", 1.hour.from_now)
+        adapter.mark_failed(envelope.id, "boom")
+        adapter.retry_failed(envelope.id)
+
+        adapter.scheduled_size.should eq 0
+        adapter.size("default").should eq 1
+      end
+    end
+
+    context "just past the boundary: the pending cap already reached" do
+      it "refuses the retry and leaves the waiting copy where it was" do
+        adapter = Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 1_u32)
+        envelope = scheduled_copy(adapter, "FailedCappedJob", 1.hour.ago)
+        adapter.mark_failed(envelope.id, "boom")
+        error = expect_raises(Amber::Jobs::PendingJobsLimitError) { adapter.retry_failed(envelope.id) }
+        error.message.should eq pending_limit_message(1_u32, envelope)
+
+        adapter.scheduled_size.should eq 1
+        dequeued_ids(adapter).should eq [envelope.id]
+      end
+    end
+  end
+end

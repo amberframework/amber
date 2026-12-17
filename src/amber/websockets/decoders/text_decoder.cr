@@ -1,14 +1,15 @@
 require "./decoder"
+require "../message"
 
 module Amber
   module WebSockets
     module Decoders
       # Plain text decoder for WebSocket messages.
       #
-      # This decoder treats messages as plain text strings. It wraps the raw
-      # text in a JSON structure with an "event" field set to "message" and the
-      # raw text placed in the "payload" field, making it compatible with the
-      # channel dispatch system.
+      # This decoder treats messages as plain text strings. Text that is not
+      # JSON becomes a `"message"` event with an empty topic and the raw text
+      # as its payload, making it compatible with the channel dispatch system.
+      # Text that is JSON is decoded as `JsonDecoder` decodes it.
       #
       # This is useful for simple text-based protocols or when clients send
       # unstructured text messages.
@@ -18,35 +19,37 @@ module Amber
       # ```
       # decoder = Amber::WebSockets::Decoders::TextDecoder.new
       # decoded = decoder.decode("hello world")
-      # decoded["event"].as_s   # => "message"
-      # decoded["payload"].as_s # => "hello world"
+      # decoded.event              # => "message"
+      # decoded.payload_as(String) # => "hello world"
       #
       # encoded = decoder.encode({"event" => "message", "payload" => "hello"})
       # # => "{\"event\":\"message\",\"payload\":\"hello\"}"
       # ```
       class TextDecoder < Decoder
-        def decode(raw : String) : JSON::Any
-          # First try to parse as JSON in case the text is actually JSON
-          begin
-            return JSON.parse(raw)
-          rescue JSON::ParseException
-            # Not JSON, wrap in a standard message structure
-          end
+        # Decodes JSON text as `Message.parse` does, raising `DecoderError`
+        # for JSON that is not a whole message; wraps any other text.
+        def decode(raw : String) : Message
+          return Message.parse(raw) if json_text?(raw)
 
-          wrapped = JSON::Any.new({
-            "event"   => JSON::Any.new("message"),
-            "topic"   => JSON::Any.new(""),
-            "payload" => JSON::Any.new(raw),
-          })
-          wrapped
+          Message.new("message", "", raw)
         end
 
         def encode(payload : Hash) : String
           payload.to_json
         end
 
-        def encode(payload : JSON::Any) : String
-          payload.to_json
+        # Writes *message* as JSON text; a null payload is left out.
+        def encode(message : Message) : String
+          message.to_json
+        end
+
+        # Whether *raw* is one complete JSON value.
+        private def json_text?(raw : String) : Bool
+          pull = JSON::PullParser.new(raw)
+          pull.skip
+          pull.kind.eof?
+        rescue JSON::ParseException
+          false
         end
 
         def content_type : String
