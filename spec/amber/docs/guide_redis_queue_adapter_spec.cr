@@ -51,6 +51,10 @@ module GuideRedisQueueAdapterExample
       # the block reaches its MULTI.
       property reads_to_lose : UInt8 = 0_u8
 
+      # How many EXECs still to come write and then lose their reply, as a
+      # dead socket does after the server ran EXEC.
+      property exec_replies_to_lose : UInt8 = 0_u8
+
       # How many MULTIs reached EXEC and wrote.
       getter exec_count : UInt32 = 0_u32
 
@@ -282,6 +286,10 @@ module GuideRedisQueueAdapterExample
         return nil if watched.any? { |key, count| @store.write_count(key) != count }
         yield Transaction.new(@store)
         @store.count_exec
+        if @store.exec_replies_to_lose > 0
+          @store.exec_replies_to_lose -= 1
+          raise ResourceLost.new("the connection was lost before the EXEC reply")
+        end
         [] of Value
       end
     end
@@ -1166,6 +1174,20 @@ describe "The guide's RedisQueueAdapter commits once when the pool reruns a watc
         client.store.reads_to_lose.should eq 0
         client.store.list_of_other_clients.should be_empty
         client.store.exec_count.should eq commits_before + 1
+        drained_ids(adapter, "default").should eq [envelope.id]
+      end
+    end
+
+    context "the EXEC reply is lost after the server committed" do
+      it "runs the block again, which reads the committed state and leaves one waiting copy" do
+        client, adapter, envelope = guide_adapter_with_queued_job
+        commits_before = client.store.exec_count
+        client.store.exec_replies_to_lose = 1_u8
+        adapter.enqueue(envelope)
+
+        client.store.exec_replies_to_lose.should eq 0
+        client.store.exec_count.should eq commits_before + 2
+        client.connection.watched_keys.should be_empty
         drained_ids(adapter, "default").should eq [envelope.id]
       end
     end

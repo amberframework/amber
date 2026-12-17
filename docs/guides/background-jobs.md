@@ -528,7 +528,11 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   # example from that UNWATCH on a dead socket). Once the block has
   # returned, a rerun only sends UNWATCH and returns the first result, so
   # a transaction that committed is not run a second time. A block that
-  # raised before it returned runs again in full.
+  # raised before it returned runs again in full and reads its keys again.
+  # That includes a block whose EXEC reply was lost after the server
+  # committed, which no client can tell from an EXEC that never ran, so each
+  # block here computes its writes from what it reads, and running it again
+  # leaves the same state.
   private def watching(*keys : String, & : Redis::Connection -> Array(Redis::Value)?) : Array(Redis::Value)?
     has_returned = false
     result = nil
