@@ -1011,12 +1011,37 @@ class FloorBuildReachTest < Minitest::Test
         "line 10: record Point is named by alias Other at src/a.cr:6, ",
       "macro make_alias(name)\n  alias {{name}} = Point\nend\n\nmodule Probe\n  make_alias P\n\n#{region}" =>
         "line 9: record Point is named by an alias that macro make_alias at src/a.cr:1 writes, outside its region; ",
+      # The second review of #2271: the alias's type comes from the call, a
+      # chain of macros, or an outside `{% for %}` block; and aliases whose
+      # value goes on after a trailing `|` or `=`, or past a bracket in a
+      # comment, at any indentation.
+      "macro make_alias(name, type)\n  alias {{name}} = {{type}}\nend\n\nmodule Probe\n  make_alias P, Point\n\n#{region}" =>
+        "line 9: record Point is named by a call to macro make_alias, which writes an alias, at src/a.cr:6, outside its region; ",
+      "macro write_alias(name, type)\n  alias {{name}} = {{type}}\nend\n\nmacro point_alias\n  write_alias P, Point\nend\n\n" \
+      "module Probe\n  point_alias\n\n#{region}" =>
+        "line 13: record Point is named by a call to macro write_alias, which writes an alias, at src/a.cr:6, outside its region; ",
+      "module Probe\n  {% for n in %w(Point) %}\n    alias P{{n.id}} = {{n.id}}\n  {% end %}\n\n#{region}" =>
+        "line 7: record Point is named by the macro block {% for n in %w(Point) %}, which writes an alias, at src/a.cr:2, outside its region; ",
+      "alias P =\nProbe::Point\n\nmodule Probe\n#{region}" => "line 6: record Point is named by alias P at src/a.cr:1, ",
+      "alias P = Int32 |\nProbe::Point\n\nmodule Probe\n#{region}" => "line 6: record Point is named by alias P at src/a.cr:1, ",
+      "module Probe\n  alias P = Array( # )\n  Point)\n\n#{region}" => "line 6: record Point is named by alias P at src/a.cr:2, ",
+      "alias P = Tuple(Int32\nProbe::Point)\n\nmodule Probe\n#{region}" => "line 6: record Point is named by alias P at src/a.cr:1, ",
+      "macro write_alias(name, type)\n  alias {{name}} = {{type}}\nend\n\nmacro wrap(name, type)\n  write_alias {{name}}, {{type}}\nend\n\n" \
+      "module Probe\n  wrap P, Point\n\n#{region}" =>
+        "line 13: record Point is named by a call to macro wrap, which writes an alias, at src/a.cr:10, outside its region; ",
     }.each do |text, start|
       error = assert_raises(ArgumentError, text) { FloorBuildReach.targets_in("src/a.cr", text) }
       assert error.message.start_with?(start), error.message
     end
     kept = "module Probe\n  alias Points = Hash(\n    String,\n    Int32,\n  )\n\n  def size\n    Point\n  end\n#{region}"
     assert_equal ["record Point"], FloorBuildReach.targets_in("src/a.cr", kept).map(&:description)
+    [
+      "macro make_alias(name, type)\n  alias {{name}} = {{type}}\nend\n\nmodule Probe\n  make_alias P, Int32\n\n#{region}",
+      "module Probe\n  {% for n in %w(Int32) %}\n    alias P{{n.id}} = {{n.id}}\n  {% end %}\n\n#{region}",
+      "module Probe\n  alias P = Int32 # |\n  Point = 1\n#{region}",
+    ].each do |text|
+      assert_equal ["record Point"], FloorBuildReach.targets_in("src/a.cr", text).map(&:description).select { |each| each.start_with?("record") }, text
+    end
     through_macro = "macro point_type\n  Point\nend\nalias P = Array(point_type)\n" \
                     "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  record Point, x : Int32\n{% end %}\n"
     assert_match(/\Aline 6: record Point is named by alias P at src\/a.cr:4, /, assert_raises(ArgumentError) { FloorBuildReach.targets_in("src/a.cr", through_macro) }.message)

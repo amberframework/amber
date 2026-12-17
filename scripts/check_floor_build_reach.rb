@@ -428,42 +428,84 @@ module FloorBuildReach
   end
 
   # One name defined outside a type's region that may stand for the type
-  # there (#2267): an `alias`, or a `macro` whose body expands where it is
-  # called. *text* is the alias line or the macro's lines up to its `end`.
-  OutsideName = Struct.new(:kind, :name, :path, :line_number, :text)
+  # there (#2267). *kind* is `alias`, `macro` (whose body expands where it
+  # is called), `alias call` (a call to a macro that writes an alias,
+  # *name* being the macro) or `alias block` (a macro tag block, such as
+  # `{% for %}`, that writes an alias). *text* is the alias with its value,
+  # the macro's lines up to its `end`, the calling line or the block's
+  # lines, from *line_number* to *last_line_number*.
+  OutsideName = Struct.new(:kind, :name, :path, :line_number, :text, :last_line_number)
 
-  # Every `alias` and `macro` defined in *texts* (path => text). A macro's
-  # body runs to the `end` indented like its `macro` line, or to the end of
-  # the file when there is none. An alias's value runs on over the lines
-  # indented deeper than its `alias` line and while a bracket it opens is
-  # still open (`alias P = Int32 |` / `Point`, `alias Points = Hash(` ...).
+  # A line on which the code ends in `|`, `=`, `,` or `(`, so that the
+  # expression goes on on the next line.
+  CONTINUED_LINE = /[|=,(]\s*\z/.freeze
+  # The word `alias` written as code, in a macro body or a tag block.
+  WRITES_AN_ALIAS = /(?<![\w@$:.])alias\s/.freeze
+
+  # Every `alias` and `macro` defined in *texts* (path => text), every call
+  # to a macro that writes an alias, and every macro tag block that writes
+  # one. A macro's body runs to the `end` indented like its `macro` line,
+  # or to the end of the file when there is none. An alias's value runs on
+  # while a bracket it opens is still open and after a line whose code ends
+  # in `|`, `=`, `,` or `(`, as Crystal's parser reads it. A macro writes an alias when its body holds `alias` or
+  # calls another macro that writes one.
   def self.outside_names_in(texts)
-    texts.flat_map do |path, text|
+    found = texts.flat_map do |path, text|
       lines = text.lines
       lines.each_with_index.map do |line, index|
         if (alias_line = ALIAS_LINE.match(line))
-          indent = line[/\A[ \t]*/].size
-          depth = line.count("([{") - line.count(")]}")
-          last = index
-          while last + 1 < lines.size
-            following = lines[last + 1]
-            deeper = !following.strip.empty? && following[/\A[ \t]*/].size > indent
-            break unless deeper || depth.positive?
-
-            last += 1
-            depth += following.count("([{") - following.count(")]}")
-          end
-          OutsideName.new("alias", alias_line[1], path, index + 1, lines[index..last].join)
+          last = alias_value_end(lines, index)
+          OutsideName.new("alias", alias_line[1], path, index + 1, lines[index..last].join, last + 1)
         elsif (macro_line = MACRO_NAME_LINE.match(line))
           last = index
           unless code_only(line).match?(/\bend\s*\z/)
             closing = /\A#{macro_line[1]}end\b/
             last = (index + 1...lines.size).find { |current| closing.match?(lines[current]) } || (lines.size - 1)
           end
-          OutsideName.new("macro", macro_line[2], path, index + 1, lines[index..last].join)
+          OutsideName.new("macro", macro_line[2], path, index + 1, lines[index..last].join, last + 1)
+        elsif (opening = MACRO_TAG.match(line.gsub("\\{%", ""))) && %w[if unless for begin].include?(opening[1])
+          block = tag_block(lines, index)
+          body = lines[block.first - 1..block.last - 1].join
+          OutsideName.new("alias block", opening[0], path, index + 1, body, block.last) if WRITES_AN_ALIAS.match?(body)
         end
       end.compact
     end
+    macros = found.select { |outside| outside.kind == "macro" }
+    writers = macros.select { |outside| WRITES_AN_ALIAS.match?(outside.text.lines.drop(1).join) }
+    loop do
+      more = (macros - writers).select do |outside|
+        body = outside.text.lines.drop(1).join
+        writers.any? { |writer| /(?<![\w@$])#{Regexp.escape(writer.name)}(?![\w?!])/.match?(body) }
+      end
+      break if more.empty?
+
+      writers.concat(more)
+    end
+    calls = texts.flat_map do |path, text|
+      text.lines.each_with_index.map do |line, index|
+        next if MACRO_NAME_LINE.match?(line)
+
+        code = code_only(line)
+        writer = writers.find { |each| /(?<![\w@$])#{Regexp.escape(each.name)}(?![\w?!])/.match?(code) }
+        OutsideName.new("alias call", writer.name, path, index + 1, line, index + 1) if writer
+      end.compact
+    end
+    found + calls
+  end
+
+  # The 0-based index of the last line of the alias value that starts on
+  # line *index* of *lines* (`outside_names_in`).
+  def self.alias_value_end(lines, index)
+    depth = 0
+    last = index - 1
+    loop do
+      last += 1
+      code = code_only(lines[last])
+      depth += code.count("([{") - code.count(")]}")
+      break unless lines[last + 1]
+      break unless depth.positive? || CONTINUED_LINE.match?(code.rstrip)
+    end
+    last
   end
 
   # Raises when a name defined outside the region of *target*, a type
@@ -483,8 +525,14 @@ module FloorBuildReach
       last = name.split("::").last
       /(?<![\w@$])#{Regexp.escape(last)}#{last.match?(/\A[A-Z]/) ? "(?!\\w)" : "(?![\\w?!])"}/
     end
+    # A block that holds the region is the region's own tag, or one around
+    # it; an error there starts in the region's macro block and reads
+    # MISSED (`trace_starts_in_region`).
     candidates = outside_names.reject do |outside|
-      outside.path == target.path && target.region_lines.cover?(outside.line_number)
+      next false unless outside.path == target.path
+
+      target.region_lines.cover?(outside.line_number) ||
+        (outside.kind == "alias block" && (outside.line_number..outside.last_line_number).cover?(target.line_number))
     end
     words = [word.call(target.constant)]
     naming = []
@@ -493,7 +541,7 @@ module FloorBuildReach
       break if found.empty?
 
       naming.concat(found)
-      words.concat(found.map { |outside| word.call(outside.name) })
+      words.concat(found.select { |outside| %w[alias macro].include?(outside.kind) }.map { |outside| word.call(outside.name) })
     end
     name = target.constant.split("::").last
     naming.select { |outside| outside.kind == "alias" }.each do |outside|
@@ -503,11 +551,20 @@ module FloorBuildReach
     end
     # A macro that writes an alias naming the type may be called anywhere
     # outside the region, where that alias would read as a use; it is
-    # refused whether or not something calls it.
-    naming.select { |outside| outside.kind == "macro" && outside.text.match?(/(?<![\w@$])alias\s/) }.each do |outside|
+    # refused whether or not something calls it. So is a call, outside the
+    # region, to a macro that writes an alias, when the call names the type
+    # (`make_alias P, Point`), and a macro tag block outside the region that
+    # writes an alias and names the type (`{% for %}`).
+    naming.select { |outside| outside.kind == "macro" && WRITES_AN_ALIAS.match?(outside.text.lines.drop(1).join) }.each do |outside|
       raise ArgumentError, "line #{target.line_number}: #{target.description} is named by an alias that macro #{outside.name} " \
                            "at #{outside.path}:#{outside.line_number} writes, outside its region; the compiler resolves every " \
                            "alias on each build, so the alias would read as a use of #{name} from outside; define the alias in the region"
+    end
+    naming.select { |outside| ["alias call", "alias block"].include?(outside.kind) }.each do |outside|
+      writer = outside.kind == "alias call" ? "a call to macro #{outside.name}, which writes an alias," : "the macro block #{outside.name}, which writes an alias,"
+      raise ArgumentError, "line #{target.line_number}: #{target.description} is named by #{writer} at " \
+                           "#{outside.path}:#{outside.line_number}, outside its region; the compiler resolves every alias on each " \
+                           "build, so the alias would read as a use of #{name} from outside; define the alias in the region"
     end
     macros = naming.select { |outside| outside.kind == "macro" }
     return if macros.empty?
