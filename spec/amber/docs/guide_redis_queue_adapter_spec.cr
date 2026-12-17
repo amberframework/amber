@@ -17,6 +17,14 @@ module GuideRedisQueueAdapterExample
   module Redis
     alias Value = String | Int64 | Nil | Array(Value)
 
+    # A lost connection, as `DB::PoolResourceLost` is for the pool.
+    class ResourceLost < Exception
+    end
+
+    # The pool gave up, as `DB::PoolRetryAttemptsExceeded` does.
+    class PoolRetryAttemptsExceeded < Exception
+    end
+
     # The data, kept in memory, and the count of writes to each key that
     # WATCH compares. Specs use it directly as other clients and to read
     # what is stored.
@@ -34,6 +42,17 @@ module GuideRedisQueueAdapterExample
       # one an other client runs), as writes landing between a read and
       # EXEC.
       getter list_of_other_clients = Deque(Proc(Nil)).new
+
+      # How many UNWATCHes still to come lose their connection, as a dead
+      # socket does once jgaskins/redis's reconnects run out.
+      property unwatches_to_lose : UInt8 = 0_u8
+
+      # How many MULTIs reached EXEC and wrote.
+      getter exec_count : UInt32 = 0_u32
+
+      def count_exec : Nil
+        @exec_count += 1_u32
+      end
 
       def write_count(key : String) : UInt64
         @write_count_by_key[key]
@@ -161,9 +180,22 @@ module GuideRedisQueueAdapterExample
       # real pool. Specs read what it still watches.
       getter(connection : Connection) { Connection.new(@store) }
 
+      # How many times `watch` runs its whole block, as crystal-db's
+      # `Pool#retry` does when the connection is lost (`ResourceLost`); the
+      # real count depends on the pool's idle connections and
+      # `retry_attempts`.
+      WATCH_ATTEMPTS = 3_u8
+
       def watch(*keys : String, & : Connection -> T) : T forall T
-        keys.each { |key| connection.watch(key) }
-        yield connection
+        WATCH_ATTEMPTS.times do
+          begin
+            keys.each { |key| connection.watch(key) }
+            return yield connection
+          rescue ResourceLost
+            @connection = Connection.new(@store)
+          end
+        end
+        raise PoolRetryAttemptsExceeded.new("the pool lost a connection on each of #{WATCH_ATTEMPTS} attempts")
       end
 
       def hset(key : String, field : String, value : String) : Int64
@@ -210,6 +242,10 @@ module GuideRedisQueueAdapterExample
       end
 
       def unwatch : String
+        if @store.unwatches_to_lose > 0
+          @store.unwatches_to_lose -= 1
+          raise ResourceLost.new("the connection was lost at UNWATCH")
+        end
         @watched_write_count_by_key.clear
         "OK"
       end
@@ -237,6 +273,7 @@ module GuideRedisQueueAdapterExample
         @store.run_next_other_client
         return nil if watched.any? { |key, count| @store.write_count(key) != count }
         yield Transaction.new(@store)
+        @store.count_exec
         [] of Value
       end
     end
@@ -1056,6 +1093,57 @@ describe "The guide's RedisQueueAdapter hands its connection back unwatched (#22
         error.message.should eq "Unexpected char 'o' at line 1, column 2"
 
         client.connection.watched_keys.should be_empty
+      end
+    end
+  end
+end
+
+describe "The guide's RedisQueueAdapter commits once when the pool reruns a watch block (#2266)" do
+  describe "#watching" do
+    it "commits once when no connection is lost" do
+      client, adapter, envelope = guide_adapter_with_queued_job
+      commits_before = client.store.exec_count
+      adapter.enqueue(envelope)
+
+      client.store.exec_count.should eq commits_before + 1
+      drained_ids(adapter, "default").should eq [envelope.id]
+    end
+
+    context "at the boundary: the connection is lost at UNWATCH after EXEC on all but the last attempt" do
+      it "reruns only the UNWATCH, so the enqueue commits once" do
+        client, adapter, envelope = guide_adapter_with_queued_job
+        commits_before = client.store.exec_count
+        client.store.unwatches_to_lose = GuideRedisQueueAdapterExample::Redis::Client::WATCH_ATTEMPTS - 1
+        adapter.enqueue(envelope)
+
+        client.store.unwatches_to_lose.should eq 0
+        client.store.exec_count.should eq commits_before + 1
+        client.connection.watched_keys.should be_empty
+        drained_ids(adapter, "default").should eq [envelope.id]
+      end
+
+      it "moves a due job once" do
+        client, adapter, taken = guide_adapter_with_taken_job
+        adapter.schedule(taken, Time.utc - 1.second)
+        commits_before = client.store.exec_count
+        client.store.unwatches_to_lose = GuideRedisQueueAdapterExample::Redis::Client::WATCH_ATTEMPTS - 1
+        adapter.promote_due_jobs
+
+        client.store.exec_count.should eq commits_before + 1
+        drained_ids(adapter, "default").should eq [taken.id]
+      end
+    end
+
+    context "just past the boundary: the connection is lost at UNWATCH on every attempt" do
+      it "refuses with the pool's whole message after one commit" do
+        client, adapter, envelope = guide_adapter_with_queued_job
+        commits_before = client.store.exec_count
+        client.store.unwatches_to_lose = GuideRedisQueueAdapterExample::Redis::Client::WATCH_ATTEMPTS
+        error = expect_raises(GuideRedisQueueAdapterExample::Redis::PoolRetryAttemptsExceeded) { adapter.enqueue(envelope) }
+        error.message.should eq "the pool lost a connection on each of 3 attempts"
+
+        client.store.exec_count.should eq commits_before + 1
+        drained_ids(adapter, "default").should eq [envelope.id]
       end
     end
   end
