@@ -530,9 +530,11 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   # a transaction that committed is not run a second time. A block that
   # raised before it returned runs again in full and reads its keys again.
   # That includes a block whose EXEC reply was lost after the server
-  # committed, which no client can tell from an EXEC that never ran, so each
-  # block here computes its writes from what it reads, and running it again
-  # leaves the same state.
+  # committed, which no client can tell from an EXEC that never ran. Each
+  # block here computes its writes from what it reads, so that rerun leaves
+  # the same state only when no other client changed those keys in between:
+  # if a worker dequeued the job in that window, the rerun of `enqueue`
+  # queues it again and the job runs a second time.
   private def watching(*keys : String, & : Redis::Connection -> Array(Redis::Value)?) : Array(Redis::Value)?
     has_returned = false
     result = nil
