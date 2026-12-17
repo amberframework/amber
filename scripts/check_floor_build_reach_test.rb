@@ -765,6 +765,8 @@ class FloorBuildReachTest < Minitest::Test
       text = "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  #{line}\n{% end %}\n"
       assert_equal 1, FloorBuildReach.targets_in("src/a.cr", text).size, line
     end
+    assert_equal ["x = \"\"", nil], FloorBuildReach.code_and_open_literal("x = \"a\"")
+    assert_equal ["x = \"\"", "\""], FloorBuildReach.code_and_open_literal("x = \"a")
   end
 
   def test_a_macro_built_name_or_a_macro_in_a_type_s_region_is_refused_outside_def_bodies
