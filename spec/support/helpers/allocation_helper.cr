@@ -71,8 +71,9 @@ module AllocationHelper
   # 1,024 reads exactly 8 with nothing to spare, so the default is three
   # refills' worth of such objects, 3 * 8_192 / 16 = 1_536: its worst case
   # reads 10 bytes per call. More calls only lower the worst over-read,
-  # object size + 8_192 / calls, so no ceiling that passed at a smaller
-  # default can fail at this one.
+  # object size + 8_192 / calls, so a block whose true cost is under its
+  # ceiling cannot fail at this default where it passed at a smaller one; a
+  # block over its ceiling that passed only by reading low can now fail.
   DEFAULT_CALLS = (3_u64 * LARGEST_REFILL_BYTESIZE // SMALLEST_CAUGHT_OBJECT_BYTESIZE).to_i32
 
   # Returns the fewest bytes per call a sample of *calls* calls can read for
