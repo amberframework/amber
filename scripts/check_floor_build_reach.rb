@@ -68,8 +68,11 @@ module FloorBuildReach
   # The message for a line that a `/` shares with a second statement.
   SLASH_AND_SECOND_STATEMENT = "a `/` and a `;` share this line; put each statement on its own line"
   # Any line that defines a type or namespace, for the index of where each
-  # name is defined (`definitions_in`).
-  ANY_DEFINITION_LINE = /\A\s*(?:private\s+)?(?:abstract\s+)?(?:class|struct|module|enum|lib|record|alias|annotation)\s+([A-Z]\w*(?:::[A-Z]\w*)*)/.freeze
+  # name is defined (`definitions_in`): its indentation, keyword and name.
+  ANY_DEFINITION_LINE = /\A([ \t]*)(?:private\s+)?(?:abstract\s+)?(class|struct|module|enum|lib|record|alias|annotation)\s+([A-Z]\w*(?:::[A-Z]\w*)*)/.freeze
+  # The keywords of `ANY_DEFINITION_LINE` whose following, deeper indented
+  # lines are defined inside the type they name.
+  NAMESPACE_KEYWORDS = %w[class struct module enum lib].freeze
   # A percent literal (`%(...)`, `%w[...]`, `%r{...}`) where a value can
   # start, that is, not right after a name, a `)` or a `]`, where `%` is the
   # remainder operator. The line scanners cannot read inside one.
@@ -77,16 +80,34 @@ module FloorBuildReach
   # A quote or a nested brace inside an interpolation (`"#{'"'}"`,
   # `"#{h["a"]}"`, `"#{ {1 => 2}[1] }"`): a quote there ends no string, and
   # a brace hides where the interpolation ends, so the line scanners would
-  # read the rest of the line wrongly.
-  QUOTE_IN_INTERPOLATION = /#\{[^}]*["'{]/.freeze
+  # read the rest of the line wrongly. A `/` or a backtick there
+  # (`"#{foo /ab}"`, `"#{`ls}"`) may open a regex or a command the
+  # scanners never see, whose text runs onto the next lines (#2269).
+  QUOTE_IN_INTERPOLATION = /#\{[^}]*["'{\/`]/.freeze
   # The start of a heredoc (`<<-TEXT`, `<<-'TEXT'`), whose text runs on
   # the lines after it.
   HEREDOC_START = /<<-['"]?[A-Za-z_]/.freeze
-  # The message for a string or regex that runs past the end of the line it
-  # opens on.
-  STRING_PAST_ITS_LINE = "close this string or regex on the line that opens it, joining one-line strings with `+`; " \
-                         "the line scanners read each line alone, so text a string, regex or heredoc carries onto " \
+  # The message for a string, regex or command that runs past the end of
+  # the line it opens on.
+  STRING_PAST_ITS_LINE = "close this string, regex or command on the line that opens it, joining one-line strings with `+`; " \
+                         "the line scanners read each line alone, so text a string, regex, command or heredoc carries onto " \
                          "later lines (`def x`, `{{`) would be read as code"
+  # A name and then spaces at the end of the code before a `/`: there the
+  # compiler reads `/` as a division when the name is a variable and as the
+  # start of a regex when it is a call (`foo /ab/`), which the text cannot
+  # tell (#2269).
+  NAME_AND_SPACE_BEFORE = /(?<![\w@$])[A-Za-z_]\w*[?!]?[ \t]+\z/.freeze
+  # The message for such a `/` with no space after it.
+  SLASH_AFTER_A_NAME = "after a name and a space, a `/` with no space after it starts a regex when the name is a call; " \
+                       "write a division with a space after the `/` (`size / 2`) and a regex argument in parentheses " \
+                       "(`foo(/ab/)`)"
+  # An `alias` definition, maybe `private`, at the start of a line's code
+  # or after a `;`: the alias name.
+  ALIAS_DEFINITION = /(?:\A|;)\s*(?:private\s+)?alias\s+([A-Z]\w*(?:::[A-Z]\w*)*)\s*=/.freeze
+  # A `macro` line, maybe `private`, and the macro's name.
+  MACRO_NAME_LINE = /\A(\s*)(?:private\s+)?macro\s+(\w+[?!]?)/.freeze
+  # A line of `--error-trace` output that names where a frame is.
+  TRACE_FRAME = /^In (.+):(\d+):\d+\s*$/.freeze
   # A `macro` definition, maybe `private`.
   MACRO_LINE = /\A\s*(?:private\s+)?macro\s/.freeze
   # A `def` line, maybe `private`, `protected` or `abstract`. A type
@@ -110,8 +131,11 @@ module FloorBuildReach
   # Each type plant is reached only by a use of its own type from outside
   # the region: a sibling used from outside that names the type only in a
   # declaration (`getter store : Store?`) does not reach the type's methods.
+  # *macro_block* is the range of lines of the outermost macro tag around a
+  # type target's region, from the tag to its `{% end %}`: a build error
+  # whose trace starts there started in code the plant does not stand for.
   Target = Struct.new(:path, :line_number, :description, :alternative_group, :constant, :type_keyword,
-                      :region_lines)
+                      :region_lines, :macro_block)
 
   # One open macro tag and the branch it is in. A branch is `:below` when it
   # compiles only below 1.22, `:above` when only on 1.22 and later, and
@@ -119,9 +143,10 @@ module FloorBuildReach
   # tag; *id* names its current branch.
   Frame = Struct.new(:operator, :branch, :id, :tag_id, :has_alternatives)
 
-  # Where a below-1.22 code line sits: its branch, and the tag whose
-  # alternative branches it belongs to, if any.
-  Mark = Struct.new(:region, :alternative_group)
+  # Where a below-1.22 code line sits: its branch, the tag whose
+  # alternative branches it belongs to, if any, and the 0-based index of the
+  # line holding the outermost macro tag around it.
+  Mark = Struct.new(:region, :alternative_group, :outer_tag_index)
 
   def self.branch_for(operator, first_branch)
     return :any unless operator
@@ -139,6 +164,7 @@ module FloorBuildReach
     stack = []
     next_id = 0
     marks = {}
+    tag_start = {}
     in_macro_statement = false
     lines.each_with_index do |line, index|
       if in_macro_statement
@@ -159,7 +185,7 @@ module FloorBuildReach
         below = stack.reverse.find { |frame| frame.branch == :below }
         hidden = stack.any? { |frame| frame.branch == :above }
         if below && !hidden
-          marks[index] = Mark.new(below.id, below.has_alternatives ? below.tag_id : nil)
+          marks[index] = Mark.new(below.id, below.has_alternatives ? below.tag_id : nil, tag_start[stack.first.tag_id])
         end
       end
       refuse_body_on_a_version_tag_line(line, tags, index) if version_tag_line
@@ -170,6 +196,7 @@ module FloorBuildReach
           version = keyword == "if" ? VERSION_CONDITION.match(rest.strip) : nil
           operator = version && version[1]
           next_id += 1
+          tag_start[next_id] = index
           stack.push(Frame.new(operator, branch_for(operator, true), next_id, next_id, false))
         when "elsif", "else"
           refuse_unread_version_condition(keyword, rest, index)
@@ -343,8 +370,8 @@ module FloorBuildReach
                          "got #{line.strip}"
   end
 
-  # A double-quoted string or a regex still open at the end of a code line
-  # below 1.22, or a heredoc, carries text onto the lines after it that the line
+  # A double-quoted string, a regex or a backtick command still open at the
+  # end of a code line below 1.22, or a heredoc, carries text onto the lines after it that the line
   # scanners would read as code (`def x` taken for a `def`, hiding a `{{`
   # from `refuse_macro_built_names`), so the line that opens it is refused.
   def self.refuse_string_past_its_line(line, index)
@@ -354,17 +381,235 @@ module FloorBuildReach
     raise ArgumentError, "line #{index + 1}: #{STRING_PAST_ITS_LINE}; got #{line.strip}"
   end
 
-  # Where each type or namespace name is defined in *texts* (path => text),
-  # by its last segment: `{"Server" => [["src/a.cr", 3], ...]}`.
+  # A `/` after a name and a space with no space after it may start a regex
+  # (`x = foo /ab`) whose text runs on unread, or may divide (`size /2`); the
+  # text cannot tell which (`code_and_open_literal`), so a code line below
+  # 1.22 holding one is refused (#2269).
+  def self.refuse_slash_after_a_name(line, index)
+    return unless code_and_open_literal(line)[2]
+
+    raise ArgumentError, "line #{index + 1}: #{SLASH_AFTER_A_NAME}; got #{line.strip}"
+  end
+
+  # Where each type or namespace is defined in *texts* (path => text), by
+  # its full path (`full_paths_in`): `{"HTTP::Server" => [["src/a.cr", 3], ...]}`.
   def self.definitions_in(texts)
     found = Hash.new { |hash, name| hash[name] = [] }
     texts.each do |path, text|
-      text.lines.each_with_index do |line, index|
-        definition = ANY_DEFINITION_LINE.match(line)
-        found[definition[1].split("::").last] << [path, index + 1] if definition
-      end
+      full_paths_in(text.lines).each { |line_number, full_path| found[full_path] << [path, line_number] }
     end
     found
+  end
+
+  # The full path of the type or namespace each definition line of *lines*
+  # defines, by 1-based line number: the written name inside the
+  # namespaces whose definition lines enclose it by indentation, as
+  # `crystal tool format` lays them out. A namespace closes at the `end`
+  # indented like its definition line, or at the next definition line
+  # indented as little or less. Crystal defines `class Config` in
+  # `module Amber` as `Amber::Config`, and `class HTTP::Request` there as
+  # `Amber::HTTP::Request`: the first segment of a written path is looked
+  # up in the enclosing namespace only (#2270).
+  def self.full_paths_in(lines)
+    enclosing = []
+    paths = {}
+    lines.each_with_index do |line, index|
+      closing = line.match(/\A([ \t]*)end\b/)
+      enclosing.pop if closing && enclosing.any? && enclosing.last[0] == closing[1].size
+      definition = ANY_DEFINITION_LINE.match(line)
+      next unless definition
+
+      indent = definition[1].size
+      enclosing.pop while enclosing.any? && enclosing.last[0] >= indent
+      paths[index + 1] = (enclosing.map(&:last) + [definition[3]]).join("::")
+      one_line = code_only(line).match?(/\bend\s*\z/)
+      enclosing.push([indent, definition[3]]) if NAMESPACE_KEYWORDS.include?(definition[2]) && !one_line
+    end
+    paths
+  end
+
+  # One name defined outside a type's region that may stand for the type
+  # there (#2267). *kind* is `alias`, `macro` (whose body expands where it
+  # is called), `alias call` (a call to a macro that writes an alias,
+  # *name* being the macro) or `alias block` (a macro tag block, such as
+  # `{% for %}`, that writes an alias). *text* is the alias with its value,
+  # the macro's lines up to its `end`, the calling line or the block's
+  # lines, from *line_number* to *last_line_number*.
+  OutsideName = Struct.new(:kind, :name, :path, :line_number, :text, :last_line_number)
+
+  # A line on which the code ends in `|`, `=`, `,` or `(`, so that the
+  # expression goes on on the next line.
+  CONTINUED_LINE = /[|=,(]\s*\z/.freeze
+  # The word `alias` written as code, in a macro body or a tag block.
+  WRITES_AN_ALIAS = /(?<![\w@$:.])alias\s/.freeze
+
+  # Every `alias` and `macro` defined in *texts* (path => text), every call
+  # to a macro that writes an alias, and every macro tag block that writes
+  # one. A macro's body runs to the `end` indented like its `macro` line,
+  # or to the end of the file when there is none. An alias's value runs on
+  # while a bracket it opens is still open and after a line whose code ends
+  # in `|`, `=`, `,` or `(`, as Crystal's parser reads it. An alias after a
+  # `;` (`X = 1; alias P = Point`) is read too, its value ending at the
+  # next `;`. A macro writes an alias when its body holds `alias` or calls
+  # another macro that writes one.
+  def self.outside_names_in(texts)
+    found = texts.flat_map do |path, text|
+      lines = text.lines
+      lines.each_with_index.flat_map do |line, index|
+        code = code_only(line)
+        definitions = code.to_enum(:scan, ALIAS_DEFINITION).map { Regexp.last_match }
+        if definitions.any?
+          definitions.map do |definition|
+            value_end = code.index(";", definition.end(0))
+            if value_end
+              OutsideName.new("alias", definition[1], path, index + 1, code[definition.begin(0)...value_end], index + 1)
+            else
+              last = alias_value_end(lines, index)
+              text = code[definition.begin(0)..-1] + lines[index + 1..last].join
+              OutsideName.new("alias", definition[1], path, index + 1, text, last + 1)
+            end
+          end
+        elsif (macro_line = MACRO_NAME_LINE.match(line))
+          last = index
+          unless code_only(line).match?(/\bend\s*\z/)
+            closing = /\A#{macro_line[1]}end\b/
+            last = (index + 1...lines.size).find { |current| closing.match?(lines[current]) } || (lines.size - 1)
+          end
+          [OutsideName.new("macro", macro_line[2], path, index + 1, lines[index..last].join, last + 1)]
+        elsif (opening = MACRO_TAG.match(line.gsub("\\{%", ""))) && %w[if unless for begin].include?(opening[1])
+          block = tag_block(lines, index)
+          body = lines[block.first - 1..block.last - 1].join
+          WRITES_AN_ALIAS.match?(body) ? [OutsideName.new("alias block", opening[0], path, index + 1, body, block.last)] : []
+        else
+          []
+        end
+      end
+    end
+    macros = found.select { |outside| outside.kind == "macro" }
+    writers = macros.select { |outside| WRITES_AN_ALIAS.match?(outside.text.lines.drop(1).join) }
+    loop do
+      more = (macros - writers).select do |outside|
+        body = outside.text.lines.drop(1).join
+        writers.any? { |writer| /(?<![\w@$])#{Regexp.escape(writer.name)}(?![\w?!])/.match?(body) }
+      end
+      break if more.empty?
+
+      writers.concat(more)
+    end
+    calls = texts.flat_map do |path, text|
+      text.lines.each_with_index.map do |line, index|
+        next if MACRO_NAME_LINE.match?(line)
+
+        code = code_only(line)
+        writer = writers.find { |each| /(?<![\w@$])#{Regexp.escape(each.name)}(?![\w?!])/.match?(code) }
+        OutsideName.new("alias call", writer.name, path, index + 1, line, index + 1) if writer
+      end.compact
+    end
+    found + calls
+  end
+
+  # The 0-based index of the last line of the alias value that starts on
+  # line *index* of *lines* (`outside_names_in`).
+  def self.alias_value_end(lines, index)
+    depth = 0
+    last = index - 1
+    loop do
+      last += 1
+      code = code_only(lines[last])
+      depth += code.count("([{") - code.count(")]}")
+      break unless lines[last + 1]
+      break unless depth.positive? || CONTINUED_LINE.match?(code.rstrip)
+    end
+    last
+  end
+
+  # Raises when a name defined outside the region of *target*, a type
+  # plant, stands for the type, so that the planted build would fail on
+  # the region's own code as if something outside used the type (#2267):
+  # - an `alias` whose value names the type, directly or through another
+  #   such alias or macro: the compiler resolves every alias on each build;
+  # - a call, on a line of the region outside `def` bodies, to a `macro`
+  #   whose body names the type, directly or through another such name: it
+  #   expands in the region whenever the region compiles.
+  # *outside_names* comes from `outside_names_in`; a name defined in the
+  # region itself is region code and is renamed with it.
+  def self.refuse_outside_names(target, lines, outside_names)
+    # A type or alias name may be followed by `?` (`Point?`, nilable); a
+    # macro name may end in `?` or `!` itself.
+    word = lambda do |name|
+      last = name.split("::").last
+      /(?<![\w@$])#{Regexp.escape(last)}#{last.match?(/\A[A-Z]/) ? "(?!\\w)" : "(?![\\w?!])"}/
+    end
+    # A block that holds the region is the region's own tag, or one around
+    # it; an error there starts in the region's macro block and reads
+    # MISSED (`trace_starts_in_region`).
+    candidates = outside_names.reject do |outside|
+      next false unless outside.path == target.path
+
+      target.region_lines.cover?(outside.line_number) ||
+        (outside.kind == "alias block" && (outside.line_number..outside.last_line_number).cover?(target.line_number))
+    end
+    words = [word.call(target.constant)]
+    naming = []
+    loop do
+      found = candidates.select { |outside| !naming.include?(outside) && words.any? { |each| each.match?(outside.text) } }
+      break if found.empty?
+
+      naming.concat(found)
+      words.concat(found.select { |outside| %w[alias macro].include?(outside.kind) }.map { |outside| word.call(outside.name) })
+    end
+    name = target.constant.split("::").last
+    naming.select { |outside| outside.kind == "alias" }.each do |outside|
+      raise ArgumentError, "line #{target.line_number}: #{target.description} is named by alias #{outside.name} at " \
+                           "#{outside.path}:#{outside.line_number}, outside its region; the compiler resolves every alias " \
+                           "on each build, so the alias would read as a use of #{name} from outside; define the alias in the region"
+    end
+    # A macro that writes an alias naming the type may be called anywhere
+    # outside the region, where that alias would read as a use; it is
+    # refused whether or not something calls it. So is a call, outside the
+    # region, to a macro that writes an alias, when the call names the type
+    # (`make_alias P, Point`), and a macro tag block outside the region that
+    # writes an alias and names the type (`{% for %}`).
+    naming.select { |outside| outside.kind == "macro" && WRITES_AN_ALIAS.match?(outside.text.lines.drop(1).join) }.each do |outside|
+      raise ArgumentError, "line #{target.line_number}: #{target.description} is named by an alias that macro #{outside.name} " \
+                           "at #{outside.path}:#{outside.line_number} writes, outside its region; the compiler resolves every " \
+                           "alias on each build, so the alias would read as a use of #{name} from outside; define the alias in the region"
+    end
+    naming.select { |outside| ["alias call", "alias block"].include?(outside.kind) }.each do |outside|
+      writer = outside.kind == "alias call" ? "a call to macro #{outside.name}, which writes an alias," : "the macro block #{outside.name}, which writes an alias,"
+      raise ArgumentError, "line #{target.line_number}: #{target.description} is named by #{writer} at " \
+                           "#{outside.path}:#{outside.line_number}, outside its region; the compiler resolves every alias on each " \
+                           "build, so the alias would read as a use of #{name} from outside; define the alias in the region"
+    end
+    macros = naming.select { |outside| outside.kind == "macro" }
+    return if macros.empty?
+
+    lines_outside_defs(lines, target.region_lines, true).each do |number|
+      code = code_only(lines.fetch(number - 1))
+      called = macros.find { |outside| word.call(outside.name).match?(code) }
+      next unless called
+
+      raise ArgumentError, "line #{number}: macro #{called.name}, defined outside the region at " \
+                           "#{called.path}:#{called.line_number}, names #{name}, a type this region defines; its expansion " \
+                           "here would read as a use of #{name} from outside; call it from a def or write its body out " \
+                           "in the region; got #{lines[number - 1].strip}"
+    end
+  end
+
+  # The 1-based lines from the macro tag that opens on line *index*
+  # (0-based) to the `{% end %}` that closes it, or to the end of *lines*.
+  # An `{% end %}` before the opening tag on its line closes an earlier tag.
+  def self.tag_block(lines, index)
+    depth = 0
+    index.upto(lines.size - 1) do |current|
+      lines[current].gsub("\\{%", "").scan(MACRO_TAG) do |keyword, _|
+        depth += 1 if %w[if unless for begin].include?(keyword)
+        depth -= 1 if keyword == "end"
+        depth = 0 if depth.negative? && current == index
+      end
+      return (index + 1)..(current + 1) if depth <= 0 && current > index
+    end
+    (index + 1)..lines.size
   end
 
   # *line* without its comment and the contents of its string, char and
@@ -377,10 +622,16 @@ module FloorBuildReach
     code_and_open_literal(line).first
   end
 
-  # `code_only` of *line*, and the delimiter (`"` or `/`) of a string or
-  # regex literal still open at the end of the line, nil when none is.
+  # `code_only` of *line*; the delimiter (`"`, `/` or a backtick) of a
+  # string, regex or command literal still open at the end of the line, nil
+  # when none is; and whether a `/` comes after a name and a space with no
+  # space after it (`foo /ab`, `size /2`), which the compiler reads as a
+  # regex when the name is a call and as a division when it is a variable.
+  # Such a `/` is read as a division here; `refuse_slash_after_a_name`
+  # refuses its line. A `/=` with a space after it divides in place.
   def self.code_and_open_literal(line)
     open_literal = nil
+    slash_after_a_name = false
     code = +""
     position = 0
     while position < line.size
@@ -390,18 +641,22 @@ module FloorBuildReach
       elsif character == "'" && (char_literal = line[position..-1][/\A'(?:\\.[^']*|[^'\\])'/])
         code << "''"
         position += char_literal.size
-      elsif character == '"' || (character == "/" && REGEX_START_AFTER.match?(code))
+      elsif character == '"' || character == "`" || (character == "/" && REGEX_START_AFTER.match?(code))
         closing = position + 1
         closing += (line[closing] == "\\" ? 2 : 1) while closing < line.size && line[closing] != character
         code << character * 2
         open_literal = character if closing >= line.size
         position = closing + 1
       else
+        if character == "/" && NAME_AND_SPACE_BEFORE.match?(code)
+          after = line[position + 1..-1]
+          slash_after_a_name ||= !after.match?(/\A=?\s/)
+        end
         code << character
         position += 1
       end
     end
-    [code, open_literal]
+    [code, open_literal, slash_after_a_name]
   end
 
   # Every plant for one file's text, in line order: the first body line of
@@ -412,10 +667,12 @@ module FloorBuildReach
   # `class` line) runs at the top level, which every build reaches; a
   # constant's value is type-checked only where it is used.
   # A class or struct planted alone in its region must be defined first
-  # there: one whose name *definitions* (`definitions_in`) also finds
+  # there: one whose full path *definitions* (`definitions_in`) also finds
   # outside the region reopens a type defined elsewhere, and renaming it
   # would make a new type that no use names, so it is refused.
-  def self.targets_in(path, text, definitions = definitions_in(path => text))
+  # A type plant is refused as well when a name in *outside_names*
+  # (`outside_names_in`) stands for its type (`refuse_outside_names`).
+  def self.targets_in(path, text, definitions = definitions_in(path => text), outside_names = outside_names_in(path => text))
     lines = text.lines
     marks = below_lines(lines)
     region_lines = {}
@@ -432,6 +689,7 @@ module FloorBuildReach
     marks.each do |index, mark|
       refuse_unreadable_literal(lines[index], index)
       refuse_slash_and_second_statement(lines[index], index)
+      refuse_slash_after_a_name(lines[index], index)
       refuse_string_past_its_line(lines[index], index)
       if enum_end
         if enum_end.match?(lines[index]) && mark.region == marks[enum_start].region
@@ -455,7 +713,8 @@ module FloorBuildReach
         end
         regions_with_a_def[mark.region] = true
         targets << Target.new(path, index + 1, "#{type_line[1]} #{type_line[2]}", mark.alternative_group,
-                              type_line[2], type_line[1], lines_of_region.call(mark.region))
+                              type_line[2], type_line[1], lines_of_region.call(mark.region),
+                              tag_block(lines, mark.outer_tag_index))
         next
       end
       constant = definition_on(lines[index], index)
@@ -468,7 +727,8 @@ module FloorBuildReach
       if class_line
         class_targets_by_region[mark.region] << Target.new(path, index + 1, "#{class_line[1]} #{class_line[2]}",
                                                            mark.alternative_group, class_line[2], class_line[1],
-                                                           lines_of_region.call(mark.region))
+                                                           lines_of_region.call(mark.region),
+                                                           tag_block(lines, mark.outer_tag_index))
         next
       end
       next unless DEF_LINE.match?(lines[index])
@@ -488,23 +748,26 @@ module FloorBuildReach
       # A class or struct with no `def` runs nothing when the build reaches
       # its line, so its region plants its name instead of its first line.
       if class_targets_by_region.key?(region)
-        class_targets_by_region[region].each { |target| refuse_reopening(target, definitions) }
+        full_paths = full_paths_in(lines)
+        class_targets_by_region[region].each { |target| refuse_reopening(target, definitions, full_paths[target.line_number]) }
         targets.concat(class_targets_by_region[region])
         next
       end
       targets << Target.new(path, index + 1, "code: #{lines[index].strip}", mark.alternative_group)
     end
+    targets.select(&:type_keyword).each { |target| refuse_outside_names(target, lines, outside_names) }
     targets.sort_by(&:line_number)
   end
 
-  # Raises when the class or struct of *target* has its name defined
-  # anywhere outside its region (`definitions_in`): in `src/`, in a shard
-  # under `lib/` or in the standard library. A name defined in another
-  # namespace counts as well, which may refuse a first definition, never
-  # pass a reopening.
-  def self.refuse_reopening(target, definitions)
-    name = target.constant.split("::").last
-    elsewhere = definitions[name].find do |path, line_number|
+  # Raises when the class or struct of *target*, whose full path is
+  # *full_path* (`full_paths_in`), is defined anywhere outside its region
+  # (`definitions_in`): in `src/`, in a shard under `lib/` or in the
+  # standard library. A type of the same short name in another namespace
+  # (`Crystal::Config` for `Amber::Config`) is another type and does not
+  # count (#2270). A path read wrongly can only leave a reopening planted,
+  # which reads MISSED: the rename makes a new type that no use names.
+  def self.refuse_reopening(target, definitions, full_path)
+    elsewhere = definitions[full_path].find do |path, line_number|
       path != target.path || !target.region_lines.cover?(line_number)
     end
     return unless elsewhere
@@ -532,7 +795,10 @@ module FloorBuildReach
   # indexed from `src/`, from each shard's `lib/*/src` and from
   # *list_of_library_folders* (`standard_library_folders`), so that a class
   # alone in its region that reopens any of them is refused
-  # (`refuse_reopening`).
+  # (`refuse_reopening`). Aliases and macros are indexed from `src/` only
+  # (`refuse_outside_names`): a shard or the standard library cannot name a
+  # type of `src/` except through a macro argument, which is region text
+  # the plant renames.
   def self.targets(root = ROOT, list_of_library_folders = [])
     texts = Dir.glob("src/**/*.cr", base: root).sort.map { |path| [path, File.read(File.join(root, path))] }.to_h
     library_texts = Dir.glob("lib/*/src/**/*.cr", base: root).sort.map { |path| [path, File.read(File.join(root, path))] }
@@ -542,10 +808,11 @@ module FloorBuildReach
       end
     end
     definitions = definitions_in(texts.merge(library_texts.to_h))
+    outside_names = outside_names_in(texts)
     texts.flat_map do |path, text|
       next [] unless ANY_VERSION_CHECK.match?(text) || VERSION_READ.match?(text)
 
-      targets_in(path, text, definitions)
+      targets_in(path, text, definitions, outside_names)
     end
   end
 
@@ -656,14 +923,62 @@ module FloorBuildReach
   # A call plant is reached when the compiler names it; a constant plant
   # when the compiler cannot find the constant a use names, with or without
   # its namespace. A type plant renames every use in its region, so that
-  # error comes from a use outside it.
+  # error comes from a use outside it, unless the error's trace starts in
+  # the region's own code (`trace_starts_in_region`): then nothing outside
+  # needed the type for the build to fail there (#2267).
+  # An output that names the type but holds no trace frame cannot show
+  # where its error started, so it reads MISSED.
   def self.reached?(output, target, id)
     return output.include?("#{PROBE_PREFIX}#{id}") unless target.constant
+    return false unless names_constant?(output, target)
+    return true unless target.type_keyword
+
+    trace_frame(output) && !trace_starts_in_region(output, target)
+  end
+
+  # The first `In <file>:<line>:<column>` line of *output*, colors removed.
+  def self.trace_frame(output)
+    TRACE_FRAME.match(output.gsub(/\e\[[0-9;]*m/, ""))
+  end
+
+  # Whether *output* says the compiler cannot find *target*'s constant, by
+  # its last segment, with or without a namespace.
+  def self.names_constant?(output, target)
     output.match?(/undefined constant (?:[\w:]*::)?#{target.constant.split("::").last}(?![\w])/)
   end
 
+  # The place (`path:line`) of the first, outermost frame of the
+  # `--error-trace` *output* when it lies in the planted file inside the
+  # macro tag that holds *target*'s region (`Target#macro_block`, or the
+  # region's lines when there is none), nil otherwise. A trace that starts
+  # there began with the region's own code: a macro call expanded in it, a
+  # class variable's value or a top-level call there.
+  def self.trace_starts_in_region(output, target)
+    frame = trace_frame(output)
+    return nil unless frame
+
+    path = frame[1]
+    in_file = path == target.path || path.end_with?("/#{target.path}")
+    in_file && (target.macro_block || target.region_lines).cover?(frame[2].to_i) ? "#{path}:#{frame[2]}" : nil
+  end
+
+  # Why a plant whose build gave *output* and *status* reads MISSED.
+  def self.missed_reason(output, status, target)
+    return "the build passed" if status.success?
+
+    named = target.type_keyword && names_constant?(output, target)
+    return "the error names the type but its trace has no `In <file>:<line>:<column>` frame" if named && !trace_frame(output)
+
+    started = named && trace_starts_in_region(output, target)
+    return "the first error starts in the region's own code at #{started}; only a use from outside counts" if started
+
+    "another error: #{output.lines.last.to_s.strip}"
+  end
+
+  # The floor build of *entry* in *tree*, with the full error trace that
+  # `trace_starts_in_region` reads.
   def self.build(compiler, tree, cache, entry)
-    Open3.capture2e({"CRYSTAL_CACHE_DIR" => cache}, compiler, "build", "--no-codegen", entry, chdir: tree)
+    Open3.capture2e({"CRYSTAL_CACHE_DIR" => cache}, compiler, "build", "--no-codegen", "--error-trace", entry, chdir: tree)
   end
 
   # Prints one line per plant and a summary; a plant counts as missed when
@@ -714,8 +1029,7 @@ module FloorBuildReach
                                   target.region_lines || (target.line_number..target.line_number)))
         output, status = build(compiler, tree, cache, entry)
         File.write(file, original)
-        reason = status.success? ? "the build passed" : "another error: #{output.lines.last.to_s.strip}"
-        [target, reached?(output, target, id), reason]
+        [target, reached?(output, target, id), missed_reason(output, status, target)]
       end
       report(results, out)
     end
