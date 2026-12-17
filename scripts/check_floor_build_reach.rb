@@ -79,6 +79,13 @@ module FloorBuildReach
   # a brace hides where the interpolation ends, so the line scanners would
   # read the rest of the line wrongly.
   QUOTE_IN_INTERPOLATION = /#\{[^}]*["'{]/.freeze
+  # The start of a heredoc (`<<-TEXT`, `<<-'TEXT'`), whose text runs on
+  # the lines after it.
+  HEREDOC_START = /<<-['"]?[A-Za-z_]/.freeze
+  # The message for a string that runs past the end of the line it opens on.
+  STRING_PAST_ITS_LINE = "close this string on the line that opens it, joining one-line strings with `+`; " \
+                         "the line scanners read each line alone, so text a string or heredoc carries onto " \
+                         "later lines (`def x`, `{{`) would be read as code"
   # A `macro` definition, maybe `private`.
   MACRO_LINE = /\A\s*(?:private\s+)?macro\s/.freeze
   # A `def` line, maybe `private`, `protected` or `abstract`. A type
@@ -335,6 +342,17 @@ module FloorBuildReach
                          "got #{line.strip}"
   end
 
+  # A double-quoted string still open at the end of a code line below
+  # 1.22, or a heredoc, carries text onto the lines after it that the line
+  # scanners would read as code (`def x` taken for a `def`, hiding a `{{`
+  # from `refuse_macro_built_names`), so the line that opens it is refused.
+  def self.refuse_string_past_its_line(line, index)
+    code, open_literal = code_and_open_literal(line)
+    return unless open_literal == '"' || HEREDOC_START.match?(code)
+
+    raise ArgumentError, "line #{index + 1}: #{STRING_PAST_ITS_LINE}; got #{line.strip}"
+  end
+
   # Where each type or namespace name is defined in *texts* (path => text),
   # by its last segment: `{"Server" => [["src/a.cr", 3], ...]}`.
   def self.definitions_in(texts)
@@ -355,6 +373,13 @@ module FloorBuildReach
   # elsewhere it divides. A literal still open at the end of the line is
   # cut there.
   def self.code_only(line)
+    code_and_open_literal(line).first
+  end
+
+  # `code_only` of *line*, and the delimiter (`"` or `/`) of a string or
+  # regex literal still open at the end of the line, nil when none is.
+  def self.code_and_open_literal(line)
+    open_literal = nil
     code = +""
     position = 0
     while position < line.size
@@ -368,13 +393,14 @@ module FloorBuildReach
         closing = position + 1
         closing += (line[closing] == "\\" ? 2 : 1) while closing < line.size && line[closing] != character
         code << character * 2
+        open_literal = character if closing >= line.size
         position = closing + 1
       else
         code << character
         position += 1
       end
     end
-    code
+    [code, open_literal]
   end
 
   # Every plant for one file's text, in line order: the first body line of
@@ -405,6 +431,7 @@ module FloorBuildReach
     marks.each do |index, mark|
       refuse_unreadable_literal(lines[index], index)
       refuse_slash_and_second_statement(lines[index], index)
+      refuse_string_past_its_line(lines[index], index)
       if enum_end
         if enum_end.match?(lines[index]) && mark.region == marks[enum_start].region
           enum_end = nil

@@ -734,6 +734,39 @@ class FloorBuildReachTest < Minitest::Test
     end
   end
 
+  # The judge's probes V2 and V2b (#2238): a string whose second line reads
+  # `def x` hid the getter after it from the rename, or its `{{` from the
+  # macro refusal. The line that opens the string is refused.
+  def test_a_string_that_runs_past_its_line_is_refused_where_it_opens
+    past = "close this string on the line that opens it, joining one-line strings with `+`; the line scanners " \
+           "read each line alone, so text a string or heredoc carries onto later lines (`def x`, `{{`) would be read as code"
+    probe = lambda do |getter|
+      "module Probe\n  {% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  record Point, x : Int32\n" \
+        "  class Holder\n    DOC = \"\n    def x\"\n    #{getter}\n    struct Inner\n    end\n  end\n  {% end %}\nend\n"
+    end
+    ["getter p : Point? = nil", "getter q : {{ \"Po\".id }}int? = nil"].each do |getter|
+      error = assert_raises(ArgumentError, getter) { FloorBuildReach.targets_in("src/probe.cr", probe.call(getter)) }
+      assert_equal "line 5: #{past}; got DOC = \"", error.message
+    end
+    [
+      "DOC = \"",
+      "DOC = \"a \\\"b",
+      "DOC = \"a\\",
+      "text = <<-TEXT",
+      "text = <<-'TEXT'",
+      "puts(<<-TEXT)",
+    ].each do |line|
+      text = "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  def make\n    #{line}\n  end\n{% end %}\n"
+      error = assert_raises(ArgumentError, line) { FloorBuildReach.targets_in("src/a.cr", text) }
+      assert_equal "line 3: #{past}; got #{line}", error.message
+    end
+    ["DOC = \"def x\"", "DOC = \"a \\\"b\"", "quote = '\"'", "ok = x =~ /\"/", "DOC = \"a\" # \"",
+     "shifted = bits << 2", "list << -1"].each do |line|
+      text = "{% if compare_versions(Crystal::VERSION, \"1.22.0\") < 0 %}\n  #{line}\n{% end %}\n"
+      assert_equal 1, FloorBuildReach.targets_in("src/a.cr", text).size, line
+    end
+  end
+
   def test_a_macro_built_name_or_a_macro_in_a_type_s_region_is_refused_outside_def_bodies
     built = "write the type name out instead of building it with a macro in the region that defines it"
     [
