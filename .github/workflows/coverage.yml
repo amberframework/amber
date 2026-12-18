@@ -85,4 +85,8 @@ jobs:
           # Spec fixture programs build with the compiler that runs the suite
           # (spec/support/fixture_compiler.cr).
           CRYSTAL: crystal
+          # The whole suite built with --debug as one program runs out of
+          # memory, so it is built and run in four groups of spec files and
+          # kcov merges their results (scripts/coverage_groups.sh).
+          COVERAGE_GROUPS_COMMAND: scripts/coverage_groups.sh
         run: scripts/coverage.sh
