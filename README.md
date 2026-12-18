@@ -155,6 +155,8 @@ Each skill is a plain Markdown file: a person reads it as a checklist, and an ag
 
 The version is typed once, as `version:` in `shard.yml`. At a release, change it there and run `ruby scripts/version_references.rb write`, which updates `Amber::VERSION`, this README, the install docs and the release scripts that name it. CI runs `ruby scripts/version_references.rb check` on every pull request and fails when any of them differs from `shard.yml`.
 
+Line coverage of `src/` is measured with kcov on Linux in CI (`scripts/coverage.sh`); `.coverage-floor` holds the floor, and a pull request that drops coverage below it fails. Raise the floor when coverage rises.
+
 <details>
 <summary><b>I have an Amber 1.x app</b></summary>
 <br>
