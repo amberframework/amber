@@ -2,55 +2,85 @@
 # Measures the line coverage of src/ with kcov: builds the specs with debug
 # information, runs them under kcov, and checks the result against the floor
 # in .coverage-floor (scripts/coverage_report.cr). The coverage job in CI runs
-# it; it needs crystal and kcov on PATH and the shards installed.
+# it; it needs Crystal and kcov on PATH and the shards installed.
 #
 #   scripts/coverage.sh                 every spec file
 #   scripts/coverage.sh SPEC_FILE...    only these (a partial measurement)
 #
-# COVERAGE_DIR (default: coverage) holds the spec binary and kcov's output.
-# COVERAGE_PART="PREFIX FLOOR_FILE" gives the files under PREFIX a floor of
-# their own (amber_cli keeps src/amber_lsp/ in .coverage-floor-amber-lsp);
-# .coverage-floor then covers the rest of src/.
-# COVERAGE_GROUPS_COMMAND names a command that prints one group of spec files
-# per line (space-separated); each group is built and run under kcov on its
-# own, and kcov merges the results. Grant uses it, since its whole suite is too
-# large to compile as one program. COVERAGE_BUILD_FLAGS adds compiler flags
-# (space-separated) to every build.
+# Settings, all optional:
+#   CRYSTAL                       the compiler (default: crystal)
+#   COVERAGE_DIR                  the spec binaries and kcov's output (default: coverage)
+#   COVERAGE_PART="PREFIX FILE"   gives the files under PREFIX a floor of their own in
+#                                 FILE (amber_cli keeps src/amber_lsp/ in
+#                                 .coverage-floor-amber-lsp); .coverage-floor then
+#                                 covers the rest of src/
+#   COVERAGE_GROUPS_COMMAND       a command that prints one group of spec files per
+#                                 line (space-separated); each group is built and run
+#                                 under kcov on its own and kcov merges the results,
+#                                 for a suite too large to compile as one program
+#   COVERAGE_BUILD_FLAGS          extra compiler flags (space-separated) for every build
+#   COVERAGE_ALLOW_MISSING_FLOOR  set to 1 to report without a floor file (the first
+#                                 measurement); otherwise a missing floor file fails
+#
+# Exit status: the spec run's status when a spec fails, else 1 below a floor,
+# 2 for unusable input, 64 for a wrong setting, 0 at or above every floor.
 set -euo pipefail
 
+crystal="${CRYSTAL:-crystal}"
 out="${COVERAGE_DIR:-coverage}"
-rm -rf "$out"
-mkdir -p "$out"
 
-crystal run scripts/coverage_report.cr -- --self-test
-
+# The settings are checked before any build.
 list_of_build_flags=()
 if [ -n "${COVERAGE_BUILD_FLAGS:-}" ]; then read -r -a list_of_build_flags <<<"$COVERAGE_BUILD_FLAGS"; fi
+part_prefix="" part_floor="" part_extra=""
+if [ -n "${COVERAGE_PART:-}" ]; then
+  read -r part_prefix part_floor part_extra <<<"$COVERAGE_PART"
+  [ -n "$part_prefix" ] && [ -n "$part_floor" ] && [ -z "$part_extra" ] \
+    || { echo "coverage: COVERAGE_PART is \"PREFIX FLOOR_FILE\"" >&2; exit 64; }
+fi
+list_of_floor_files=(.coverage-floor)
+if [ -n "$part_floor" ]; then list_of_floor_files+=("$part_floor"); fi
+if [ "${COVERAGE_ALLOW_MISSING_FLOOR:-}" != 1 ]; then
+  for floor_file in "${list_of_floor_files[@]}"; do
+    [ -f "$floor_file" ] || { echo "coverage: no floor file $floor_file (COVERAGE_ALLOW_MISSING_FLOOR=1 reports without one)" >&2; exit 64; }
+  done
+fi
 
+# One group per line; blank lines are skipped. A failing groups command fails
+# the run, so a partial list never passes for the whole suite.
 list_of_groups=()
 if [ -n "${COVERAGE_GROUPS_COMMAND:-}" ]; then
-  mapfile -t list_of_groups < <(bash -c "$COVERAGE_GROUPS_COMMAND")
-  [ "${#list_of_groups[@]}" -gt 0 ] || { echo "coverage: COVERAGE_GROUPS_COMMAND printed no groups" >&2; exit 64; }
+  groups_output="$(bash -c "$COVERAGE_GROUPS_COMMAND")" \
+    || { echo "coverage: COVERAGE_GROUPS_COMMAND failed" >&2; exit 64; }
+  while IFS= read -r line; do
+    if [[ "$line" =~ [^[:space:]] ]]; then list_of_groups+=("$line"); fi
+  done <<<"$groups_output"
 elif [ "$#" -gt 0 ]; then
   list_of_groups=("$*")
 else
-  list_of_groups=("$(find spec -name '*_spec.cr' | LC_ALL=C sort | tr '\n' ' ')")
+  every_spec_file="$(find spec -name '*_spec.cr' | LC_ALL=C sort | tr '\n' ' ')"
+  if [[ "$every_spec_file" =~ [^[:space:]] ]]; then list_of_groups=("$every_spec_file"); fi
 fi
+[ "${#list_of_groups[@]}" -gt 0 ] || { echo "coverage: no spec files to measure" >&2; exit 64; }
+
+rm -rf "$out"
+mkdir -p "$out"
+"$crystal" run scripts/coverage_report.cr -- --self-test
 
 # Each group is built with debug information and run under kcov into its own
 # folder; kcov ends with the spec run's status. Every group runs even after a
 # failure, so a failing spec still shows the coverage the suite reached.
 spec_status=0
-group_number=0
 list_of_kcov_folders=()
 for group in "${list_of_groups[@]}"; do
-  group_number=$((group_number + 1))
+  group_number=$((${#list_of_kcov_folders[@]} + 1))
   read -r -a list_of_spec_files <<<"$group"
-  [ "${#list_of_spec_files[@]}" -gt 0 ] || continue
   binary="$out/specs-$group_number"
   echo "coverage: group $group_number of ${#list_of_groups[@]} (${#list_of_spec_files[@]} spec files)"
-  crystal build --debug "${list_of_build_flags[@]}" -o "$binary" "${list_of_spec_files[@]}"
-  kcov --include-path="$PWD/src" "$out/kcov-$group_number" "$binary" --no-color || spec_status=$?
+  "$crystal" build --debug ${list_of_build_flags[@]+"${list_of_build_flags[@]}"} -o "$binary" "${list_of_spec_files[@]}"
+  group_status=0
+  kcov --include-path="$PWD/src" "$out/kcov-$group_number" "$binary" --no-color || group_status=$?
+  if [ "$group_status" -ne 0 ] && [ "$spec_status" -eq 0 ]; then spec_status="$group_status"; fi
   list_of_kcov_folders+=("$out/kcov-$group_number")
   rm -f "$binary"
 done
@@ -62,21 +92,15 @@ else
   coverage_json="$out/kcov-merged/kcov-merged/coverage.json"
 fi
 
-part_prefix="" part_floor=""
-if [ -n "${COVERAGE_PART:-}" ]; then
-  read -r part_prefix part_floor <<<"$COVERAGE_PART"
-  [ -n "$part_prefix" ] && [ -n "$part_floor" ] \
-    || { echo "coverage: COVERAGE_PART is \"PREFIX FLOOR_FILE\"" >&2; exit 64; }
-fi
-
-# Prints the report for one scope and returns its status: FLOOR_FILE (checked
-# only when it exists), then the scope options for coverage_report.cr.
+# Prints the report for one scope and returns its status: FLOOR_FILE (left out
+# only when it is missing and COVERAGE_ALLOW_MISSING_FLOOR=1), then the scope
+# options for coverage_report.cr.
 report_scope() {
   local floor_file="$1"
   shift
   local list_of_floor_arguments=()
   if [ -f "$floor_file" ]; then list_of_floor_arguments=("$floor_file"); fi
-  crystal run scripts/coverage_report.cr -- "$coverage_json" "${list_of_floor_arguments[@]}" "$@"
+  "$crystal" run scripts/coverage_report.cr -- "$coverage_json" ${list_of_floor_arguments[@]+"${list_of_floor_arguments[@]}"} "$@"
 }
 
 report_status=0
