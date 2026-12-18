@@ -95,6 +95,9 @@ half="$(json_for x.cr 543 1000)"
 
 expect "one group at the floor passes" 0 "STUB_GROUP_JSON_1=$half"
 expect "an empty GITHUB_STEP_SUMMARY is ignored" 0 "STUB_GROUP_JSON_1=$half" GITHUB_STEP_SUMMARY=
+: > "$scratch/summary"
+expect "a run with a job summary passes" 0 "STUB_GROUP_JSON_1=$half" "GITHUB_STEP_SUMMARY=$scratch/summary"
+if [ "$(grep -c '^## Line coverage' "$scratch/summary")" = 1 ]; then passes=$((passes + 1)); else list_of_failures+=("the job summary holds exactly one report (the self-test writes none)"); fi
 expect_output "one group builds every spec file in one program" "(2 spec files)"
 expect_output "one group reads its own report" "543 of 1000 lines"
 

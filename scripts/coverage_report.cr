@@ -221,9 +221,11 @@ module CoverageReport
     end
   end
 
-  # Runs the report and returns the exit status; the report goes to `output`
-  # and problems go to `errors`.
-  def self.run(arguments : Array(String), output : IO = STDOUT, errors : IO = STDERR) : Int32
+  # Runs the report and returns the exit status; the report goes to `output`,
+  # problems go to `errors`, and the report is also appended to `summary_path`
+  # (GitHub's job summary) when that is a non-empty path.
+  def self.run(arguments : Array(String), output : IO = STDOUT, errors : IO = STDERR,
+               summary_path : String? = ENV["GITHUB_STEP_SUMMARY"]?) : Int32
     return SelfTest.run(output, errors) if arguments == ["--self-test"]
     parsed = Arguments.parse(arguments)
     summary = CoverageSummary.from_json(File.read(parsed.coverage_path)).select_files(parsed.within, parsed.outside)
@@ -233,7 +235,6 @@ module CoverageReport
 
     text = report(summary, parsed.scope, floor, floor_path)
     output.puts text
-    summary_path = ENV["GITHUB_STEP_SUMMARY"]?
     if summary_path && !summary_path.empty?
       File.write(summary_path, text, mode: "a")
     end
@@ -328,17 +329,22 @@ module CoverageReport
         File.write(coverage_path, %({"files": [{"file": "#{Dir.current}/src/x.cr", "covered_lines": "543", "total_lines": "1000"}]}))
         quiet = IO::Memory.new
         File.write(floor_path, "54.3\n")
-        check.call("a run at the floor exits 0", CoverageReport.run([coverage_path, floor_path], quiet, quiet) == EXIT_AT_OR_ABOVE)
+        check.call("a run at the floor exits 0", CoverageReport.run([coverage_path, floor_path], quiet, quiet, nil) == EXIT_AT_OR_ABOVE)
         File.write(floor_path, "54.4\n")
-        check.call("a run one tenth below the floor exits 1", CoverageReport.run([coverage_path, floor_path], quiet, quiet) == EXIT_BELOW_FLOOR)
+        check.call("a run one tenth below the floor exits 1", CoverageReport.run([coverage_path, floor_path], quiet, quiet, nil) == EXIT_BELOW_FLOOR)
         File.write(floor_path, "54.30\n")
-        check.call("a run with a malformed floor exits 2", CoverageReport.run([coverage_path, floor_path], quiet, quiet) == EXIT_UNUSABLE_INPUT)
-        check.call("a run with a missing floor file exits 2", CoverageReport.run([coverage_path, File.join(scratch, "absent")], quiet, quiet) == EXIT_UNUSABLE_INPUT)
-        check.call("a run whose scope holds no file exits 2", CoverageReport.run([coverage_path, "--within", "src/none/"], quiet, quiet) == EXIT_UNUSABLE_INPUT)
+        check.call("a run with a malformed floor exits 2", CoverageReport.run([coverage_path, floor_path], quiet, quiet, nil) == EXIT_UNUSABLE_INPUT)
+        check.call("a run with a missing floor file exits 2", CoverageReport.run([coverage_path, File.join(scratch, "absent")], quiet, quiet, nil) == EXIT_UNUSABLE_INPUT)
+        check.call("a run whose scope holds no file exits 2", CoverageReport.run([coverage_path, "--within", "src/none/"], quiet, quiet, nil) == EXIT_UNUSABLE_INPUT)
         File.write(coverage_path, %({"files": [{"file": "x", "covered_lines": 2, "total_lines": 1}]}))
-        check.call("a run with impossible counts exits 2", CoverageReport.run([coverage_path], quiet, quiet) == EXIT_UNUSABLE_INPUT)
+        check.call("a run with impossible counts exits 2", CoverageReport.run([coverage_path], quiet, quiet, nil) == EXIT_UNUSABLE_INPUT)
+        summary_file = File.join(scratch, "summary.md")
+        File.write(coverage_path, %({"files": [{"file": "#{Dir.current}/src/x.cr", "covered_lines": "543", "total_lines": "1000"}]}))
+        CoverageReport.run([coverage_path], quiet, quiet, summary_file)
+        check.call("a run appends its report to the summary path it is given", File.read(summary_file).includes?("543 of 1000 lines"))
+        check.call("an empty summary path is ignored", CoverageReport.run([coverage_path], quiet, quiet, "") == EXIT_AT_OR_ABOVE)
         File.write(coverage_path, "{")
-        check.call("a run with broken JSON exits 2", CoverageReport.run([coverage_path], quiet, quiet) == EXIT_UNUSABLE_INPUT)
+        check.call("a run with broken JSON exits 2", CoverageReport.run([coverage_path], quiet, quiet, nil) == EXIT_UNUSABLE_INPUT)
       ensure
         FileUtils.rm_rf(scratch)
       end
