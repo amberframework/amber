@@ -83,6 +83,9 @@ expect() {
     sed 's/^/    /' "$scratch/out" >&2
   fi
 }
+expect_no_build() { # NAME
+  if [ -s "$STUB_LOG" ]; then list_of_failures+=("$1: something was built or measured"); else passes=$((passes + 1)); fi
+}
 expect_output() { # NAME TEXT
   if grep -qF -- "$2" "$scratch/out" "$STUB_LOG"; then passes=$((passes + 1)); else list_of_failures+=("$1: no \"$2\" in the output"); fi
 }
@@ -91,6 +94,7 @@ echo "54.3" > "$project/.coverage-floor"
 half="$(json_for x.cr 543 1000)"
 
 expect "one group at the floor passes" 0 "STUB_GROUP_JSON_1=$half"
+expect "an empty GITHUB_STEP_SUMMARY is ignored" 0 "STUB_GROUP_JSON_1=$half" GITHUB_STEP_SUMMARY=
 expect_output "one group builds every spec file in one program" "(2 spec files)"
 expect_output "one group reads its own report" "543 of 1000 lines"
 
@@ -100,6 +104,7 @@ echo "54.3" > "$project/.coverage-floor"
 
 rm "$project/.coverage-floor"
 expect "a missing floor file fails before any build" 64 "STUB_GROUP_JSON_1=$half"
+expect_no_build "a missing floor file builds nothing"
 expect "a missing floor file is allowed for the first measurement" 0 "STUB_GROUP_JSON_1=$half" COVERAGE_ALLOW_MISSING_FLOOR=1
 echo "54.3" > "$project/.coverage-floor"
 
@@ -112,6 +117,7 @@ expect_output "the merged report is read" "543 of 1000 lines"
 
 printf '#!/usr/bin/env bash\necho spec/a/one_spec.cr\nexit 3\n' > "$project/scripts/groups"
 expect "a failing groups command fails before any build" 64 COVERAGE_GROUPS_COMMAND=scripts/groups "STUB_GROUP_JSON_1=$half"
+expect_no_build "a failing groups command builds nothing"
 printf '#!/usr/bin/env bash\necho\necho " "\n' > "$project/scripts/groups"
 expect "a groups command that prints only blank lines fails" 64 COVERAGE_GROUPS_COMMAND=scripts/groups
 
@@ -126,7 +132,9 @@ expect_output "the part's own scope is reported" "Line coverage of src/lsp/"
 expect_output "the rest of src/ is reported" "Line coverage of src/ outside src/lsp/"
 echo "30.1" > "$project/.coverage-floor-lsp"
 expect "the part's floor missed fails" 1 "STUB_GROUP_JSON_1=$two_folders" "COVERAGE_PART=src/lsp/ .coverage-floor-lsp"
-expect "a malformed COVERAGE_PART fails" 64 "STUB_GROUP_JSON_1=$two_folders" "COVERAGE_PART=src/lsp/"
+expect "a one-word COVERAGE_PART fails" 64 "STUB_GROUP_JSON_1=$two_folders" "COVERAGE_PART=src/lsp/"
+expect "a three-word COVERAGE_PART fails" 64 "STUB_GROUP_JSON_1=$two_folders" "COVERAGE_PART=src/lsp/ .coverage-floor-lsp extra"
+expect_no_build "a malformed COVERAGE_PART builds nothing"
 rm "$project/.coverage-floor-lsp"
 expect "a missing part floor file fails" 64 "STUB_GROUP_JSON_1=$two_folders" "COVERAGE_PART=src/lsp/ .coverage-floor-lsp"
 

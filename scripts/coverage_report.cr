@@ -31,6 +31,7 @@ module CoverageReport
   # Reads a line count that kcov writes either as a JSON number or as a string
   # of digits, and refuses any value outside 0..UInt32::MAX.
   module LineCountConverter
+    # Reads one count and raises InputError when it is out of range.
     def self.from_json(pull : JSON::PullParser) : UInt32
       location = pull.location
       if pull.kind.int?
@@ -61,7 +62,8 @@ module CoverageReport
       check_counts
     end
 
-    def after_initialize
+    # Checks the counts of a file read from JSON.
+    def after_initialize : Nil
       check_counts
     end
 
@@ -70,12 +72,12 @@ module CoverageReport
       raise InputError.new("#{file} has #{covered_lines} covered lines of #{total_lines}") if covered_lines > total_lines
     end
 
-    # The lines the specs never reached.
+    # Returns the lines the specs never reached.
     def uncovered_lines : UInt32
       total_lines - covered_lines
     end
 
-    # The share of lines covered, in percent; a file with no lines is covered.
+    # Returns the share of lines covered, in percent; a file with no lines is covered.
     def percent_covered : Float64
       return 100.0 if total_lines.zero?
       covered_lines * 100.0 / total_lines
@@ -94,24 +96,24 @@ module CoverageReport
     def initialize(@list_of_files : Array(CoveredFile))
     end
 
-    # The lines the specs reached, over all files.
+    # Returns the lines the specs reached, over all files.
     def covered_lines : UInt64
       list_of_files.sum(0_u64, &.covered_lines.to_u64)
     end
 
-    # The executable lines, over all files.
+    # Returns the executable lines, over all files.
     def total_lines : UInt64
       list_of_files.sum(0_u64, &.total_lines.to_u64)
     end
 
-    # The share of lines covered, in percent; no lines at all counts as 0.
+    # Returns the share of lines covered, in percent; no lines at all counts as 0.
     def percent_covered : Float64
       return 0.0 if total_lines.zero?
       covered_lines * 100.0 / total_lines
     end
 
-    # The files under `within` (when given) and outside `outside` (when given),
-    # matched on the path relative to the repository root.
+    # Returns the files under `within` (when given) and outside `outside` (when
+    # given), matched on the path relative to the repository root.
     def select_files(within : String?, outside : String?) : CoverageSummary
       selected = list_of_files.select do |covered_file|
         path = CoverageReport.relative_path(covered_file.file)
@@ -120,8 +122,8 @@ module CoverageReport
       CoverageSummary.new(selected)
     end
 
-    # The `limit` files with the lowest coverage, the most uncovered lines first
-    # among equals.
+    # Returns the `limit` files with the lowest coverage, the most uncovered
+    # lines first among equals.
     def list_of_lowest_files(limit : UInt8) : Array(CoveredFile)
       list_of_files.sort_by { |covered_file| {covered_file.percent_covered, -covered_file.uncovered_lines.to_i64} }.first(limit)
     end
@@ -137,25 +139,25 @@ module CoverageReport
     text.strip.to_f64
   end
 
-  # Whether a coverage meets a floor: a floor of 54.3 holds while the coverage
+  # Tells whether a coverage meets a floor: a floor of 54.3 holds while the coverage
   # is 54.3 or higher, compared in tenths.
   def self.meets_floor?(percent_covered : Float64, floor : Float64) : Bool
     (percent_covered * 10 + TENTH_ALLOWANCE).floor >= (floor * 10).round
   end
 
-  # The floor a measurement supports: its percentage cut down to one decimal.
+  # Returns the floor a measurement supports: its percentage cut down to one decimal.
   def self.floor_for(percent_covered : Float64) : Float64
     (percent_covered * 10 + TENTH_ALLOWANCE).floor / 10
   end
 
-  # The path relative to the current folder, or the path unchanged when it
-  # lies elsewhere.
+  # Returns the path relative to the current folder, or the path unchanged
+  # when it lies elsewhere.
   def self.relative_path(path : String) : String
     root = Dir.current + "/"
     path.starts_with?(root) ? path[root.size..] : path
   end
 
-  # The report in Markdown: the total, the floor when given, and the
+  # Returns the report in Markdown: the total, the floor when given, and the
   # lowest-covered files.
   def self.report(summary : CoverageSummary, scope : String, floor : Float64?, floor_path : String?) : String
     String.build do |report|
@@ -183,6 +185,7 @@ module CoverageReport
     def initialize(@coverage_path : String, @floor_path : String?, @within : String?, @outside : String?)
     end
 
+    # Parses the command line and raises InputError for anything it refuses.
     def self.parse(arguments : Array(String)) : Arguments
       within : String? = nil
       outside : String? = nil
@@ -210,7 +213,7 @@ module CoverageReport
       new(list_of_positional_arguments[0], list_of_positional_arguments[1]?, within, outside)
     end
 
-    # The files the report covers, in words.
+    # Returns the files the report covers, in words.
     def scope : String
       scope = within || "src/"
       outside_prefix = outside
@@ -230,7 +233,8 @@ module CoverageReport
 
     text = report(summary, parsed.scope, floor, floor_path)
     output.puts text
-    if summary_path = ENV["GITHUB_STEP_SUMMARY"]?
+    summary_path = ENV["GITHUB_STEP_SUMMARY"]?
+    if summary_path && !summary_path.empty?
       File.write(summary_path, text, mode: "a")
     end
     return EXIT_AT_OR_ABOVE unless floor
@@ -253,6 +257,7 @@ module CoverageReport
   # Boundary checks of the floor rule, the line counts and the command line,
   # run in CI before every report.
   module SelfTest
+    # Runs every check and returns 0 when all pass, 1 otherwise.
     def self.run(output : IO, errors : IO) : Int32
       list_of_failures = [] of String
       check = ->(description : String, passed : Bool) { list_of_failures << description unless passed }
@@ -293,6 +298,8 @@ module CoverageReport
       largest = UInt32::MAX
       edge_json = %({"files": [{"file": "x", "covered_lines": 0, "total_lines": #{largest}}]})
       check.call("a count of 0 and of UInt32::MAX is read", CoverageSummary.from_json(edge_json).total_lines == largest)
+      string_edge_json = %({"files": [{"file": "x", "covered_lines": "0", "total_lines": "#{largest}"}]})
+      check.call("a string count of 0 and of UInt32::MAX is read", CoverageSummary.from_json(string_edge_json).total_lines == largest)
       check.call("a count of -1 is refused", refuses.call("outside 0..", -> { CoverageSummary.from_json(%({"files": [{"file": "x", "covered_lines": -1, "total_lines": 1}]})); nil }))
       check.call("a count of UInt32::MAX + 1 is refused", refuses.call("outside 0..", -> { CoverageSummary.from_json(%({"files": [{"file": "x", "covered_lines": 0, "total_lines": #{largest.to_u64 + 1}}]})); nil }))
       check.call("a string count of UInt32::MAX + 1 is refused", refuses.call("not a whole number", -> { CoverageSummary.from_json(%({"files": [{"file": "x", "covered_lines": "0", "total_lines": "#{largest.to_u64 + 1}"}]})); nil }))
