@@ -7,6 +7,7 @@
 set -euo pipefail
 
 group_count=4
+[ -d spec ] || { echo "coverage_groups: no spec files under spec/" >&2; exit 66; }
 
 list_of_spec_files=()
 while IFS= read -r spec_file; do list_of_spec_files+=("$spec_file"); done \

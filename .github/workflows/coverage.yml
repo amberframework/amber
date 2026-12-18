@@ -82,7 +82,9 @@ jobs:
         run: crystal tool format --check scripts/coverage_report.cr
 
       - name: Test the coverage scripts
-        run: scripts/coverage_test.sh
+        run: |
+          scripts/coverage_test.sh
+          scripts/coverage_groups_test.sh
 
       # The default `crystal spec` suite, as ci.yml's "Run specs" step runs it.
       # The multi-threaded HTTP/2 run (-Dpreview_mt -Dexecution_context)
