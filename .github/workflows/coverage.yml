@@ -25,7 +25,8 @@ jobs:
   coverage:
     name: Line coverage (kcov, Linux)
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    # About twice the measured time (decision 0042): the job took 26 minutes.
+    timeout-minutes: 60
     env:
       CRYSTAL_VERSION: 1.22.1
       CRYSTAL_TARBALL: crystal-1.22.1-1-linux-x86_64-bundled.tar.gz
