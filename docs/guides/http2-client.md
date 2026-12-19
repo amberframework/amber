@@ -19,7 +19,7 @@ ensure
 end
 ```
 
-Over TLS (`tls: true`, which requires `require "amber/tls"`), the client offers ALPN `["h2", "http/1.1"]`. When the server picks `h2`, `client.protocol` is `Amber::HTTP2::Client::Protocol::HTTP2` (`spec/amber/http2/client/tls_client_spec.cr:59`); otherwise it speaks `HTTP1_1` on the same connection (`spec/amber/http2/client/tls_client_spec.cr:92`).
+Over TLS (`tls: true`, which requires `require "amber/tls"`), the client offers ALPN `["h2", "http/1.1"]`. When the server picks `h2`, `client.protocol` is `Amber::HTTP2::Client::Protocol::HTTP2` (`spec/amber/http2/client/tls_client_spec.cr:59`); otherwise it speaks `HTTP1_1` on the same connection (`spec/amber/http2/client/tls_client_spec.cr:93`).
 
 In plaintext, pass `h2c: true` for prior-knowledge HTTP/2 or leave it `false` (default) for HTTP/1.1 (`spec/amber/http2/client/h2c_client_spec.cr:93`, `spec/amber/http2/client/h2c_client_spec.cr:337`). You can also construct a client from a `URI` (`spec/amber/http2/client/h2c_client_spec.cr:373`).
 
@@ -154,11 +154,11 @@ Every client error inherits from `Amber::HTTP2::Client::Error < IO::Error`, so c
 | Error class | When raised | Proof |
 |---|---|---|
 | `ConnectionFailedError` | DNS failure, refused TCP connection, or TLS handshake error | `spec/amber/http2/client/h2c_client_spec.cr:380` |
-| `ConnectionLostError` | Connection closed mid-request or body read failed | `spec/amber/http2/client/request_lifecycle_spec.cr:331`, `spec/amber/http2/client/http1_body_spec.cr:49` |
+| `ConnectionLostError` | Connection closed mid-request or body read failed | `spec/amber/http2/client/request_lifecycle_spec.cr:331`, `spec/amber/http2/client/http1_body_spec.cr:47` |
 | `TimeoutError` | Connect, read, head, body, request, pool-wait, or PING timeout expired | `spec/amber/http2/client/request_lifecycle_spec.cr:318`, `spec/amber/http2/client/hostile_server_spec.cr:141` |
 | `StreamRefusedError` | Server refused the stream unprocessed (`REFUSED_STREAM` / `GOAWAY`) after `max_retries` | `spec/amber/http2/client/hostile_server_spec.cr:112` |
 | `StreamResetError` | Server reset the stream with another HTTP/2 error code (`#error_code`, `#error_code_value`) | `spec/amber/http2/client/hostile_server_spec.cr:127` |
-| `ProtocolError` | HTTP/2 connection error or server `GOAWAY` with an error code (`#error_code`) | `spec/amber/http2/client/hostile_server_spec.cr:774` |
+| `ProtocolError` | HTTP/2 connection error or server `GOAWAY` with an error code (`#error_code`) | `spec/amber/http2/client/hostile_server_spec.cr:757` |
 | `InvalidResponseError` | Malformed HTTP/1.1 response or more than 5 interim `1xx` responses | `spec/amber/http2/client/http1_interim_response_spec.cr:179` |
 | `ResponseTooLargeError` | Non-block response body exceeded `max_response_body_bytesize` | `spec/amber/http2/client/h2c_client_spec.cr:261`, `spec/amber/http2/client/request_lifecycle_spec.cr:224` |
 | `DecodingError` | Malformed or over-limit gzip, deflate, or Brotli response body | `spec/amber/http2/client/request_lifecycle_spec.cr:820`, `spec/amber/http2/client/request_lifecycle_spec.cr:838` |
