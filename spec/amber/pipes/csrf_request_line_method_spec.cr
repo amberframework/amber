@@ -142,11 +142,11 @@ module Amber::Pipe
       Amber::Server.router.match_by_request(HTTP::Request.new("GET", "/csrf_override/account")).found?.should be_true
     end
 
-    it "is answered 404 through the pipeline" do
+    it "is answered 501 through the pipeline" do
       pipeline = override_pipeline
       context = create_context(HTTP::Request.new("gET", "/csrf_override/account"))
       pipeline.call(context)
-      context.response.status_code.should eq 404
+      context.response.status_code.should eq 501
     end
   end
 end

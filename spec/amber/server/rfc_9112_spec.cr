@@ -2305,7 +2305,27 @@ require "../../support/fragmented_request"
       end
     end
 
-    it "routes the accepted M-SEARCH token through the pipeline to 404" do
+    it "distinguishes a one-byte token from an empty or malformed method" do
+      expect_refusal(" / HTTP/1.1\r\nHost: x\r\n\r\n")
+      expect_refusal("GE(T / HTTP/1.1\r\nHost: x\r\n\r\n")
+      pipeline = Amber::Pipe::Pipeline.new
+      bytes = serve_request("! / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n") { |context| pipeline.call(context) }
+      bytes.should start_with "HTTP/1.1 501 Not Implemented\r\n"
+      bytes.should end_with "\r\n\r\n501 Not Implemented\n"
+    end
+
+    it "accepts the last method byte that fits the request line and refuses one more" do
+      # The 8,192 bytes before LF include the 12 bytes of " / HTTP/1.1\r".
+      token = "x" * 8_180
+      suffix = " / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+      expect_refusal(token + "x" + suffix, "414 URI Too Long")
+      pipeline = Amber::Pipe::Pipeline.new
+      bytes = serve_request(token + suffix) { |context| pipeline.call(context) }
+      bytes.should start_with "HTTP/1.1 501 Not Implemented\r\n"
+      bytes.should end_with "\r\n\r\n501 Not Implemented\n"
+    end
+
+    it "routes the accepted M-SEARCH token through the pipeline to 501" do
       pipeline = Amber::Pipe::Pipeline.new
       pipeline.build :web { }
       calls = 0_u8
@@ -2320,7 +2340,7 @@ require "../../support/fragmented_request"
       calls.should eq 1_u8
       wire_method.should eq "M-SEARCH"
       routed_method.should eq "M-SEARCH"
-      bytes.should start_with "HTTP/1.1 404 Not Found\r\n"
+      bytes.should start_with "HTTP/1.1 501 Not Implemented\r\n"
     end
   end
 
