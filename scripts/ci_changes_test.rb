@@ -106,7 +106,7 @@ class CiChangesTest < Minitest::Test
 
   def test_documentation_read_by_the_beta_contract_and_crystal_specs
     sources = %w[scripts/check_beta_contract.sh spec/amber/docs/guide_examples_spec.cr
-                 spec/amber/readme_version_spec.cr]
+                 spec/amber/docs/uploads_guide_spec.cr spec/amber/readme_version_spec.cr]
     inputs = sources.flat_map do |path|
       File.read(File.join(ROOT, path)).scan(%r{[\w./-]+\.md\b})
     end.uniq

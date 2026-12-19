@@ -31,11 +31,8 @@ end
 
 private def rewrite_uploads_guide_requires(source : String) : String
   source.each_line.map do |line|
-    case line.strip
-    when %(require "amber")
+    if line.strip == %(require "amber")
       %(require "./src/amber")
-    when %(require "amber/tls")
-      %(require "./src/amber/tls")
     else
       line
     end
