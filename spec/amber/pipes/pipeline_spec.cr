@@ -162,7 +162,7 @@ module Amber
             unknown.status_code.should eq 501
             unknown.headers["Allow"]?.should be_nil
             expect_allocation_under(8_192_u64, "unimplemented method") do
-              create_request_and_return_io(pipeline, HTTP::Request.new("M-SEARCH", "/missing"))
+              pipeline.call(create_context(HTTP::Request.new("M-SEARCH", "/missing")))
             end
           end
 
