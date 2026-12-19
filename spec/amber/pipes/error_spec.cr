@@ -184,7 +184,7 @@ module Amber
 
       it "returns status code 404 when route not found" do
         router = Error.new
-        request = HTTP::Request.new("GET", "/")
+        request = HTTP::Request.new("GET", "/missing-error-representation")
 
         response = create_request_and_return_io(router, request)
 

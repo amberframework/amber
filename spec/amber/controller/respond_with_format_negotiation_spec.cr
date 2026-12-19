@@ -112,7 +112,7 @@ describe Amber::Schema::ControllerIntegration do
         response.status_code.should eq 200
         response.headers["Vary"]?.should eq "#{Amber::Pipe::BreachGuard::VARY_FIELDS}, Accept"
         expect_allocation_under(32_768_u64, "negotiated JSON with compression") do
-          create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/compressed-data", headers))
+          pipeline.call(create_context(HTTP::Request.new("GET", "/compressed-data", headers)))
         end
       end
 
