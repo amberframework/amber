@@ -107,6 +107,7 @@ class CiChangesTest < Minitest::Test
   def test_documentation_read_by_the_beta_contract_and_crystal_specs
     sources = %w[scripts/check_beta_contract.sh spec/amber/docs/guide_examples_spec.cr
                  spec/amber/docs/http1_guide_spec.cr
+                 spec/amber/docs/uploads_guide_spec.cr
                  spec/amber/docs/websockets_rfc8441_guide_spec.cr
                  spec/amber/readme_version_spec.cr]
     inputs = sources.flat_map do |path|
@@ -114,6 +115,7 @@ class CiChangesTest < Minitest::Test
     end.uniq
     assert_includes inputs, "README.md"
     assert_includes inputs, "docs/guides/http1.md"
+    assert_includes inputs, "docs/guides/uploads.md"
     assert_includes inputs, "docs/guides/websockets.md"
     assert_includes inputs, "docs/guides/schema-api.md"
     inputs.each { |path| assert_includes enabled(path), "spec", path }
