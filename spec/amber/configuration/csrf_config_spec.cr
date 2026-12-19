@@ -26,7 +26,7 @@ describe Amber::Configuration::CSRFConfig do
 
     context "just past the boundary: csrf.trusted_origins" do
       {"app.example", "https://app.example/", "https://app.example/path", "https://app.example?x", "https://app.example#x",
-       "https://user@app.example", "https://", "https://*", "*", "null", "", "https://app.example:-1",
+       "https://user@app.example", "https://", "https://*", "*", "null", "", "https://[::1%]", "https://[::1%eth0]:65535", "https://app.example:-1",
        "https://app.example:65536", "https://app.example:", "https://app.example:abc"}.each do |entry|
         it "names #{entry.inspect} when refusing the settings file" do
           message = "Invalid csrf.trusted_origins entry #{entry.inspect}. Expected an HTTP or HTTPS origin with an optional port."

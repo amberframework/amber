@@ -1022,9 +1022,10 @@ csrf:
     - "https://admin.example:8443"
 ```
 
-Each entry needs a scheme and host. The port is optional. A path, trailing
-slash or wildcard causes a configuration error naming the entry. These
-settings are independent of CORS.
+Each entry needs a scheme and host. The port is optional. For IPv6, use a
+bracketed address such as `https://[::1]:8443`. A zone identifier, path,
+trailing slash or wildcard causes a configuration error naming the entry.
+These settings are independent of CORS.
 
 Behind a reverse proxy, preserve the public `Host` including any nondefault
 port. Amber uses `request.scheme`, which honors the configured

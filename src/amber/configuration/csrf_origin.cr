@@ -32,6 +32,8 @@ module Amber::Configuration
     private def self.valid_host?(host : String) : Bool
       return false if host.empty?
       if host.starts_with?('[') && host.ends_with?(']')
+        # The socket parser allows zone IDs, but browser origins omit them.
+        return false if host.includes?('%')
         return ::Socket::IPAddress.valid_v6?(host.byte_slice(1, host.bytesize - 2))
       end
       return false if host.starts_with?('.') || host.includes?("..")
