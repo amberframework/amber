@@ -1,4 +1,5 @@
 require "../../spec_helper"
+include SessionHelper
 
 private class OverrideController < Amber::Controller::Base
   class_property calls = 0
