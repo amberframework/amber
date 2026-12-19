@@ -93,6 +93,15 @@ module Amber::Router::Cookies
       get(name)
     end
 
+    # Reads the form-encoded value at the wire name *name*, or nil when
+    # missing. Use this for plain values only. The raw indexer preserves
+    # literal plus signs in signed and encrypted cookies.
+    def plain_value(name : String) : String?
+      if value = get(name)
+        URI.decode_www_form(value)
+      end
+    end
+
     # The value of the cookie *name* as stored (still URI-encoded when
     # `#set` wrote it), or `nil` when there is none.
     def get(name : String) : String?

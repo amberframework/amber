@@ -14,7 +14,8 @@ module Amber::Router::Cookies
       @encryptor = Support::MessageEncryptor.new(secret, digest: :sha256, previous_secrets: previous_secrets)
     end
 
-    def get(name)
+    # Returns the verified value or nil if absent or invalid.
+    def get(name : String) : String?
       if value = @store.get(name)
         verify_and_decrypt(name.to_s, value)
       end
