@@ -131,9 +131,10 @@ module CoverageReport
     end
   end
 
-  # Tenths are counted with a small allowance, so that 54.3 stored as a binary
-  # fraction (54.29999...) still counts as 543 tenths.
-  TENTH_ALLOWANCE = 1e-9
+  # Added before a percentage is cut down to tenths or hundredths, so that a
+  # value such as 54.3 stored as a binary fraction (54.29999...) still counts
+  # as 543 tenths or 5430 hundredths.
+  BINARY_FRACTION_ALLOWANCE = 1e-9
 
   # Reads a floor written with one decimal place, 0.0 to 100.0.
   def self.read_floor(text : String) : Float64
@@ -144,18 +145,18 @@ module CoverageReport
   # Tells whether a coverage meets a floor: a floor of 54.3 holds while the coverage
   # is 54.3 or higher, compared in tenths.
   def self.meets_floor?(percent_covered : Float64, floor : Float64) : Bool
-    (percent_covered * 10 + TENTH_ALLOWANCE).floor >= (floor * 10).round
+    (percent_covered * 10 + BINARY_FRACTION_ALLOWANCE).floor >= (floor * 10).round
   end
 
   # Returns *percent_covered* cut down to hundredths, the precision every
-  # message prints, so a printed number never rounds up past a floor.
+  # message prints, so a printed number never shows more coverage than was measured.
   def self.hundredths(percent_covered : Float64) : Float64
-    (percent_covered * 100 + TENTH_ALLOWANCE).floor / 100
+    (percent_covered * 100 + BINARY_FRACTION_ALLOWANCE).floor / 100
   end
 
   # Returns the floor a measurement supports: its percentage cut down to one decimal.
   def self.floor_for(percent_covered : Float64) : Float64
-    (percent_covered * 10 + TENTH_ALLOWANCE).floor / 10
+    (percent_covered * 10 + BINARY_FRACTION_ALLOWANCE).floor / 10
   end
 
   # Returns the path relative to the current folder, or the path unchanged
