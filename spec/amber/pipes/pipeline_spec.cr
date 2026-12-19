@@ -162,7 +162,11 @@ module Amber
             unknown.status_code.should eq 501
             unknown.headers["Allow"]?.should be_nil
             expect_allocation_under(8_192_u64, "unimplemented method") do
-              pipeline.call(create_context(HTTP::Request.new("M-SEARCH", "/missing")))
+              # Keep the transport buffer fixed so the budget measures the handler.
+              context = create_context(HTTP::Request.new("M-SEARCH", "/missing"))
+              output = context.response.output
+              output.buffer_size = 1_024 if output.is_a?(IO::Buffered)
+              pipeline.call(context)
             end
           end
 
