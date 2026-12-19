@@ -79,10 +79,10 @@ describe "Request line control bytes on Crystal #{Crystal::VERSION}" do
 
       context "at the boundary: a method of tchar bytes that no route takes" do
         {"M-SEARCH /request-line/elsewhere HTTP/1.1", "!~ /elsewhere HTTP/1.1"}.each do |line|
-          it "passes #{line.inspect} to routing, which answers 404, and serves the request after it" do
+          it "passes #{line.inspect} to routing, which answers 501, and serves the request after it" do
             bytes, list_of_targets = serve_through_server(line, deadlines)
             list_of_targets.should eq ["/request-line/next"]
-            status_lines(bytes).should eq ["HTTP/1.1 404 Not Found", "HTTP/1.1 200 OK"]
+            status_lines(bytes).should eq ["HTTP/1.1 501 Not Implemented", "HTTP/1.1 200 OK"]
           end
         end
       end
@@ -116,10 +116,10 @@ describe "HTTP/2 request pseudo-header bytes on Crystal #{Crystal::VERSION}" do
       end
     end
 
-    it "passes :method \"M-SEARCH\" and \"!~\" to routing, which answers 404" do
+    it "passes :method \"M-SEARCH\" and \"!~\" to routing, which answers 501" do
       with_h2c_client do |client|
-        client.response(client.send_request("M-SEARCH", "/request-line/elsewhere")).status.should eq 404
-        client.response(client.send_request("!~", "/elsewhere")).status.should eq 404
+        client.response(client.send_request("M-SEARCH", "/request-line/elsewhere")).status.should eq 501
+        client.response(client.send_request("!~", "/elsewhere")).status.should eq 501
         LIST_OF_SERVED_TARGETS.should be_empty
       end
     end

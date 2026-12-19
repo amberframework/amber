@@ -66,7 +66,7 @@ module Amber::Pipe
 
         pipeline.call(context)
 
-        context.response.status_code.should eq 404
+        context.response.status_code.should eq 501
         MethodCaseController.calls.should eq 0
       end
     end
@@ -89,7 +89,7 @@ module Amber::Pipe
       %w[head get Get].each do |method|
         context = create_context(HTTP::Request.new(method, "/method_case/account"))
         pipeline.call(context)
-        context.response.status_code.should eq 404
+        context.response.status_code.should eq 501
       end
     end
 

@@ -55,6 +55,14 @@ as a refusal, and a partial type name such as `json` matches nothing. When the
 header accepts none of the declared formats, the answer is `406`. Without an
 `Accept` header, or with `*/*`, the first declared format answers.
 
+Amber adds `Accept` to `Vary` when it uses that header to select a route,
+a response format or an error page. This includes the default choice when
+the header is missing and a `406` when no offered format is acceptable.
+Automatic schema responses follow the same rule. Amber keeps existing
+fields such as `Accept-Encoding`. A URL extension such as `/notes.json`
+that fixes the block responder's format, or an action that always returns
+one fixed representation, adds no `Accept` of its own.
+
 Keep format-specific rendering close to its normal source: ECR in `src/views/`,
 short JSON or Markdown serialization in the controller, and reusable document
 builders in `src/services/`. Do not copy an entire ECR page into a controller
