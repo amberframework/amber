@@ -61,10 +61,10 @@ def evidence(cell):
         yield f"{path}:{number}", lines[index].strip()
 
 
-def features(text, is_open):
+def features(text, is_open, first_line):
     heading = None
     active = False
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(text.splitlines(), first_line):
         if line.startswith("## "):
             heading = line[3:]
         if line == HEADER:
@@ -117,7 +117,8 @@ def render(text, is_open=open_issue):
         raise ValueError("expected one counts section")
     prefix, rest = text.split(START)
     _, body = rest.split(END)
-    rows = list(features(body, is_open))
+    first_line = text[:text.index(END)].count("\n") + 1
+    rows = list(features(body, is_open, first_line))
     markdown = prefix + summary(rows) + body
     return markdown, json.dumps(rows, indent=2, ensure_ascii=False) + "\n"
 

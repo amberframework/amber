@@ -19,7 +19,7 @@
   {
     "rfc": "RFC 9112",
     "section": "RFC 9112 3 Request Line; RFC 9112 3.1 Method; RFC 9112 2.3 HTTP Version",
-    "feature": "Parses the request line: method, one or more SP, target, version; anything else answers 400 and closes",
+    "feature": "Checks the request method, target and HTTP version",
     "status": "yes",
     "spec": "spec/amber/server/rfc_9112_spec.cr:25",
     "issue": null,
@@ -30,13 +30,13 @@
       "spec/amber/server/request_line_controls_spec.cr:97": "it \"refuses #{line.inspect} with 400 and serves nothing after it\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/request_server_body.cr`",
-    "limits": "Token methods and HTTP/1.0 or HTTP/1.1. A valid M-SEARCH reaches the routing pipeline and receives 501. Missing parts, invalid methods and unsupported versions get 400 and close. On Crystal 1.20 and 1.21, whose parser splits on SP alone, Amber's pipeline and deadline processor refuse a method that is not a token with 400 and close (#2034).",
+    "limits": "Amber requires Crystal 1.22 or later. Valid method tokens reach routing. Missing parts and invalid methods receive 400 and close.",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
     "rfc": "RFC 9112",
     "section": "RFC 9112 3.2 Request Target; RFC 9112 2.2 Message Parsing",
-    "feature": "Checks the request-target's characters",
+    "feature": "Checks request-target characters",
     "status": "yes",
     "spec": "spec/amber/server/rfc_9112_spec.cr:25",
     "issue": null,
@@ -47,7 +47,7 @@
       "spec/amber/server/request_line_controls_spec.cr:97": "it \"refuses #{line.inspect} with 400 and serves nothing after it\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/request_server_body.cr`",
-    "limits": "Crystal accepts visible bytes 0x21 through 0x7E. Amber converts an invalid target to 400 and closes. Tests cover NUL, 0x1F, DEL and literal fragment delimiters in paths and queries. An encoded hash remains data. On Crystal 1.20 and 1.21 Amber applies the same 0x21 to 0x7E check before any handler (`HTTP::Request#misread_framing_refusal`), so VT, FF, HTAB, NUL, 0x1F, DEL or 0x80 in the target gets 400 and close, and `%0B` is served (#2034).",
+    "limits": "Visible bytes 0x21–0x7E. Literal fragment delimiters and controls receive 400. Encoded hashes stay data.",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
@@ -99,7 +99,7 @@
   {
     "rfc": "RFC 9112",
     "section": "RFC 9112 3.2 Request Target (Host requirement), 5.1 Field Line Parsing and RFC 9110 7.2 Host",
-    "feature": "Checks the Host count and value on HTTP/1.0 and HTTP/1.1",
+    "feature": "Validates Host count, value and authority",
     "status": "yes",
     "spec": "spec/amber/server/rfc_9112_spec.cr:40",
     "issue": null,
@@ -112,7 +112,7 @@
       "spec/amber/server/rfc_9112_spec.cr:803": "it \"counts every raw Host byte at the field limit before trimming\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/http_authority.cr`<br>`src/amber/router/constraints/host.cr`<br>`src/amber/server/request_head_io.cr`",
-    "limits": "HTTP/1.1 requires one field line. HTTP/1.0 allows zero or one valid Host field. Exclude outer SP and HTAB and expose the validated authority to handlers, exact host routes and port lookups. An absolute target supplies the authority, path and query. On an absolute non-HTTP URI without authority the effective Host is empty. Padding counts toward the field limit. On Crystal 1.22.0–1.22.2, check complete and split lines before the parser strips other leading whitespace. On Crystal 1.20 and 1.21 Amber brings over Crystal 1.22.3's `HTTP.parse_header` (`src/amber/server/field_value_leading_whitespace.cr`, decision 0033), so a VT, FF or CR before any field value gives 400 and close there too (`spec/amber/server/field_value_whitespace_spec.cr`, every compiler). Preserve the parser’s 414 and 431 size errors. Skip this check on body bytes. Reject internal whitespace and repeated field lines. HTTP and HTTPS require a nonempty name. A supplied field needs a nonempty registered name or bracketed IPv6 or IPvFuture literal. Under RFC 3986 §3.2.3, Amber treats an empty port as omitted in both Host and an absolute target, including a direct exact-host route. CONNECT instead requires a nonempty host and a TCP destination port from 1 through 65535 (RFC 9112 §3.2.3 and RFC 9110 §9.3.6). Amber accepts explicit decimal ports 0–65535 and rejects -1, +1, 65536, 655359 and a second port delimiter. A violation gets 400 and close.",
+    "limits": "HTTP/1.1 requires one Host. HTTP/1.0 accepts zero or one. An explicit port ranges from 0 to 65535. CONNECT requires a destination port of 1–65535. A malformed authority gets 400.",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
@@ -152,7 +152,7 @@
   {
     "rfc": "RFC 9112",
     "section": "RFC 9112 6.1 Transfer-Encoding; RFC 9112 6.3 (item 3)",
-    "feature": "Refuses a request with both Content-Length and Transfer-Encoding: 400 and close",
+    "feature": "Refuses Content-Length alongside Transfer-Encoding",
     "status": "yes",
     "spec": "spec/amber/server/rfc_9112_spec.cr:607",
     "issue": null,
@@ -161,28 +161,30 @@
       "spec/amber/server/rfc_9112_spec.cr:2481": "it \"just past the boundary: refuses CHUNKED next to a Content-Length with exactly 400 and close\" do"
     },
     "source": "`src/amber/server/request_loop.cr`",
-    "limits": "Any `Content-Length` with any `Transfer-Encoding` the parser accepted (`chunked`). The tests assert 400 and close in both orders, including an invalid length after chunked. With another coding the parser answers 501 first (stdlib `src/http/common.cr`, probed).",
+    "limits": "400 and close when the fields conflict, including mixed-case chunked.",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
     "rfc": "RFC 9112",
     "section": "RFC 9112 3; RFC 9112 6.1; RFC 9112 5.1",
-    "feature": "On older supported parsers, reject malformed methods, targets and framing before dispatch",
+    "feature": "Checks ambiguous request framing with deadlines on and off",
     "status": "yes",
-    "spec": "spec/amber/server/unread_request_body_spec.cr:451",
+    "spec": "spec/amber/server/unread_request_body_spec.cr:313",
     "issue": null,
     "evidence": {
-      "spec/amber/server/unread_request_body_spec.cr:451": "describe \"HTTP/1.1 transfer coding across request field lines\" do",
-      "spec/amber/server/request_line_controls_spec.cr:97": "it \"refuses #{line.inspect} with 400 and serves nothing after it\" do"
+      "spec/amber/server/unread_request_body_spec.cr:313": "it \"gets one refusal and a close for #{method}, with connection deadlines #{state}\" do",
+      "spec/amber/server/unread_request_body_spec.cr:365": "it \"gets exactly 400 and a close for a #{method} with #{coding.inspect}, with connection deadlines #{state}\" do",
+      "spec/amber/server/unread_request_body_spec.cr:396": "it \"keeps serving an HTTP/1.0 request framed by Content-Length, with connection deadlines #{state}\" do",
+      "spec/amber/server/unread_request_body_spec.cr:461": "it \"answers #{value.inspect} with #{status} and closes with deadlines #{state}\" do"
     },
     "source": "`src/amber/server/request_server_body.cr`<br>`src/amber/server/request_processor_with_deadlines.cr`<br>`src/amber/pipes/pipeline.cr`",
-    "limits": "400 for malformed framing or 501 for an unsupported prefix before final chunked. Close after either.",
+    "limits": "Malformed framing receives 400. An unsupported prefix before final chunked receives 501. Both close.",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
     "rfc": "RFC 9112",
     "section": "RFC 9112 7.1 Chunked Transfer Coding; RFC 9112 7.1.1 Chunk Extensions",
-    "feature": "Reads each chunk-size line: hex size, optional extensions, CRLF required",
+    "feature": "Parses hexadecimal chunk sizes and chunk extensions",
     "status": "yes",
     "spec": "spec/amber/server/request_body_read_failure_spec.cr:279",
     "issue": null,
@@ -195,37 +197,41 @@
       "spec/amber/server/request_body_read_failure_spec.cr:412": "it \"raises IO::Error \\\"Invalid HTTP chunked content: invalid chunk line\\\" before any chunk data, again on the next read, and closes the connection\" do"
     },
     "source": "`src/amber/server/request_loop.cr`",
-    "limits": "Line with CRLF at most 16,384 bytes: 16,382 before CRLF accepted, 16,383 refused (`read_line(@max_headers_size)`, stdlib `src/http/content.cr`; `ChunkedContent.new(io)` uses the 16,384 default, not the server's `max_headers_size`, stdlib `src/http/common.cr`, `src/http/content.cr`; probed).<br>Size at most 0x7FFFFFFF (2,147,483,647); 0x80000000 refused; leading zeros unlimited within the line (stdlib `src/http/content.cr`, probed).<br>Extension grammar: `;` token [`=` token or quoted-string] with BWS (stdlib `src/http/content.cr-` `skip_chunk_ext?`).<br>Refusal: `IO::Error` \"invalid chunk line\" raised inside the handler's read, so the loop answers 500 if nothing was written, and closes (`request_loop.cr`).",
+    "limits": "0 through 7FFFFFFF. A sign, missing size, 80000000 or malformed extension raises IO::Error before chunk data is read.",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
     "rfc": "RFC 9112",
     "section": "RFC 9112 7.1 Chunked Transfer Coding",
-    "feature": "Requires CRLF after each chunk's data",
+    "feature": "Requires CRLF after the declared chunk bytes",
     "status": "yes",
-    "spec": "spec/amber/server/request_body_read_failure_spec.cr:173",
+    "spec": "spec/amber/server/chunked_framing_bare_lf_spec.cr:130",
     "issue": null,
     "evidence": {
-      "spec/amber/server/request_body_read_failure_spec.cr:173": "it \"reads every chunk and serves the next request on the same connection\" do",
-      "spec/amber/server/request_body_read_failure_spec.cr:468": "describe \"just past the boundary: chunk data with no CRLF after it\" do"
+      "spec/amber/server/chunked_framing_bare_lf_spec.cr:130": "it \"reads the body and serves the request held after it on the same connection\" do",
+      "spec/amber/server/chunked_framing_bare_lf_spec.cr:144": "it \"raises IO::Error \\\"Invalid HTTP chunked content: expected CRLF\\\", never runs the request held after it, and closes the connection\" do",
+      "spec/amber/server/request_body_read_failure_spec.cr:469": "it \"raises the same error on the read after the failed one, and closes the connection\" do"
     },
     "source": "`src/http/content.cr`<br>`src/amber/server/request_loop.cr`",
-    "limits": "Exactly `\\r\\n` after `chunk-size` bytes; anything else raises `IO::Error` \"expected CRLF\" (probed).",
+    "limits": "A missing terminator fails the read. The next read repeats the failure and the connection closes.",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
     "rfc": "RFC 9112",
     "section": "RFC 9112 7.1.2 Chunked Trailer Section; RFC 9110 6.5 Trailer Fields",
-    "feature": "Reads the trailer section after the last chunk, CRLF on every line, with a size cap; trailers stay on the body, not the request headers",
+    "feature": "Reads the trailer section after the last chunk",
     "status": "yes",
     "spec": "spec/amber/server/request_body_read_failure_spec.cr:183",
     "issue": null,
     "evidence": {
       "spec/amber/server/request_body_read_failure_spec.cr:183": "it \"reads a valid final chunk with a trailer and serves the next request on the same connection\" do",
-      "spec/amber/server/request_body_read_failure_spec.cr:500": "describe \"just past the boundary: a final chunk cut off before its closing CRLF\" do"
+      "spec/amber/server/request_body_read_failure_spec.cr:436": "it \"reads abc and serves the next request on the same connection\" do",
+      "spec/amber/server/request_body_read_failure_spec.cr:451": "it \"raises IO::Error \\\"Invalid HTTP chunked content: invalid trailer\\\", again on the next read, and closes the connection\" do",
+      "spec/amber/server/request_body_read_failure_spec.cr:485": "it \"raises the same error on the read after the failed one, and closes the connection\" do",
+      "spec/amber/server/request_body_read_failure_spec.cr:501": "it \"raises the same error on the read after the failed one, and closes the connection\" do"
     },
     "source": "`src/http/content.cr`<br>`src/amber/server/request_loop.cr`",
-    "limits": "Trailer text, CRLF excluded, at most 16,384 bytes in all: 16,384 accepted, 16,385 refused (stdlib `src/http/content.cr`, default 16,384, probed).<br>An invalid trailer value raises `ArgumentError` from `Headers#add` (stdlib `src/http/content.cr`, probed), not `IO::Error`; the loop answers 500 and closes.",
+    "limits": "16,384 bytes accepted. The 16,385th byte fails. A control in a value or a truncated final chunk also ends reuse.",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
@@ -233,12 +239,13 @@
     "section": "RFC 9112 7.1, 7.1.1, 7.1.2",
     "feature": "Backports Crystal 1.22.3's strict chunked reader to older compilers",
     "status": "yes",
-    "spec": "spec/amber/server/request_body_read_failure_spec.cr:172",
+    "spec": "spec/amber/server/chunked_framing_bare_lf_spec.cr:117",
     "issue": null,
     "evidence": {
-      "spec/amber/server/request_body_read_failure_spec.cr:172": "describe \"at the boundary: a valid chunked body\" do",
-      "spec/amber/server/request_body_read_failure_spec.cr:207": "describe \"just past the boundary: a malformed chunk size, then an upgrade\" do",
-      "spec/amber/server/request_body_read_failure_spec.cr:258": "describe \"just past the boundary: a malformed chunk size\" do"
+      "spec/amber/server/chunked_framing_bare_lf_spec.cr:117": "it \"refuses #{reason} and closes the connection\" do",
+      "spec/amber/server/chunked_framing_bare_lf_spec.cr:130": "it \"reads the body and serves the request held after it on the same connection\" do",
+      "spec/amber/server/chunked_framing_bare_lf_spec.cr:144": "it \"raises IO::Error \\\"Invalid HTTP chunked content: expected CRLF\\\", never runs the request held after it, and closes the connection\" do",
+      "spec/amber/server/chunked_framing_bare_lf_spec.cr:157": "it \"still reads a valid chunk extension and trailer and keeps the connection\" do"
     },
     "source": "`src/amber/server/chunked_content_trailer.cr`",
     "limits": "Same as the three rows above; trailer cap enforced by `read_line(max_size + 2)` with the running count (`chunked_content_trailer.cr`): a line past the room left comes back without its CRLF and is refused as \"invalid trailer\" at 243-245; the dead `max_size < 0` check left from the pre-1.22.3 reader is removed, as upstream removed it (crystal-lang/crystal#17898).",
@@ -293,7 +300,7 @@
   {
     "rfc": "RFC 9112",
     "section": "RFC 9112 6.1, 6.3 (items 1, 6-8); RFC 9112 7.1",
-    "feature": "Frames each response: Content-Length when the body fit in the buffer, else chunked (HTTP/1.1)",
+    "feature": "Frames the response according to the buffered body, method and version",
     "status": "yes",
     "spec": "spec/amber/server/slot_response_spec.cr:313",
     "issue": null,
@@ -304,7 +311,7 @@
       "spec/amber/server/rfc_9112_spec.cr:2149": "it \"removes chunked from an HTTP/1.0 GET before encoding with flush #{flush_first} and length #{explicit_length}\" do"
     },
     "source": "`src/amber/server/slot_output.cr`<br>`src/amber/server/slot_response.cr`<br>`src/amber/support/field_list.cr`",
-    "limits": "Buffer = `server.request_slots.buffer_bytesize` 32,768 (4,096 to 1,048,576, `src/amber/configuration/request_slots_config.cr`); a body that fits the buffer (at most `buffer_bytesize` bytes, the pool's page-rounded size with request slots on) gets `Content-Length` however the handler splits its writes on Crystal 1.22 and later (`SlotOutput#write` buffers a write exactly the buffer's size, decision 0045; on Crystal 1.20 and 1.21 stdlib's output sends a single write of exactly the buffer's size in chunks); one flushed earlier or one byte larger gets `Transfer-Encoding: chunked` on HTTP/1.1 and no length on HTTP/1.0 (stdlib `src/http/server/response.cr`). HEAD, 204 and 304 end at the header boundary. A buffered byte on 204 or 304 commits the headers on flush but contributes zero content bytes. Informational and 204 responses omit explicit length and transfer coding. A successful CONNECT hands the connection to its new owner immediately after the headers. Amber removes HTTP/1.0 transfer coding before Crystal selects chunk framing. A buffered response can acquire a length. An HTTP/1.0 body sent without a length ends the connection immediately after the response. A handler's HTTP/1.1 `Transfer-Encoding` list is read by the RFC 9110 §5.6 list parser (a comma inside a quoted parameter does not split a coding, #1992) and framed by its final coding, compared by name in any case with SP and HTAB around elements skipped; each element's `;` parameters must be RFC 9112 §7 `transfer-parameter`s and are otherwise ignored for framing: `chunked` last gets chunks and one last chunk; any other final coding gets `Connection: close` and the body ends when the connection closes; `chunked` before another coding, `chunked` twice, an element that is not a transfer coding (`gzip chunked`, a non-token byte, a malformed or empty parameter, an unterminated quoted string, #1993), an empty list gets `500`, `Connection: close` and `Content-Length: 0` before any handler byte (#1963).",
+    "limits": "A body that fits the buffer can use Content-Length. HTTP/1.0 omits chunked coding. HEAD sends no payload.",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
@@ -885,17 +892,18 @@
   {
     "rfc": "RFC 9110",
     "section": "RFC 9110 10.2.2 Location",
-    "feature": "The location must be non-empty; `params:` go into the query before any `#fragment`; a CR or LF in the location raises `ArgumentError` from `HTTP::Headers`",
+    "feature": "Requires a nonempty redirect location and puts query parameters before the fragment",
     "status": "yes",
     "spec": "spec/amber/controller/redirect_spec.cr:7",
     "issue": null,
     "evidence": {
       "spec/amber/controller/redirect_spec.cr:7": "it \"accepts a one-character path at both status edges\" do",
       "spec/amber/controller/redirect_spec.cr:29": "it \"refuses an empty location with the exact redirect error\" do",
+      "spec/amber/controller/redirect_spec.cr:35": "it \"keeps a long location intact and rejects an embedded line break\" do",
       "spec/amber/controller/redirect_spec.cr:91": "it \"adds params with '?' before a fragment when the location has no query\" do"
     },
     "source": "`src/amber/controller/helpers/redirect.cr`<br>`<stdlib>/http/headers.cr`",
-    "limits": "Length >= 1 (redirect.cr); `raise_redirect_error` runs only for an empty location (its `!location.chars.first == '/'` test is always false)",
+    "limits": "A slash is sufficient. An empty location raises a redirect error. A line break fails header validation.",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -1588,7 +1596,7 @@
   {
     "rfc": "RFC 9113",
     "section": "RFC 9113 8.3.1 Request Pseudo-Header Fields",
-    "feature": "Checks request pseudo-header fields, then builds the request: `:authority` becomes Host when no host field is sent",
+    "feature": "Checks pseudo-fields before dispatching HTTP/2 requests",
     "status": "yes",
     "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1322",
     "issue": null,
@@ -1598,7 +1606,7 @@
       "spec/amber/http2/dual_protocol_server_spec.cr:1914": "it \"answers a required path and refuses a missing path on its own stream (§8.3.1)\" do"
     },
     "source": "`src/amber/http2/stream.cr`<br>`lib/mica/src/mica/http2/field_rules.cr`",
-    "limits": "Rules: one each of `:method`, `:scheme`, `:path` (CONNECT: only `:method` and `:authority`); pseudo-headers before regular fields; no unknown pseudo-header; `:path` non-empty and origin-form, or `*` for OPTIONS; no userinfo in `:authority`; a host field must equal `:authority` case-insensitively; a violation is RST_STREAM PROTOCOL_ERROR. A `:method` that is not a token or a `:path` with a byte outside 0x21 to 0x7E is reset with PROTOCOL_ERROR before any handler: by `HTTP::Request.new` on Crystal 1.22 and later, by `HTTP::Request.check_request_line_bytes` (`src/amber/server/request_server_body.cr`) on 1.20 and 1.21 (#2034)",
+    "limits": "Ordinary requests require method, scheme and path before regular fields. A malformed request fails on its own stream.",
     "group": "RFC 9113: HTTP/2"
   },
   {
@@ -1712,35 +1720,42 @@
   {
     "rfc": "RFC 9113",
     "section": "RFC 9113 10.5 Denial-of-Service Considerations (the RFC sets no number)",
-    "feature": "Client: caps the response body the non-block forms read into memory",
+    "feature": "Bounds the response body read by non-block client calls",
     "status": "yes",
-    "spec": "spec/amber/http2/client/request_lifecycle_spec.cr:223",
+    "spec": "spec/amber/http2/client/h2c_client_spec.cr:243",
     "issue": null,
     "evidence": {
+      "spec/amber/http2/client/h2c_client_spec.cr:243": "it \"buffers zero bytes of a 200 response and exactly a thousand bytes at the raised cap\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:261": "it \"refuses the first byte at zero and the thousand-and-first byte at a thousand\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:355": "it \"preserves both limits without truncating either\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:452": "it \"accepts the lowest usable max_response_body_bytesize\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:460": "it \"rejects an invalid initial max_response_body_bytesize\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:467": "it \"preserves the previous max_response_body_bytesize when assignment fails\" do",
       "spec/amber/http2/client/request_lifecycle_spec.cr:223": "describe \"#max_response_body_bytesize\" do",
       "spec/amber/http2/client/request_lifecycle_spec.cr:248": "it \"bounds the bodies the non-block forms read over HTTP/1.1\" do"
     },
     "source": "`src/amber/http2/client.cr`",
-    "limits": "`DEFAULT_MAX_RESPONSE_BODY_BYTESIZE` = 67_108_864 (`client.cr`); a body of exactly the cap is accepted (`memory.bytesize + count > max_bytesize`, `client.cr`); over it raises `ResponseTooLargeError`; a negative setting raises `ArgumentError` (`client.cr`)",
+    "limits": "Default 67,108,864 bytes. The zero limit accepts an empty body. The first excess byte raises ResponseTooLargeError. A streaming block reads independently.",
     "group": "RFC 9113: HTTP/2"
   },
   {
     "rfc": "RFC 9113",
     "section": "RFC 9113 8.7 Request Reliability",
-    "feature": "Client: sends a request again after REFUSED_STREAM or an unusable connection",
+    "feature": "Retries a request that the peer refused before processing",
     "status": "yes",
-    "spec": "spec/amber/http2/client/hostile_server_spec.cr:112",
+    "spec": "spec/amber/http2/client/h2c_client_spec.cr:355",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/client/hostile_server_spec.cr:112": "it \"raises StreamRefusedError once the retries run out\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:355": "it \"preserves both limits without truncating either\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:419": "it \"accepts the lowest usable max_retries\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:427": "it \"rejects an invalid initial max_retries\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:434": "it \"preserves the previous max_retries when assignment fails\" do",
       "spec/amber/http2/client/hostile_server_spec.cr:279": "it \"ends after #{retries + 1} refusals with #{retries} retries\" do",
-      "spec/amber/http2/client/hostile_server_spec.cr:818": "describe \"HTTP/2 client retry budgets at the transport boundary\" do",
-      "spec/amber/http2/client/hostile_server_spec.cr:852": "it \"returns the last WebSocket refusal after exactly #{budget} retries\" do",
-      "spec/amber/http2/client/request_lifecycle_spec.cr:856": "it \"is true when the server refused the first attempt with REFUSED_STREAM (reports_a_retry_after_refused_stream)\" do",
-      "spec/amber/http2/client/request_lifecycle_spec.cr:878": "it \"is false when the first attempt is answered (reports_no_retry_when_first_attempt_answered)\" do"
+      "spec/amber/http2/client/hostile_server_spec.cr:820": "it \"uses the final retry and stops on the next refusal\" do",
+      "spec/amber/http2/client/hostile_server_spec.cr:852": "it \"returns the last WebSocket refusal after exactly #{budget} retries\" do"
     },
     "source": "`src/amber/http2/client.cr`",
-    "limits": "`DEFAULT_MAX_RETRIES` = 3 (`client.cr`); a streamed (non-`IO::Memory`) body is not sent again (`client.cr`); no validation of `max_retries`",
+    "limits": "Default three retries. Zero disables retry. Negative settings raise ArgumentError and preserve the previous value.",
     "group": "RFC 9113: HTTP/2"
   },
   {
@@ -1764,13 +1779,18 @@
     "section": "RFC 9113 6.7 PING; 9.1 Connection Management",
     "feature": "Client: connect, read, idle and PING timeouts",
     "status": "yes",
-    "spec": "spec/amber/http2/client/request_lifecycle_spec.cr:952",
+    "spec": "spec/amber/http2/client/h2c_client_spec.cr:485",
     "issue": null,
     "evidence": {
+      "spec/amber/http2/client/h2c_client_spec.cr:485": "it \"accepts the lowest usable read_timeout\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:493": "it \"uses the maximum on a real request at construction and after assignment\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:513": "it \"refuses #{too_long} at construction and preserves the last valid timeout\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:528": "it \"rejects an invalid initial read_timeout\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:535": "it \"preserves the previous read_timeout when assignment fails\" do",
       "spec/amber/http2/client/request_lifecycle_spec.cr:952": "it \"times a stalled HTTP/2 head out at the response head timeout (times_out_a_stalled_http2_head_at_the_head_bound)\" do",
       "spec/amber/http2/client/request_lifecycle_spec.cr:968": "it \"times a stalled HTTP/2 body out at the body read timeout, not the head bound (times_out_a_stalled_http2_body_at_the_body_bound)\" do",
-      "spec/amber/http2/client/request_lifecycle_spec.cr:988": "it \"lets the read timeout govern head and body when neither is set (read_timeout_governs_both_when_neither_is_set)\" do",
-      "spec/amber/http2/client/hostile_server_spec.cr:141": "it \"fails a request within the PING timeout when the server never acknowledges a PING\" do"
+      "spec/amber/http2/client/hostile_server_spec.cr:141": "it \"fails a request within the PING timeout when the server never acknowledges a PING\" do",
+      "spec/amber/http2/client/hostile_server_spec.cr:340": "it \"times out after a missing PING acknowledgment\" do"
     },
     "source": "`src/amber/http2/client.cr`",
     "limits": "`DEFAULT_CONNECT_TIMEOUT` 10 s, `DEFAULT_READ_TIMEOUT` 60 s, `DEFAULT_IDLE_TIMEOUT` 90 s, `DEFAULT_PING_TIMEOUT` 20 s (`client.cr`)",
@@ -2290,7 +2310,7 @@
   {
     "rfc": "RFC 6455",
     "section": "RFC 6455 4.2.1 Reading the Client's Opening Handshake (items 3, 4)",
-    "feature": "Recognizes an HTTP/1.1 upgrade: `Upgrade: websocket` (any case) and `upgrade` among the `Connection` options; anything else goes to the next handler",
+    "feature": "Recognizes an HTTP/1.1 WebSocket upgrade",
     "status": "n/a",
     "spec": "spec/amber/websockets/server_spec.cr:144",
     "issue": null,
@@ -2300,7 +2320,7 @@
       "spec/amber/websockets/server_spec.cr:226": "it \"keeps a missing Upgrade field off the socket route\" do"
     },
     "source": "`src/amber/websockets/server.cr`<br>`src/amber/support/connection_header.cr`<br>`src/amber/router/context.cr`",
-    "limits": "`Upgrade` and `Connection` are each read as a comma-separated list: `websocket` and `upgrade` must each be one whole option, compared case-insensitively after trimming SP/HTAB, so `Upgrade: websocket, foo` is recognized (no spec sends a list in `Upgrade`)",
+    "limits": "Upgrade and Connection are comma-separated token lists. WebSocket and upgrade must each match a whole token, ignoring ASCII case.",
     "group": "RFC 6455: The WebSocket Protocol"
   },
   {
@@ -3031,9 +3051,10 @@
     "section": "WHATWG URL 5.1 (the standard sets no number; Amber chooses 1,000)",
     "feature": "Parameter count per request (query, form fields, multipart parts and files together)",
     "status": "yes",
-    "spec": "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:508",
+    "spec": "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:497",
     "issue": null,
     "evidence": {
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:497": "it \"accepts 3 query pairs and rejects 4 through query_params (URI parsed first: #{uri_parsed})\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:508": "it \"accepts 3 URL-encoded fields and rejects 4 through request.params\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:513": "it \"accepts 3 multipart parts and rejects 4, counting files and fields together\" do"
     },
@@ -3838,7 +3859,7 @@
   {
     "rfc": "RFC 6265",
     "section": "RFC 6265 4.1.2.1 The Expires Attribute; 4.1.2.2 The Max-Age Attribute",
-    "feature": "Sets `Expires` from an absolute time; never sends `Max-Age`",
+    "feature": "Emits cookie expiration from an absolute time",
     "status": "n/a",
     "spec": "spec/amber/router/cookies_spec.cr:54",
     "issue": null,
@@ -3847,7 +3868,7 @@
       "spec/amber/router/cookies_spec.cr:416": "it \"emits a session cookie at zero seconds and an expiry at 400 days\" do"
     },
     "source": "`src/amber/router/cookies/store.cr`<br>`src/amber/router/cookies/abstract_store.cr`",
-    "limits": "No cap (see the 400-day row)",
+    "limits": "A session with zero lifetime has no Expires field. At 400 days the persistent expiration is checked against the request clock.",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
@@ -4872,25 +4893,27 @@
   {
     "rfc": "RFC 5322",
     "section": "RFC 5322 3.6.2 Originator Fields; 3.6.3 Destination Address Fields",
-    "feature": "Writes From, To, Cc, Reply-To from the parsed mailboxes, folded between mailboxes; Bcc goes only to the envelope",
+    "feature": "Writes address headers from parsed mailboxes and folds between recipients",
     "status": "yes",
     "spec": "spec/amber/mailer/mailbox_spec.cr:225",
     "issue": null,
     "evidence": {
       "spec/amber/mailer/mailbox_spec.cr:225": "it \"folds a long list of recipients between mailboxes\" do",
-      "spec/amber/mailer/header_field_spec.cr:36": "it \"refuses a From address holding a line break\" do",
-      "spec/amber/mailer/header_field_spec.cr:42": "it \"refuses a To address holding a line break\" do",
-      "spec/amber/mailer/header_field_spec.cr:48": "it \"refuses a Cc address holding a line break\" do",
-      "spec/amber/mailer/header_field_spec.cr:54": "it \"refuses a Reply-To address holding a line break\" do"
+      "spec/amber/mailer/header_field_spec.cr:445": "it \"moves the address to the next physical line\" do",
+      "spec/amber/mailer/header_field_spec.cr:454": "it \"keeps both display words, the address and the next mailbox in order\" do",
+      "spec/amber/mailer/header_field_spec.cr:460": "it \"refuses a line break before writing the display name\" do",
+      "spec/amber/mailer/header_field_spec.cr:478": "it \"includes the field prefix and angle brackets in its byte budget\" do",
+      "spec/amber/mailer/header_field_spec.cr:494": "it \"folds a long encoded display name between its encoded words instead\" do",
+      "spec/amber/mailer/header_field_spec.cr:500": "it \"counts the comma left on the first line when the second mailbox folds\" do"
     },
     "source": "`src/amber/mailer/mime.cr`<br>`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mailbox.cr`",
-    "limits": "Folds at `LINE_PREFERRED_LENGTH = 78` between mailboxes (`header_field.cr`); one mailbox is never split and its display name has no length cap, so one address line can pass `LINE_MAX_LENGTH = 998`",
+    "limits": "Budget the field prefix, display name, brackets and separator. Long encoded names fold between words.",
     "group": "RFC 5322: Internet Message Format"
   },
   {
     "rfc": "RFC 5322",
     "section": "RFC 5322 3.2.5 Miscellaneous Tokens (phrase); 3.2.4 Quoted Strings",
-    "feature": "Writes a display name as plain words, a quoted string, or encoded words",
+    "feature": "Writes display names as atoms, quoted text or encoded words",
     "status": "n/a",
     "spec": "spec/amber/mailer/mailbox_spec.cr:135",
     "issue": null,
@@ -4899,7 +4922,7 @@
       "spec/amber/mailer/header_field_spec.cr:122": "it \"writes a display name outside ASCII as an encoded word and keeps the address\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mailbox.cr`",
-    "limits": "none (no length cap; see [#1860](https://github.com/amberframework/amber/issues/1860))",
+    "limits": "Choose the representation from the characters in the name. The address line carries the folding budget.",
     "group": "RFC 5322: Internet Message Format"
   },
   {
@@ -4911,7 +4934,13 @@
     "issue": null,
     "evidence": {
       "spec/amber/mailer/header_field_spec.cr:29": "it \"refuses a custom header value holding #{description}\" do",
-      "spec/amber/mailer/header_field_spec.cr:60": "it \"refuses an attachment file name holding a line break\" do"
+      "spec/amber/mailer/header_field_spec.cr:36": "it \"refuses a From address holding a line break\" do",
+      "spec/amber/mailer/header_field_spec.cr:42": "it \"refuses a To address holding a line break\" do",
+      "spec/amber/mailer/header_field_spec.cr:48": "it \"refuses a Cc address holding a line break\" do",
+      "spec/amber/mailer/header_field_spec.cr:54": "it \"refuses a Reply-To address holding a line break\" do",
+      "spec/amber/mailer/header_field_spec.cr:516": "it \"retains HTAB, space and tilde, and writes 989 characters after the prefix\" do",
+      "spec/amber/mailer/header_field_spec.cr:534": "it \"refuses individual controls and accepts the next valid subject\" do",
+      "spec/amber/mailer/header_field_spec.cr:544": "it \"refuses the same controls in a custom header value and keeps HTAB, space and tilde\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mailbox.cr`",
     "limits": "Refused: 0x0D, 0x0A, 0x00<br>Other controls (0x01-0x08, 0x0B, 0x0C, 0x0E-0x1F, 0x7F) are written raw in an ASCII value; RFC field body is VCHAR and WSP",
@@ -4922,11 +4951,12 @@
     "section": "RFC 5322 2.2 Header Fields (field name 33-126 except 58)",
     "feature": "Checks custom header names: printable ASCII without \":\", not a name the builder writes, length cap",
     "status": "yes",
-    "spec": "spec/amber/mailer/header_field_spec.cr:202",
+    "spec": "spec/amber/mailer/header_field_spec.cr:555",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/header_field_spec.cr:202": "it \"refuses a custom header with the name of a header the mailer writes\" do",
-      "spec/amber/mailer/header_field_spec.cr:210": "it \"refuses a custom header name longer than 64 characters\" do"
+      "spec/amber/mailer/header_field_spec.cr:555": "it \"keeps the spelling of a valid custom field\" do",
+      "spec/amber/mailer/header_field_spec.cr:560": "it \"serializes both names\" do",
+      "spec/amber/mailer/header_field_spec.cr:568": "it \"identifies the exact name\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`",
     "limits": "`HEADER_NAME_MAX_LENGTH = 64` (`header_field.cr`, Amber's choice); characters `[\\x21-\\x39\\x3B-\\x7E]` (`header_field.cr`)",
@@ -4942,7 +4972,9 @@
     "evidence": {
       "spec/amber/mailer/header_field_spec.cr:175": "it \"folds a long ASCII subject at spaces, within 78 characters a line\" do",
       "spec/amber/mailer/header_field_spec.cr:187": "it \"keeps every header line within 998 characters whatever the subject holds\" do",
-      "spec/amber/mailer/header_field_spec.cr:196": "it \"keeps every header line within 998 characters whatever a custom header holds\" do"
+      "spec/amber/mailer/header_field_spec.cr:196": "it \"keeps every header line within 998 characters whatever a custom header holds\" do",
+      "spec/amber/mailer/header_field_spec.cr:516": "it \"retains HTAB, space and tilde, and writes 989 characters after the prefix\" do",
+      "spec/amber/mailer/header_field_spec.cr:526": "it \"switches to encoded words at character 990\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`",
     "limits": "`LINE_PREFERRED_LENGTH = 78`, `LINE_MAX_LENGTH = 998` (`header_field.cr`); word limit `998 - name.size - 2` (`header_field.cr`)",
