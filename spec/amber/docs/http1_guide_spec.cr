@@ -31,11 +31,8 @@ end
 
 private def rewrite_http1_guide_requires(source : String) : String
   source.each_line.map do |line|
-    case line.strip
-    when %(require "amber")
+    if line.strip == %(require "amber")
       %(require "./src/amber")
-    when %(require "amber/tls")
-      %(require "./src/amber/tls")
     else
       line
     end
@@ -90,7 +87,19 @@ describe "HTTP/1.1 newcomer guide (docs/guides/http1.md, #2288)" do
     list_of_yaml_blocks.size.should eq 1
 
     parsed = YAML.parse(list_of_yaml_blocks.first)
-    server_config = Amber::Configuration::ServerConfig.from_yaml(parsed["server"].to_yaml)
+    server_node = parsed["server"]
+    server_keys = server_node.as_h.keys.map(&.as_s)
+    server_keys.should eq [
+      "listen_backlog",
+      "max_connections",
+      "keep_alive_timeout_seconds",
+      "keep_alive_timeout_under_pressure_seconds",
+      "request_head_timeout_seconds",
+      "request_body_timeout_seconds",
+      "write_timeout_seconds",
+    ]
+
+    server_config = Amber::Configuration::ServerConfig.from_yaml(server_node.to_yaml)
     server_config.validate!
     server_config.listen_backlog.should eq 4_096_u16
     server_config.max_connections.should eq 3_000_u32
@@ -99,5 +108,18 @@ describe "HTTP/1.1 newcomer guide (docs/guides/http1.md, #2288)" do
     server_config.request_head_timeout_seconds.should eq 10
     server_config.request_body_timeout_seconds.should eq 30
     server_config.write_timeout_seconds.should eq 30
+
+    non_default_values = [2_048, 1_500, 90, 12, 15, 45, 60]
+    non_default_map = Hash(String, Int32).new
+    server_keys.each_with_index { |key, index| non_default_map[key] = non_default_values[index] }
+    non_default_config = Amber::Configuration::ServerConfig.from_yaml(non_default_map.to_yaml)
+    non_default_config.validate!
+    non_default_config.listen_backlog.should eq 2_048_u16
+    non_default_config.max_connections.should eq 1_500_u32
+    non_default_config.keep_alive_timeout_seconds.should eq 90
+    non_default_config.keep_alive_timeout_under_pressure_seconds.should eq 12
+    non_default_config.request_head_timeout_seconds.should eq 15
+    non_default_config.request_body_timeout_seconds.should eq 45
+    non_default_config.write_timeout_seconds.should eq 60
   end
 end

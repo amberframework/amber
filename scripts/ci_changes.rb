@@ -11,8 +11,8 @@ class CiChanges
   COMMIT_SHA = /\A[0-9a-f]{40}\z/
   class InputError < ArgumentError; end
 
-  # check_beta_contract.sh, readme_version_spec.cr and guide_examples_spec.cr
-  # read these directly. Both stock Crystal and crystal-alpha run those checks.
+  # check_beta_contract.sh, readme_version_spec.cr, guide_examples_spec.cr, and
+  # http1_guide_spec.cr read these directly. Both stock Crystal and crystal-alpha run those checks.
   SPEC_INPUTS = %w[
     README.md docs/README.md docs/beta-installation.md docs/getting-started.md
     docs/migration-guide.md RELEASE_NOTES_V2_BETA8.md
