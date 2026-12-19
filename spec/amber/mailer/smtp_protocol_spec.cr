@@ -355,6 +355,33 @@ private def configured_smtp_adapter(server : RecordingSMTPServer) : Amber::Maile
 end
 
 describe "SMTP reply deadlines from MailerConfig" do
+  it "delivers through the socket with all four timeouts at the one-day maximum" do
+    with_recording_server do |server|
+      settings = Amber::Configuration::MailerConfig.from_yaml(<<-YAML)
+        adapter: smtp
+        smtp:
+          host: 127.0.0.1
+          port: #{server.port}
+          use_tls: false
+          connect_timeout: 86400
+          read_timeout: 86400
+          write_timeout: 86400
+          data_termination_timeout: 86400
+        YAML
+      adapter = Amber::Mailer::Configuration.from_settings(settings).build_adapter
+      fail "Expected SMTP adapter" unless adapter.is_a?(Amber::Mailer::SMTPAdapter)
+      adapter.connect_timeout.should eq 1.day
+      adapter.read_timeout.should eq 1.day
+      adapter.write_timeout.should eq 1.day
+      adapter.data_termination_timeout.should eq 1.day
+      result = adapter.deliver(plain_email)
+      result.error.should be_nil
+      result.is_successful.should be_true
+      server.wait_for_conversation_to_end
+      server.received.to_s.should end_with("\r\n.\r\nQUIT\r\n")
+    end
+  end
+
   it "accepts a one-second DATA reply with a two-second deadline and restores the QUIT deadline" do
     with_recording_server do |server|
       server.acceptance_delay = 1.second
