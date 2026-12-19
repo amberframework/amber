@@ -17,7 +17,7 @@ describe Amber::Contract::MethodContract do
     end
 
     it "reads an unbounded parameter's reason beside a bounded one" do
-      contract = Amber::Controller::Helpers::TextHelpers.list_of_method_contracts.find! { |entry| entry.method_label.ends_with?("#word_wrap") }
+      contract = Amber::Controller::Helpers::TextHelpers.list_of_method_contracts.find!(&.method_label.ends_with?("#word_wrap"))
       text, line_width = contract.list_of_parameters
       text.boundary_kind.unbounded?.should be_true
       text.bound_text.should eq("any value (any text wraps, and a word longer than the line stays whole)")
@@ -56,5 +56,11 @@ describe Amber::Contract::BoundaryError do
     error.should be_a(ArgumentError)
     error.message.should eq("Amber::Pipe::Compression.new: level must be in -1..9, got 10")
     {error.method_label, error.parameter_name}.should eq({"Amber::Pipe::Compression.new", "level"})
+  end
+
+  # The generated cases move with the annotation. Pin the public lower bound independently.
+  it "refuses the compression level one step below -1 with the exact range" do
+    error = expect_raises(Amber::Contract::BoundaryError) { Amber::Pipe::Compression.new(level: -2_i8) }
+    error.message.should eq("Amber::Pipe::Compression.new: level must be in -1..9, got -2")
   end
 end
