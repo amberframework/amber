@@ -59,11 +59,11 @@ The same keys work in `config/environments/<env>.yml` under `params:` (or throug
 
 ```yaml
 params:
-  max_multipart_body_bytes: 134217728
-  max_file_bytes: 67108864
-  max_part_header_bytes: 16384
-  max_multipart_restore_bytes: 8388608
-  max_params: 1000
+  max_multipart_body_bytes: 65536
+  max_file_bytes: 32768
+  max_part_header_bytes: 4096
+  max_multipart_restore_bytes: 2048
+  max_params: 250
 ```
 
 | Setting | Default | Valid range | What it bounds | Proof |

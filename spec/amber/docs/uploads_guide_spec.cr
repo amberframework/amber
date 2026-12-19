@@ -99,21 +99,10 @@ describe "File uploads newcomer guide (docs/guides/uploads.md, #2288)" do
 
     params_config = Amber::Configuration::ParamsConfig.from_yaml(params_node.to_yaml)
     params_config.validate!
-    params_config.max_multipart_body_bytes.should eq 134_217_728_i64
-    params_config.max_file_bytes.should eq 67_108_864_i64
-    params_config.max_part_header_bytes.should eq 16_384
-    params_config.max_multipart_restore_bytes.should eq 8_388_608_i64
-    params_config.max_params.should eq 1_000
-
-    non_default_values = [65_536_i64, 32_768_i64, 4_096_i64, 2_048_i64, 250_i64]
-    non_default_map = Hash(String, Int64).new
-    params_keys.each_with_index { |key, index| non_default_map[key] = non_default_values[index] }
-    non_default_config = Amber::Configuration::ParamsConfig.from_yaml(non_default_map.to_yaml)
-    non_default_config.validate!
-    non_default_config.max_multipart_body_bytes.should eq 65_536_i64
-    non_default_config.max_file_bytes.should eq 32_768_i64
-    non_default_config.max_part_header_bytes.should eq 4_096
-    non_default_config.max_multipart_restore_bytes.should eq 2_048_i64
-    non_default_config.max_params.should eq 250
+    params_config.max_multipart_body_bytes.should eq 65_536_i64
+    params_config.max_file_bytes.should eq 32_768_i64
+    params_config.max_part_header_bytes.should eq 4_096
+    params_config.max_multipart_restore_bytes.should eq 2_048_i64
+    params_config.max_params.should eq 250
   end
 end
