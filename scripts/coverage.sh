@@ -9,7 +9,8 @@
 #
 # Settings, all optional:
 #   CRYSTAL                       the compiler (default: crystal)
-#   COVERAGE_DIR                  the spec binaries and kcov's output (default: coverage)
+#   COVERAGE_DIR                  the spec binaries and kcov's output, a folder inside
+#                                 this one that is emptied first (default: coverage)
 #   COVERAGE_PART="PREFIX FILE"   gives the files under PREFIX a floor of their own in
 #                                 FILE (amber_cli keeps src/amber_lsp/ in
 #                                 .coverage-floor-amber-lsp); .coverage-floor then
@@ -30,6 +31,16 @@ crystal="${CRYSTAL:-crystal}"
 out="${COVERAGE_DIR:-coverage}"
 
 # The settings are checked before any build.
+[[ "$out" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$ && "$out" != *..* ]] \
+  || { echo "coverage: COVERAGE_DIR must be a folder inside this one, such as coverage (it is emptied first)" >&2; exit 64; }
+# The entry files live in $out and require each spec relative to it (Crystal
+# resolves `require "./x"` and `require "../x"` from the requiring file and
+# takes no absolute path), so one "../" per level of $out leads back here.
+slashes_in_out="${out//[^\/]/}"
+back_to_project="../"
+for ((level = 0; level < ${#slashes_in_out}; level++)); do back_to_project+="../"; done
+command -v kcov >/dev/null || { echo "coverage: kcov is not on PATH" >&2; exit 64; }
+command -v "$crystal" >/dev/null || { echo "coverage: $crystal is not on PATH" >&2; exit 64; }
 list_of_build_flags=()
 if [ -n "${COVERAGE_BUILD_FLAGS:-}" ]; then read -r -a list_of_build_flags <<<"$COVERAGE_BUILD_FLAGS"; fi
 part_prefix="" part_floor="" part_extra=""
@@ -50,7 +61,7 @@ fi
 # the run, so a partial list never passes for the whole suite.
 list_of_groups=()
 if [ -n "${COVERAGE_GROUPS_COMMAND:-}" ]; then
-  groups_output="$(bash -c "$COVERAGE_GROUPS_COMMAND")" \
+  groups_output="$(bash -o pipefail -c "$COVERAGE_GROUPS_COMMAND")" \
     || { echo "coverage: COVERAGE_GROUPS_COMMAND failed" >&2; exit 64; }
   while IFS= read -r line; do
     if [[ "$line" =~ [^[:space:]] ]]; then list_of_groups+=("$line"); fi
@@ -63,8 +74,33 @@ else
 fi
 [ "${#list_of_groups[@]}" -gt 0 ] || { echo "coverage: no spec files to measure" >&2; exit 64; }
 
+# Every spec file is checked before anything is deleted or built. Each group
+# becomes one entry file of `require` lines, as `crystal spec` builds, so a
+# spec that requires another spec file loads it where it asks for it.
+list_of_entries=()
+list_of_group_sizes=()
+for group in "${list_of_groups[@]}"; do
+  read -r -a list_of_spec_files <<<"$group"
+  [ "${#list_of_spec_files[@]}" -gt 0 ] || { echo "coverage: no spec files to measure" >&2; exit 64; }
+  entry_text=""
+  for spec_file in "${list_of_spec_files[@]}"; do
+    [ -f "$spec_file" ] || { echo "coverage: no spec file $spec_file" >&2; exit 64; }
+    spec_file="${spec_file#./}"
+    [[ "$spec_file" =~ ^[A-Za-z0-9_][A-Za-z0-9_./-]*\.cr$ && "$spec_file" != *..* ]] \
+      || { echo "coverage: refused spec file $spec_file (a path inside this folder: letters, digits, _ . / -)" >&2; exit 64; }
+    entry_text+="require \"$back_to_project$spec_file\""$'\n'
+  done
+  list_of_entries+=("$entry_text")
+  list_of_group_sizes+=("${#list_of_spec_files[@]}")
+done
+source_folder="$(pwd -P)/src"
+
 rm -rf "$out"
 mkdir -p "$out"
+# An absolute path: kcov preloads a library from its output folder into every
+# child process, and children that start in another folder (a spec that runs
+# the CLI from a temporary folder) only find it by an absolute path.
+out="$(cd "$out" && pwd -P)"
 "$crystal" run scripts/coverage_report.cr -- --self-test
 
 # Each group is built with debug information and run under kcov into its own
@@ -72,14 +108,15 @@ mkdir -p "$out"
 # failure, so a failing spec still shows the coverage the suite reached.
 spec_status=0
 list_of_kcov_folders=()
-for group in "${list_of_groups[@]}"; do
-  group_number=$((${#list_of_kcov_folders[@]} + 1))
-  read -r -a list_of_spec_files <<<"$group"
+for index in "${!list_of_entries[@]}"; do
+  group_number=$((index + 1))
   binary="$out/specs-$group_number"
-  echo "coverage: group $group_number of ${#list_of_groups[@]} (${#list_of_spec_files[@]} spec files)"
-  "$crystal" build --debug ${list_of_build_flags[@]+"${list_of_build_flags[@]}"} -o "$binary" "${list_of_spec_files[@]}"
+  entry="$binary.cr"
+  printf '%s' "${list_of_entries[$index]}" > "$entry"
+  echo "coverage: group $group_number of ${#list_of_groups[@]} (${list_of_group_sizes[$index]} spec files)"
+  "$crystal" build --debug ${list_of_build_flags[@]+"${list_of_build_flags[@]}"} -o "$binary" "$entry"
   group_status=0
-  kcov --include-path="$PWD/src" "$out/kcov-$group_number" "$binary" --no-color || group_status=$?
+  kcov --include-path="$source_folder" "$out/kcov-$group_number" "$binary" --no-color || group_status=$?
   if [ "$group_status" -ne 0 ] && [ "$spec_status" -eq 0 ]; then spec_status="$group_status"; fi
   list_of_kcov_folders+=("$out/kcov-$group_number")
   rm -f "$binary"
