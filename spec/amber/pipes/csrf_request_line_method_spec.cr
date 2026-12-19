@@ -1,4 +1,5 @@
 require "../../spec_helper"
+include SessionHelper
 
 private class OverrideController < Amber::Controller::Base
   class_property calls = 0
@@ -32,7 +33,7 @@ end
 module Amber::Pipe
   describe CSRF do
     describe "a POST that names another method" do
-      %w(GET HEAD OPTIONS TRACE CONNECT get).each do |override|
+      %w[GET HEAD OPTIONS TRACE CONNECT get].each do |override|
         it "needs a token when the X-HTTP-Method-Override header names #{override}" do
           csrf = CSRF.new
           request = HTTP::Request.new("POST", "/", HTTP::Headers{"X-HTTP-Method-Override" => override})
@@ -81,13 +82,13 @@ module Amber::Pipe
     end
 
     it "passes only GET, HEAD, OPTIONS and TRACE request lines without a token" do
-      %w(GET HEAD OPTIONS TRACE).each do |method|
+      %w[GET HEAD OPTIONS TRACE].each do |method|
         make_router_call(CSRF.new, HTTP::Request.new(method, "/")).should be_nil
       end
     end
 
     describe CSRF::RefreshableToken do
-      %w(signed_cookie adapter).each do |store|
+      %w[signed_cookie adapter].each do |store|
         it "accepts its token once and refuses a wrong or missing one (#{store} sessions)" do
           with_session_store(store) do
             context = create_context(HTTP::Request.new("POST", "/"))
@@ -142,11 +143,11 @@ module Amber::Pipe
       Amber::Server.router.match_by_request(HTTP::Request.new("GET", "/csrf_override/account")).found?.should be_true
     end
 
-    it "is answered 404 through the pipeline" do
+    it "is answered 501 through the pipeline" do
       pipeline = override_pipeline
       context = create_context(HTTP::Request.new("gET", "/csrf_override/account"))
       pipeline.call(context)
-      context.response.status_code.should eq 404
+      context.response.status_code.should eq 501
     end
   end
 end

@@ -513,6 +513,13 @@ or chunked), is answered 400 and closed: RFC
 handoff would have no deadline. TLS handshakes also have Beryl's own
 10-second limit.
 
+For HTTP/1.1 request bodies Amber decodes a single `chunked` transfer coding
+in any letter case. It checks `Transfer-Encoding` lines in order. An empty
+value, a missing final `chunked`, a repeated `chunked`, or a simultaneous
+`Content-Length` gets 400 Bad Request. An unsupported coding followed by
+`chunked` gets 501 Not Implemented. HTTP/1.0 rejects any `Transfer-Encoding`
+with 400. Each refusal closes the connection before an action runs.
+
 At start the server logs the settings it runs with, for example:
 `Connections: limit 3000, listen backlog 4096, keep-alive idle timeout 150s,
 request head deadline 10s, request body deadline 30s, response write
@@ -607,6 +614,17 @@ Every HTTP/2 request reaches the app's pipeline as an ordinary
 `HTTP::Server::Context`: pipes, controllers and the page cache work as
 they do for HTTP/1.1. The request reports `HTTP/1.1` as its version,
 because stdlib knows no other.
+
+For an HTTP/2 response, use a final status such as 200. Status 101 belongs
+to HTTP/1.1 upgrades. Keep CR, LF and NUL out of field values, and use
+only regular fields in trailers. Mica checks the fields when sending, so
+even a value changed after assignment can cause a stream reset. Other
+streams on the connection stay open.
+
+Set `Content-Length` only when you know the exact number of body bytes.
+For example, if an action declares five bytes and writes six, Amber sends
+at most the first five and resets the stream with `INTERNAL_ERROR`.
+Mica also checks the length before sending DATA on the underlying stream.
 
 ```yaml
 server:
@@ -727,8 +745,12 @@ server:
 ```
 
 The server logs the slot count, the buffer size and the address space it
-reserved at start. Request slots need Crystal 1.22 or later; on 1.20 and 1.21
-`validate!` refuses `enabled: true`.
+reserved at start. Amber requires Crystal 1.22 or later, below 2.0.
+
+Amber strips leading and trailing spaces and tabs from HTTP field values
+before dispatch. When an action reads a body sent with `Expect: 100-continue`, HTTP/1.1
+sends an interim 100 Continue before the final response. HTTP/1.0 ignores
+that expectation and sends only the final response.
 
 The calls on one response output (`write`, `flush`, `close`) run one at a
 time, so several fibers may write the same response; each call's bytes stay
@@ -848,6 +870,10 @@ jobs:
 
 ### MailerConfig
 
+SMTP timeouts use seconds, including fractions from 0.001 through 86400.
+Omitted keys use the defaults below. Only the reply to DATA's final dot
+uses `data_termination_timeout`. See the [mailer guide](mailer.md#smtpadapter).
+
 ```yaml
 mailer:
   adapter: "memory"            # Delivery backend (default: "memory")
@@ -861,6 +887,10 @@ mailer:
     use_implicit_tls: false     # TLS from the first byte (port 465)
     ca_certificates_file: null  # PEM roots in place of the Mozilla roots
     helo_domain: "example.com"
+    connect_timeout: 30
+    read_timeout: 300
+    write_timeout: 300
+    data_termination_timeout: 600
 ```
 
 ### PubSubConfig
@@ -1139,6 +1169,10 @@ The naming convention is `AMBER_{SECTION}_{KEY}`:
 | `AMBER_MAILER_SMTP_USE_IMPLICIT_TLS` | `mailer.smtp.use_implicit_tls` |
 | `AMBER_MAILER_SMTP_CA_CERTIFICATES_FILE` | `mailer.smtp.ca_certificates_file` |
 | `AMBER_MAILER_SMTP_HELO_DOMAIN` | `mailer.smtp.helo_domain` |
+| `AMBER_MAILER_SMTP_CONNECT_TIMEOUT` | `mailer.smtp.connect_timeout` |
+| `AMBER_MAILER_SMTP_READ_TIMEOUT` | `mailer.smtp.read_timeout` |
+| `AMBER_MAILER_SMTP_WRITE_TIMEOUT` | `mailer.smtp.write_timeout` |
+| `AMBER_MAILER_SMTP_DATA_TERMINATION_TIMEOUT` | `mailer.smtp.data_termination_timeout` |
 | `AMBER_SECURITY_HEADERS_CONTENT_TYPE_OPTIONS` | `security_headers.content_type_options` |
 | `AMBER_SECURITY_HEADERS_FRAME_OPTIONS` | `security_headers.frame_options` |
 | `AMBER_SECURITY_HEADERS_CONTENT_SECURITY_POLICY` | `security_headers.content_security_policy` |

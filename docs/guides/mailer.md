@@ -185,6 +185,10 @@ mailer:
     use_implicit_tls: false
     ca_certificates_file: null
     helo_domain: "myapp.com"
+    connect_timeout: 30
+    read_timeout: 300
+    write_timeout: 300
+    data_termination_timeout: 600
 ```
 
 ### Environment Variable Overrides
@@ -200,6 +204,10 @@ AMBER_MAILER_SMTP_USE_TLS=true
 AMBER_MAILER_SMTP_USE_IMPLICIT_TLS=false
 AMBER_MAILER_SMTP_CA_CERTIFICATES_FILE=/etc/ssl/private-ca.pem
 AMBER_MAILER_SMTP_HELO_DOMAIN=myapp.com
+AMBER_MAILER_SMTP_CONNECT_TIMEOUT=30
+AMBER_MAILER_SMTP_READ_TIMEOUT=300
+AMBER_MAILER_SMTP_WRITE_TIMEOUT=300
+AMBER_MAILER_SMTP_DATA_TERMINATION_TIMEOUT=600
 ```
 
 ## Delivery Adapters
@@ -252,11 +260,16 @@ The SMTP protocol flow is:
 9. Send QUIT
 
 Every reply from the server is read as RFC 5321 defines it, including replies
-of several lines and a reply that is three digits alone. The adapter waits
-`connect_timeout` (30 seconds) for the connection and `read_timeout` and
-`write_timeout` (5 minutes each) for each read and write; pass other values
-to `SMTPAdapter.new`. A server that stops answering fails the delivery when
-the timeout passes. Once the server has accepted the message, the delivery
+of several lines and a reply that is three digits alone. The connection has 30 seconds to open.
+Each ordinary read and each write has 5 minutes. After sending the final
+dot of DATA, Amber waits up to 10 minutes for the server to accept the
+message (RFC 5321 section 4.5.3.2.6). QUIT uses the ordinary read timeout.
+
+Set the four `mailer.smtp` timeouts above in seconds, from 0.001 through
+86400 inclusive. For example, `data_termination_timeout: 2` gives the final
+reply two seconds. Use `Time::Span` values for the same four names in
+`Amber::Mailer::Configuration.configure` or `SMTPAdapter.new`.
+A timeout before acceptance returns a failed delivery. Once the server has accepted the message, the delivery
 counts as successful whatever the server answers to QUIT.
 
 ### What an email may hold

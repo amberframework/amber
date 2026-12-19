@@ -55,11 +55,13 @@ module Amber::Mailer
 
     # How long to wait for the connection to open.
     property connect_timeout : Time::Span
-    # How long to wait for each read from the server. RFC 5321, section
+    # How long to wait for ordinary replies. RFC 5321, section
     # 4.5.3.2, recommends five minutes for most replies.
     property read_timeout : Time::Span
     # How long to wait for each write to the server.
     property write_timeout : Time::Span
+    # Wait for message acceptance after the final dot (RFC 5321 section 4.5.3.2.6).
+    property data_termination_timeout : Time::Span
 
     # A reply line is at most 512 characters (RFC 5321, section 4.5.3.1.5);
     # reading one line stops at this many bytes.
@@ -79,6 +81,7 @@ module Amber::Mailer
       @connect_timeout : Time::Span = 30.seconds,
       @read_timeout : Time::Span = 5.minutes,
       @write_timeout : Time::Span = 5.minutes,
+      @data_termination_timeout : Time::Span = 10.minutes,
     )
     end
 
@@ -184,7 +187,13 @@ module Amber::Mailer
         # is still waiting for the dot (RFC 5321 section 4.5.3.2.6).
         io << terminated_data(mime_message)
         io.flush
-        read_response(io, expected_code: 250)
+        # TLS also reads through this socket. QUIT uses the ordinary timeout.
+        socket.read_timeout = @data_termination_timeout
+        begin
+          read_response(io, expected_code: 250)
+        ensure
+          socket.read_timeout = @read_timeout
+        end
 
         # The server accepted the message with its 250 reply to the end of
         # DATA, so the delivery succeeded whatever happens to QUIT.
@@ -315,7 +324,7 @@ module Amber::Mailer
     # changes the code between the lines of one reply, sends more than
     # `REPLY_MAX_LINES` lines, or replies with a code other than
     # *expected_code*. A server that stops answering raises
-    # `IO::TimeoutError` after `read_timeout`.
+    # `IO::TimeoutError` after the timeout for this reply.
     private def read_response(io : IO, expected_code : UInt16) : String
       response_code : UInt16? = nil
       response = String.build do |buffer|
