@@ -223,8 +223,11 @@ module Amber
       private def answer_disallowed_method(context : HTTP::Server::Context) : Bool
         request = context.request
         router = Amber::Server.router
-        return false unless router.names_a_routable_method?(request.method)
-        unless router.recognizes_method?(request.method)
+        method = request.method
+        unless router.recognizes_method?(method)
+          # The wire parser rejects malformed methods with 400. A POST
+          # override can still contain a non-token and keeps its 404.
+          return false unless Amber::Support::FieldList.token?(method.to_slice)
           write_application_security_headers(context)
           context.response.status_code = 501
           context.response.print "501 Not Implemented\n"
