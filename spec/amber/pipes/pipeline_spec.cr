@@ -161,7 +161,9 @@ module Amber
             unknown = create_request_and_return_io(pipeline, HTTP::Request.new("M-SEARCH", "/missing"))
             unknown.status_code.should eq 501
             unknown.headers["Allow"]?.should be_nil
-            expect_allocation_under(8_192_u64, "unimplemented method") do
+            # Measured 2,892–4,523 bytes per call on M4 Minis with a 1 KiB output buffer.
+            # Add 25% to the highest reading and round up to the next KiB (decision 0004).
+            expect_allocation_under(6_144_u64, "unimplemented method") do
               # Keep the transport buffer fixed so the budget measures the handler.
               context = create_context(HTTP::Request.new("M-SEARCH", "/missing"))
               output = context.response.output

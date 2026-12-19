@@ -33,7 +33,7 @@ end
 module Amber::Pipe
   describe CSRF do
     describe "a POST that names another method" do
-      %w(GET HEAD OPTIONS TRACE CONNECT get).each do |override|
+      %w[GET HEAD OPTIONS TRACE CONNECT get].each do |override|
         it "needs a token when the X-HTTP-Method-Override header names #{override}" do
           csrf = CSRF.new
           request = HTTP::Request.new("POST", "/", HTTP::Headers{"X-HTTP-Method-Override" => override})
@@ -82,13 +82,13 @@ module Amber::Pipe
     end
 
     it "passes only GET, HEAD, OPTIONS and TRACE request lines without a token" do
-      %w(GET HEAD OPTIONS TRACE).each do |method|
+      %w[GET HEAD OPTIONS TRACE].each do |method|
         make_router_call(CSRF.new, HTTP::Request.new(method, "/")).should be_nil
       end
     end
 
     describe CSRF::RefreshableToken do
-      %w(signed_cookie adapter).each do |store|
+      %w[signed_cookie adapter].each do |store|
         it "accepts its token once and refuses a wrong or missing one (#{store} sessions)" do
           with_session_store(store) do
             context = create_context(HTTP::Request.new("POST", "/"))
