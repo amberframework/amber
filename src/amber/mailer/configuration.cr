@@ -43,6 +43,14 @@ module Amber::Mailer
     property ca_certificates_file : String? = nil
     property default_from : String = "noreply@example.com"
     property helo_domain : String = "localhost"
+    # Time allowed for opening the connection.
+    property connect_timeout : Time::Span = 30.seconds
+    # Time allowed for reading ordinary replies.
+    property read_timeout : Time::Span = 5.minutes
+    # Time allowed for writing to the server.
+    property write_timeout : Time::Span = 5.minutes
+    # Time allowed for reading the reply to the final DATA dot.
+    property data_termination_timeout : Time::Span = 10.minutes
     getter custom_adapter : DeliveryAdapter? = nil
 
     @@instance : Configuration?
@@ -78,6 +86,10 @@ module Amber::Mailer
       configuration.use_implicit_tls = mailer_settings.smtp.use_implicit_tls
       configuration.ca_certificates_file = mailer_settings.smtp.ca_certificates_file
       configuration.helo_domain = mailer_settings.smtp.helo_domain
+      configuration.connect_timeout = mailer_settings.smtp.connect_timeout.seconds
+      configuration.read_timeout = mailer_settings.smtp.read_timeout.seconds
+      configuration.write_timeout = mailer_settings.smtp.write_timeout.seconds
+      configuration.data_termination_timeout = mailer_settings.smtp.data_termination_timeout.seconds
       configuration
     end
 
@@ -168,6 +180,10 @@ module Amber::Mailer
           use_implicit_tls: @use_implicit_tls,
           ca_certificates_file: @ca_certificates_file,
           helo_domain: @helo_domain,
+          connect_timeout: @connect_timeout,
+          read_timeout: @read_timeout,
+          write_timeout: @write_timeout,
+          data_termination_timeout: @data_termination_timeout,
         )
       when :custom
         if adapter = @custom_adapter

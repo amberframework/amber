@@ -1858,7 +1858,7 @@ require "../../support/fragmented_request"
         end
       end
 
-      { {"chunked", "400 Bad Request"}, {"gzip", "501 Not Implemented"} }.each do |coding, status|
+      { {"chunked", "400 Bad Request"}, {"gzip", "400 Bad Request"}, {"gzip, chunked", "501 Not Implemented"} }.each do |coding, status|
         it "distinguishes CONNECT framing from an unsupported #{coding} coding" do
           expect_refusal("CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\nTransfer-Encoding: #{coding}\r\n\r\n", status)
         end
@@ -2305,7 +2305,27 @@ require "../../support/fragmented_request"
       end
     end
 
-    it "routes the accepted M-SEARCH token through the pipeline to 404" do
+    it "distinguishes a one-byte token from an empty or malformed method" do
+      expect_refusal(" / HTTP/1.1\r\nHost: x\r\n\r\n")
+      expect_refusal("GE(T / HTTP/1.1\r\nHost: x\r\n\r\n")
+      pipeline = Amber::Pipe::Pipeline.new
+      bytes = serve_request("! / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n") { |context| pipeline.call(context) }
+      bytes.should start_with "HTTP/1.1 501 Not Implemented\r\n"
+      bytes.should end_with "\r\n\r\n501 Not Implemented\n"
+    end
+
+    it "accepts the last method byte that fits the request line and refuses one more" do
+      # The 8,192 bytes before LF include the 12 bytes of " / HTTP/1.1\r".
+      token = "x" * 8_180
+      suffix = " / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+      expect_refusal(token + "x" + suffix, "414 URI Too Long")
+      pipeline = Amber::Pipe::Pipeline.new
+      bytes = serve_request(token + suffix) { |context| pipeline.call(context) }
+      bytes.should start_with "HTTP/1.1 501 Not Implemented\r\n"
+      bytes.should end_with "\r\n\r\n501 Not Implemented\n"
+    end
+
+    it "routes the accepted M-SEARCH token through the pipeline to 501" do
       pipeline = Amber::Pipe::Pipeline.new
       pipeline.build :web { }
       calls = 0_u8
@@ -2320,7 +2340,7 @@ require "../../support/fragmented_request"
       calls.should eq 1_u8
       wire_method.should eq "M-SEARCH"
       routed_method.should eq "M-SEARCH"
-      bytes.should start_with "HTTP/1.1 404 Not Found\r\n"
+      bytes.should start_with "HTTP/1.1 501 Not Implemented\r\n"
     end
   end
 
@@ -2387,10 +2407,10 @@ require "../../support/fragmented_request"
       end
     end
 
-    # RFC 9112 §7: "All transfer-coding names are case-insensitive". Amber
-    # builds a request body for `chunked` in any letter case and answers
-    # 501 for every other value (#1979, decision 0044).
-    context "RFC 9112 §§6.1 and 7 request Transfer-Encoding" do
+    # RFC 9112 §§6.3 and 7.1 require a single final chunked coding.
+    # Earlier unsupported codings still get 501. The request loop closes
+    # the connection on either refusal before dispatch.
+    context "RFC 9112 §§6.1, 6.3 and 7 request Transfer-Encoding" do
       # The field name is compared in any case too (RFC 9110 §5.1).
       {
         "Transfer-Encoding:chunked", "Transfer-Encoding:Chunked", "Transfer-Encoding:CHUNKED",
@@ -2410,10 +2430,52 @@ require "../../support/fragmented_request"
         end
       end
 
-      {"gzip", "identity", "", "Chunkedx", "chunke", "chunked;x=1", "Chunked, gzip", "gzip, Chunked"}.each do |value|
-        it "just past the boundary: answers #{value.inspect} with exactly 501, close and zero calls" do
-          expect_refusal("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: #{value}\r\n\r\n3\r\nabc\r\n0\r\n\r\n", "501 Not Implemented")
+      {
+        {"gzip", "400 Bad Request"},
+        {"identity", "400 Bad Request"},
+        {"", "400 Bad Request"},
+        {"Chunkedx", "400 Bad Request"},
+        {"chunke", "400 Bad Request"},
+        {"chunked;x=1", "400 Bad Request"},
+        {"Chunked, gzip", "400 Bad Request"},
+        {"chunked, gzip", "400 Bad Request"},
+        {"chunked\r\nTransfer-Encoding: gzip", "400 Bad Request"},
+        {"chunked, chunked", "400 Bad Request"},
+        {"CHUNKED\r\nTransfer-Encoding: Chunked", "400 Bad Request"},
+        {"gzip, Chunked", "501 Not Implemented"},
+        {"gzip, chunked", "501 Not Implemented"},
+        {"gzip\r\nTransfer-Encoding: chunked", "501 Not Implemented"},
+        {"ext;a=\"x,chunked,y\", chunked", "501 Not Implemented"},
+        {"chunked\r\nContent-Length: 3", "400 Bad Request"},
+      }.each do |value, status|
+        it "answers #{value.inspect} with exactly #{status}, close and zero calls on the socket" do
+          field = value.empty? ? "Transfer-Encoding:" : "Transfer-Encoding: #{value}"
+          raw = "POST / HTTP/1.1\r\nHost: x\r\n#{field}\r\n\r\n3\r\nabc\r\n0\r\n\r\n"
+          expect_socket_refusal(raw, status)
         end
+      end
+
+      it "refuses HTTP/1.0 chunked framing on the socket" do
+        expect_socket_refusal("POST / HTTP/1.0\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", "400 Bad Request")
+      end
+
+      {"chunked", "Chunked", "CHUNKED"}.each do |coding|
+        it "decodes #{coding} on the socket and starts the next head without a coding" do
+          list_of_bodies = [] of String
+          raw = "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: #{coding}\r\n\r\n3\r\nabc\r\n0\r\n\r\n"
+          wire = serve_framing_socket(raw + "GET /next HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n") do |context|
+            list_of_bodies << (context.request.body.try(&.gets_to_end) || "")
+          end
+          list_of_bodies.should eq ["abc", ""]
+          wire.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        end
+      end
+
+      it "charges every byte of the coding before deciding framing at the header limit" do
+        # Host uses nine bytes and the Transfer-Encoding prefix and CRLF use 21.
+        head = "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: " + "x" * 16_354_u16
+        expect_refusal(head + "\r\n\r\n")
+        expect_refusal(head + "x\r\n\r\n", "431 Request Header Fields Too Large")
       end
 
       it "just past the boundary: refuses CHUNKED next to a Content-Length with exactly 400 and close" do
@@ -2526,5 +2588,45 @@ require "../../support/fragmented_request"
         bytes.should end_with "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
       end
     end
+  end
+
+  describe Amber::Server::RequestLoop do
+    context "RFC 9112 §6.3 individual Transfer-Encoding field lines" do
+      {
+        "chunked\r\nTransfer-Encoding:",
+        "\r\nTransfer-Encoding: chunked",
+        "gzip\r\nTransfer-Encoding: \t\r\nTransfer-Encoding: chunked",
+        "ext;a=\"x, chunked",
+        "gzip, chunked, ext;a=\"x",
+        "ext;a=\"x\r\nTransfer-Encoding: \", chunked",
+      }.each do |value|
+        it "refuses #{value.inspect} with a single 400 and closes before dispatch" do
+          raw = "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding:#{value}\r\n\r\n0\r\n\r\n"
+          expect_socket_refusal(raw, "400 Bad Request")
+        end
+      end
+    end
+  end
+
+  # The listener closes the transport when process returns. Keep the client
+  # write side open so waiting for another head times out instead of seeing EOF.
+  private def serve_framing_socket(raw : String, &handler : HTTP::Handler::HandlerProc) : String
+    UNIXSocket.pair do |client, server|
+      client.read_timeout = server.read_timeout = 2.seconds
+      client.write(raw.to_slice)
+      client.flush
+      Amber::Server::RequestLoop.new(handler).process(server)
+      server.close
+      client.gets_to_end
+    end
+  end
+
+  private def expect_socket_refusal(raw : String, status : String) : Nil
+    calls = 0_u8
+    wire = serve_framing_socket(raw + NEXT_REQUEST) { calls += 1_u8 }
+    calls.should eq 0
+    wire.should start_with "HTTP/1.1 #{status}\r\n"
+    wire.should contain "\r\nConnection: close\r\n"
+    wire.should end_with "\r\n\r\n#{status}\n"
   end
 {% end %}
