@@ -27,7 +27,8 @@
       "spec/amber/server/rfc_9112_spec.cr:25": "it \"accepts HTTP/1.0 and the visible target edges on HTTP/1.1\" do",
       "spec/amber/server/rfc_9112_spec.cr:2308": "it \"distinguishes a one-byte token from an empty or malformed method\" do",
       "spec/amber/server/rfc_9112_spec.cr:2317": "it \"accepts the last method byte that fits the request line and refuses one more\" do",
-      "spec/amber/server/request_line_controls_spec.cr:97": "it \"refuses #{line.inspect} with 400 and serves nothing after it\" do"
+      "spec/amber/server/request_line_controls_spec.cr:97": "it \"refuses #{line.inspect} with 400 and serves nothing after it\" do",
+      "spec/amber/server/rfc_9112_spec.cr:32": "it \"refuses #{line.inspect} before dispatch\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/request_server_body.cr`",
     "limits": "Amber requires Crystal 1.22 or later. Valid method tokens reach routing. Missing parts and invalid methods receive 400 and close.",
@@ -109,7 +110,11 @@
       "spec/amber/server/rfc_9112_spec.cr:66": "it \"requires Host on HTTP/1.1 even with an absolute target\" do",
       "spec/amber/server/rfc_9112_spec.cr:114": "it \"routes an IPv6 literal at port 65535 on #{target}\" do",
       "spec/amber/server/rfc_9112_spec.cr:132": "it \"rejects a second delimiter, absent host or excessive port in #{authority}\" do",
-      "spec/amber/server/rfc_9112_spec.cr:803": "it \"counts every raw Host byte at the field limit before trimming\" do"
+      "spec/amber/server/rfc_9112_spec.cr:803": "it \"counts every raw Host byte at the field limit before trimming\" do",
+      "spec/amber/server/rfc_9112_spec.cr:60": "it \"accepts a single name, encoded name, address or bracketed literal and both port edges\" do",
+      "spec/amber/server/rfc_9112_spec.cr:154": "it \"rejects #{host.inspect}\" do",
+      "spec/amber/server/rfc_9112_spec.cr:164": "it \"accepts a CONNECT destination of #{destination}:#{port}\" do",
+      "spec/amber/server/rfc_9112_spec.cr:180": "it \"refuses an invalid CONNECT destination #{destination}#{suffix}\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/http_authority.cr`<br>`src/amber/router/constraints/host.cr`<br>`src/amber/server/request_head_io.cr`",
     "limits": "HTTP/1.1 requires one Host. HTTP/1.0 accepts zero or one. An explicit port ranges from 0 to 65535. CONNECT requires a destination port of 1–65535. A malformed authority gets 400.",
@@ -126,7 +131,13 @@
       "spec/amber/server/rfc_9112_spec.cr:375": "it \"accepts no length and zero bytes, and consumes identical repeated lengths once\" do",
       "spec/amber/server/rfc_9112_spec.cr:491": "it \"accepts outer padding on a decimal length (#{value.inspect})\" do",
       "spec/amber/server/rfc_9112_spec.cr:529": "it \"charges split length padding up to the last byte before a complete field\" do",
-      "spec/amber/server/rfc_9112_spec.cr:576": "it \"rejects #{length.inspect} with a final 400\" do"
+      "spec/amber/server/rfc_9112_spec.cr:576": "it \"rejects #{length.inspect} with a final 400\" do",
+      "spec/amber/server/rfc_9112_spec.cr:390": "it \"accepts UInt64::MAX and stops after an unread body\" do",
+      "spec/amber/server/rfc_9112_spec.cr:550": "it \"refuses one extra split padding byte before the same complete field\" do",
+      "spec/amber/server/request_head_io_spec.cr:82": "it \"accepts Content-Length 1 with outer padding and delivers the byte\" do",
+      "spec/amber/server/request_head_io_spec.cr:98": "it \"refuses Content-Length #{length.inspect} with 400 and close before dispatch\" do",
+      "spec/amber/server/request_head_io_spec.cr:118": "it \"raises an ArgumentError from a read inside the head and writes nothing\" do",
+      "spec/amber/server/request_head_io_spec.cr:124": "it \"raises an ArgumentError from a read after a complete field line\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/request_head_io.cr`<br>`src/http/common.cr`",
     "limits": "HEAD errors end at the header boundary. The unsigned decimal range is 0 through 18446744073709551615. At the maximum the handler sees that many bytes before reading. Outer SP and HTAB are excluded before conversion, even on split lines. The field limit still counts the raw bytes. Identical lines describe one body. Empty values, signs, internal whitespace, other leading control whitespace, conflicts and overflow yield 400 and close. Amber rejects comma lists, including identical values, under the #1643 policy. Only Crystal's conversion of a head it has read gives that 400; an ArgumentError raised by a read beneath the parser propagates as a server fault (#1957).",
@@ -245,7 +256,11 @@
       "spec/amber/server/chunked_framing_bare_lf_spec.cr:117": "it \"refuses #{reason} and closes the connection\" do",
       "spec/amber/server/chunked_framing_bare_lf_spec.cr:130": "it \"reads the body and serves the request held after it on the same connection\" do",
       "spec/amber/server/chunked_framing_bare_lf_spec.cr:144": "it \"raises IO::Error \\\"Invalid HTTP chunked content: expected CRLF\\\", never runs the request held after it, and closes the connection\" do",
-      "spec/amber/server/chunked_framing_bare_lf_spec.cr:157": "it \"still reads a valid chunk extension and trailer and keeps the connection\" do"
+      "spec/amber/server/chunked_framing_bare_lf_spec.cr:157": "it \"still reads a valid chunk extension and trailer and keeps the connection\" do",
+      "spec/amber/server/request_body_read_failure_spec.cr:279": "describe \"at the boundary: chunk size #{size}, the largest taken\" do",
+      "spec/amber/server/request_body_read_failure_spec.cr:315": "it \"raises IO::Error \\\"Invalid HTTP chunked content: invalid chunk line\\\" before any chunk data, again on the next read, and closes the connection\" do",
+      "spec/amber/server/request_body_read_failure_spec.cr:436": "it \"reads abc and serves the next request on the same connection\" do",
+      "spec/amber/server/request_body_read_failure_spec.cr:451": "it \"raises IO::Error \\\"Invalid HTTP chunked content: invalid trailer\\\", again on the next read, and closes the connection\" do"
     },
     "source": "`src/amber/server/chunked_content_trailer.cr`",
     "limits": "Same as the three rows above; trailer cap enforced by `read_line(max_size + 2)` with the running count (`chunked_content_trailer.cr`): a line past the room left comes back without its CRLF and is refused as \"invalid trailer\" at 243-245; the dead `max_size < 0` check left from the pre-1.22.3 reader is removed, as upstream removed it (crystal-lang/crystal#17898).",
@@ -260,7 +275,10 @@
     "issue": null,
     "evidence": {
       "spec/amber/server/request_loop_spec.cr:522": "it \"closes connection when request body is not entirely consumed\" do",
-      "spec/amber/server/request_loop_spec.cr:626": "it \"closes connection when `request.body` is replaced\" do"
+      "spec/amber/server/request_loop_spec.cr:626": "it \"closes connection when `request.body` is replaced\" do",
+      "spec/amber/server/rfc_9112_spec.cr:407": "it \"ends the connection with exactly one unread byte and reuses it at zero\" do",
+      "spec/amber/server/rfc_9112_spec.cr:449": "it \"announces closure until the final chunk is consumed (complete: #{read_final_chunk})\" do",
+      "spec/amber/server/rfc_9112_spec.cr:469": "it \"preserves an earlier flush but stops at the first unread byte after the handler returns\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/retirable_request_body.cr`<br>`src/amber/server/request_server_body.cr`",
     "limits": "Reuse requires all fixed bytes to be consumed (`request_loop.cr`), or the final chunk and trailers to be read (`request_loop.cr`). An unread body makes a buffered response signal close. If the handler already flushed, the response bytes stand and the connection ends.",
@@ -275,7 +293,17 @@
     "issue": null,
     "evidence": {
       "spec/amber/server/rfc_9112_spec.cr:583": "it \"keeps a connection by default but honors a mixed-case close token even after a response reset\" do",
-      "spec/amber/server/request_loop_spec.cr:491": "it \"closes connection when Connection: close\" do"
+      "spec/amber/server/request_loop_spec.cr:491": "it \"closes connection when Connection: close\" do",
+      "spec/amber/server/rfc_9112_spec.cr:653": "it \"reuses HTTP/1.0 after a reset restores the keep-alive option\" do",
+      "spec/amber/server/rfc_9112_spec.cr:668": "it \"closes after an early flush without a length\" do",
+      "spec/amber/server/rfc_9112_spec.cr:682": "it \"allows a framed flush, a buffered response and a bodyless response to persist\" do",
+      "spec/amber/server/rfc_9112_spec.cr:618": "it \"ends HTTP/1.0 by default even with a buffered response\" do",
+      "spec/amber/server/rfc_9112_spec.cr:623": "it \"announces close when a status response resets HTTP/1.0 keep-alive\" do",
+      "spec/amber/server/rfc_9112_spec.cr:639": "it \"preserves nominated fields when a reset removes HTTP/1.0 keep-alive\" do",
+      "spec/amber/server/rfc_9112_spec.cr:705": "it \"requires an exact keep-alive token even for a framed response\" do",
+      "spec/amber/server/rfc_9112_spec.cr:946": "it \"preserves nominations across the first flush for #{raw.inspect}\" do",
+      "spec/amber/server/rfc_9112_spec.cr:980": "it \"collapses repeated close tokens, empty members and conflicting persistence at buffered close\" do",
+      "spec/amber/server/rfc_9112_spec.cr:1025": "describe \"RFC 9112 §9.6 shutdown at the first header write\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/http1_shutdown.cr`<br>`src/amber/server/http1_request_readers.cr`<br>`src/amber/server/request_head_io.cr`<br>`src/amber/server/request_processor_with_deadlines.cr`<br>`src/amber/server/slot_output.cr`<br>`src/amber/server/slot_response.cr`",
     "limits": "HTTP/1.1 persists by default. HTTP/1.0 needs keep-alive and a self-delimited response. A client close wins over keep-alive. A handler can replace its own unsent close option. Once sent, it ends reuse even if the handler edits the headers. Client close, EOF framing, 400, 414, 431 and 501 refusals and shutdown before commitment force close. Amber removes keep-alive and its parameter fields and retains unrelated field nominations. After the first flush the bytes stand. A 101 switches protocols. If resetting an HTTP/1.0 response removes keep-alive, Amber signals close before sending headers. Both processors wake blocked read endpoints, including sockets under IO::Stapled and replay, and check again before dispatch. An active handler can finish its body.",
@@ -291,7 +319,9 @@
     "evidence": {
       "spec/amber/server/slot_response_spec.cr:110": "it \"raises IO::Error, writes nothing and sets no handler\" do",
       "spec/amber/server/slot_response_spec.cr:158": "it \"raises IO::Error\" do",
-      "spec/amber/server/slot_response_spec.cr:200": "it \"frees the buffer of the fresh heap lease a retired output wrote on, and leaves the connection's lease alone\" do"
+      "spec/amber/server/slot_response_spec.cr:200": "it \"frees the buffer of the fresh heap lease a retired output wrote on, and leaves the connection's lease alone\" do",
+      "spec/amber/server/request_slot_leak_fuzz_spec.cr:542": "it \"refuses every write and every connection write from a kept response, and leaves the next response's bytes as they were\" do",
+      "spec/amber/server/request_slot_leak_fuzz_spec.cr:633": "it \"closes the connection after a response whose spawned writer is still suspended#{exhausted ? \" (pool exhausted, fallback lease)\" : \"\"}\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/slot_response.cr`<br>`src/amber/server/slot_output.cr`",
     "limits": "After `#retire`: every write, `reset`, `upgrade`, `upgrade_handler=`, `respond_with_status` raises `IO::Error`; a write in flight at retire ends the connection (`request_loop.cr`).",
@@ -308,7 +338,9 @@
       "spec/amber/server/slot_response_spec.cr:313": "it \"sends Content-Length: buffer_bytesize and no Transfer-Encoding on HTTP/1.1, written as #{split}, and keeps the connection\" do",
       "spec/amber/server/slot_response_spec.cr:322": "it \"sends Content-Length: buffer_bytesize on HTTP/1.0 keep-alive, written as #{split}, and keeps the connection\" do",
       "spec/amber/server/rfc_9112_spec.cr:2099": "it \"chooses one framing field for #{method} on #{version} with length first #{length_first} and flush #{flush_first}\" do",
-      "spec/amber/server/rfc_9112_spec.cr:2149": "it \"removes chunked from an HTTP/1.0 GET before encoding with flush #{flush_first} and length #{explicit_length}\" do"
+      "spec/amber/server/rfc_9112_spec.cr:2149": "it \"removes chunked from an HTTP/1.0 GET before encoding with flush #{flush_first} and length #{explicit_length}\" do",
+      "spec/amber/server/slot_response_spec.cr:336": "it \"sends Transfer-Encoding: chunked, every byte and the last chunk on HTTP/1.1, written as #{split}, and keeps the connection\" do",
+      "spec/amber/server/slot_response_spec.cr:346": "it \"sends no length and Connection: close on HTTP/1.0 keep-alive, written as #{split}, and ends the connection after the body\" do"
     },
     "source": "`src/amber/server/slot_output.cr`<br>`src/amber/server/slot_response.cr`<br>`src/amber/support/field_list.cr`",
     "limits": "A body that fits the buffer can use Content-Length. HTTP/1.0 omits chunked coding. HEAD sends no payload.",
@@ -325,7 +357,8 @@
       "spec/amber/server/response_content_length_spec.cr:212": "it \"keeps the connection after the handler closes exactly 10 of 10 bytes\" do",
       "spec/amber/server/response_content_length_spec.cr:310": "it \"sends 9 of 10 bytes, closes the connection and raises from close with 1 missing\" do",
       "spec/amber/server/response_content_length_spec.cr:333": "it \"counts 5 of 18446744073709551615 bytes as short by 18446744073709551610\" do",
-      "spec/amber/server/response_content_length_spec.cr:728": "describe \"the server's own close of a body that misses its Content-Length (RFC 9112 §§6.3 and 9.6, #2092, #2093)\" do"
+      "spec/amber/server/response_content_length_spec.cr:728": "describe \"the server's own close of a body that misses its Content-Length (RFC 9112 §§6.3 and 9.6, #2092, #2093)\" do",
+      "spec/amber/server/response_content_length_spec.cr:345": "it \"closes an HTTP/1.0 keep-alive connection after 5 of 10 bytes\" do"
     },
     "source": "`src/amber/server/slot_output.cr`<br>`src/amber/server/slot_response.cr`<br>`src/amber/server/response_length_short.cr`<br>`src/amber/server/request_loop.cr`",
     "limits": "n = the decimal `Content-Length` committed with the head (0 to 18446744073709551615; any other value is refused when the head commits, decision 0036); exactly n bytes keep the connection, 0 to n - 1 bytes are refused with `missing` = n minus the bytes sent (`UInt64`); a response to HEAD, a 1xx, 204 or 304, and a chunked or close-delimited body have no limit; the server's own close logs the error at error level with its byte count (a client disconnect stays at debug, decision 0049) and ends the connection; a body still fully buffered at close that is short of n or past it gets `Connection: close` in its head (RFC 9112 9.6, #2093); the committed-length flag lives on `SlotResponse`, so `SlotOutput` stays at 160 bytes (decision 0041)",
@@ -335,15 +368,17 @@
     "rfc": "RFC 9112",
     "section": "RFC 9110 7.8 Upgrade; RFC 9112 9.3",
     "feature": "Hands an upgraded connection over only after skipping the request body; refuses a WebSocket upgrade that declares a body with 400 and close",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/server/request_loop_spec.cr:1790",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/server/request_loop_spec.cr:1790": "it \"consumes chunked request body before upgrade\" do",
-      "spec/amber/server/connection_limit_spec.cr:659": "it \"answers a WebSocket upgrade request that declares a body with 400 and closes it\" do"
+      "spec/amber/server/connection_limit_spec.cr:659": "it \"answers a WebSocket upgrade request that declares a body with 400 and closes it\" do",
+      "spec/amber/websockets/server_spec.cr:91": "it \"still upgrades a handshake that declares an empty body with Content-Length: 0\" do",
+      "spec/amber/websockets/server_spec.cr:101": "it \"is answered 400 and not upgraded when it declares a one-byte body with Content-Length: 1\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/request_processor_with_deadlines.cr`",
-    "limits": "Declared body above 0 bytes, chunked, or compressed: refused (`request_processor_with_deadlines.cr`). No lower bound below 0.",
+    "limits": "Declared body above 0 bytes, chunked, or compressed: refused (`request_processor_with_deadlines.cr`). No lower bound below 0. No processor example checks that a WebSocket upgrade succeeds with `Content-Length: 0` and returns 400 and closes with `Content-Length: 1`.",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
@@ -357,7 +392,10 @@
       "spec/amber/server/connection_limit_spec.cr:1249": "describe \"keep-alive idle deadline (server.keep_alive_timeout_seconds)\" do",
       "spec/amber/server/connection_limit_spec.cr:1251": "it \"is not past its deadline at the timeout and is one nanosecond after it\" do",
       "spec/amber/server/connection_limit_spec.cr:1264": "it \"leaves the idle connection with no deadline\" do",
-      "spec/amber/server/connection_limit_spec.cr:1275": "it \"falls back to the request head timeout for the idle wait, as ConnectionTimeouts documents\" do"
+      "spec/amber/server/connection_limit_spec.cr:1275": "it \"falls back to the request head timeout for the idle wait, as ConnectionTimeouts documents\" do",
+      "spec/amber/configuration/server_config_spec.cr:439": "describe \"server.{{setting.id}}\" do",
+      "spec/amber/server/build_http_server_spec.cr:173": "it \"closes a connection that sends no request at all after the keep-alive timeout, with no head timeout set\" do",
+      "spec/amber/configuration/server_config_spec.cr:17": "it \"has a 4,096 backlog, no connection limit, and a 150 s keep-alive idle timeout as its only deadline\" do"
     },
     "source": "`src/amber/configuration/server_config.cr`<br>`src/amber/server/connection_timeouts.cr`<br>`src/amber/server/connection_deadline.cr`",
     "limits": "`server.keep_alive_timeout_seconds` = 150 (`DEFAULT_KEEP_ALIVE_TIMEOUT_SECONDS`, `server_config.cr`); 0 = none; below 0 raises `ConfigurationError` (`server_config.cr`); no upper bound.",
@@ -374,7 +412,10 @@
       "spec/amber/server/connection_limit_spec.cr:1286": "describe \"request head deadline (server.request_head_timeout_seconds)\" do",
       "spec/amber/server/connection_limit_spec.cr:1288": "it \"is not past its deadline at the timeout and is one nanosecond after it\" do",
       "spec/amber/server/connection_limit_spec.cr:1299": "it \"is not past its deadline at the timeout and is one nanosecond after it\" do",
-      "spec/amber/server/connection_limit_spec.cr:1312": "it \"sets no deadline on a later request's head\" do"
+      "spec/amber/server/connection_limit_spec.cr:1312": "it \"sets no deadline on a later request's head\" do",
+      "spec/amber/configuration/server_config_spec.cr:439": "describe \"server.{{setting.id}}\" do",
+      "spec/amber/server/connection_limit_spec.cr:546": "it \"closes a client that sends its first request head a byte at a time at the head deadline, and frees its slot\" do",
+      "spec/amber/configuration/server_config_spec.cr:17": "it \"has a 4,096 backlog, no connection limit, and a 150 s keep-alive idle timeout as its only deadline\" do"
     },
     "source": "`src/amber/configuration/server_config.cr`<br>`src/amber/server/connection_deadline.cr`<br>`src/amber/server/connection_with_deadlines.cr`",
     "limits": "`server.request_head_timeout_seconds` = 0 (none; Amber CLI apps set 10); below 0 raises `ConfigurationError`.",
@@ -390,7 +431,10 @@
     "evidence": {
       "spec/amber/server/connection_limit_spec.cr:1325": "describe \"request body deadline (server.request_body_timeout_seconds)\" do",
       "spec/amber/server/connection_limit_spec.cr:1327": "it \"is not past its deadline at the timeout and is one nanosecond after it\" do",
-      "spec/amber/server/connection_limit_spec.cr:1341": "it \"sets no deadline on a body read\" do"
+      "spec/amber/server/connection_limit_spec.cr:1341": "it \"sets no deadline on a body read\" do",
+      "spec/amber/server/connection_limit_spec.cr:1110": "it \"raises once expired where a body read, peek or skip would end the body early\" do",
+      "spec/amber/configuration/server_config_spec.cr:439": "describe \"server.{{setting.id}}\" do",
+      "spec/amber/configuration/server_config_spec.cr:17": "it \"has a 4,096 backlog, no connection limit, and a 150 s keep-alive idle timeout as its only deadline\" do"
     },
     "source": "`src/amber/configuration/server_config.cr`<br>`src/amber/server/connection_deadline.cr`<br>`src/amber/server/connection_with_deadlines.cr`",
     "limits": "`server.request_body_timeout_seconds` = 0 (none; CLI apps 30); below 0 raises.",
@@ -408,7 +452,11 @@
       "spec/amber/server/connection_limit_spec.cr:1360": "it \"leaves the deadline at the first write's\" do",
       "spec/amber/server/connection_limit_spec.cr:1374": "it \"extends the deadline once, to the write timeout after the last write\" do",
       "spec/amber/server/connection_limit_spec.cr:1393": "it \"counts afresh from the extension: 65,535 more bytes leave the extended deadline, and the next byte extends it again\" do",
-      "spec/amber/server/connection_limit_spec.cr:1414": "it \"sets no deadline on a response write\" do"
+      "spec/amber/server/connection_limit_spec.cr:1414": "it \"sets no deadline on a response write\" do",
+      "spec/amber/server/connection_limit_spec.cr:720": "it \"closes a client that stops reading its response at the response write deadline, and frees its slot\" do",
+      "spec/amber/server/connection_limit_spec.cr:738": "it \"closes a client that reads slower than 64 KiB per write timeout, and frees its slot\" do",
+      "spec/amber/configuration/server_config_spec.cr:439": "describe \"server.{{setting.id}}\" do",
+      "spec/amber/configuration/server_config_spec.cr:17": "it \"has a 4,096 backlog, no connection limit, and a 150 s keep-alive idle timeout as its only deadline\" do"
     },
     "source": "`src/amber/configuration/server_config.cr`<br>`src/amber/server/connection_deadline.cr`<br>`src/amber/server/connection_with_deadlines.cr`",
     "limits": "`server.write_timeout_seconds` = 0 (none; CLI apps 30); `PROGRESS_BYTES` = 65,536 (`connection_deadline.cr`); writes split into pieces of at most 65,536 (`connection_with_deadlines.cr`).",
@@ -453,12 +501,16 @@
     "section": "RFC 9112 9.4 (each connection consumes server resources; no maximum is mandated) and 9.5 (let transport flow control absorb overload instead of closing connections)",
     "feature": "Caps open connections; at the cap, new clients wait in the listen backlog",
     "status": "yes",
-    "spec": "spec/amber/server/connection_limit_spec.cr:303",
+    "spec": "spec/amber/server/connection_limit_spec.cr:417",
     "issue": null,
     "evidence": {
-      "spec/amber/server/connection_limit_spec.cr:303": "it \"keeps a limit of 3,000 as a UInt32\" do",
       "spec/amber/server/connection_limit_spec.cr:417": "it \"closes idle connections at the limit after the timeouts, so a new client is served\" do",
-      "spec/amber/server/connection_limit_spec.cr:1598": "it \"limits connections to server.max_connections and applies the timeouts\" do"
+      "spec/amber/server/connection_limit_spec.cr:1598": "it \"limits connections to server.max_connections and applies the timeouts\" do",
+      "spec/amber/server/connection_limit_spec.cr:302": "describe \".new\" do",
+      "spec/amber/server/connection_limit_spec.cr:338": "it \"serves at most max_connections at once and the next one when a connection closes\" do",
+      "spec/amber/server/connection_limit_spec.cr:368": "it \"accepts no connection while every slot is taken\" do",
+      "spec/amber/configuration/env_override_spec.cr:370": "describe \"AMBER_SERVER_MAX_CONNECTIONS\" do",
+      "spec/amber/configuration/server_config_spec.cr:238": "describe \"server.max_connections\" do"
     },
     "source": "`src/amber/configuration/server_config.cr`<br>`src/amber/configuration/env_override.cr`<br>`src/amber/server/connection_limit.cr`<br>`src/amber/http2/dual_protocol_server.cr`<br>`src/amber/server/server.cr`",
     "limits": "`server.max_connections` = 0 (no limit, `DEFAULT_MAX_CONNECTIONS`, `server_config.cr`); a `UInt32` up to `LARGEST_MAX_CONNECTIONS` (`Int32::MAX`, decision 0055); -1 or past the largest in YAML or `AMBER_SERVER_MAX_CONNECTIONS` raises `ConfigurationError` (`server_config.cr`); `ConnectionLimit.new` outside 1 to `Int32::MAX` raises `ArgumentError` (`connection_limit.cr`); lowered to fit the open file limit; listeners bound must not exceed it (`dual_protocol_server.cr`).",
@@ -488,7 +540,17 @@
     "issue": null,
     "evidence": {
       "spec/amber/server/request_slot_pool_spec.cr:164": "it \"lends a slot of 1,048,576 bytes, every byte of it writable\" do",
-      "spec/amber/configuration/request_slots_config_spec.cr:155": "describe \"AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE\" do"
+      "spec/amber/configuration/request_slots_config_spec.cr:155": "describe \"AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE\" do",
+      "spec/amber/server/request_slot_pool_spec.cr:147": "it \"maps 16,384 slots (1,024 when every slot is guarded) and a pool of one\" do",
+      "spec/amber/server/request_slot_pool_spec.cr:155": "it \"raises ArgumentError\" do",
+      "spec/amber/server/request_slot_pool_spec.cr:176": "it \"lends a slot of at least 4,096 bytes\" do",
+      "spec/amber/server/request_slot_pool_spec.cr:183": "it \"raises ArgumentError with the whole message\" do",
+      "spec/amber/configuration/request_slots_config_spec.cr:44": "describe \"#validate!\" do",
+      "spec/amber/configuration/request_slots_config_spec.cr:132": "describe \"AMBER_SERVER_REQUEST_SLOTS_COUNT\" do",
+      "spec/amber/configuration/request_slots_config_spec.cr:200": "it \"reads it and validates\" do",
+      "spec/amber/configuration/request_slots_config_spec.cr:210": "it \"raises with the whole message\" do",
+      "spec/amber/configuration/request_slots_config_spec.cr:291": "it \"reads it and validates\" do",
+      "spec/amber/configuration/request_slots_config_spec.cr:301": "it \"raises with the whole message\" do"
     },
     "source": "`src/amber/configuration/request_slots_config.cr`<br>`src/amber/configuration/env_override.cr`<br>`src/amber/server/request_slot_pool.cr`",
     "limits": "`count` a `UInt16` 1 to 16,384 (`MAX_COUNT`, decision 0056; 0, -1 and 16,385 in YAML or env raise `ConfigurationError` with the exact message); unset = `max_connections` + 1,024 up to 16,384, or 2,048 with no limit; `buffer_bytesize` a `UInt32` 4,096 to 1,048,576 (decision 0057; 4,095, -1 and 1,048,577 in YAML or env raise `ConfigurationError` with the exact message, and `RequestSlotPool.new` refuses the same range with `ArgumentError`); `trim_interval_seconds` above 0 to 86,400.",
@@ -583,7 +645,8 @@
     "evidence": {
       "spec/amber/server/response_content_length_spec.cr:581": "it \"sends \\\"18446744073709551615\\\" with the body the handler wrote, then closes the short body (#2084)\" do",
       "spec/amber/server/response_content_length_spec.cr:671": "it \"refuses \\\"18446744073709551616\\\"\" do",
-      "spec/amber/http2/response_body_limits_spec.cr:702": "describe \"a content-length that is not 1*DIGIT within UInt64 (RFC 9110 section 8.6, #2038)\" do"
+      "spec/amber/http2/response_body_limits_spec.cr:702": "describe \"a content-length that is not 1*DIGIT within UInt64 (RFC 9110 section 8.6, #2038)\" do",
+      "spec/amber/server/response_content_length_spec.cr:571": "describe \"a response Content-Length that is not 1*DIGIT within UInt64 (RFC 9110 section 8.6, #2038)\" do"
     },
     "source": "`src/amber/server/invalid_content_length.cr`<br>`src/amber/server/slot_response.cr`<br>`src/amber/http2/stream_response.cr`<br>`src/amber/server/slot_output.cr`",
     "limits": "1*DIGIT, 0 to 18446744073709551615 (`UInt64::MAX`), leading zeros allowed; refused: sign, whitespace, `0x` prefix, underscore, empty, 18446744073709551616, and two values (`5, 5`, or repeated fields joined by `HTTP::Headers#[]?`) (decision 0036). A 1xx or 204 response on HTTP/1.1, and a 204 on HTTP/2, has the field removed before its head, so it is not checked there (`spec/amber/http2/response_body_limits_spec.cr` \"sends a 204 whose handler set \\\"5x\\\" without the field, and refuses nothing\").",
@@ -647,7 +710,9 @@
       "spec/amber/router/request_spec.cr:664": "it \"overrides form POST method to PUT, PATCH, DELETE\" do",
       "spec/amber/router/request_method_keeps_body_spec.cr:394": "it \"routes small forms by `_method`\" do",
       "spec/amber/router/request_method_keeps_body_spec.cr:403": "it \"routes a 9 MiB multipart form by `_method` in the query string\" do",
-      "spec/amber/router/request_method_keeps_body_spec.cr:417": "it \"needs a CSRF token whether or not `_method` was read from the body\" do"
+      "spec/amber/router/request_method_keeps_body_spec.cr:417": "it \"needs a CSRF token whether or not `_method` was read from the body\" do",
+      "spec/amber/router/request_spec.cr:670": "it \"does not override other than PUT, PATCH, DELETE\" do",
+      "spec/amber/router/request_method_keeps_body_spec.cr:244": "it \"reads the entire form at the limit and leaves the next byte over the limit unsearched\" do"
     },
     "source": "`src/amber/router/request.cr`<br>`src/amber/pipes/csrf.cr`",
     "limits": "Applies only to POST. Form body parsing uses the configured request budget.",
@@ -662,7 +727,10 @@
     "issue": null,
     "evidence": {
       "spec/amber/server/rfc_9112_spec.cr:2308": "it \"distinguishes a one-byte token from an empty or malformed method\" do",
-      "spec/amber/server/rfc_9112_spec.cr:2328": "it \"routes the accepted M-SEARCH token through the pipeline to 501\" do"
+      "spec/amber/server/rfc_9112_spec.cr:2328": "it \"routes the accepted M-SEARCH token through the pipeline to 501\" do",
+      "spec/amber/server/rfc_9112_spec.cr:2317": "it \"accepts the last method byte that fits the request line and refuses one more\" do",
+      "spec/amber/pipes/pipeline_spec.cr:109": "it \"returns 405 and the exact allowed methods for a known path\" do",
+      "spec/amber/pipes/pipeline_spec.cr:118": "it \"returns 404 without an Allow header\" do"
     },
     "source": "`src/amber/router/router.cr`<br>`src/amber/pipes/pipeline.cr`<br>`src/amber/server/request_loop.cr`",
     "limits": "1 or more tchar bytes. With `/ HTTP/1.1` and CRLF the default 8,192-byte line budget allows 8,180 method bytes",
@@ -739,7 +807,9 @@
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:746": "it \"accepts a 16-byte body and rejects a 17-byte one that declares no Content-Length\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:836": "it \"accepts and rejects the same way when the body declares its Content-Length\" do",
       "spec/amber/router/request_method_keeps_body_spec.cr:230": "it \"keeps every byte of a #{bytesize}-byte form and reads it as #{method}\" do",
-      "spec/amber/router/request_method_keeps_body_spec.cr:272": "it \"keeps every byte of a #{bytesize}-byte #{content_type} body and reads it as #{method}\" do"
+      "spec/amber/router/request_method_keeps_body_spec.cr:272": "it \"keeps every byte of a #{bytesize}-byte #{content_type} body and reads it as #{method}\" do",
+      "spec/amber/router/request_method_keeps_body_spec.cr:435": "it \"accepts a raw read of exactly #{limit_name} and answers 400 one byte past it\" do",
+      "spec/amber/configuration/params_config_spec.cr:7": "it \"bounds every parameter dimension\" do"
     },
     "source": "`src/amber/router/request.cr`<br>`src/amber/exceptions/exceptions.cr`<br>`src/amber/pipes/pipeline.cr`",
     "limits": "`params.max_form_body_bytes` = 8_388_608 (src/amber/configuration/params_config.cr, settable 1..1_073_741_824 at :115)<br>`params.max_multipart_body_bytes` = 134_217_728 (params_config.cr, settable 1..68_719_476_736 at :122)",
@@ -773,7 +843,9 @@
       "spec/amber/controller/respond_with_spec.cr:235": "it \"answers a type with the smallest quality above 0 (q=0.001)\" do",
       "spec/amber/controller/respond_with_spec.cr:264": "it \"treats an unreadable quality as a refusal\" do",
       "spec/amber/controller/respond_with_spec.cr:305": "it \"accepts the smallest positive JSON weight when the wildcard is refused\" do",
-      "spec/amber/controller/respond_with_spec.cr:312": "it \"returns 406 when JSON has zero weight or is missing\" do"
+      "spec/amber/controller/respond_with_spec.cr:312": "it \"returns 406 when JSON has zero weight or is missing\" do",
+      "spec/amber/controller/respond_with_format_negotiation_spec.cr:183": "it \"skips empty ranges and reads the last q when a range names several\" do",
+      "spec/amber/controller/respond_with_spec.cr:328": "it \"ignores parameters after the weight\" do"
     },
     "source": "`src/amber/support/accept_header.cr`<br>`src/amber/controller/helpers/responders.cr`",
     "limits": "q 0..1000 thousandths; digits past the 3rd decimal ignored (`0.0009` = 0); above 1 clamped to 1000 (accept_header.cr); not a number = 0",
@@ -790,7 +862,15 @@
       "spec/amber/controller/respond_with_spec.cr:217": "it \"skips a type the client refuses with q=0\" do",
       "spec/amber/controller/respond_with_spec.cr:223": "it \"answers 406 when the only offered type is refused with q=0\" do",
       "spec/amber/controller/respond_with_spec.cr:287": "it \"lets a bare range govern its type over the same type with parameters\" do",
-      "spec/amber/controller/respond_with_spec.cr:293": "it \"does not refuse a type because the same type with parameters has q=0\" do"
+      "spec/amber/controller/respond_with_spec.cr:293": "it \"does not refuse a type because the same type with parameters has q=0\" do",
+      "spec/amber/controller/respond_with_spec.cr:19": "it \"selects the single declaration when Accept is missing\" do",
+      "spec/amber/controller/respond_with_spec.cr:26": "it \"rejects a response with zero formats\" do",
+      "spec/amber/controller/respond_with_spec.cr:252": "it \"prefers the type with the higher quality over Accept order\" do",
+      "spec/amber/controller/respond_with_spec.cr:281": "it \"prefers the more specific range when qualities tie (type/* over */*)\" do",
+      "spec/amber/controller/respond_with_spec.cr:334": "it \"lets a range with the parameters json is sent with refuse json over a bare range\" do",
+      "spec/amber/controller/respond_with_spec.cr:69": "it \"keeps the declaration order of all six formats for */*\" do",
+      "spec/amber/controller/respond_with_spec.cr:96": "it \"selects every one of six declared formats by its media type\" do",
+      "spec/amber/controller/respond_with_spec.cr:169": "it \"uses header order for a capped weight and respects the maximum (RFC 9110 section 12.4.2)\" do"
     },
     "source": "`src/amber/support/accept_header.cr`<br>`src/amber/controller/helpers/responders.cr`",
     "limits": "`FORMAT_COUNT` = 6 formats, `FORMAT_ID_BITS` = 3 (responders.cr); zero declared formats raises \"You must define at least one response_type.\" (responders.cr)",
@@ -805,7 +885,8 @@
     "issue": null,
     "evidence": {
       "spec/amber/controller/respond_with_format_negotiation_spec.cr:197": "it \"answers COSE to a client that names only COSE with any weight above 0\" do",
-      "spec/amber/controller/respond_with_format_negotiation_spec.cr:210": "it \"ranks a weight written as another kind of number by its value\" do"
+      "spec/amber/controller/respond_with_format_negotiation_spec.cr:210": "it \"ranks a weight written as another kind of number by its value\" do",
+      "spec/amber/controller/respond_with_format_negotiation_spec.cr:204": "it \"refuses a type whose weight is 0, below 0 or not a number\" do"
     },
     "source": "`src/amber/support/accept_header.cr`",
     "limits": "weight 1..1000 thousandths for any positive float (`5e-1`, `0.00000001`, `inf`); 0, negatives, NaN and text are 0",
@@ -823,7 +904,11 @@
       "spec/amber/router/constraints/accept_spec.cr:130": "it \"uses the most specific weight in either order (RFC 9110 section 12.5.1)\" do",
       "spec/amber/router/constraints/accept_spec.cr:199": "it \"takes a weight above zero and refuses a weight of zero\" do",
       "spec/amber/router/constraints/accept_spec.cr:266": "it \"refuses a weight of zero\" do",
-      "spec/amber/router/constraints/accept_spec.cr:319": "it \"keeps equal thousandths and refuses different positive weights despite a wildcard\" do"
+      "spec/amber/router/constraints/accept_spec.cr:319": "it \"keeps equal thousandths and refuses different positive weights despite a wildcard\" do",
+      "spec/amber/router/constraints/accept_spec.cr:7": "it \"allows 0.001 and 1\" do",
+      "spec/amber/router/constraints/accept_spec.cr:179": "it \"matches a versioned media type with no suffix\" do",
+      "spec/amber/router/constraints/accept_spec.cr:207": "it \"does not match a wildcard range, since a client names the version it wants\" do",
+      "spec/amber/router/constraints/accept_spec.cr:292": "it \"refuses a bare q before or after a positive weight on an ordinary route\" do"
     },
     "source": "`src/amber/router/constraints/accept.cr`<br>`src/amber/support/accept_header.cr`<br>`src/amber/dsl/router.cr`",
     "limits": "Weight read in thousandths (`AcceptHeader.quality_thousandths`, accept_header.cr): smallest accepted `0.001`; `0`, `0.000`, `0.0000`, `-1`, `abc`, an empty or bare `q`, and a second `q` that differs from the first refuse (accept.cr); a weight above 1 counts as 1",
@@ -868,7 +953,10 @@
     "issue": null,
     "evidence": {
       "spec/amber/pipes/pipeline_spec.cr:312": "it \"varies responses selected by an Accept constraint (RFC 9110 section 12.5.5)\" do",
-      "spec/amber/controller/respond_with_format_negotiation_spec.cr:60": "it \"distinguishes an explicit extension and a fixed action from negotiated JSON\" do"
+      "spec/amber/controller/respond_with_format_negotiation_spec.cr:60": "it \"distinguishes an explicit extension and a fixed action from negotiated JSON\" do",
+      "spec/amber/controller/respond_with_format_negotiation_spec.cr:59": "describe \"Vary on the response sent to a cache\" do",
+      "spec/amber/router/constraints/accept_spec.cr:352": "describe \".vary_by_accept\" do",
+      "spec/amber/pipes/error_spec.cr:164": "it \"answers #{content_type} for #{accept.inspect}\" do"
     },
     "source": "`src/amber/support/accept_header.cr`<br>`src/amber/pipes/pipeline.cr`<br>`src/amber/controller/helpers/responders.cr`<br>`src/amber/schema/controller_integration_simple.cr`<br>`src/amber/controller/error.cr`",
     "limits": "Preserve existing names and wildcard, add Accept once",
@@ -932,7 +1020,8 @@
       "spec/amber/pipes/static_spec.cr:703": "it \"sends each of a few ranges, overlapping ones included\" do",
       "spec/amber/pipes/static_spec.cr:712": "it \"sends as many ranges as MAX_RANGES, and the whole file for more\" do",
       "spec/amber/pipes/static_spec.cr:733": "it \"applies MAX_RANGES to an empty file: 0 members answer 400, 100 answer 416, 101 and 300 the empty file\" do",
-      "spec/amber/pipes/static_spec.cr:779": "it \"serves one open range from zero without If-Range and restores the request\" do"
+      "spec/amber/pipes/static_spec.cr:779": "it \"serves one open range from zero without If-Range and restores the request\" do",
+      "spec/amber/pipes/static_spec.cr:612": "it \"ignores Range on static HEAD and restores it after dispatch\" do"
     },
     "source": "`src/amber/pipes/static.cr`<br>`<stdlib>/http/server/handlers/static_file_handler.cr`",
     "limits": "`MAX_RANGES` = 100 (static.cr)",
@@ -947,7 +1036,7 @@
     "issue": null,
     "evidence": {
       "spec/amber/pipes/static_spec.cr:759": "it \"sends the whole file once for ranges that cover more bytes than it has\" do",
-      "spec/amber/pipes/static_spec.cr:767": "it \"still answers 416 for a range past the end and 400 for one it cannot read\" do"
+      "spec/amber/pipes/static_spec.cr:703": "it \"sends each of a few ranges, overlapping ones included\" do"
     },
     "source": "`src/amber/pipes/static.cr`",
     "limits": "Sum of range lengths <= file size (static.cr)",
@@ -962,7 +1051,11 @@
     "issue": null,
     "evidence": {
       "spec/amber/pipes/static_spec.cr:767": "it \"still answers 416 for a range past the end and 400 for one it cannot read\" do",
-      "spec/amber/pipes/static_spec.cr:779": "it \"serves one open range from zero without If-Range and restores the request\" do"
+      "spec/amber/pipes/static_spec.cr:779": "it \"serves one open range from zero without If-Range and restores the request\" do",
+      "spec/amber/pipes/static_spec.cr:519": "it \"classifies open starts at the file API and UInt64 boundaries\" do",
+      "spec/amber/pipes/static_spec.cr:568": "it \"normalizes large closed offsets, ends and suffix lengths without signed overflow\" do",
+      "spec/amber/pipes/static_spec.cr:680": "it \"serves a satisfiable member and rejects an entirely unsatisfiable set (RFC 9110 section 14.2)\" do",
+      "spec/amber/pipes/static_spec.cr:697": "it \"ignores unrecognized units (RFC 9110 section 14.2)\" do"
     },
     "source": "`src/amber/pipes/static.cr`<br>`<stdlib>/http/server/handlers/static_file_handler.cr`",
     "limits": "Range positions: decimal digits only, at most `UInt64::MAX` (static.cr)",
@@ -1007,7 +1100,8 @@
     "issue": null,
     "evidence": {
       "spec/amber/pipes/static_spec.cr:432": "it \"compares If-Modified-Since at the exact second (RFC 9110 section 13.1.3)\" do",
-      "spec/amber/pipes/static_spec.cr:418": "it \"checks unmodified dates at whole seconds and ignores invalid dates (RFC 9110 section 13.1.4)\" do"
+      "spec/amber/pipes/static_spec.cr:424": "it \"compares weak and strong tags by opaque value (RFC 9110 section 13.1.2)\" do",
+      "spec/amber/pipes/static_spec.cr:443": "it \"ignores a date when two revisions share one second (RFC 9110 sections 8.8.2.2 and 13.1.5)\" do"
     },
     "source": "`src/amber/pipes/static.cr`<br>`<stdlib>/http/server/handlers/static_file_handler.cr`",
     "limits": "Whole seconds (static.cr)",
@@ -1100,7 +1194,8 @@
       "spec/amber/pipes/content_coding_spec.cr:11": "it \"accepts the smallest positive weight and selects the highest\" do",
       "spec/amber/pipes/content_coding_spec.cr:18": "it \"rounds sub-thousandths down and caps excess weight\" do",
       "spec/amber/pipes/content_coding_spec.cr:25": "it \"reads a coding's own entry, then *, and counts a bad q as 0\" do",
-      "spec/amber/pipes/content_coding_spec.cr:34": "it \"accepts identity unless it or * is given q=0\" do"
+      "spec/amber/pipes/content_coding_spec.cr:34": "it \"accepts identity unless it or * is given q=0\" do",
+      "spec/amber/pipes/content_coding_spec.cr:52": "it \"chooses nothing for a request with no Accept-Encoding\" do"
     },
     "source": "`src/amber/pipes/content_coding.cr`",
     "limits": "q read in thousandths by `AcceptHeader.quality_thousandths` (content_coding.cr): `q=2` counts as 1, `q=0.0001` counts as 0",
@@ -1162,7 +1257,8 @@
     "issue": null,
     "evidence": {
       "spec/amber/pipes/compression_spec.cr:217": "it \"sends a body shorter than 1,024 bytes without a content coding\" do",
-      "spec/amber/pipes/compression_spec.cr:227": "it \"compresses once small writes add up to 1,024 bytes\" do"
+      "spec/amber/pipes/compression_spec.cr:227": "it \"compresses once small writes add up to 1,024 bytes\" do",
+      "spec/amber/pipes/compression_spec.cr:235": "it \"decides the coding at a flush, however short the body so far\" do"
     },
     "source": "`src/amber/pipes/compression/compressed_output.cr`",
     "limits": "`MINIMUM_COMPRESSED_BYTES` = 1_024 (compressed_output.cr)",
@@ -1222,7 +1318,9 @@
     "issue": null,
     "evidence": {
       "spec/amber/server/rfc_9112_spec.cr:596": "it \"accepts the last request line and header sizes on the peek path\" do",
-      "spec/amber/server/rfc_9112_spec.cr:602": "it \"keeps 414 and 431 at one byte over each limit despite invalid whitespace\" do"
+      "spec/amber/server/rfc_9112_spec.cr:602": "it \"keeps 414 and 431 at one byte over each limit despite invalid whitespace\" do",
+      "spec/amber/server/request_loop_spec.cr:1963": "it \"dispatches once for #{length} bytes at limit #{limit}\" do",
+      "spec/amber/server/request_loop_spec.cr:2004": "it \"ends processing with #{status} for #{line.bytesize} bytes at limit #{limit}\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/request_processor_with_deadlines.cr`",
     "limits": "`HTTP::MAX_REQUEST_LINE_SIZE` defaults to 8,192 bytes before LF, including CR. The processor checks the offset when the first buffer shows only part of the line or the stream has no peek buffer.",
@@ -1232,15 +1330,16 @@
     "rfc": "RFC 9110",
     "section": "RFC 9110 5.5 Field Values",
     "feature": "Refuses a security header value with a control character, at load and on assignment",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/configuration/security_headers_config_spec.cr:409",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/configuration/security_headers_config_spec.cr:409": "it \"raises for NUL, DEL and other control characters that HTTP headers refuse\" do",
-      "spec/amber/configuration/security_headers_config_spec.cr:426": "it \"raises for a control character while loading\" do"
+      "spec/amber/configuration/security_headers_config_spec.cr:426": "it \"raises for a control character while loading\" do",
+      "spec/amber/configuration/security_headers_config_spec.cr:418": "it \"accepts a tab, as HTTP headers do\" do"
     },
     "source": "`src/amber/configuration/security_headers_config.cr`",
-    "limits": "Allowed: tab, 0x20-0x7E, 0x80-0xFF (`HTTP::Headers#valid_value?`)",
+    "limits": "Allowed: tab, 0x20-0x7E, 0x80-0xFF (`HTTP::Headers#valid_value?`) Examples still need to check both YAML loading and assignment at 0x08/0x09, 0x1F/0x20, 0x7E/0x7F and 0x80/0xFF.",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -1255,7 +1354,15 @@
       "spec/amber/http2/preface_detection_spec.cr:54": "it \"answers HTTP/1.1 for the preface when h2c is off\" do",
       "spec/amber/http2/tls_http2_spec.cr:107": "it \"serves a client that picks h2 in ALPN, over TLS 1.3\" do",
       "spec/amber/http2/tls_http2_spec.cr:122": "it \"receives the no_application_protocol alert for h3 alone\" do",
-      "spec/amber/http2/tls_http2_spec.cr:244": "it \"serves HTTP/1.1 on the same listener to a client that offers only http/1.1\" do"
+      "spec/amber/http2/tls_http2_spec.cr:244": "it \"serves HTTP/1.1 on the same listener to a client that offers only http/1.1\" do",
+      "spec/amber/http2/preface_detection_spec.cr:46": "it \"answers HTTP/1.1 for a POST that arrives one letter first, keeping what it read\" do",
+      "spec/amber/http2/preface_detection_spec.cr:66": "it \"returns the early bytes, then reads the connection, and writes through\" do",
+      "spec/amber/http2/replayed_io_spec.cr:41": "it \"reports EOF immediately with an empty prefix and empty transport\" do",
+      "spec/amber/http2/replayed_io_spec.cr:48": "it \"exposes the remaining prefix through its last byte, then the underlying stream\" do",
+      "spec/amber/http2/replayed_io_spec.cr:65": "it \"returns to a non-peekable transport after the last replayed byte\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1493": "it \"refuses preface_timeout_seconds at 0.0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1521": "it \"accepts one millisecond for each server deadline\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1539": "it \"replays all 23 preface bytes at EOF (§3.4)\" do"
     },
     "source": "`src/amber/http2/preface_detection.cr`<br>`src/amber/http2/dual_protocol_server.cr`<br>`src/amber/http2/replayed_io.cr`<br>`src/amber/configuration/http2_config.cr`",
     "limits": "`PREFACE` = 24 bytes (`preface_detection.cr`, from mica); `server.http2.preface_timeout_seconds` = 10.0, must be above 0 (`http2_config.cr`); `server.http2.h2c` = true (`http2_config.cr`).<br>`ReplayedIO#peek` exposes the unread prefix first, then delegates to the underlying connection. An empty buffer means EOF and nil means the stream lacks peek.",
@@ -1288,7 +1395,9 @@
       "spec/amber/http2/preface_detection_spec.cr:31": "it \"reads on when the preface arrives in pieces, and hands the bytes over\" do",
       "spec/amber/http2/preface_detection_spec.cr:54": "it \"answers HTTP/1.1 for the preface when h2c is off\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1539": "it \"replays all 23 preface bytes at EOF (§3.4)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1562": "it \"closes a client stuck at 23 preface bytes (§3.4)\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:1562": "it \"closes a client stuck at 23 preface bytes (§3.4)\" do",
+      "spec/amber/http2/preface_detection_spec.cr:23": "it \"finds the preface without consuming it when it is all there\" do",
+      "spec/amber/http2/preface_detection_spec.cr:46": "it \"answers HTTP/1.1 for a POST that arrives one letter first, keeping what it read\" do"
     },
     "source": "`src/amber/http2/preface_detection.cr`<br>`src/amber/http2/dual_protocol_server.cr`<br>`src/amber/configuration/http2_config.cr`",
     "limits": "Preface is exactly 24 bytes (`PREFACE`, `lib/mica/src/mica/http2.cr`); the detector never reads past 24 bytes (`preface_detection.cr`); the rest of a begun preface must arrive within `preface_timeout_seconds` = 10.0 (`http2_config.cr`); `h2c = true` default",
@@ -1429,30 +1538,30 @@
     "rfc": "RFC 9113",
     "section": "RFC 9113 10.5 Denial-of-Service Considerations; 5.4.2 Stream Error Handling",
     "feature": "Counts stream resets per window (Rapid Reset, MadeYouReset) and ends the connection with ENHANCE_YOUR_CALM; starts no handler for a stream reset in the same read",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/http2/dual_protocol_server_spec.cr:2069",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:2069": "it \"counts stream resets in the same window across a successful GET (§10.5)\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2069": "it \"counts stream resets in the same window across a successful GET (§10.5)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1133": "it \"starts no handler for a request reset in the same read (Rapid Reset)\" do"
     },
     "source": "`src/amber/http2/connection_policy.cr`<br>`src/amber/http2/serve_connection.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
-    "limits": "`max_resets_per_window` 200 / 1_000; `reset_ratio_floor` 100 / 250, past it resets may be at most half the streams opened (`connection_limits.cr`); `abuse_window` 10 s (`lib/mica/src/mica/http2/connection_limits.cr`), driven by Amber's clock (`serve_connection.cr`); none of these is an Amber setting",
+    "limits": "`max_resets_per_window` 200 / 1_000; `reset_ratio_floor` 100 / 250, past it resets may be at most half the streams opened (`connection_limits.cr`); `abuse_window` 10 s (`lib/mica/src/mica/http2/connection_limits.cr`), driven by Amber's clock (`serve_connection.cr`); none of these is an Amber setting Examples still need to cover MadeYouReset and the transition from 200 to 201 resets in one window.",
     "group": "RFC 9113: HTTP/2"
   },
   {
     "rfc": "RFC 9113",
     "section": "RFC 9113 10.5 Denial-of-Service Considerations; 5.2 Flow Control",
     "feature": "Bounds response bytes waiting to be written: handlers wait past a high-water mark; the core ends a peer that leaves its own answers unread",
-    "status": "yes",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1643",
-    "issue": null,
+    "status": "partial",
+    "spec": "spec/amber/http2/response_direct_send_spec.cr:1132",
+    "issue": 2328,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1643": "it \"keeps the five-second DATA deadline when another stream gains credit (§6.9.1)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1699": "it \"renews the DATA deadline only after sending the first of two bytes (§6.9.1)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1757": "it \"wakes a blocked DATA sender on close and preserves closure for later sends (§6.9.1)\" do"
+      "spec/amber/http2/response_direct_send_spec.cr:1132": "it \"holds the next payload at 262,144 bytes and wakes the right stream on drain\" do",
+      "spec/amber/http2/response_direct_send_spec.cr:1185": "it \"allows exactly a MiB of pending answers and stops at one byte over\" do"
     },
     "source": "`src/amber/http2/serve_connection.cr`<br>`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
-    "limits": "`OUTBOUND_HIGH_WATER_BYTESIZE` = 262_144 (`serve_connection.cr`); `max_outbound_queue_bytes` 1_048_576 / 4_194_304 (`lib/mica/src/mica/http2/connection_limits.cr`)",
+    "limits": "`OUTBOUND_HIGH_WATER_BYTESIZE` = 262_144 (`serve_connection.cr`); `max_outbound_queue_bytes` 1_048_576 / 4_194_304 (`lib/mica/src/mica/http2/connection_limits.cr`) The internal server preset still needs an example that accepts 4,194,304 queued bytes and ends the connection at 4,194,305.",
     "group": "RFC 9113: HTTP/2"
   },
   {
@@ -1486,7 +1595,9 @@
       "spec/amber/http2/dual_protocol_server_spec.cr:1514": "it \"refuses drain_timeout_seconds at 0.0 before binding\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1990": "it \"finishes the slow handler within a half-second drain (§6.8)\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2011": "it \"resets an unfinished stream at the half-second drain deadline (§6.8)\" do",
-      "spec/amber/configuration/http2_config_spec.cr:207": "describe \"#drain_timeout_seconds=\" do"
+      "spec/amber/configuration/http2_config_spec.cr:207": "describe \"#drain_timeout_seconds=\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:676": "it \"drains with two GOAWAYs and loses no accepted request\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1521": "it \"accepts one millisecond for each server deadline\" do"
     },
     "source": "`src/amber/http2/serve_connection.cr`<br>`src/amber/http2/dual_protocol_server.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
     "limits": "`drain_timeout_seconds` = 30.0, > 0 and at most 86400 (one day, `interval_limit.cr`); final GOAWAY after the PING ACK or after `ping_timeout_seconds` (`serve_connection.cr`)",
@@ -1620,7 +1731,8 @@
     "issue": null,
     "evidence": {
       "spec/amber/http2/dual_protocol_server_spec.cr:1322": "it \"accepts empty and visible fields, trailers and the exact declared length\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1380": "it \"refuses #{field.inspect} with PROTOCOL_ERROR and keeps serving\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:1380": "it \"refuses #{field.inspect} with PROTOCOL_ERROR and keeps serving\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1256": "it \"refuses a field HTTP/2 allows exactly when HTTP::Headers#add refuses it, as before\" do"
     },
     "source": "`src/amber/http2/stream.cr`<br>`src/amber/http2/checked_header_fields.cr`<br>`lib/mica/src/mica/hpack/header.cr`<br>`lib/mica/src/mica/http2/field_rules.cr`",
     "limits": "Character rules: lowercase field names; no NUL, CR, LF in values; no leading or trailing space or tab (mica `header.cr`); stdlib `HTTP::Headers#add` value check (`http/headers.cr`); the request is refused with RST_STREAM PROTOCOL_ERROR",
@@ -1697,7 +1809,11 @@
     "evidence": {
       "spec/amber/http2/client/h2c_client_spec.cr:106": "it \"sends :authority from the origin and the caller's fields with lowercase names\" do",
       "spec/amber/http2/client/hostile_server_spec.cr:397": "it \"sends te: trailers once for #{request_headers.to_a.inspect}\" do",
-      "spec/amber/http2/client/hostile_server_spec.cr:420": "it \"sends no te for #{value.inspect}\" do"
+      "spec/amber/http2/client/hostile_server_spec.cr:420": "it \"sends no te for #{value.inspect}\" do",
+      "spec/amber/http2/client/hostile_server_spec.cr:360": "it \"forwards only te trailers and uses Host as the authority (§8.2.2)\" do",
+      "spec/amber/http2/client/hostile_server_spec.cr:443": "it \"drops the field #{connection.inspect} names and keeps the others (§8.2.2)\" do",
+      "spec/amber/http2/client/hostile_server_spec.cr:467": "it \"keeps x-hop when Connection is #{connection.inspect}, which does not name it\" do",
+      "spec/amber/http2/client/hostile_server_spec.cr:488": "it \"drops #{field_name} on its own (§8.2.2)\" do"
     },
     "source": "`src/amber/http2/client.cr`",
     "limits": "`LIST_OF_DROPPED_FIELD_NAMES` = connection, keep-alive, proxy-connection, transfer-encoding, upgrade, host (`client.cr`); every field named in `Connection` dropped; one `te: trailers` when the `TE` list has a `trailers` element in any case, else no `te` (#1999)",
@@ -1707,16 +1823,16 @@
     "rfc": "RFC 9113",
     "section": "RFC 9113 6.5.2 Defined Settings; 10.5 Denial-of-Service Considerations",
     "feature": "Client: each connection runs under the mica `CLIENT` limits (SETTINGS, HPACK, abuse counters)",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/http2/client/hostile_server_spec.cr:216",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/http2/client/hostile_server_spec.cr:216": "it \"stops an HPACK bomb at the header list limit, with bounded memory, and stays usable\" do",
       "spec/amber/http2/client/hostile_server_spec.cr:359": "describe \"HTTP/2 client field limits\" do",
       "spec/amber/http2/client/hostile_server_spec.cr:508": "it \"accepts exactly 65,536 header-list bytes and refuses the next byte (§10.5.1)\" do"
     },
     "source": "`src/amber/http2/client.cr`<br>`src/amber/http2/client/connection.cr`",
-    "limits": "`CLIENT` preset (`lib/mica/src/mica/http2/connection_limits.cr`): header list 65_536, stream window 1_048_576, connection window 16_777_216, 200 resets and 1_000 control frames per window; header block 131_072 in 64 CONTINUATION frames (`lib/mica/src/mica/http2/frame_limits.cr`); HPACK table 4_096 (`lib/mica/src/mica/hpack/decode_limits.cr`)",
+    "limits": "`CLIENT` preset (`lib/mica/src/mica/http2/connection_limits.cr`): header list 65_536, stream window 1_048_576, connection window 16_777_216, 200 resets and 1_000 control frames per window; header block 131_072 in 64 CONTINUATION frames (`lib/mica/src/mica/http2/frame_limits.cr`); HPACK table 4_096 (`lib/mica/src/mica/hpack/decode_limits.cr`) Examples still need to verify the client's window and HPACK settings, header block and CONTINUATION limits, and reset and control frame counters.",
     "group": "RFC 9113: HTTP/2"
   },
   {
@@ -1754,7 +1870,9 @@
       "spec/amber/http2/client/h2c_client_spec.cr:434": "it \"preserves the previous max_retries when assignment fails\" do",
       "spec/amber/http2/client/hostile_server_spec.cr:279": "it \"ends after #{retries + 1} refusals with #{retries} retries\" do",
       "spec/amber/http2/client/hostile_server_spec.cr:820": "it \"uses the final retry and stops on the next refusal\" do",
-      "spec/amber/http2/client/hostile_server_spec.cr:852": "it \"returns the last WebSocket refusal after exactly #{budget} retries\" do"
+      "spec/amber/http2/client/hostile_server_spec.cr:852": "it \"returns the last WebSocket refusal after exactly #{budget} retries\" do",
+      "spec/amber/http2/client/hostile_server_spec.cr:253": "it \"returns the fourth response after three refusals\" do",
+      "spec/amber/http2/client/hostile_server_spec.cr:832": "it \"opens a WebSocket after #{budget == 0 ? 0 : 3} refusals with a budget of #{budget}\" do"
     },
     "source": "`src/amber/http2/client.cr`",
     "limits": "Default three retries. Zero disables retry. Negative settings raise ArgumentError and preserve the previous value.",
@@ -1780,9 +1898,9 @@
     "rfc": "RFC 9113",
     "section": "RFC 9113 6.7 PING; 9.1 Connection Management",
     "feature": "Client: connect, read, idle and PING timeouts",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/http2/client/h2c_client_spec.cr:485",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/http2/client/h2c_client_spec.cr:485": "it \"accepts the lowest usable read_timeout\" do",
       "spec/amber/http2/client/h2c_client_spec.cr:493": "it \"uses the maximum on a real request at construction and after assignment\" do",
@@ -1792,25 +1910,31 @@
       "spec/amber/http2/client/request_lifecycle_spec.cr:952": "it \"times a stalled HTTP/2 head out at the response head timeout (times_out_a_stalled_http2_head_at_the_head_bound)\" do",
       "spec/amber/http2/client/request_lifecycle_spec.cr:968": "it \"times a stalled HTTP/2 body out at the body read timeout, not the head bound (times_out_a_stalled_http2_body_at_the_body_bound)\" do",
       "spec/amber/http2/client/hostile_server_spec.cr:141": "it \"fails a request within the PING timeout when the server never acknowledges a PING\" do",
-      "spec/amber/http2/client/hostile_server_spec.cr:340": "it \"times out after a missing PING acknowledgment\" do"
+      "spec/amber/http2/client/hostile_server_spec.cr:340": "it \"times out after a missing PING acknowledgment\" do",
+      "spec/amber/http2/client/hostile_server_spec.cr:306": "it \"allows a 300 ms wait inside the read and PING deadlines\" do"
     },
     "source": "`src/amber/http2/client.cr`",
-    "limits": "`DEFAULT_CONNECT_TIMEOUT` 10 s, `DEFAULT_READ_TIMEOUT` 60 s, `DEFAULT_IDLE_TIMEOUT` 90 s, `DEFAULT_PING_TIMEOUT` 20 s (`client.cr`)",
+    "limits": "`DEFAULT_CONNECT_TIMEOUT` 10 s, `DEFAULT_READ_TIMEOUT` 60 s, `DEFAULT_IDLE_TIMEOUT` 90 s, `DEFAULT_PING_TIMEOUT` 20 s (`client.cr`) Missing examples cover connect and idle expiration and the accepted and refused bounds of the connect, idle and PING timeouts.",
     "group": "RFC 9113: HTTP/2"
   },
   {
     "rfc": "RFC 9111",
     "section": "RFC 9111 5.2.2.1 max-age; 5.2.2.4 no-cache; RFC 8246 2 The immutable Cache-Control Extension",
     "feature": "`Static` sends `Cache-Control: public, max-age=31536000, immutable` for a content-addressed file name (dash, 16 to 64 hex digits, dot, one more character), else the configured value or `no-cache`; a value an earlier handler set is kept; a subclass can override `#cache_control`",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/pipes/static_spec.cr:204",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/pipes/static_spec.cr:204": "it \"keeps a Cache-Control that an earlier handler set\" do",
-      "spec/amber/pipes/static_spec.cr:79": "it \"accepts 16 to 64 hex digits of either case between a dash and a dot\" do"
+      "spec/amber/pipes/static_spec.cr:79": "it \"accepts 16 to 64 hex digits of either case between a dash and a dot\" do",
+      "spec/amber/pipes/static_spec.cr:85": "it \"rejects a hex run shorter than 16 or longer than 64\" do",
+      "spec/amber/pipes/static_spec.cr:90": "it \"needs at least one character after the dot, in the last segment\" do",
+      "spec/amber/pipes/static_spec.cr:175": "it \"applies explicit configured headers to static files\" do",
+      "spec/amber/pipes/static_spec.cr:188": "it \"uses immutable caching for fingerprinted assets\" do",
+      "spec/amber/pipes/static_spec.cr:263": "it \"lets a subclass supply its cache policy through #cache_control\" do"
     },
     "source": "`src/amber/pipes/static.cr`",
-    "limits": "`FINGERPRINT_HEX_LENGTHS` = 16..64 (static.cr); `max-age` = 31_536_000 s (static.cr)",
+    "limits": "`FINGERPRINT_HEX_LENGTHS` = 16..64 (static.cr); `max-age` = 31_536_000 s (static.cr) No example checks for `Cache-Control: no-cache` when the application leaves the header unset.",
     "group": "RFC 9111: HTTP Caching (with RFC 8246, HTTP Immutable Responses)"
   },
   {
@@ -1863,33 +1987,42 @@
     "rfc": "RFC 7239",
     "section": "RFC 7239 4 Forwarded HTTP Header Field; RFC 9110 5.6.4 Quoted Strings",
     "feature": "`Forwarded` lines are joined and split into elements and `name=value` pairs outside quoted strings; a quoted value is read once, each quoted pair as its second byte (#1998); an unterminated quote makes the whole field one unknown element",
-    "status": "yes",
-    "spec": "spec/amber/router/client_address_spec.cr:34",
-    "issue": null,
+    "status": "partial",
+    "spec": "spec/amber/router/client_address_spec.cr:82",
+    "issue": 2328,
     "evidence": {
-      "spec/amber/router/client_address_spec.cr:34": "it \"walks the trusted hops exactly up to the byte limit\" do",
       "spec/amber/router/client_address_spec.cr:82": "it \"returns HTTP 431 before client selection at 16,385 bytes\" do",
-      "spec/amber/router/request_scheme_spec.cr:149": "it \"keeps commas inside quoted values within one element\" do"
+      "spec/amber/router/request_scheme_spec.cr:149": "it \"keeps commas inside quoted values within one element\" do",
+      "spec/amber/router/client_address_spec.cr:64": "it \"resolves an empty field, one element and a full block through the HTTP reader\" do",
+      "spec/amber/router/request_scheme_spec.cr:139": "it \"decodes quoted pairs in a quoted proto (RFC 9110 section 5.6.4)\" do",
+      "spec/amber/router/request_scheme_spec.cr:144": "it \"keeps the connection scheme for a proto quoted twice\" do",
+      "spec/amber/router/request_scheme_spec.cr:154": "it \"keeps the connection scheme when a client's unterminated quote would swallow the proxy's element\" do",
+      "spec/amber/router/client_address_spec.cr:143": "it \"reads #{field.inspect} as #{expected}\" do",
+      "spec/amber/router/client_address_spec.cr:156": "it \"treats #{field.inspect} as an unknown hop and keeps the proxy's address\" do",
+      "spec/amber/router/client_address_spec.cr:276": "it \"returns the peer when a client's unterminated quote would swallow the proxy's element\" do"
     },
     "source": "`src/amber/router/forwarded_header.cr`<br>`src/amber/support/field_list.cr`",
-    "limits": "Element count bounded only by the header block limit, `max_headers_size` = 16_384 (`<stdlib>/http/common.cr`)",
+    "limits": "Element count bounded only by the header block limit, `max_headers_size` = 16_384 (`<stdlib>/http/common.cr`) No example checks that the parser joins multiple `Forwarded` header lines in order.",
     "group": "RFC 7239: Forwarded HTTP Extension"
   },
   {
     "rfc": "RFC 7239",
     "section": "RFC 7239 6 Node Identifiers; 6.1 IPv4 and IPv6 Identifiers; 6.3 Obfuscated Identifier",
     "feature": "A `for=` node is an IPv4 address, an IPv6 address (bracketed, or bare as X-Forwarded-For writes it), each with an optional port of 1 to 5 digits up to 65535 or an obfuscated port `_...`; anything else is malformed",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/router/client_address_spec.cr:53",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/router/client_address_spec.cr:53": "it \"resolves a single hop and stops at an empty field\" do",
       "spec/amber/router/client_address_spec.cr:114": "it \"stops at the malformed hop and resolves a later valid header on the same request\" do",
       "spec/amber/router/client_address_spec.cr:156": "it \"treats #{field.inspect} as an unknown hop and keeps the proxy's address\" do",
-      "spec/amber/router/client_address_spec.cr:271": "it \"reads a quoted, bracketed IPv6 node with a port\" do"
+      "spec/amber/router/client_address_spec.cr:271": "it \"reads a quoted, bracketed IPv6 node with a port\" do",
+      "spec/amber/router/client_address_spec.cr:94": "it \"accepts both endpoints in quoted Forwarded and plain X-Forwarded-For\" do",
+      "spec/amber/router/client_address_spec.cr:281": "it \"accepts an obfuscated port\" do",
+      "spec/amber/router/client_address_spec.cr:291": "it \"treats an obfuscated or unknown node as malformed\" do"
     },
     "source": "`src/amber/router/forwarded_header.cr`",
-    "limits": "Port 1..5 digits and <= 65_535 (forwarded_header.cr); obfuscated port `_` plus 1 or more of ALPHA, DIGIT, `.`, `_`, `-` (forwarded_header.cr); bare IPv6 also accepted in `Forwarded` (forwarded_header.cr)",
+    "limits": "Port 1..5 digits and <= 65_535 (forwarded_header.cr); obfuscated port `_` plus 1 or more of ALPHA, DIGIT, `.`, `_`, `-` (forwarded_header.cr); bare IPv6 also accepted in `Forwarded` (forwarded_header.cr) Examples still need to accept bare IPv6 in `Forwarded` and refuse malformed obfuscated ports such as `_` and `_a$`.",
     "group": "RFC 7239: Forwarded HTTP Extension"
   },
   {
@@ -1933,7 +2066,11 @@
       "spec/amber/router/client_address_spec.cr:34": "it \"walks the trusted hops exactly up to the byte limit\" do",
       "spec/amber/router/client_address_spec.cr:53": "it \"resolves a single hop and stops at an empty field\" do",
       "spec/amber/router/client_address_spec.cr:82": "it \"returns HTTP 431 before client selection at 16,385 bytes\" do",
-      "spec/amber/router/client_address_spec.cr:114": "it \"stops at the malformed hop and resolves a later valid header on the same request\" do"
+      "spec/amber/router/client_address_spec.cr:114": "it \"stops at the malformed hop and resolves a later valid header on the same request\" do",
+      "spec/amber/router/client_address_spec.cr:169": "it \"returns the peer and ignores X-Forwarded-For\" do",
+      "spec/amber/router/client_address_spec.cr:206": "it \"returns the farthest hop when every hop is trusted\" do",
+      "spec/amber/router/client_address_spec.cr:212": "it \"reads several X-Forwarded-For header lines in order\" do",
+      "spec/amber/router/client_address_spec.cr:253": "it \"stops at a malformed hop and returns the nearest verified address\" do"
     },
     "source": "`src/amber/router/client_address.cr`<br>`src/amber/router/forwarded_header.cr`",
     "limits": "Hop count bounded only by `max_headers_size` = 16_384 (`<stdlib>/http/common.cr`)",
@@ -1978,7 +2115,13 @@
     "issue": null,
     "evidence": {
       "spec/amber/configuration/server_config_spec.cr:154": "it \"reads the Forwarded header when set to forwarded\" do",
-      "spec/amber/router/request_scheme_spec.cr:246": "it \"withholds a Secure cookie when a client sends Forwarded through a proxy that writes X-Forwarded-Proto\" do"
+      "spec/amber/router/request_scheme_spec.cr:246": "it \"withholds a Secure cookie when a client sends Forwarded through a proxy that writes X-Forwarded-Proto\" do",
+      "spec/amber/configuration/server_config_spec.cr:148": "it \"reads X-Forwarded-* headers by default\" do",
+      "spec/amber/configuration/server_config_spec.cr:160": "it \"rejects any other value while YAML loads and when assigned\" do",
+      "spec/amber/router/client_address_spec.cr:248": "it \"ignores Forwarded even when no X-Forwarded-For is present\" do",
+      "spec/amber/router/client_address_spec.cr:286": "it \"ignores an X-Forwarded-For header the client sent through the proxy\" do",
+      "spec/amber/router/request_scheme_spec.cr:80": "it \"ignores Forwarded even when no X-Forwarded-Proto is present\" do",
+      "spec/amber/router/request_scheme_spec.cr:124": "it \"ignores an X-Forwarded-Proto header the client sent through the proxy\" do"
     },
     "source": "`src/amber/configuration/server_config.cr`<br>`src/amber/router/client_address.cr`<br>`src/amber/router/request_scheme.cr`",
     "limits": "Allowed values `x-forwarded` (default) or `forwarded` (`LIST_OF_TRUSTED_PROXY_HEADERS`, server_config.cr)",
@@ -2004,11 +2147,15 @@
     "section": "none (de facto)",
     "feature": "A trusted-proxy entry that covers every IPv4 or every IPv6 address is refused at load and on assignment",
     "status": "yes",
-    "spec": "spec/amber/support/trusted_proxy_network_spec.cr:22",
+    "spec": "spec/amber/support/trusted_proxy_network_spec.cr:161",
     "issue": null,
     "evidence": {
-      "spec/amber/support/trusted_proxy_network_spec.cr:22": "it \"keeps the zero network and the all-ones host distinct\" do",
-      "spec/amber/support/trusted_proxy_network_spec.cr:161": "it \"is true for blocks that cover every IPv4 or every IPv6 address\" do"
+      "spec/amber/support/trusted_proxy_network_spec.cr:161": "it \"is true for blocks that cover every IPv4 or every IPv6 address\" do",
+      "spec/amber/support/trusted_proxy_network_spec.cr:126": "it \"leaves at least one IPv4 address outside each allowed block\" do",
+      "spec/amber/support/trusted_proxy_network_spec.cr:133": "it \"preserves the active network through a refused update and replaces it on success\" do",
+      "spec/amber/support/trusted_proxy_network_spec.cr:168": "it \"is false for ordinary proxy networks\" do",
+      "spec/amber/configuration/server_config_spec.cr:89": "it \"rejects a block that trusts every address\" do",
+      "spec/amber/configuration/server_config_spec.cr:99": "it \"rejects a bad entry while YAML loads\" do"
     },
     "source": "`src/amber/support/trusted_proxy_network.cr`<br>`src/amber/configuration/server_config.cr`",
     "limits": "Covers every address: prefix 0, or a block of prefix <= 96 that contains `::ffff:0:0/96` (IPv4 `/0`, IPv6 `::/80`, `::ffff:0:0/96`) (`IPV4_MAPPED_PREFIX_LENGTH` = 96, trusted_proxy_network.cr)",
@@ -2024,7 +2171,11 @@
     "evidence": {
       "spec/amber/support/trusted_proxy_network_spec.cr:22": "it \"keeps the zero network and the all-ones host distinct\" do",
       "spec/amber/support/trusted_proxy_network_spec.cr:69": "it \"rejects text that is not an address or CIDR block\" do",
-      "spec/amber/support/trusted_proxy_network_spec.cr:184": "it \"matches a block with a prefix that is not a whole byte\" do"
+      "spec/amber/support/trusted_proxy_network_spec.cr:184": "it \"matches a block with a prefix that is not a whole byte\" do",
+      "spec/amber/support/trusted_proxy_network_spec.cr:83": "it \"matches exactly the stated family and host at the limits\" do",
+      "spec/amber/support/trusted_proxy_network_spec.cr:102": "it \"rejects missing, signed, spaced, malformed and out-of-range lengths\" do",
+      "spec/amber/support/trusted_proxy_network_spec.cr:190": "it \"masks host bits written into the block\" do",
+      "spec/amber/support/trusted_proxy_network_spec.cr:200": "it \"matches an IPv4 peer seen through a dual-stack listener\" do"
     },
     "source": "`src/amber/support/trusted_proxy_network.cr`",
     "limits": "Prefix 0..32 (IPv4), 0..128 (IPv6) (trusted_proxy_network.cr); decimal digits only, so `+8`, `-0`, ` 8` and `1_0` are refused and `08` reads as 8",
@@ -2054,7 +2205,10 @@
     "issue": null,
     "evidence": {
       "spec/amber/support/trusted_proxy_network_spec.cr:22": "it \"keeps the zero network and the all-ones host distinct\" do",
-      "spec/amber/support/trusted_proxy_network_spec.cr:69": "it \"rejects text that is not an address or CIDR block\" do"
+      "spec/amber/support/trusted_proxy_network_spec.cr:69": "it \"rejects text that is not an address or CIDR block\" do",
+      "spec/amber/support/trusted_proxy_network_spec.cr:42": "it \"reports the exact entry for a missing, signed, padded or overflowing octet\" do",
+      "spec/amber/support/trusted_proxy_network_spec.cr:58": "it \"accepts single IPv4 and IPv6 addresses\" do",
+      "spec/amber/support/trusted_proxy_network_spec.cr:204": "it \"matches IPv6 blocks\" do"
     },
     "source": "`src/amber/support/trusted_proxy_network.cr`<br>`<stdlib>/socket/address.cr`",
     "limits": "Field 0..255 (address.cr); leading zero refused (address.cr)",
@@ -2109,16 +2263,17 @@
     "rfc": "RFC 8441",
     "section": "RFC 8441 4 The Extended CONNECT Method",
     "feature": "Applies the `:protocol` rules and passes `:protocol` to the request",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/http2/websocket_over_http2_spec.cr:980",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/http2/websocket_over_http2_spec.cr:980": "it \"returns 200 for #{protocol} #{sends_origin ? \"with the same Origin\" : \"without Origin\"}\" do",
       "spec/amber/http2/websocket_over_http2_spec.cr:1001": "it \"resets only the stream with #{sends_path ? \"two protocol fields\" : \"no path\"}\" do",
-      "spec/amber/http2/websocket_over_http2_spec.cr:1165": "it \"resets a request that carries :protocol on a method other than CONNECT\" do"
+      "spec/amber/http2/websocket_over_http2_spec.cr:1165": "it \"resets a request that carries :protocol on a method other than CONNECT\" do",
+      "spec/amber/http2/websocket_over_http2_spec.cr:1146": "it \"resets an extended CONNECT with PROTOCOL_ERROR when extended_connect is off\" do"
     },
     "source": "`src/amber/http2/stream.cr`<br>`src/amber/http2/extended_connect_request.cr`<br>`lib/mica/src/mica/http2/field_rules.cr`",
-    "limits": "Rules: `:protocol` only after SETTINGS_ENABLE_CONNECT_PROTOCOL 1, only on CONNECT, at most once, with `:scheme` and `:path` (mica also requires `:authority`); violation is RST_STREAM PROTOCOL_ERROR",
+    "limits": "Rules: `:protocol` only after SETTINGS_ENABLE_CONNECT_PROTOCOL 1, only on CONNECT, at most once, with `:scheme` and `:path` (mica also requires `:authority`); violation is RST_STREAM PROTOCOL_ERROR No example checks for `RST_STREAM` with `PROTOCOL_ERROR` when `:scheme` or `:authority` is missing.",
     "group": "RFC 8441: Bootstrapping WebSockets with HTTP/2"
   },
   {
@@ -2351,7 +2506,8 @@
       "spec/amber/websockets/server_spec.cr:155": "it \"selects the websocket protocol for an RFC 6455 section 4.2.1 handshake\" do",
       "spec/amber/websockets/server_spec.cr:162": "it \"accepts later HTTP/1.x versions supplied by a request source\" do",
       "spec/amber/websockets/server_spec.cr:173": "it \"checks the stock parser's HTTP/1.x version set before upgrade handling\" do",
-      "spec/amber/websockets/server_spec.cr:208": "it \"rejects #{version.inspect} on the HTTP/1.x upgrade path\" do"
+      "spec/amber/websockets/server_spec.cr:208": "it \"rejects #{version.inspect} on the HTTP/1.x upgrade path\" do",
+      "spec/amber/websockets/server_spec.cr:232": "it \"refuses HTTP/1.0 with 400\" do"
     },
     "source": "`src/amber/websockets/server.cr`",
     "limits": "HTTP/1.1 and later HTTP/1.x when supplied by the request source. The HTTP parser can impose a stricter set.",
@@ -2429,7 +2585,8 @@
       "spec/amber/websockets/server_spec.cr:81": "it \"still upgrades a normal bodyless handshake with 101 switching protocols\" do",
       "spec/amber/websockets/server_spec.cr:91": "it \"still upgrades a handshake that declares an empty body with Content-Length: 0\" do",
       "spec/amber/websockets/server_spec.cr:101": "it \"is answered 400 and not upgraded when it declares a one-byte body with Content-Length: 1\" do",
-      "spec/amber/websockets/server_spec.cr:117": "it \"is answered 400 and not upgraded when a POST carries otherwise-valid WebSocket headers\" do"
+      "spec/amber/websockets/server_spec.cr:117": "it \"is answered 400 and not upgraded when a POST carries otherwise-valid WebSocket headers\" do",
+      "spec/amber/websockets/server_spec.cr:71": "it \"is answered 400 and not upgraded when it declares Transfer-Encoding: chunked\" do"
     },
     "source": "`src/amber/websockets/server.cr`",
     "limits": "body 0 bytes; `Content-Length: 0` accepted, `1` refused 400 (no lower bound)",
@@ -2617,7 +2774,10 @@
       "spec/amber/websockets/websocket_limits_spec.cr:78": "it \"accepts a one-byte cap but still requires the four-byte field count\" do",
       "spec/amber/websockets/websocket_limits_spec.cr:87": "it \"accepts four bytes exactly and validates the structure at eight bytes\" do",
       "spec/amber/websockets/websocket_limits_spec.cr:120": "it \"rejects a 13-byte record with a one-byte value\" do",
-      "spec/amber/websockets/websocket_limits_spec.cr:131": "it \"rejects zero and distinguishes oversize data from invalid structure\" do"
+      "spec/amber/websockets/websocket_limits_spec.cr:131": "it \"rejects zero and distinguishes oversize data from invalid structure\" do",
+      "spec/amber/websockets/bounded_protocol_spec.cr:209": "it \"joins and dispatches at the cap before closing on one extra topic byte\" do",
+      "spec/amber/websockets/bounded_protocol_spec.cr:244": "it \"keeps the wire open for a format error and sends one 1009 close for the next byte\" do",
+      "spec/amber/websockets/bounded_protocol_spec.cr:265": "it \"closes the socket with 1009 when a message exceeds a smaller decoder limit\" do"
     },
     "source": "`src/amber/websockets/decoders/binary_decoder.cr`<br>`src/amber/websockets/client_socket.cr`",
     "limits": "`max_frame_bytes` default `max_websocket_message_bytes`; must be > 0",
@@ -2689,14 +2849,18 @@
   {
     "rfc": "RFC 6455",
     "section": "RFC 6455 5.5.2 Ping",
-    "feature": "Heartbeat interval: ping (plus a text message \"ping\") every interval; also checks the session",
+    "feature": "Each heartbeat sends one empty control Ping, leaves the text stream untouched and checks the session",
     "status": "yes",
     "spec": "spec/amber/websockets/websocket_limits_spec.cr:5",
     "issue": null,
     "evidence": {
       "spec/amber/websockets/websocket_limits_spec.cr:5": "it \"defaults the RFC 6455 section 5.5.2 heartbeat to 30 seconds\" do",
       "spec/amber/websockets/websocket_limits_spec.cr:13": "it \"accepts #{seconds} seconds\" do",
-      "spec/amber/websockets/websocket_limits_spec.cr:24": "it \"refuses #{seconds} seconds\" do"
+      "spec/amber/websockets/websocket_limits_spec.cr:24": "it \"refuses #{seconds} seconds\" do",
+      "spec/amber/websockets/client_sockets_spec.cr:193": "it \"returns normally after the control-only Ping and Close both fail\" do",
+      "spec/amber/websockets/authorization_boundaries_spec.cr:765": "it \"closes the connection with code 1008 within one heartbeat interval\" do",
+      "spec/amber/websockets/reliability_spec.cr:390": "it \"sends one empty PING and leaves the JSON message stream untouched (RFC 6455 §5.5.2)\" do",
+      "spec/amber/websockets/authorization_boundaries_spec.cr:794": "it \"keeps the connection of a session that still exists open across a heartbeat\" do"
     },
     "source": "`src/amber/websockets/client_sockets.cr`<br>`src/amber/websockets/client_socket.cr`<br>`src/amber/configuration/websockets_config.cr`",
     "limits": "`websockets.heartbeat_interval_seconds` = 30, range 1..30 (`HEARTBEAT_INTERVAL_SECONDS_RANGE`, `websockets_config.cr`)",
@@ -2706,15 +2870,16 @@
     "rfc": "RFC 6455",
     "section": "RFC 6455 5.5.2 Ping (keepalive)",
     "feature": "Idle timeout: after 3 pings, disconnects when no pong was ever seen, or when the last ping is more than `MAX_SOCKET_IDLE_TIME` after the oldest of the last 3 pongs",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/websockets/websocket_limits_spec.cr:351",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/websockets/websocket_limits_spec.cr:351": "it \"checks for a pong on exactly the third heartbeat (answers #{answered})\" do",
-      "spec/amber/websockets/websocket_limits_spec.cr:370": "it \"keeps the socket through 100 seconds and expires it one nanosecond later (#{late} ns)\" do"
+      "spec/amber/websockets/websocket_limits_spec.cr:370": "it \"keeps the socket through 100 seconds and expires it one nanosecond later (#{late} ns)\" do",
+      "spec/amber/websockets/reliability_spec.cr:364": "it \"sends three control pings and starts disconnect cleanup\" do"
     },
     "source": "`src/amber/websockets/client_socket.cr`",
-    "limits": "`MAX_SOCKET_IDLE_TIME` = 100.seconds (`client_socket.cr`); 3 pings and 3 pongs kept (`client_socket.cr`)",
+    "limits": "`MAX_SOCKET_IDLE_TIME` = 100.seconds (`client_socket.cr`); 3 pings and 3 pongs kept (`client_socket.cr`) No example sends a fourth ping and pong to check eviction and the idle comparison against the oldest retained pong.",
     "group": "RFC 6455: The WebSocket Protocol"
   },
   {
@@ -2729,7 +2894,8 @@
       "spec/amber/websockets/websocket_limits_spec.cr:164": "it \"refuses the setting without losing the previous capacity\" do",
       "spec/amber/websockets/websocket_limits_spec.cr:182": "it \"shrinks every live buffer immediately and re-enables an empty queue\" do",
       "spec/amber/websockets/websocket_limits_spec.cr:219": "it \"retains 100 messages and evicts just the first on the 101st enqueue\" do",
-      "spec/amber/websockets/websocket_limits_spec.cr:244": "it \"retains just the newest entry\" do"
+      "spec/amber/websockets/websocket_limits_spec.cr:244": "it \"retains just the newest entry\" do",
+      "spec/amber/websockets/websocket_limits_spec.cr:259": "it \"keeps the disabled setting after a negative assignment\" do"
     },
     "source": "`src/amber/websockets/client_sockets.cr`",
     "limits": "`DEFAULT_MESSAGE_BUFFER_SIZE` = 100 (`src/amber/websockets/client_socket.cr`); setting 0..2_147_483_647 (`Int32::MAX`, the largest Array capacity); a negative or larger value raises `ArgumentError` and keeps the previous capacity (`client_sockets.cr`); 0 buffers nothing; shrinking keeps the newest messages",
@@ -2828,15 +2994,16 @@
     "rfc": "RFC 6454",
     "section": "RFC 6454 5 Comparing Origins; 4 Origin of a URI (default port)",
     "feature": "Accepts the application's own origin: scheme `https` or `http` (not `http` when the request came over HTTPS), authority equal to `Host` with the scheme's default port (`:443`/`:80`) dropped; the `Host` is lowercased",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/websockets/authorization_boundaries_spec.cr:926",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/websockets/authorization_boundaries_spec.cr:926": "it \"is accepted when it is the application's own origin\" do",
-      "spec/amber/websockets/authorization_boundaries_spec.cr:954": "it \"is refused when a page loaded over plain HTTP opens a socket to the application reached over HTTPS\" do"
+      "spec/amber/websockets/authorization_boundaries_spec.cr:954": "it \"is refused when a page loaded over plain HTTP opens a socket to the application reached over HTTPS\" do",
+      "spec/amber/websockets/authorization_boundaries_spec.cr:945": "it \"is refused with 403 before the upgrade when it is #{description}\" do"
     },
     "source": "`src/amber/websockets/handshake_origin.cr`",
-    "limits": "schemes `https`, `http` only; default ports 443/80",
+    "limits": "schemes `https`, `http` only; default ports 443/80 No example checks that an HTTP origin with port `:80` matches the same host with the port omitted.",
     "group": "RFC 6454: The Web Origin Concept"
   },
   {
@@ -2872,16 +3039,15 @@
   {
     "rfc": "RFC 6454",
     "section": "RFC 6454 6.2 ASCII Serialization of an Origin",
-    "feature": "Refuses at boot a setting entry that is not a serialized origin (lowercase, scheme and host, port only when not default, no path, no user info)",
-    "status": "yes",
+    "feature": "Checks allowed origins at boot for a lowercase HTTP or HTTPS scheme and host, with no path or user info",
+    "status": "partial",
     "spec": "spec/amber/websockets/authorization_boundaries_spec.cr:990",
-    "issue": null,
+    "issue": 2327,
     "evidence": {
-      "spec/amber/websockets/authorization_boundaries_spec.cr:990": "it \"refuses an entry in the settings that no browser could send\" do",
-      "spec/amber/websockets/authorization_boundaries_spec.cr:980": "it \"may be absent by default (a client that is not a browser), and is required when the settings say so\" do"
+      "spec/amber/websockets/authorization_boundaries_spec.cr:990": "it \"refuses an entry in the settings that no browser could send\" do"
     },
     "source": "`src/amber/configuration/websockets_config.cr`",
-    "limits": "schemes `https`, `http`; no `/ ? # @` or whitespace; lowercase; no trailing `.` or `:`",
+    "limits": "Amber currently accepts explicit default ports even though browsers omit them. Boot validation lacks refusal examples for explicit default ports, user info, query, fragment, whitespace and a trailing dot or colon.",
     "group": "RFC 6454: The Web Origin Concept"
   },
   {
@@ -2998,7 +3164,13 @@
     "issue": null,
     "evidence": {
       "spec/amber/router/param_constraints_spec.cr:73": "it \"refuses lengths no segment could have\" do",
-      "spec/amber/router/param_constraints_spec.cr:38": "it \"rejects empty, mixed, signed and non-ASCII digit segments\" do"
+      "spec/amber/router/param_constraints_spec.cr:38": "it \"rejects empty, mixed, signed and non-ASCII digit segments\" do",
+      "spec/amber/router/param_constraints_spec.cr:33": "it \"matches a whole segment of ASCII digits\" do",
+      "spec/amber/router/param_constraints_spec.cr:53": "it \"accepts exactly the given number of characters\" do",
+      "spec/amber/router/param_constraints_spec.cr:60": "it \"accepts a range and an open upper bound\" do",
+      "spec/amber/router/constraint_presets_spec.cr:39": "it \"matches alphabetic characters only\" do",
+      "spec/amber/router/constraint_presets_spec.cr:49": "it \"matches alphanumeric characters only\" do",
+      "spec/amber/router/constraint_presets_spec.cr:59": "it \"matches hexadecimal characters only\" do"
     },
     "source": "`src/amber/router/param_constraints/character_run.cr`<br>`src/amber/router/param_constraints.cr`",
     "limits": "`min_length` default 1, `max_length` default unbounded (`character_run.cr`); ASCII only",
@@ -3059,10 +3231,12 @@
     "evidence": {
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:497": "it \"accepts 3 query pairs and rejects 4 through query_params (URI parsed first: #{uri_parsed})\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:508": "it \"accepts 3 URL-encoded fields and rejects 4 through request.params\" do",
-      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:513": "it \"accepts 3 multipart parts and rejects 4, counting files and fields together\" do"
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:513": "it \"accepts 3 multipart parts and rejects 4, counting files and fields together\" do",
+      "spec/amber/router/parsers/request_budget_spec.cr:109": "it \"counts query pairs and form fields together\" do",
+      "spec/amber/configuration/params_config_spec.cr:7": "it \"bounds every parameter dimension\" do"
     },
     "source": "`src/amber/router/parsers/param_budget.cr`<br>`src/amber/router/parsers/multipart.cr`",
-    "limits": "`max_params` = 1,000 (`src/amber/configuration/params_config.cr`; range 1..1,000,000 at )",
+    "limits": "`max_params` = 1,000 (`src/amber/configuration/params_config.cr`; range 1..1,000,000)",
     "group": "WHATWG URL Standard 5: application/x-www-form-urlencoded"
   },
   {
@@ -3123,10 +3297,13 @@
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:589": "it \"accepts a 3-level query key and rejects a 4-level one through query_params (URI parsed first: #{uri_parsed})\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:595": "it \"accepts a 3-level query key and rejects a 4-level one through request.params\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:600": "it \"accepts a 3-level URL-encoded key and rejects a 4-level one through request.params\" do",
-      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:605": "it \"accepts a 3-level multipart field name and rejects a 4-level one\" do"
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:605": "it \"accepts a 3-level multipart field name and rejects a 4-level one\" do",
+      "spec/amber/router/parsers/nesting_depth_key_shapes_spec.cr:28": "it \"rejects a key deeper than the limit: #{shape}\" do",
+      "spec/amber/router/parsers/nesting_depth_key_shapes_spec.cr:77": "it \"accepts keys at the limit in each shape\" do",
+      "spec/amber/configuration/params_config_spec.cr:7": "it \"bounds every parameter dimension\" do"
     },
     "source": "`src/amber/router/parsers/param_budget.cr`<br>`src/amber/schema/parsers/query_parser.cr`",
-    "limits": "`max_nesting_depth` = 32 (`src/amber/configuration/params_config.cr`; range 1..1,024 at )",
+    "limits": "`max_nesting_depth` = 32 (`src/amber/configuration/params_config.cr`; range 1..1,024)",
     "group": "WHATWG URL Standard 5: application/x-www-form-urlencoded"
   },
   {
@@ -3140,10 +3317,12 @@
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:708": "it \"accepts a zero-byte form without creating parameters\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:717": "it \"checks the exact form body boundary with and without an explicit length\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:738": "it \"accepts a 16-byte URL-encoded body and rejects a 17-byte one through FormData.parse\" do",
-      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:746": "it \"accepts a 16-byte body and rejects a 17-byte one that declares no Content-Length\" do"
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:746": "it \"accepts a 16-byte body and rejects a 17-byte one that declares no Content-Length\" do",
+      "spec/amber/router/request_method_keeps_body_spec.cr:244": "it \"reads the entire form at the limit and leaves the next byte over the limit unsearched\" do",
+      "spec/amber/configuration/params_config_spec.cr:7": "it \"bounds every parameter dimension\" do"
     },
     "source": "`src/amber/router/parsers/form_scanner.cr`<br>`src/amber/router/parsers/form_data.cr`<br>`src/amber/router/request.cr`",
-    "limits": "`max_form_body_bytes` = 8,388,608 (`src/amber/configuration/params_config.cr`; range 1..1,073,741,824 at )",
+    "limits": "`max_form_body_bytes` = 8,388,608 (`src/amber/configuration/params_config.cr`; range 1..1,073,741,824)",
     "group": "WHATWG URL Standard 5: application/x-www-form-urlencoded"
   },
   {
@@ -3170,7 +3349,9 @@
     "issue": null,
     "evidence": {
       "spec/amber/schema/parsers/json_parser_spec.cr:324": "it \"parses dot notation keys\" do",
-      "spec/amber/schema/parsers/json_parser_spec.cr:113": "it \"parses nested parameters with bracket notation\" do"
+      "spec/amber/schema/parsers/json_parser_spec.cr:113": "it \"parses nested parameters with bracket notation\" do",
+      "spec/amber/schema/parsers/json_parser_spec.cr:106": "it \"parses array parameters with []\" do",
+      "spec/amber/schema/parsers/parameter_limits_spec.cr:185": "it \"builds objects inside indexed arrays\" do"
     },
     "source": "`src/amber/schema/parsers/query_parser.cr`<br>`src/amber/schema/parsers/form_key.cr`",
     "limits": "see depth and array rows",
@@ -3186,10 +3367,13 @@
     "evidence": {
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:621": "it \"accepts index 4 and rejects index 5 in a schema parse of the query string (URI parsed first: #{uri_parsed})\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:630": "it \"accepts index 4 and rejects index 5 in a schema parse of a URL-encoded body\" do",
-      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:637": "it \"accepts index 4 and rejects index 5 in ParamBudget#reserve_array_slot!, with the limit's name\" do"
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:637": "it \"accepts index 4 and rejects index 5 in ParamBudget#reserve_array_slot!, with the limit's name\" do",
+      "spec/amber/router/parsers/param_budget_spec.cr:11": "it \"reserves index zero and retains it as the tenth digit expands the array\" do",
+      "spec/amber/router/parsers/param_budget_spec.cr:29": "it \"refuses a negative or eleven-digit index before padding\" do",
+      "spec/amber/configuration/params_config_spec.cr:7": "it \"bounds every parameter dimension\" do"
     },
     "source": "`src/amber/router/parsers/param_budget.cr`<br>`src/amber/schema/parsers/query_parser.cr`",
-    "limits": "`max_array_index` = 100 (`src/amber/configuration/params_config.cr`; range 0..1,000,000 at )",
+    "limits": "`max_array_index` = 100 (`src/amber/configuration/params_config.cr`; range 0..1,000,000)",
     "group": "WHATWG URL Standard 5: application/x-www-form-urlencoded"
   },
   {
@@ -3307,7 +3491,11 @@
     "issue": null,
     "evidence": {
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:232": "it \"admits a 62-byte body that expands to exactly 64 bytes\" do",
-      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:249": "it \"refuses decoded byte 65 before admitting a pair from 63 raw bytes\" do"
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:249": "it \"refuses decoded byte 65 before admitting a pair from 63 raw bytes\" do",
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:198": "it \"accepts an empty body and a complete 64-byte body\" do",
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:211": "it \"rejects the 65th byte and one additional complete code unit before admitting a pair\" do",
+      "spec/amber/configuration/params_config_spec.cr:7": "it \"bounds every parameter dimension\" do",
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:186": "it \"decodes valid Shift_JIS, replaces an invalid byte and keeps the next pair\" do"
     },
     "source": "`src/amber/router/parsers/form_data.cr`<br>`src/amber/router/parsers/bounded_io.cr`",
     "limits": "raw bytes at most `max_form_body_bytes` = 8,388,608 through `BoundedIO` (`form_data.cr`); decoder `Mica::Encoding::ErrorMode::Replacement` (`form_data.cr`)",
@@ -3317,31 +3505,34 @@
     "rfc": "RFC 7578",
     "section": "RFC 7578 4.1 \"Boundary\" Parameter of multipart/form-data (RFC 2046 5.1.1)",
     "feature": "Reads the boundary from `Content-Type`; a missing body or boundary, or a boundary outside RFC 2046's grammar (1 to 70 `bchars`, not ending in a space), answers 400",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/router/parsers/request_budget_spec.cr:1007",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/router/parsers/request_budget_spec.cr:1007": "it \"reads a field with a quoted boundary containing an internal space\" do",
-      "spec/amber/router/parsers/request_budget_spec.cr:925": "it \"rejects a missing boundary with HTTP 400\" do"
+      "spec/amber/router/parsers/request_budget_spec.cr:925": "it \"rejects a missing boundary with HTTP 400\" do",
+      "spec/amber/router/parsers/request_budget_spec.cr:916": "it \"reads one and seventy boundary characters\" do",
+      "spec/amber/router/parsers/request_budget_spec.cr:932": "it \"rejects empty, overlong, non-ASCII, forbidden and space-terminated boundaries\" do"
     },
     "source": "`src/amber/router/parsers/multipart.cr`",
-    "limits": "1 to 70 bytes of `bchars` (letters, digits, `'+_,-./:=?` and space), last not a space (`src/amber/router/parsers/multipart.cr`); otherwise `BadRequest` \"Invalid multipart boundary.\"",
+    "limits": "1 to 70 bytes of `bchars` (letters, digits, `'+_,-./:=?` and space), last not a space (`src/amber/router/parsers/multipart.cr`); otherwise `BadRequest` \"Invalid multipart boundary.\" No example checks that a missing multipart body raises `BadRequest` with “The multipart request has no body.”",
     "group": "RFC 7578: Returning Values from Forms: multipart/form-data"
   },
   {
     "rfc": "RFC 7578",
     "section": "RFC 7578 4.1 (the RFC sets no number; Amber chooses 128 MiB)",
     "feature": "Caps the whole multipart body while it streams; a POST whose `Content-Length` is over the cap is refused unread",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:823",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:823": "it \"accepts a body of exactly the limit and rejects one byte more through Multipart.parse\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:828": "it \"accepts a body of exactly the limit and rejects one byte more through request.params\" do",
-      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:836": "it \"accepts and rejects the same way when the body declares its Content-Length\" do"
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:836": "it \"accepts and rejects the same way when the body declares its Content-Length\" do",
+      "spec/amber/configuration/params_config_spec.cr:7": "it \"bounds every parameter dimension\" do"
     },
     "source": "`src/amber/router/parsers/multipart.cr`<br>`src/amber/router/request.cr`",
-    "limits": "`max_multipart_body_bytes` = 134,217,728 (`src/amber/configuration/params_config.cr`; range 1..68,719,476,736 at )",
+    "limits": "`max_multipart_body_bytes` = 134,217,728 (`src/amber/configuration/params_config.cr`; range 1..68,719,476,736) No example checks that an excessive declared `Content-Length` on a multipart POST causes refusal before the first body byte is read.",
     "group": "RFC 7578: Returning Values from Forms: multipart/form-data"
   },
   {
@@ -3456,7 +3647,9 @@
     "issue": null,
     "evidence": {
       "spec/amber/schema/parsers/parameter_limits_spec.cr:171": "it \"bounds uploads the schema multipart parser reads into memory\" do",
-      "spec/amber/schema/parsers/parameter_limits_spec.cr:137": "it \"holds a skipped conflicting part to its own cap\" do"
+      "spec/amber/schema/parsers/parameter_limits_spec.cr:137": "it \"holds a skipped conflicting part to its own cap\" do",
+      "spec/amber/router/parsers/request_budget_spec.cr:945": "it \"checks every byte against max_file_bytes on the direct and cached schema paths\" do",
+      "spec/amber/configuration/params_config_spec.cr:7": "it \"bounds every parameter dimension\" do"
     },
     "source": "`src/amber/schema/parsers/multipart_parser.cr`<br>`src/amber/schema/parsers/json_parser.cr`<br>`src/amber/router/parsers/param_budget.cr`",
     "limits": "`max_file_bytes` = 67,108,864",
@@ -3502,10 +3695,15 @@
     "issue": null,
     "evidence": {
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:1043": "it \"restores a body of exactly the limit and leaves a body one byte longer drained\" do",
-      "spec/amber/router/parsers/multipart_spec.cr:422": "it \"copies nothing for a Content-Length of 0\" do"
+      "spec/amber/router/parsers/multipart_spec.cr:422": "it \"copies nothing for a Content-Length of 0\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:352": "it \"leaves the request body readable when it is within the restore limit\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:382": "it \"copies nothing when max_multipart_restore_bytes is 0\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:391": "it \"copies nothing when the request has no Content-Length\" do",
+      "spec/amber/configuration/params_config_spec.cr:7": "it \"bounds every parameter dimension\" do",
+      "spec/amber/configuration/params_config_spec.cr:64": "it \"accepts 0 for max_multipart_restore_bytes, which turns the body copy off\" do"
     },
     "source": "`src/amber/router/parsers/multipart.cr`",
-    "limits": "`max_multipart_restore_bytes` = 8,388,608 (`src/amber/configuration/params_config.cr`; 0 turns it off; range 0..68,719,476,736 at )",
+    "limits": "`max_multipart_restore_bytes` = 8,388,608 (`src/amber/configuration/params_config.cr`; 0 turns it off; range 0..68,719,476,736)",
     "group": "RFC 7578: Returning Values from Forms: multipart/form-data"
   },
   {
@@ -3568,10 +3766,15 @@
     "issue": null,
     "evidence": {
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:920": "it \"accepts a 16-byte JSON body and rejects a 17-byte one through ParserRegistry.parse_request\" do",
-      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:929": "it \"accepts a 16-byte JSON body and rejects a 17-byte one through request.params\" do"
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:929": "it \"accepts a 16-byte JSON body and rejects a 17-byte one through request.params\" do",
+      "spec/amber/router/parsers/json_spec.cr:7": "it \"returns an empty field set\" do",
+      "spec/amber/router/parsers/json_spec.cr:51": "it \"parses the smallest valid document {\\\"a\\\":1} on both paths\" do",
+      "spec/amber/router/request_spec.cr:227": "it \"remembers a missing or zero-byte document through either first reader\" do",
+      "spec/amber/router/request_spec.cr:316": "it \"remembers syntax, trailing input and malformed UTF-8 in either read order\" do",
+      "spec/amber/configuration/params_config_spec.cr:7": "it \"bounds every parameter dimension\" do"
     },
     "source": "`src/amber/router/parsers/json.cr`<br>`src/amber/router/json_request_object.cr`<br>`src/amber/router/params.cr`<br>`src/amber/router/request.cr`<br>`src/amber/router/parsers/param_budget.cr`",
-    "limits": "`max_document_body_bytes` = 8,388,608 (`src/amber/configuration/params_config.cr`; range 1..1,073,741,824 at ); `SCRATCH_BYTES` = 8,192 read buffer (`param_budget.cr`); an empty body raises `BadRequest` \"The JSON request body is empty.\" (`json.cr`); member count and key length unchecked",
+    "limits": "`max_document_body_bytes` = 8,388,608 (`src/amber/configuration/params_config.cr`; range 1..1,073,741,824); `SCRATCH_BYTES` = 8,192 read buffer (`param_budget.cr`); an empty body raises `BadRequest` \"The JSON request body is empty.\" (`json.cr`); member count and key length unchecked",
     "group": "RFC 8259: The JavaScript Object Notation (JSON) Data Interchange Format"
   },
   {
@@ -3710,7 +3913,9 @@
     "issue": null,
     "evidence": {
       "spec/amber/router/param_constraints_spec.cr:122": "it \"matches the hyphenated form in either letter case\" do",
-      "spec/amber/router/param_constraints_spec.cr:135": "it \"routes UUIDs\" do"
+      "spec/amber/router/param_constraints_spec.cr:135": "it \"routes UUIDs\" do",
+      "spec/amber/router/param_constraints_spec.cr:127": "it \"rejects other shapes\" do",
+      "spec/amber/router/constraint_presets_spec.cr:17": "it \"matches valid UUIDs\" do"
     },
     "source": "`src/amber/router/param_constraints/uuid.cr`",
     "limits": "`TEXT_LENGTH` = 36 (`uuid.cr`); hyphens at 8, 13, 18, 23",
@@ -3726,7 +3931,10 @@
     "evidence": {
       "spec/amber/schema/uuid_format_spec.cr:36": "it \"accepts 32 hex digits, the hyphenated form and the lowercase URN, in either case\" do",
       "spec/amber/schema/uuid_format_spec.cr:51": "it \"refuses an underscore at payload byte #{offset}, as a typed UUID field does\" do",
-      "spec/amber/schema/uuid_format_spec.cr:61": "it \"refuses each one with the format error\" do"
+      "spec/amber/schema/uuid_format_spec.cr:61": "it \"refuses each one with the format error\" do",
+      "spec/amber/schema/type_coercion_spec.cr:305": "it \"normalizes 32, 36 and 45 bytes to one lowercase UUID\" do",
+      "spec/amber/schema/type_coercion_spec.cr:323": "it \"refuses a missing value and one digit either side of each form\" do",
+      "spec/amber/schema/type_coercion_spec.cr:335": "it \"rejects malformed text of the right length between valid calls\" do"
     },
     "source": "`src/amber/schema/type_coercion.cr`<br>`<stdlib>/uuid.cr`",
     "limits": "36 (hyphenated), 32 (hex) or 45 (`urn:uuid:`) characters (stdlib `uuid.cr`, )",
@@ -4040,7 +4248,10 @@
     "issue": null,
     "evidence": {
       "spec/amber/support/message_formats_spec.cr:232": "it \"verifies SHA-256, SHA-384 and SHA-512 signatures and writes the same bytes\" do",
-      "spec/amber/support/message_verifier_spec.cr:106": "it \"allows specifying SHA1 digest explicitly\" do"
+      "spec/amber/support/message_verifier_spec.cr:106": "it \"allows specifying SHA1 digest explicitly\" do",
+      "spec/amber/support/message_formats_spec.cr:244": "it \"verifies a message signed under a previous secret\" do",
+      "spec/amber/support/message_formats_spec.cr:256": "it \"raises ArgumentError, naming the supported digests, for any other\" do",
+      "spec/amber/support/message_verifier_token_shape_spec.cr:16": "it \"preserves the empty marker and both published token shapes\" do"
     },
     "source": "`src/amber/support/message_authentication.cr`<br>`src/amber/support/message_verifier.cr`",
     "limits": "`LIST_OF_DIGEST_NAMES` = sha256, sha384, sha512, sha1 (message_authentication.cr).<br>Full tags, no truncation: 32/48/64/20 bytes (`tag_bytesize`, lines 25-35)",
@@ -4055,7 +4266,12 @@
     "issue": null,
     "evidence": {
       "spec/amber/support/message_verifier_token_shape_spec.cr:133": "it \"returns the text of a token it signed\" do",
-      "spec/amber/support/message_verifier_token_shape_spec.cr:179": "it \"names the Base64 check for data signed with the secret that is not Base64\" do"
+      "spec/amber/support/message_verifier_token_shape_spec.cr:179": "it \"names the Base64 check for data signed with the secret that is not Base64\" do",
+      "spec/amber/support/message_verifier_token_shape_spec.cr:16": "it \"preserves the empty marker and both published token shapes\" do",
+      "spec/amber/support/message_verifier_token_shape_spec.cr:91": "it \"is refused when text follows a valid digest\" do",
+      "spec/amber/support/message_verifier_token_shape_spec.cr:139": "it \"accepts the smallest token, and names the shape check one character short of it\" do",
+      "spec/amber/support/message_verifier_token_shape_spec.cr:158": "it \"names the blank check for an empty token and for whitespace alone\" do",
+      "spec/amber/support/message_verifier_token_shape_spec.cr:166": "it \"names the digest check for a digest one character off and for another secret\" do"
     },
     "source": "`src/amber/support/message_verifier.cr`",
     "limits": "`SEPARATOR` = `\"--\"`; data and tag must be non-empty; SHA-256 tag is 44 Base64 chars.<br>An empty message is signed as the data `.` (`EMPTY_MESSAGE`), so `generate(\"\")` verifies to `\"\"`.<br>Each refusal raises `InvalidSignature` naming its check (`BLANK_MESSAGE_REFUSAL` and the other `*_REFUSAL` constants, lines 30-39)",
@@ -4162,7 +4378,11 @@
     "evidence": {
       "spec/amber/support/message_formats_spec.cr:88": "it \"opens the complete empty message within the format 2 byte budget\" do",
       "spec/amber/support/message_formats_spec.cr:113": "it \"reads a missing or truncated cookie as nil and a complete cookie as empty\" do",
-      "spec/amber/support/message_formats_spec.cr:130": "it \"encrypts an empty message\" do"
+      "spec/amber/support/message_formats_spec.cr:130": "it \"encrypts an empty message\" do",
+      "spec/amber/support/message_formats_spec.cr:33": "it \"writes the AMB2 header, a 24-byte nonce, the ciphertext and a 16-byte tag\" do",
+      "spec/amber/support/message_formats_spec.cr:42": "it \"is XChaCha20-Poly1305 under an HKDF-SHA256 key, with the header authenticated\" do",
+      "spec/amber/support/message_formats_spec.cr:54": "it \"draws a new nonce for every message\" do",
+      "spec/amber/support/message_formats_spec.cr:98": "it \"refuses a truncated message and still opens the original\" do"
     },
     "source": "`src/amber/support/message_encryptor.cr`",
     "limits": "Nonce 24 bytes (`Random::Secure`); tag 16 bytes; smallest message 44 bytes (line 155)",
@@ -4222,7 +4442,11 @@
     "issue": null,
     "evidence": {
       "spec/amber/support/message_formats_spec.cr:144": "it \"reads the complete empty message within the 64-byte format 1 budget\" do",
-      "spec/amber/support/message_formats_spec.cr:153": "it \"refuses the shortened and absent forms and keeps the original readable\" do"
+      "spec/amber/support/message_formats_spec.cr:153": "it \"refuses the shortened and absent forms and keeps the original readable\" do",
+      "spec/amber/support/message_formats_spec.cr:137": "it \"reads a signed message\" do",
+      "spec/amber/support/message_formats_spec.cr:175": "it \"reads a message signed under a previous secret\" do",
+      "spec/amber/support/message_formats_spec.cr:181": "it \"reads the legacy single-key form\" do",
+      "spec/amber/support/message_formats_spec.cr:193": "it \"refuses a signed message with any byte changed, and one under another secret\" do"
     },
     "source": "`src/amber/support/message_encryptor.cr`",
     "limits": "Key 32 bytes; IV 16 bytes; tag 32 bytes (SHA-256); body at least 16 bytes (line 200); smallest signed message 64 bytes",
@@ -4283,7 +4507,9 @@
     "evidence": {
       "spec/amber/adapters/memory_session_adapter_spec.cr:5": "it \"evicts the first session on the second insertion and preserves the new value\" do",
       "spec/amber/adapters/memory_session_adapter_spec.cr:21": "it \"reports the exact capacity error\" do",
-      "spec/amber/adapters/memory_session_adapter_spec.cr:45": "it \"stays at max_sessions, since the oldest is evicted\" do"
+      "spec/amber/adapters/memory_session_adapter_spec.cr:45": "it \"stays at max_sessions, since the oldest is evicted\" do",
+      "spec/amber/adapters/memory_session_adapter_spec.cr:318": "it \"defaults to 10,000 sessions\" do",
+      "spec/amber/adapters/memory_session_adapter_spec.cr:330": "it \"drops the session used longest ago first\" do"
     },
     "source": "`src/amber/adapters/memory_session_adapter.cr`<br>`src/amber/configuration/session_config.cr`",
     "limits": "`DEFAULT_MAX_SESSIONS` = 10_000; minimum 1; no maximum.<br>No cap on keys or bytes per session",
@@ -4323,9 +4549,9 @@
     "rfc": "OWASP ASVS 4.0.3 V3",
     "section": "ASVS 3 (no section number); Amber choice",
     "feature": "Session store selection and validation",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/configuration/session_config_spec.cr:69",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/configuration/session_config_spec.cr:69": "it \"passes for valid store types\" do",
       "spec/amber/configuration/session_config_spec.cr:75": "it \"accepts store: adapter\" do",
@@ -4333,10 +4559,11 @@
       "spec/amber/configuration/session_config_spec.cr:7": "it \"has sensible default values\" do",
       "spec/amber/configuration/session_config_spec.cr:36": "describe \"#store_type\" do",
       "spec/amber/router/session_spec.cr:6": "it \"creates a cookie session store for signed_cookie\" do",
-      "spec/amber/router/session_spec.cr:14": "it \"creates a cookie session store for encrypted_cookie\" do"
+      "spec/amber/router/session_spec.cr:14": "it \"creates a cookie session store for encrypted_cookie\" do",
+      "spec/amber/router/session_spec.cr:21": "it \"creates an adapter session store with the memory adapter for store: adapter\" do"
     },
     "source": "`src/amber/configuration/session_config.cr`<br>`src/amber/router/session/session_store.cr`",
-    "limits": "`LIST_OF_VALID_STORES` = signed_cookie, encrypted_cookie, adapter, redis; default `signed_cookie`",
+    "limits": "`LIST_OF_VALID_STORES` = signed_cookie, encrypted_cookie, adapter, redis; default `signed_cookie` Examples still need to validate `encrypted_cookie` and `redis` configurations and build the Redis store.",
     "group": "OWASP ASVS 4.0.3 V3: Session Management"
   },
   {
@@ -4377,7 +4604,10 @@
     "spec": "spec/amber/pipes/csrf_spec.cr:12",
     "issue": null,
     "evidence": {
-      "spec/amber/pipes/csrf_spec.cr:12": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do"
+      "spec/amber/pipes/csrf_spec.cr:12": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
+      "spec/amber/pipes/csrf_spec.cr:196": "it \"masks token for client\" do",
+      "spec/amber/pipes/csrf_spec.cr:207": "it \"generates random tokens for client\" do",
+      "spec/amber/pipes/csrf_spec.cr:220": "it \"properly unmasks masked token\" do"
     },
     "source": "`src/amber/pipes/csrf.cr`",
     "limits": "Decoded masked token exactly `TOKEN_LENGTH * 2` = 64 bytes",
@@ -4436,7 +4666,11 @@
     "issue": null,
     "evidence": {
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:337": "it \"matches the whole origin for each side of an alternation\" do",
-      "spec/amber/pipes/cors_spec.cr:96": "it \"matches regex :origin settings\" do"
+      "spec/amber/pipes/cors_spec.cr:96": "it \"matches regex :origin settings\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:136": "it \"answers any origin with a literal * and no credentials header\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:146": "it \"sends credentials only with the listed origin echoed, and Vary: Origin\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:359": "describe \"a String origin\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:468": "it \"takes an OriginList of strings and rules\" do"
     },
     "source": "`src/amber/pipes/cors.cr`",
     "limits": "Exact, case-sensitive compare; regex wrapped in `\\A(?:...)\\z`",
@@ -4480,7 +4714,9 @@
     "spec": "spec/amber/pipes/cors_fetch_protocol_spec.cr:116",
     "issue": null,
     "evidence": {
-      "spec/amber/pipes/cors_fetch_protocol_spec.cr:116": "it \"raises for any origin (\\\"*\\\") with credentials, at construction\" do"
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:116": "it \"raises for any origin (\\\"*\\\") with credentials, at construction\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:128": "it \"raises when a setter would make the pair\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:446": "it \"raises with credentials, at construction and from the setters\" do"
     },
     "source": "`src/amber/pipes/cors.cr`",
     "limits": "Rule: credentials need listed origins",
@@ -4525,7 +4761,9 @@
     "issue": null,
     "evidence": {
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:412": "it \"accepts GET, HEAD and POST without their being listed\" do",
-      "spec/amber/pipes/cors_fetch_protocol_spec.cr:421": "it \"refuses a method written in another letter case\" do"
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:421": "it \"refuses a method written in another letter case\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:380": "it \"is accepted on its method, and answered without Access-Control-Allow-Headers\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:392": "it \"is refused when its method is outside the allowlist\" do"
     },
     "source": "`src/amber/pipes/cors.cr`",
     "limits": "`LIST_OF_SAFELISTED_METHODS` = GET, HEAD, POST; default `ALLOW_METHODS` = POST PUT PATCH DELETE",
@@ -4540,7 +4778,12 @@
     "issue": null,
     "evidence": {
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:72": "it \"accepts allowed headers written with whitespace around them and in any letter case\" do",
-      "spec/amber/pipes/cors_spec.cr:221": "it \"answers 200 when the preflight names no headers\" do"
+      "spec/amber/pipes/cors_spec.cr:221": "it \"answers 200 when the preflight names no headers\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:52": "it \"refuses a preflight that names a header outside the allowlist beside an allowed one\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:63": "it \"refuses when the header outside the allowlist comes first\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:86": "it \"accepts #{requested_headers.inspect} and echoes it\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:101": "it \"refuses #{requested_headers.inspect} with 403 and no CORS headers\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:401": "it \"is refused when the header is present and empty\" do"
     },
     "source": "`src/amber/pipes/cors.cr`<br>`src/amber/support/field_list.cr`",
     "limits": "Default `ALLOW_HEADERS` = Accept, Content-Type",
@@ -4584,7 +4827,11 @@
     "issue": null,
     "evidence": {
       "spec/amber/pipes/security_headers_spec.cr:166": "it \"emits the last accepted HSTS policy on each HTTPS response\" do",
-      "spec/amber/configuration/security_headers_config_spec.cr:371": "it \"allows zero in YAML\" do"
+      "spec/amber/configuration/security_headers_config_spec.cr:371": "it \"allows zero in YAML\" do",
+      "spec/amber/configuration/security_headers_config_spec.cr:72": "it \"pins only this host with HSTS, leaving sibling subdomains alone\" do",
+      "spec/amber/configuration/security_headers_config_spec.cr:175": "it \"accepts zero, an unbounded decimal and the optional directives\" do",
+      "spec/amber/configuration/security_headers_config_spec.cr:203": "it \"keeps the last valid setting after each refusal\" do",
+      "spec/amber/configuration/security_headers_config_spec.cr:379": "it \"names the setting when YAML omits max-age or sets it below zero\" do"
     },
     "source": "`src/amber/configuration/security_headers_config.cr`",
     "limits": "The default is `max-age=63072000`. Empty disables HSTS. Enabled policies require one decimal max-age with no digit cap. Each directive appears at most once.",
@@ -4599,7 +4846,11 @@
     "issue": null,
     "evidence": {
       "spec/amber/configuration/security_headers_config_spec.cr:13": "it \"defaults to DENY, emits SAMEORIGIN and omits an empty setting\" do",
-      "spec/amber/pipes/security_headers_spec.cr:108": "it \"sends every always-on header with its secure default\" do"
+      "spec/amber/pipes/security_headers_spec.cr:108": "it \"sends every always-on header with its secure default\" do",
+      "spec/amber/configuration/security_headers_config_spec.cr:25": "it \"refuses ALLOWALL and keeps the last accepted setting\" do",
+      "spec/amber/configuration/security_headers_config_spec.cr:355": "it \"rejects a non-ASCII framing policy in YAML\" do",
+      "spec/amber/configuration/security_headers_config_spec.cr:362": "it \"reports the exact setting when YAML supplies an unknown policy\" do",
+      "spec/amber/pipes/security_headers_spec.cr:245": "it \"keeps a value an earlier pipe set\" do"
     },
     "source": "`src/amber/configuration/security_headers_config.cr`<br>`src/amber/pipes/security_headers.cr`",
     "limits": "`DENY`, `SAMEORIGIN` (ASCII, any letter case) or empty; any other value, `ALLOW-FROM` included, raises `Amber::Exceptions::ConfigurationError` \"security_headers.frame_options must be DENY, SAMEORIGIN or empty\" on assignment and at load (security_headers_config.cr)",
@@ -4675,7 +4926,9 @@
     "evidence": {
       "spec/amber/mailer/smtp_protocol_spec.cr:558": "it \"traces the shortest sender and EHLO command\" do",
       "spec/amber/mailer/smtp_protocol_spec.cr:567": "it \"sends the longest domain and recipient in complete commands\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:656": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:634": "it \"rejects the domain or credential before opening a socket\" do",
+      "spec/amber/mailer/header_field_spec.cr:307": "it \"preserves an address literal\" do",
+      "spec/amber/mailer/header_field_spec.cr:321": "it \"identifies the exact refused domain\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/smtp_adapter.cr`",
     "limits": "Characters and labels of 1 to 63 octets: `HELO_DOMAIN` regex (`header_field.cr`); at most `Mailbox::DOMAIN_MAX_BYTES` = 255 octets (`header_field.cr`); command line 512 octets (RFC 4.5.3.1.4) follows; default `helo_domain = \"localhost\"` (`src/amber/configuration/mailer_config.cr`)",
@@ -4702,17 +4955,18 @@
     "rfc": "RFC 5321",
     "section": "RFC 5321 4.2 SMTP Replies; 4.2.1 Reply Code Severities and Theory",
     "feature": "Parses replies: three digits, then \"-\" (more lines) or space or nothing; fails on a code outside 200-559, a second digit above 5, a code that changes between lines, or a code other than the one expected",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/mailer/smtp_protocol_spec.cr:436",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/mailer/smtp_protocol_spec.cr:436": "it \"accepts a reply that is three digits alone\" do",
       "spec/amber/mailer/smtp_protocol_spec.cr:446": "it \"accepts a reply of several lines\" do",
       "spec/amber/mailer/smtp_protocol_spec.cr:489": "it \"fails on a line that is not a reply line\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:595": "it \"accepts 200 and 559 as valid codes before checking the expected reply\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:595": "it \"accepts 200 and 559 as valid codes before checking the expected reply\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:656": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
-    "limits": "Code 200-559 with a second digit 0-5 (`smtp_adapter.cr`); every line of a reply carries the same code (`smtp_adapter.cr`)",
+    "limits": "Code 200-559 with a second digit 0-5 (`smtp_adapter.cr`); every line of a reply carries the same code (`smtp_adapter.cr`) No example checks refusal of 560, the first code above 559.",
     "group": "RFC 5321: Simple Mail Transfer Protocol"
   },
   {
@@ -4724,7 +4978,8 @@
     "issue": null,
     "evidence": {
       "spec/amber/mailer/smtp_protocol_spec.cr:511": "it \"fails on a reply line longer than the limit, read as one line\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:606": "it \"accepts the final allowed line and byte of a reply\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:606": "it \"accepts the final allowed line and byte of a reply\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:656": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "`REPLY_LINE_MAX_BYTES = 4096` (`smtp_adapter.cr`), counted with the LF; RFC: 512 octets including CRLF (a SHOULD-accept size for the client; Amber chooses 4096)",
@@ -4739,7 +4994,8 @@
     "issue": null,
     "evidence": {
       "spec/amber/mailer/smtp_protocol_spec.cr:500": "it \"fails on a reply with more lines than the limit\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:606": "it \"accepts the final allowed line and byte of a reply\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:606": "it \"accepts the final allowed line and byte of a reply\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:656": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "`REPLY_MAX_LINES = 256_u16` (`smtp_adapter.cr`)",
@@ -4755,7 +5011,9 @@
     "evidence": {
       "spec/amber/mailer/smtp_protocol_spec.cr:357": "describe \"SMTP reply deadlines from MailerConfig\" do",
       "spec/amber/mailer/smtp_protocol_spec.cr:385": "it \"accepts a one-second DATA reply with a two-second deadline and restores the QUIT deadline\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:419": "it \"ends a slow RCPT at the ordinary read timeout before DATA\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:419": "it \"ends a slow RCPT at the ordinary read timeout before DATA\" do",
+      "spec/amber/mailer/smtp_adapter_spec.cr:130": "it \"creates an adapter with default values\" do",
+      "spec/amber/configuration/smtp_timeout_spec.cr:5": "describe \"#validate!\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`<br>`src/amber/configuration/mailer_config.cr`<br>`src/amber/mailer/configuration.cr`",
     "limits": "Connect 30 s, ordinary reads and writes 300 s, final DATA reply 600 s. Each configurable from 0.001 through 86400 seconds.",
@@ -4819,7 +5077,12 @@
       "spec/amber/mailer/mailbox_spec.cr:60": "it \"preserves special atoms and a 64-byte local part in a 254-byte mailbox\" do",
       "spec/amber/mailer/mailbox_spec.cr:79": "it \"refuses a 255-byte address with the address size message\" do",
       "spec/amber/mailer/mailbox_spec.cr:88": "it \"refuses a 65-byte local part with the local part message\" do",
-      "spec/amber/mailer/mailbox_spec.cr:94": "it \"refuses a 64-byte domain label with the label message\" do"
+      "spec/amber/mailer/mailbox_spec.cr:94": "it \"refuses a 64-byte domain label with the label message\" do",
+      "spec/amber/mailer/mailbox_spec.cr:71": "it \"refuses each malformed component with the syntax message\" do",
+      "spec/amber/mailer/mailbox_spec.cr:141": "it \"reads an address literal as the domain\" do",
+      "spec/amber/mailer/mailbox_spec.cr:146": "it \"refuses #{value.inspect}\" do",
+      "spec/amber/mailer/mailbox_spec.cr:164": "describe \"Amber::Mailer::Email address fields\" do",
+      "spec/amber/mailer/mailbox_spec.cr:221": "it \"refuses an email with no recipients\" do"
     },
     "source": "`src/amber/mailer/mailbox.cr`<br>`src/amber/mailer/email.cr`",
     "limits": "Local part: atext `[A-Za-z0-9!#$%&'*+/=?^_\\`{\\|}~-]` joined by single dots (`mailbox.cr`); ASCII only; CR, LF, NUL refused (`mailbox.cr`); at least one recipient (`email.cr`)",
@@ -4850,7 +5113,10 @@
     "evidence": {
       "spec/amber/configuration/mailer_config_spec.cr:85": "it \"names the rejected port and the exact range\" do",
       "spec/amber/configuration/mailer_config_spec.cr:110": "it \"raises for smtp adapter with empty host\" do",
-      "spec/amber/configuration/mailer_config_spec.cr:119": "it \"raises for smtp adapter with invalid port\" do"
+      "spec/amber/configuration/mailer_config_spec.cr:119": "it \"raises for smtp adapter with invalid port\" do",
+      "spec/amber/configuration/mailer_config_spec.cr:6": "it \"has sensible default values\" do",
+      "spec/amber/configuration/mailer_config_spec.cr:73": "it \"accepts both legal endpoints\" do",
+      "spec/amber/configuration/mailer_config_spec.cr:102": "it \"passes for smtp adapter with valid config\" do"
     },
     "source": "`src/amber/configuration/mailer_config.cr`",
     "limits": "`port` 1..65535 (`mailer_config.cr`), default 587 (`mailer_config.cr`); `host` non-empty",
@@ -4959,9 +5225,9 @@
     "rfc": "RFC 5322",
     "section": "RFC 5322 2.2 Header Fields; 2.2.3 Long Header Fields",
     "feature": "Refuses a header value holding CR, LF or NUL (subject, custom headers, addresses, file names)",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/mailer/header_field_spec.cr:29",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/mailer/header_field_spec.cr:29": "it \"refuses a custom header value holding #{description}\" do",
       "spec/amber/mailer/header_field_spec.cr:36": "it \"refuses a From address holding a line break\" do",
@@ -4970,10 +5236,13 @@
       "spec/amber/mailer/header_field_spec.cr:54": "it \"refuses a Reply-To address holding a line break\" do",
       "spec/amber/mailer/header_field_spec.cr:516": "it \"retains HTAB, space and tilde, and writes 989 characters after the prefix\" do",
       "spec/amber/mailer/header_field_spec.cr:534": "it \"refuses individual controls and accepts the next valid subject\" do",
-      "spec/amber/mailer/header_field_spec.cr:544": "it \"refuses the same controls in a custom header value and keeps HTAB, space and tilde\" do"
+      "spec/amber/mailer/header_field_spec.cr:544": "it \"refuses the same controls in a custom header value and keeps HTAB, space and tilde\" do",
+      "spec/amber/mailer/header_field_spec.cr:23": "it \"refuses a subject holding #{description}\" do",
+      "spec/amber/mailer/header_field_spec.cr:60": "it \"refuses an attachment file name holding a line break\" do",
+      "spec/amber/mailer/header_field_spec.cr:364": "it \"rejects a line break before checking the encoded size\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mailbox.cr`",
-    "limits": "Refused: 0x0D, 0x0A, 0x00<br>Other controls (0x01-0x08, 0x0B, 0x0C, 0x0E-0x1F, 0x7F) are written raw in an ASCII value; RFC field body is VCHAR and WSP",
+    "limits": "Subject and custom header values reject CR, LF, NUL and other C0 and C1 controls except HTAB, and reject DEL. Addresses and file names reject CR, LF and NUL. The attachment file name examples still need to check rejection of an embedded NUL.",
     "group": "RFC 5322: Internet Message Format"
   },
   {
@@ -4986,7 +5255,9 @@
     "evidence": {
       "spec/amber/mailer/header_field_spec.cr:555": "it \"keeps the spelling of a valid custom field\" do",
       "spec/amber/mailer/header_field_spec.cr:560": "it \"serializes both names\" do",
-      "spec/amber/mailer/header_field_spec.cr:568": "it \"identifies the exact name\" do"
+      "spec/amber/mailer/header_field_spec.cr:568": "it \"identifies the exact name\" do",
+      "spec/amber/mailer/header_field_spec.cr:69": "it \"refuses a custom header name that is not a header name\" do",
+      "spec/amber/mailer/header_field_spec.cr:202": "it \"refuses a custom header with the name of a header the mailer writes\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`",
     "limits": "`HEADER_NAME_MAX_LENGTH = 64` (`header_field.cr`, Amber's choice); characters `[\\x21-\\x39\\x3B-\\x7E]` (`header_field.cr`)",
@@ -5034,7 +5305,13 @@
     "issue": null,
     "evidence": {
       "spec/amber/mailer/quoted_printable_spec.cr:43": "it \"keeps every encoded line within 76 characters\" do",
-      "spec/amber/mailer/quoted_printable_spec.cr:67": "it \"fills column 76 with a literal or the last octet of a character\" do"
+      "spec/amber/mailer/quoted_printable_spec.cr:67": "it \"fills column 76 with a literal or the last octet of a character\" do",
+      "spec/amber/mailer/quoted_printable_spec.cr:24": "it \"writes an equals sign as =3D\" do",
+      "spec/amber/mailer/quoted_printable_spec.cr:30": "it \"writes bytes outside printable ASCII as hexadecimal\" do",
+      "spec/amber/mailer/quoted_printable_spec.cr:35": "it \"writes every line break as CRLF\" do",
+      "spec/amber/mailer/quoted_printable_spec.cr:39": "it \"writes a space or tab at the end of a line as hexadecimal\" do",
+      "spec/amber/mailer/quoted_printable_spec.cr:74": "it \"keeps the triggering UTF-8 character intact and resumes at column one\" do",
+      "spec/amber/mailer/header_field_spec.cr:154": "it \"writes every body, in every message structure, as quoted-printable\" do"
     },
     "source": "`src/amber/mailer/quoted_printable.cr`",
     "limits": "`MAX_LINE_LENGTH = 76` (`quoted_printable.cr`), soft break uses one of the 76",
@@ -5064,7 +5341,11 @@
     "issue": null,
     "evidence": {
       "spec/amber/mailer/header_field_spec.cr:242": "it \"accepts every RFC 2045 token character in the type and subtype\" do",
-      "spec/amber/mailer/header_field_spec.cr:232": "it \"accounts for the file name when measuring the media type\" do"
+      "spec/amber/mailer/header_field_spec.cr:232": "it \"accounts for the file name when measuring the media type\" do",
+      "spec/amber/mailer/header_field_spec.cr:250": "it \"counts a long ASCII name and an RFC 2231 encoded name toward the 998-byte field\" do",
+      "spec/amber/mailer/header_field_spec.cr:271": "it \"refuses each tspecial, a control character and a non-ASCII letter in the subtype\" do",
+      "spec/amber/mailer/header_field_spec.cr:282": "it \"names a missing or invalid type during preflight\" do",
+      "spec/amber/mailer/header_field_spec.cr:292": "it \"refuses an overlong field during preflight and serialization\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mime.cr`",
     "limits": "Characters: printable US-ASCII other than SP and the tspecials `<>@,;:\\\"/[]?=` on each side (`header_field.cr`); the whole `Content-Type` line at most 998 characters (`mime.cr`)",
@@ -5113,7 +5394,10 @@
       "spec/amber/mailer/header_field_spec.cr:385": "it \"writes an RFC 2047 section 2 encoded word\" do",
       "spec/amber/mailer/header_field_spec.cr:396": "it \"uses the last column before folding a one-character longer field name\" do",
       "spec/amber/mailer/header_field_spec.cr:405": "it \"fits 45 bytes in one word with an 85-byte Subject field budget\" do",
-      "spec/amber/mailer/header_field_spec.cr:415": "it \"starts a new word before the triggering character and preserves both chunks\" do"
+      "spec/amber/mailer/header_field_spec.cr:415": "it \"starts a new word before the triggering character and preserves both chunks\" do",
+      "spec/amber/mailer/header_field_spec.cr:122": "it \"writes a display name outside ASCII as an encoded word and keeps the address\" do",
+      "spec/amber/mailer/header_field_spec.cr:445": "it \"moves the address to the next physical line\" do",
+      "spec/amber/mailer/header_field_spec.cr:454": "it \"keeps both display words, the address and the next mailbox in order\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`",
     "limits": "RFC 2047 §2 limits each encoded word to 75 characters and each line containing one to 76 characters. Amber encodes up to 45 bytes per word (72 characters) and folds before a word that would exceed column 76.",
@@ -5128,7 +5412,10 @@
     "issue": null,
     "evidence": {
       "spec/amber/mailer/header_field_spec.cr:128": "it \"writes an attachment file name outside ASCII in the RFC 2231 form\" do",
-      "spec/amber/mailer/header_field_spec.cr:250": "it \"counts a long ASCII name and an RFC 2231 encoded name toward the 998-byte field\" do"
+      "spec/amber/mailer/header_field_spec.cr:250": "it \"counts a long ASCII name and an RFC 2231 encoded name toward the 998-byte field\" do",
+      "spec/amber/mailer/header_field_spec.cr:340": "it \"counts every escape and the entire Content-Disposition prefix\" do",
+      "spec/amber/mailer/header_field_spec.cr:357": "it \"refuses an empty file name\" do",
+      "spec/amber/mailer/header_field_spec.cr:371": "it \"refuses one extra byte and leaves the next attachment unchanged\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mime.cr`",
     "limits": "No RFC 2231 3 continuations (`name*0*=`): a file name whose Content-Disposition or Content-Type line would pass 998 characters, after quoting or encoding, is refused with `InvalidEmailError` (`header_field.cr`, `mime.cr`); an empty file name is refused (`header_field.cr`)",
@@ -5158,7 +5445,11 @@
     "issue": null,
     "evidence": {
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:960": "it \"accepts a 16-byte CBOR body and rejects a 17-byte one in the decoder, with the limit's name\" do",
-      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:982": "it \"accepts #{limit} bytes and rejects #{limit + 1} with the limit at #{limit} (#{delivery})\" do"
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:982": "it \"accepts #{limit} bytes and rejects #{limit + 1} with the limit at #{limit} (#{delivery})\" do",
+      "spec/amber/router/parsers/request_budget_spec.cr:574": "it \"rejects a declared CBOR length past max_document_body_bytes before allocating it\" do",
+      "spec/amber/router/parsers/request_budget_spec.cr:641": "it \"reports a declared CBOR length past both caps as a request limit error\" do",
+      "spec/amber/router/parsers/request_budget_spec.cr:674": "it \"reports the largest declared CBOR length as a request limit error\" do",
+      "spec/amber/configuration/params_config_spec.cr:7": "it \"bounds every parameter dimension\" do"
     },
     "source": "`src/amber/schema/cbor.cr`<br>`src/amber/schema/parser.cr`",
     "limits": "`max_document_body_bytes = 8_388_608`, range 1..1_073_741_824 (`src/amber/configuration/params_config.cr`); raises `ParameterLimitExceeded`",
@@ -5202,15 +5493,15 @@
     "rfc": "RFC 8949",
     "section": "RFC 8949 3.1 Major Types (types 2, 3); 10 Security Considerations",
     "feature": "Caps the declared length of a text or byte string",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/schema/cbor_spec.cr:274",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/schema/cbor_spec.cr:274": "it \"accounts for all seven framing bytes independently of the text limit\" do",
       "spec/amber/schema/cbor_spec.cr:289": "it \"rejects document and text sizes independently\" do"
     },
     "source": "`src/amber/schema/cbor.cr`",
-    "limits": "`MAX_TEXT_BYTES = 1_048_576` (`cbor.cr`); equal to `MAX_BODY_BYTES`, so the body cap is reached first",
+    "limits": "`MAX_TEXT_BYTES = 1_048_576` (`cbor.cr`); equal to `MAX_BODY_BYTES`, so the body cap is reached first No example checks that the byte string readers accept 1,048,576 bytes and reject 1,048,577.",
     "group": "RFC 8949: Concise Binary Object Representation (CBOR)"
   },
   {
@@ -5304,18 +5595,16 @@
     "rfc": "RFC 8949",
     "section": "RFC 8949 3.1 Major Types (types 0, 1)",
     "feature": "Reads integers into Int64 (tree) or the field's own type (typed), UInt64 for UInt64 fields",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/schema/cbor_spec.cr:170",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/schema/cbor_spec.cr:170": "it \"uses exact heads and allocates the exact encoded size\" do",
       "spec/amber/schema/cbor_spec.cr:192": "it \"reports the exact signed range error\" do",
-      "spec/amber/schema/cbor_spec.cr:307": "it \"decodes both signed extrema\" do",
-      "spec/amber/schema/cbor_spec.cr:314": "it \"rejects the exponent after the largest finite half\" do",
       "spec/amber/schema/cbor_serializable_spec.cr:441": "it \"round-trips a UInt64 past Int64's maximum\" do"
     },
     "source": "`src/amber/schema/cbor.cr`<br>`src/amber/schema/cbor/typed_values.cr`",
-    "limits": "Tree: `Int64::MIN..Int64::MAX`; typed: `T::MIN..T::MAX`; raises \"integer exceeds <T>\"",
+    "limits": "Tree: `Int64::MIN..Int64::MAX`; typed: `T::MIN..T::MAX`; raises \"integer exceeds <T>\" No example checks that decoding −1 into a `UInt64` field fails with “Invalid CBOR: expected unsigned integer”.",
     "group": "RFC 8949: Concise Binary Object Representation (CBOR)"
   },
   {
@@ -5387,7 +5676,9 @@
     "issue": null,
     "evidence": {
       "spec/amber/schema/cbor_spec.cr:251": "it \"sorts both sides of the 32-key threshold and preserves 64- and 65-byte keys\" do",
-      "spec/amber/schema/cbor_serializable_spec.cr:509": "it \"sizes encode exactly and orders keys length-first, then bytewise, at any map size\" do"
+      "spec/amber/schema/cbor_serializable_spec.cr:509": "it \"sizes encode exactly and orders keys length-first, then bytewise, at any map size\" do",
+      "spec/amber/schema/cbor_spec.cr:358": "it \"compiles a 999-byte key and diagnoses the next byte\" do",
+      "spec/amber/schema/cbor_serializable_spec.cr:216": "it \"encodes exactly the bytes the tree encoder writes for the same JSON\" do"
     },
     "source": "`src/amber/schema/cbor.cr`<br>`src/amber/schema/cbor/serializable.cr`<br>`src/amber/schema/cbor/typed_values.cr`",
     "limits": "`CANONICAL_ORDER_STACK_KEYS = 32` (`cbor.cr`, stack sort up to 32 keys); Serializable keys printable ASCII, at most 999 bytes (compile-time, `serializable.cr`)",
@@ -5411,15 +5702,15 @@
     "rfc": "RFC 9052",
     "section": "RFC 9052 2 Basic COSE Structure; 5.2 Single Recipient Encrypted",
     "feature": "Reads only a tagged Encrypt0 array of three elements with a byte-string ciphertext",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/schema/cose_spec.cr:161",
-    "issue": null,
+    "issue": 2328,
     "evidence": {
       "spec/amber/schema/cose_spec.cr:161": "it \"rejects an absent body, an untagged array, tag 17, and arrays of two or four\" do",
       "spec/amber/schema/cose_spec.cr:185": "it \"round-trips authenticated CBOR in a tagged COSE Encrypt0 message\" do"
     },
     "source": "`src/amber/schema/cose.cr`",
-    "limits": "Tag 16 required; exactly 3 elements; ciphertext must be a byte string (detached nil refused); every failure raises `COSE::Error` \"Encrypted request authentication failed\"",
+    "limits": "Tag 16 required; exactly 3 elements; ciphertext must be a byte string (detached nil refused); every failure raises `COSE::Error` \"Encrypted request authentication failed\" No example checks that a tagged three-element Encrypt0 array rejects a null or other non-byte-string ciphertext.",
     "group": "RFC 9052: CBOR Object Signing and Encryption (COSE): Structures and Process"
   },
   {
@@ -5496,7 +5787,12 @@
     "issue": null,
     "evidence": {
       "spec/amber/router/parsers/request_budget_spec.cr:633": "it \"reports a COSE body over max_document_body_bytes as a limit error\" do",
-      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:982": "it \"accepts #{limit} bytes and rejects #{limit + 1} with the limit at #{limit} (#{delivery})\" do"
+      "spec/amber/router/parsers/request_budget_spec.cr:600": "it \"opens the last allowed byte of a configured or fixed-size document\" do",
+      "spec/amber/router/parsers/request_budget_spec.cr:613": "it \"distinguishes the configured refusal from the format cap\" do",
+      "spec/amber/schema/cbor_spec.cr:203": "it \"counts tags and arrays independently and keeps the last legal value\" do",
+      "spec/amber/schema/cbor_spec.cr:219": "it \"refuses depth and item counts before consuming the rest of the document\" do",
+      "spec/amber/schema/cbor_spec.cr:274": "it \"accounts for all seven framing bytes independently of the text limit\" do",
+      "spec/amber/schema/cbor_spec.cr:289": "it \"rejects document and text sizes independently\" do"
     },
     "source": "`src/amber/schema/cose.cr`<br>`src/amber/schema/parser.cr`",
     "limits": "Outer body: `MAX_BODY_BYTES = 1_048_576` and `max_document_body_bytes` (default 8_388_608); ciphertext at most `MAX_TEXT_BYTES`; plaintext decoded with the CBOR limits (`cose.cr`)",
