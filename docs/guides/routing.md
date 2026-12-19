@@ -41,6 +41,10 @@ end
 
 All available route methods: `get`, `post`, `put`, `patch`, `delete`, `options`, `head`, `trace`, `connect`.
 
+Method names are case-sensitive. A request for `PATCH /items/1` reaches the update action above. An unimplemented token such as `patch` or `M-SEARCH` gets `501 Not Implemented` even on a missing path. Amber sends this response before the route's pipes run, including CSRF. When any pipeline includes `SecurityHeaders`, Amber applies the application-wide security headers to the 501 response. An invalid method such as `GE(T` gets `400 Bad Request` when the server reads the HTTP/1.1 request line.
+
+For a recognized method, Amber answers `405 Method Not Allowed` with an `Allow` header when only other methods are available on that path. A missing path gets `404 Not Found`.
+
 When you define a `get` route, a corresponding `head` route is automatically added. When you define any route other than `trace`, `connect`, `options`, or `head`, a corresponding `options` route is automatically added.
 
 That `options` route answers from the route table: `204 No Content` with an `Allow` header listing the methods drawn for the path that the request can use. It runs no filter and no action. A CORS pipe in the pipeline adds its headers or answers the preflight. To answer `OPTIONS` with your own action, draw an `options` line before the other lines for that path.
