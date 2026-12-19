@@ -2273,3 +2273,48 @@ module Amber::HTTP2
     end
   end
 end
+
+private class RequestTrailersSpecHandler
+  include HTTP::Handler
+
+  def call(context : HTTP::Server::Context) : Nil
+    body = context.request.body.try(&.gets_to_end) || ""
+    trailer_value = context.request.headers["x-trailer"]? || "absent"
+    context.response.content_type = "text/plain"
+    context.response.print "body=#{body} trailer=#{trailer_value}"
+  end
+end
+
+describe "Amber::HTTP2::DualProtocolServer push refusal and request trailers" do
+  it "refuses a client PUSH_PROMISE frame with GOAWAY PROTOCOL_ERROR (§6.6)" do
+    serving_http2(HTTP2SpecHandler.new) do |_server, port|
+      client = h2c_client(port)
+      begin
+        wait_for_initial_http2_settings(client)
+        client.write_frame(Mica::HTTP2::PushPromiseFrame.new(1_u32, 3_u32, Bytes.empty))
+        client.wait_until_closed(5.seconds).should be_true
+        client.list_of_goaways.last.error_code.should eq Mica::HTTP2::ErrorCode::ProtocolError
+      ensure
+        client.close
+      end
+    end
+  end
+
+  it "ends the request body cleanly on incoming request trailers without merging them into request.headers (§8.1)" do
+    serving_http2(RequestTrailersSpecHandler.new) do |_server, port|
+      client = h2c_client(port)
+      begin
+        stream_id = client.send_request("POST", "/trailers", [{"te", "trailers"}], sends_body_later: true)
+        client.send_body(stream_id, "payload".to_slice, ends_stream: false)
+        trailer_block = Mica::HPACK::Encoder.new.encode([Mica::HPACK::Header.new("x-trailer", "ignored", never_indexed: true)])
+        client.write_frame(Mica::HTTP2::HeadersFrame.new(stream_id.to_u32, trailer_block, end_stream: true, end_headers: true))
+        result = client.response(stream_id)
+        result.status.should eq 200
+        result.body_text.should eq "body=payload trailer=absent"
+        client.list_of_goaways.should be_empty
+      ensure
+        client.close
+      end
+    end
+  end
+end
