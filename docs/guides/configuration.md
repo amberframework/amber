@@ -607,6 +607,17 @@ Every HTTP/2 request reaches the app's pipeline as an ordinary
 they do for HTTP/1.1. The request reports `HTTP/1.1` as its version,
 because stdlib knows no other.
 
+For an HTTP/2 response, use a final status such as 200. Status 101 belongs
+to HTTP/1.1 upgrades. Keep CR, LF and NUL out of field values, and use
+only regular fields in trailers. Mica checks the fields when sending, so
+even a value changed after assignment can cause a stream reset. Other
+streams on the connection stay open.
+
+Set `Content-Length` only when you know the exact number of body bytes.
+For example, if an action declares five bytes and writes six, Amber sends
+at most the first five and resets the stream with `INTERNAL_ERROR`.
+Mica also checks the length before sending DATA on the underlying stream.
+
 ```yaml
 server:
   http2:
