@@ -17,7 +17,7 @@ class CiChanges
     README.md docs/README.md docs/beta-installation.md docs/getting-started.md
     docs/migration-guide.md RELEASE_NOTES_V2_BETA8.md
     docs/guides/configuration.md docs/guides/action-helpers.md
-    docs/guides/performance.md docs/guides/schema-api.md
+    docs/guides/performance.md docs/guides/schema-api.md docs/guides/websockets.md
     scripts/check_beta_contract.sh scripts/install_pinned_iproute2.sh
   ].freeze
 
