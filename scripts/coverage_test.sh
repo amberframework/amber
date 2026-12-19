@@ -129,18 +129,22 @@ else
 fi
 rm "$scratch/project-link"
 expect "an empty spec file argument fails" 64 "STUB_GROUP_JSON_1=$half" -- ""
+expect_output "an empty spec file argument fails: the refusal names its reason" "coverage: no spec files to measure"
 expect_no_build "an empty spec file argument builds nothing"
 expect "named spec files are the only ones measured" 0 "STUB_GROUP_JSON_1=$half" -- spec/two_spec.cr
 expect_output "a named spec file is required" "entry: require \"../spec/two_spec.cr\""
 if grep -qF "one_spec.cr" "$STUB_LOG"; then list_of_failures+=("an unnamed spec file stays out"); else passes=$((passes + 1)); fi
 mkdir -p "$project/coverage" && echo keep > "$project/coverage/earlier-output"
 expect "a named spec file that does not exist fails" 64 "STUB_GROUP_JSON_1=$half" -- spec/none_spec.cr
+expect_output "a named spec file that does not exist fails: the refusal names its reason" "coverage: no spec file spec/none_spec.cr"
 if [ -f "$project/coverage/earlier-output" ]; then passes=$((passes + 1)); else list_of_failures+=("a refused spec file leaves the earlier output alone"); fi
 expect "a named spec file written ./spec/... is accepted" 0 "STUB_GROUP_JSON_1=$half" -- ./spec/two_spec.cr
 expect "a named spec file outside this folder is refused" 64 "STUB_GROUP_JSON_1=$half" -- "$project/spec/two_spec.cr"
+expect_output "a named spec file outside this folder is refused: the refusal names its reason" "coverage: refused spec file"
 expect "COVERAGE_BUILD_FLAGS reach the build" 0 "STUB_GROUP_JSON_1=$half" "COVERAGE_BUILD_FLAGS=-Dalpha --link-flags=-s"
 expect_output "both build flags are passed" "build build --debug -Dalpha --link-flags=-s -o"
 expect "a missing compiler fails before any build" 64 "STUB_GROUP_JSON_1=$half" CRYSTAL=no-such-crystal
+expect_output "a missing compiler fails before any build: the refusal names its reason" "coverage: no-such-crystal is not on PATH"
 expect_no_build "a missing compiler builds nothing"
 
 echo "54.4" > "$project/.coverage-floor"
@@ -149,6 +153,7 @@ echo "54.3" > "$project/.coverage-floor"
 
 rm "$project/.coverage-floor"
 expect "a missing floor file fails before any build" 64 "STUB_GROUP_JSON_1=$half"
+expect_output "a missing floor file fails before any build: the refusal names its reason" "coverage: no floor file .coverage-floor"
 expect_no_build "a missing floor file builds nothing"
 expect "a missing floor file is allowed for the first measurement" 0 "STUB_GROUP_JSON_1=$half" COVERAGE_ALLOW_MISSING_FLOOR=1
 echo "54.3" > "$project/.coverage-floor"
@@ -162,14 +167,17 @@ expect_output "the merged report is read" "543 of 1000 lines"
 
 printf '#!/usr/bin/env bash\necho spec/a/one_spec.cr\nexit 3\n' > "$project/scripts/groups"
 expect "a failing groups command fails before any build" 64 COVERAGE_GROUPS_COMMAND=scripts/groups "STUB_GROUP_JSON_1=$half"
+expect_output "a failing groups command fails before any build: the refusal names its reason" "coverage: COVERAGE_GROUPS_COMMAND failed"
 expect_no_build "a failing groups command builds nothing"
 expect "a groups pipeline whose first stage fails fails" 64 "COVERAGE_GROUPS_COMMAND=false | echo spec/a/one_spec.cr" "STUB_GROUP_JSON_1=$half"
+expect_output "a groups pipeline whose first stage fails fails: the refusal names its reason" "coverage: COVERAGE_GROUPS_COMMAND failed"
 expect_no_build "a failing groups pipeline builds nothing"
 expect "a groups command that prints one group is read without a merge" 0 "COVERAGE_GROUPS_COMMAND=echo spec/two_spec.cr" "STUB_GROUP_JSON_1=$half"
 expect_output "one printed group is measured on its own" "543 of 1000 lines"
 if grep -q '^merge ' "$STUB_LOG"; then list_of_failures+=("one printed group is not merged"); else passes=$((passes + 1)); fi
 printf '#!/usr/bin/env bash\necho\necho " "\n' > "$project/scripts/groups"
 expect "a groups command that prints only blank lines fails" 64 COVERAGE_GROUPS_COMMAND=scripts/groups
+expect_output "a groups command that prints only blank lines fails: the refusal names its reason" "coverage: no spec files to measure"
 expect_no_build "a groups command that prints only blank lines builds nothing"
 
 expect "a failing spec fails the run with its status" 5 "STUB_GROUP_JSON_1=$half" STUB_KCOV_STATUS_1=5
@@ -187,14 +195,21 @@ echo "60.0" > "$project/.coverage-floor"
 echo "30.1" > "$project/.coverage-floor-lsp"
 expect "the part's floor missed fails" 1 "STUB_GROUP_JSON_1=$two_folders" "COVERAGE_PART=src/lsp/ .coverage-floor-lsp"
 expect "a one-word COVERAGE_PART fails" 64 "STUB_GROUP_JSON_1=$two_folders" "COVERAGE_PART=src/lsp/"
+expect_output "a one-word COVERAGE_PART fails: the refusal names its reason" "coverage: COVERAGE_PART is"
+expect_no_build "a one-word COVERAGE_PART builds nothing"
 expect "a three-word COVERAGE_PART fails" 64 "STUB_GROUP_JSON_1=$two_folders" "COVERAGE_PART=src/lsp/ .coverage-floor-lsp extra"
+expect_output "a three-word COVERAGE_PART fails: the refusal names its reason" "coverage: COVERAGE_PART is"
 expect_no_build "a malformed COVERAGE_PART builds nothing"
 rm "$project/.coverage-floor-lsp"
 expect "a missing part floor file fails" 64 "STUB_GROUP_JSON_1=$two_folders" "COVERAGE_PART=src/lsp/ .coverage-floor-lsp"
+expect_output "a missing part floor file fails: the refusal names its reason" "coverage: no floor file .coverage-floor-lsp"
 
 echo "54.3" > "$project/.coverage-floor"
+mkdir -p "$project/coverage" && echo keep > "$project/coverage/earlier-output"
 for unsafe in . .. /tmp ../x a/../b; do
   expect "COVERAGE_DIR=$unsafe is refused" 64 "STUB_GROUP_JSON_1=$half" "COVERAGE_DIR=$unsafe"
+  expect_output "COVERAGE_DIR=$unsafe is refused: the refusal names its reason" "coverage: COVERAGE_DIR must be a folder inside this one"
+  if [ -f "$project/coverage/earlier-output" ]; then passes=$((passes + 1)); else list_of_failures+=("COVERAGE_DIR=$unsafe leaves the earlier output alone"); fi
   expect_no_build "COVERAGE_DIR=$unsafe builds nothing"
 done
 rm -rf "$project/coverage"
@@ -207,6 +222,7 @@ mkdir -p "$scratch/bin-without-kcov"
 ln -sf "$scratch/bin/crystal" "$scratch/bin-without-kcov/crystal"
 ln -sf "$(command -v bash)" "$scratch/bin-without-kcov/bash"
 expect "a missing kcov fails before any build" 64 "STUB_GROUP_JSON_1=$half" "PATH=$scratch/bin-without-kcov"
+expect_output "a missing kcov fails before any build: the refusal names its reason" "coverage: kcov is not on PATH"
 expect_no_build "a missing kcov builds nothing"
 
 rm "$project/spec/a/one_spec.cr" "$project/spec/two_spec.cr"
