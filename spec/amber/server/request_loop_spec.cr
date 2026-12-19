@@ -885,7 +885,7 @@ require "log/spec"
         { {"400 Bad Request", "GET / HTTP/1.1\r\n\r\n"},
          {"414 URI Too Long", "GET /#{"a" * 8178} HTTP/1.1\r\nHost: x\r\n\r\n"},
          {"431 Request Header Fields Too Large", "GET / HTTP/1.1\r\nHost: x\r\nX: #{"a" * 16371}\r\n\r\n"},
-         {"501 Not Implemented", "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\nTransfer-Encoding: gzip\r\n\r\n"} }.each do |status, first|
+         {"501 Not Implemented", "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\nTransfer-Encoding: gzip, chunked\r\n\r\n"} }.each do |status, first|
           it "handles one accepted byte of a generated #{status} with deadlines #{deadlines}" do
             calls = 0_u8
             handler = HTTP::LogHandler.new

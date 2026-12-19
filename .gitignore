@@ -14,3 +14,6 @@ lib/
 *.png
 benchmarks/codec/browser/codec_bench.wasm
 /.spec-timings/
+
+# Coverage output (scripts/coverage.sh)
+/coverage/

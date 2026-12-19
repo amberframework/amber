@@ -53,17 +53,17 @@ module Amber::Schema
       {% if schema_class %}
         {% bound_schema = schema_class %}
       {% else %}
-        class {{generated_name}} < ::Amber::Schema::Definition
-          {{block.body}}
+        class {{ generated_name }} < ::Amber::Schema::Definition
+          {{ block.body }}
         end
         {% bound_schema = generated_name %}
       {% end %}
 
-      {{"@@amber_request_schema_#{action.id}".id}} =
+      {{ "@@amber_request_schema_#{action.id}".id }} =
         ::Amber::Schema::Registry.register_request(
-          {{@type.name.stringify}},
-          {{action_name}},
-          {{bound_schema}}
+          {{ @type.name.stringify }},
+          {{ action_name }},
+          {{ bound_schema }}
         )
     end
 
@@ -76,19 +76,19 @@ module Amber::Schema
       {% if schema_class %}
         {% bound_schema = schema_class %}
       {% else %}
-        class {{generated_name}} < ::Amber::Schema::Definition
-          {{block.body}}
+        class {{ generated_name }} < ::Amber::Schema::Definition
+          {{ block.body }}
         end
         {% bound_schema = generated_name %}
       {% end %}
 
-      {{"@@amber_response_schema_#{action.id}".id}} =
+      {{ "@@amber_response_schema_#{action.id}".id }} =
         ::Amber::Schema::Registry.register_response(
-          {{@type.name.stringify}},
-          {{action_name}},
-          {{bound_schema}},
-          {{status}},
-          {{description}}
+          {{ @type.name.stringify }},
+          {{ action_name }},
+          {{ bound_schema }},
+          {{ status }},
+          {{ description }}
         )
     end
 
@@ -280,25 +280,8 @@ module Amber::Schema
         list_of_offered_content_types = declared.empty? ? ["application/json"] : declared
       end
 
-      selected_format = if schema_entry && format == :auto && (accept = request.headers["Accept"]?) && accept_header_has_ranges?(accept)
-                          most_acceptable_format(accept, list_of_offered_content_types)
-                        else
-                          negotiate_schema_format(format, list_of_offered_content_types)
-                        end
-      if schema_entry
-        if selected_format.nil? || !list_of_offered_content_types.includes?(schema_content_type(selected_format))
-          response.status_code = 406
-          response.content_type = "application/json"
-          error_detail = selected_format ? "The declared response schema does not provide #{schema_content_type(selected_format)}" : "The declared response schema cannot satisfy the Accept header"
-          response.print Amber::Schema::ResponseFormatters::JSONResponse.new.error_response(
-            406,
-            error_detail,
-            "response_media_type_not_acceptable"
-          )
-          context.content = ""
-          return
-        end
-      end
+      selected_format = select_response_format(format, list_of_offered_content_types, !schema_entry.nil?)
+      return if schema_entry && answer_unacceptable_format(selected_format, list_of_offered_content_types)
 
       response.status_code = status
       case selected_format
@@ -335,6 +318,34 @@ module Amber::Schema
     # Render with response validation (backward compatible)
     def render_validated(data : Hash(String, JSON::Any), status : Int32 = 200)
       respond_with(data, status)
+    end
+
+    # Automatic selection depends on Accept even when its absence picks
+    # the default. Merge before either a representation or a 406 is sent.
+    private def select_response_format(format : Symbol, list_of_offered_content_types : Array(String), has_schema : Bool) : Symbol?
+      return format unless format == :auto
+
+      Amber::Support::AcceptHeader.vary_by_accept(response.headers)
+      if has_schema && (accept = request.headers["Accept"]?) && accept_header_has_ranges?(accept)
+        return most_acceptable_format(accept, list_of_offered_content_types)
+      end
+      negotiate_schema_format(format, list_of_offered_content_types)
+    end
+
+    # A declared schema can reject an explicit format or an unsatisfied Accept.
+    private def answer_unacceptable_format(selected_format : Symbol?, list_of_offered_content_types : Array(String)) : Bool
+      return false if selected_format && list_of_offered_content_types.includes?(schema_content_type(selected_format))
+
+      response.status_code = 406
+      response.content_type = "application/json"
+      error_detail = selected_format ? "The declared response schema does not provide #{schema_content_type(selected_format)}" : "The declared response schema cannot satisfy the Accept header"
+      response.print Amber::Schema::ResponseFormatters::JSONResponse.new.error_response(
+        406,
+        error_detail,
+        "response_media_type_not_acceptable"
+      )
+      context.content = ""
+      true
     end
 
     # Helper to create error response
