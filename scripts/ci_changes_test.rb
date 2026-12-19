@@ -106,6 +106,7 @@ class CiChangesTest < Minitest::Test
 
   def test_documentation_read_by_the_beta_contract_and_crystal_specs
     sources = %w[scripts/check_beta_contract.sh spec/amber/docs/guide_examples_spec.cr
+                 spec/amber/docs/cookies_and_sessions_guide_spec.cr
                  spec/amber/docs/http1_guide_spec.cr
                  spec/amber/docs/websockets_rfc8441_guide_spec.cr
                  spec/amber/readme_version_spec.cr]
@@ -113,6 +114,7 @@ class CiChangesTest < Minitest::Test
       File.read(File.join(ROOT, path)).scan(%r{[\w./-]+\.md\b})
     end.uniq
     assert_includes inputs, "README.md"
+    assert_includes inputs, "docs/guides/cookies-and-sessions.md"
     assert_includes inputs, "docs/guides/http1.md"
     assert_includes inputs, "docs/guides/websockets.md"
     assert_includes inputs, "docs/guides/schema-api.md"
