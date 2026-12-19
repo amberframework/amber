@@ -7,6 +7,7 @@
 
 ## Guides
 
+- [File Uploads](guides/uploads.md) -- Multipart form uploads, size limits, RFC 6266/7578 filenames, streaming to disk, and tempfile ownership
 - [Routing](guides/routing.md) -- Route definitions, HTTP methods, resources, namespaces, pipelines, constraints, API versioning, named routes, and WebSocket routes
 - [Configuration](guides/configuration.md) -- Typed configuration system, environment YAML files, environment variable overrides, custom config sections, and validation
 - [Schema API](guides/schema-api.md) -- Type-safe parameter handling with field declarations, type coercion, validation, custom validators, nested schemas, and content-type parsers
