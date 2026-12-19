@@ -80,10 +80,10 @@ describe Amber::Schema::ControllerIntegration do
         notes.status_code.should eq 200
         notes.headers["Content-Type"].should eq "application/json; charset=utf-8"
         notes.headers["Vary"]?.should eq "Accept"
-        data = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/data", json))
-        data.status_code.should eq 200
-        data.headers["Content-Type"].should eq "application/json"
-        data.headers["Vary"]?.should eq "Accept"
+        json_response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/data", json))
+        json_response.status_code.should eq 200
+        json_response.headers["Content-Type"].should eq "application/json"
+        json_response.headers["Vary"]?.should eq "Accept"
       end
 
       it "varies both default representations when Accept is missing" do
@@ -91,11 +91,11 @@ describe Amber::Schema::ControllerIntegration do
         ResponsesController.new(context).show
         context.response.headers["Content-Type"]?.should eq "text/html"
         context.response.headers["Vary"]?.should eq "Accept"
-        data = create_context(HTTP::Request.new("GET", "/data"))
-        data.response.headers["Vary"]?.should be_nil
-        NegotiationOpenController.new(data).show
-        data.response.headers["Content-Type"]?.should eq "application/json"
-        data.response.headers["Vary"]?.should eq "Accept"
+        json_context = create_context(HTTP::Request.new("GET", "/data"))
+        json_context.response.headers["Vary"]?.should be_nil
+        NegotiationOpenController.new(json_context).show
+        json_context.response.headers["Content-Type"]?.should eq "application/json"
+        json_context.response.headers["Vary"]?.should eq "Accept"
       end
 
       it "keeps the compression fields and adds Accept exactly once" do
@@ -112,7 +112,11 @@ describe Amber::Schema::ControllerIntegration do
         response.status_code.should eq 200
         response.headers["Vary"]?.should eq "#{Amber::Pipe::BreachGuard::VARY_FIELDS}, Accept"
         expect_allocation_under(32_768_u64, "negotiated JSON with compression") do
-          pipeline.call(create_context(HTTP::Request.new("GET", "/compressed-data", headers)))
+          # Keep the transport buffer fixed so the budget measures the handler.
+          context = create_context(HTTP::Request.new("GET", "/compressed-data", headers))
+          output = context.response.output
+          output.buffer_size = 1_024 if output.is_a?(IO::Buffered)
+          pipeline.call(context)
         end
       end
 
