@@ -7,7 +7,7 @@ describe Amber::Router::Cookies::EncryptedStore do
       store.encrypted.set("protected", "a+b%20")
       store["plain"] = "a+b%20"
       store.encrypted.get("protected").should eq "a+b%20"
-      store["plain"].should eq "a+b%20"
+      store.plain_value("plain").should eq "a+b%20"
     end
 
     context "at the boundary: an empty value" do

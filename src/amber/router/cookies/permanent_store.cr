@@ -5,10 +5,11 @@ module Amber::Router::Cookies
   class PermanentStore < AbstractStore
     # Returns the original value or nil when the cookie is missing.
     def get(name : String) : String?
-      @store[name]
+      @store.plain_value(name)
     end
 
-    # Queues a form-encoded value for 400 days. The store checks the size
+    # Queues a form-encoded value for 400 days regardless of *expires*.
+    # The store checks the size
     # of the name and encoded value together before replacing a cookie.
     def set(name : String, value : String, path : String = "/",
             expires : Time? = nil, domain : String? = nil,
