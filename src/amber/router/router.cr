@@ -132,7 +132,7 @@ module Amber
       # (a lowercase letter, or a letter outside ASCII that a case conversion
       # would turn into one) names a different method.
       # :nodoc:
-      # collar: none, Pipeline uses this same predicate for unknown methods.
+      # collar: none, match_by_request checks the spelling before looking up a route.
       def names_a_routable_method?(request_method : String) : Bool
         return false if request_method.empty?
         # Runs on every request: the block form allocates no iterator.
