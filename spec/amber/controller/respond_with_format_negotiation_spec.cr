@@ -56,6 +56,80 @@ end
 
 describe Amber::Schema::ControllerIntegration do
   describe "#respond_with format negotiation" do
+    describe "Vary on the response sent to a cache" do
+      it "distinguishes an explicit extension and a fixed action from negotiated JSON" do
+        Amber::Server.router.draw :vary_format do
+          get "/notes", ResponsesController, :show
+          get "/fixed", HelloController, :world
+          get "/data", NegotiationOpenController, :show
+        end
+        pipeline = Amber::Pipe::Pipeline.new
+        pipeline.build :vary_format { }
+        pipeline.prepare_pipelines
+
+        html = HTTP::Headers{"Accept" => "text/html"}
+        json = HTTP::Headers{"Accept" => "application/json"}
+        extension = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/notes.json", html))
+        extension.status_code.should eq 200
+        extension.headers["Content-Type"].should eq "application/json; charset=utf-8"
+        extension.headers["Vary"]?.should be_nil
+        fixed = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/fixed", json))
+        fixed.body.should eq "Hello World!"
+        fixed.headers["Vary"]?.should be_nil
+        notes = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/notes", json))
+        notes.status_code.should eq 200
+        notes.headers["Content-Type"].should eq "application/json; charset=utf-8"
+        notes.headers["Vary"]?.should eq "Accept"
+        data = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/data", json))
+        data.status_code.should eq 200
+        data.headers["Content-Type"].should eq "application/json"
+        data.headers["Vary"]?.should eq "Accept"
+      end
+
+      it "varies both default representations when Accept is missing" do
+        context = create_context(HTTP::Request.new("GET", "/notes"))
+        ResponsesController.new(context).show
+        context.response.headers["Content-Type"]?.should eq "text/html"
+        context.response.headers["Vary"]?.should eq "Accept"
+        data = create_context(HTTP::Request.new("GET", "/data"))
+        data.response.headers["Vary"]?.should be_nil
+        NegotiationOpenController.new(data).show
+        data.response.headers["Content-Type"]?.should eq "application/json"
+        data.response.headers["Vary"]?.should eq "Accept"
+      end
+
+      it "keeps the compression fields and adds Accept exactly once" do
+        Amber::Server.router.draw :compressed_format do
+          get "/compressed-data", NegotiationOpenController, :show
+        end
+        pipeline = Amber::Pipe::Pipeline.new
+        pipeline.build :compressed_format do
+          plug Amber::Pipe::Compression.new
+        end
+        pipeline.prepare_pipelines
+        headers = HTTP::Headers{"Accept" => "application/json"}
+        response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/compressed-data", headers))
+        response.status_code.should eq 200
+        response.headers["Vary"]?.should eq "#{Amber::Pipe::BreachGuard::VARY_FIELDS}, Accept"
+        expect_allocation_under(32_768_u64, "negotiated JSON with compression") do
+          create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/compressed-data", headers))
+        end
+      end
+
+      {"0.001" => 200, "0" => 406}.each do |weight, status|
+        it "preserves the app's Vary on #{status} for q=#{weight}" do
+          headers = HTTP::Headers{"Accept" => "application/json;q=#{weight}"}
+          context = create_context(HTTP::Request.new("GET", "/data", headers))
+          context.response.headers["Vary"] = "Origin"
+          controller = NegotiationJSONOnlyController.new(context)
+          controller.run_before_filter(:show)
+          controller.show
+          context.response.status_code.should eq status
+          context.response.headers["Vary"]?.should eq "Origin, Accept"
+        end
+      end
+    end
+
     context "on an endpoint without a response schema" do
       it "answers JSON when the client refuses CBOR with q=0" do
         negotiated_content_type(NegotiationOpenController, "application/cbor;q=0, application/json")

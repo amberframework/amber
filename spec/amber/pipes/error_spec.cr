@@ -164,6 +164,7 @@ module Amber
           it "answers #{content_type} for #{accept.inspect}" do
             response = validate_code("?code=AB", accept)
             response.status_code.should eq 400
+            response.headers["Vary"]?.should eq "Accept"
             response.headers["Content-Type"].should eq content_type
           end
         end
@@ -174,6 +175,7 @@ module Amber
           it "answers text/plain for #{accept.inspect}" do
             response = validate_code("?code=AB", accept)
             response.status_code.should eq 400
+            response.headers["Vary"]?.should eq "Accept"
             response.headers["Content-Type"].should eq "text/plain"
             response.body.should eq "Validation failed. code: Invalid code"
           end
@@ -187,6 +189,7 @@ module Amber
         response = create_request_and_return_io(router, request)
 
         response.status_code.should eq 404
+        response.headers["Vary"]?.should eq "Accept"
       end
 
       it "returns status code 500 for all other exceptions" do
