@@ -194,6 +194,13 @@ module Amber::Schema
       context "at the boundary: RFC 3339 section 5.6 time fields and Amber year limits" do
         it "normalizes the minimum and maximum clock values to a 20-byte UTC timestamp" do
           {
+            "0000-01-01T00:00:00Z"      => "0000-01-01T00:00:00Z",
+            "0000-12-31T23:59:59-00:01" => "0001-01-01T00:00:59Z",
+            "0001-01-01T00:00:00+00:01" => "0000-12-31T23:59:00Z",
+            "0002-01-01T00:00:00Z"      => "0002-01-01T00:00:00Z",
+            "0999-12-31T23:59:59Z"      => "0999-12-31T23:59:59Z",
+            "0999-12-31T23:59:59-00:01" => "1000-01-01T00:00:59Z",
+            "1000-01-01T00:00:00+00:01" => "0999-12-31T23:59:00Z",
             "1000-01-01T00:00:00Z"      => "1000-01-01T00:00:00Z",
             "1000-01-01T00:00:00+00:00" => "1000-01-01T00:00:00Z",
             "9999-12-31T23:59:59Z"      => "9999-12-31T23:59:59Z",
@@ -207,6 +214,11 @@ module Amber::Schema
             result.should eq(JSON::Any.new(normalized))
             result.as_s.bytesize.should eq(20)
           end
+        end
+
+        it "preserves leap day and nanoseconds in year zero" do
+          value = JSON::Any.new("0000-02-29T23:59:59.123456789Z")
+          TypeCoercion.coerce(value, "Time").should eq(value)
         end
 
         it "normalizes the space-separated extension at both year and offset extremes" do
@@ -224,12 +236,22 @@ module Amber::Schema
       end
 
       context "just past the boundary: unsupported years, clock fields and numeric offsets" do
+        it "reports the exact second refusal before accepting year zero again" do
+          {"2016-12-31T23:59:60Z", "2016-12-31T23:59:61Z"}.each do |input|
+            value = JSON::Any.new(input)
+            TypeCoercion.coerce(value, "Time").should be_nil
+            TypeCoercion.coercion_error("at", value, "Time").message.should eq("Cannot coerce at from String (#{input}) to Time")
+          end
+          valid = JSON::Any.new("0000-01-01T00:00:00Z")
+          TypeCoercion.coerce(valid, "Time").should eq(valid)
+        end
+
         it "rejects malformed and missing fields before accepting the next valid timestamp" do
           valid = JSON::Any.new("2026-01-15T23:59:59Z")
           TypeCoercion.coerce(valid, "Time").should eq(valid)
           {
             "", "2026-01-15T23:59:Z", "2026-01-15T23:59:59+",
-            "0999-12-31T23:59:59Z", "10000-01-01T00:00:00Z",
+            "-001-12-31T23:59:59Z", "10000-01-01T00:00:00Z",
             "2026-01-15T24:00:00Z", "2026-01-15T23:60:00Z",
             # Amber currently accepts whole seconds through 59.
             "2026-01-15T23:59:60Z",
@@ -239,9 +261,9 @@ module Amber::Schema
             "0999-12-31 23:59:59 +0000", "0999-12-31 23:59:59 -2359",
             "0999-12-31", "10000-01-01",
             # Accepted as written, but outside the range once moved to UTC.
-            "1000-01-01T00:00:00+00:01", "9999-12-31T23:59:59-00:01",
-            # In range once moved to UTC (1000-01-01T00:00:59Z), but year 0999 as written.
-            "0999-12-31T23:59:59-00:01",
+            "0000-01-01T00:00:00+00:01", "9999-12-31T23:59:59-00:01",
+            "0000-02-30T00:00:00Z", "0001-02-29T00:00:00Z",
+            "000-01-01T00:00:00Z", "-01-01T00:00:00Z",
             "1000-01-01 00:00:00 +0001", "9999-12-31 23:59:59 -0001",
             "2026-01-15 23:59:59 +2400", "2026-01-15 23:59:59 -2400",
             "2026-01-15 23:59:59 +2360", "2026-01-15 23:59:59 -2360",
@@ -483,7 +505,7 @@ module Amber::Schema
         end
 
         it "parses JSON object string" do
-          value = JSON::Any.new(%[{"a": 1, "b": 2}])
+          value = JSON::Any.new(%({"a": 1, "b": 2}))
           result = TypeCoercion.coerce(value, "Hash(String, Int32)")
           result.should_not be_nil
           hash = result.not_nil!.as_h
@@ -556,8 +578,6 @@ module Amber::Schema
         TypeCoercion.register("DoubledInt") do |value|
           if int_val = value.as_i?
             JSON::Any.new(int_val * 2)
-          else
-            nil
           end
         end
 

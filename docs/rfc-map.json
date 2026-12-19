@@ -1270,7 +1270,8 @@
     "issue": null,
     "evidence": {
       "spec/amber/configuration/http2_config_spec.cr:15": "it \"serves HTTP/2 over TLS and prior-knowledge h2c with the public-server limits\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1303": "describe \"HTTP/2 server limits from RFC 9113\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:580": "it \"serves only HTTP/1.1 when HTTP/2 is disabled\" do",
+      "spec/amber/http2/tls_http2_spec.cr:294": "it \"negotiates and serves HTTP/1.1 when the dual server has HTTP/2 disabled\" do"
     },
     "source": "`src/amber/configuration/http2_config.cr`<br>`src/amber/http2/dual_protocol_server.cr`<br>`src/amber/server/server.cr`",
     "limits": "none (`enabled = true` default)",
@@ -2410,7 +2411,8 @@
     "issue": null,
     "evidence": {
       "spec/amber/websockets/authorization_boundaries_spec.cr:945": "it \"is refused with 403 before the upgrade when it is #{description}\" do",
-      "spec/amber/websockets/authorization_boundaries_spec.cr:1000": "describe \"a join handle_joined refuses\" do"
+      "spec/amber/websockets/authorization_boundaries_spec.cr:961": "it \"is accepted when the settings list it, and only then\" do",
+      "spec/amber/websockets/authorization_boundaries_spec.cr:980": "it \"may be absent by default (a client that is not a browser), and is required when the settings say so\" do"
     },
     "source": "`src/amber/websockets/server.cr`",
     "limits": "see RFC 6454 rows",
@@ -3620,17 +3622,20 @@
   },
   {
     "rfc": "RFC 3339",
-    "section": "RFC 3339 5.6 Internet Date/Time Format",
+    "section": "RFC 3339 §§5.6–5.7",
     "feature": "Coerces a zoned timestamp to a UTC string",
     "status": "partial",
     "spec": "spec/amber/schema/type_coercion_spec.cr:195",
-    "issue": 2286,
+    "issue": "docs/decisions/0075-rfc3339-year-zero-and-leap-seconds.md",
     "evidence": {
       "spec/amber/schema/type_coercion_spec.cr:195": "it \"normalizes the minimum and maximum clock values to a 20-byte UTC timestamp\" do",
-      "spec/amber/schema/type_coercion_spec.cr:227": "it \"rejects malformed and missing fields before accepting the next valid timestamp\" do"
+      "spec/amber/schema/type_coercion_spec.cr:219": "it \"preserves leap day and nanoseconds in year zero\" do",
+      "spec/amber/schema/type_coercion_spec.cr:239": "it \"reports the exact second refusal before accepting year zero again\" do",
+      "spec/amber/schema/type_coercion_spec.cr:249": "it \"rejects malformed and missing fields before accepting the next valid timestamp\" do",
+      "spec/amber/schema/type_coercion_spec.cr:178": "it \"preserves RFC 3339 time-of-day and fractional seconds without truncating to midnight\" do"
     },
     "source": "`src/amber/schema/type_coercion.cr`<br>`src/amber/support/text_formats.cr`<br>`<stdlib>/time.cr`",
-    "limits": "At this head string years are 1000–9999. Years 0000–0999 land with [#2313](https://github.com/amberframework/amber/pull/2313). Seconds 60 and 61 return nil.",
+    "limits": "Years 0000–9999 as written and in UTC. Hours 00–23, minutes and seconds 00–59. Offsets through ±23:59. Output fractions have 0, 3, 6 or 9 digits. Seconds 60 and 61 return `nil`.",
     "group": "RFC 3339: Date and Time on the Internet: Timestamps"
   },
   {
@@ -3638,11 +3643,11 @@
     "section": "RFC 3339 4.3 Unknown Local Offset Convention",
     "feature": "Reads a date-time with no zone (including `datetime-local`'s minute form) as UTC",
     "status": "n/a",
-    "spec": "spec/amber/schema/type_coercion_spec.cr:402",
+    "spec": "spec/amber/schema/type_coercion_spec.cr:424",
     "issue": null,
     "evidence": {
-      "spec/amber/schema/type_coercion_spec.cr:402": "it \"reads it as UTC and keeps the time\" do",
-      "spec/amber/schema/type_coercion_spec.cr:408": "it \"refuses an impossible time, an impossible date and text after the time\" do"
+      "spec/amber/schema/type_coercion_spec.cr:424": "it \"reads it as UTC and keeps the time\" do",
+      "spec/amber/schema/type_coercion_spec.cr:430": "it \"refuses an impossible time, an impossible date and text after the time\" do"
     },
     "source": "`src/amber/schema/type_coercion.cr`",
     "limits": "none",
@@ -3653,11 +3658,14 @@
     "section": "RFC 3339 5.6 (Amber extension beyond the RFC)",
     "feature": "Accepts 12 other date formats, only when the whole string is consumed",
     "status": "yes",
-    "spec": "spec/amber/schema/type_coercion_spec.cr:212",
+    "spec": "spec/amber/schema/type_coercion_spec.cr:146",
     "issue": null,
     "evidence": {
-      "spec/amber/schema/type_coercion_spec.cr:212": "it \"normalizes the space-separated extension at both year and offset extremes\" do",
-      "spec/amber/schema/type_coercion_spec.cr:227": "it \"rejects malformed and missing fields before accepting the next valid timestamp\" do"
+      "spec/amber/schema/type_coercion_spec.cr:146": "it \"parses various date formats\" do",
+      "spec/amber/schema/type_coercion_spec.cr:224": "it \"normalizes the space-separated extension at both year and offset extremes\" do",
+      "spec/amber/schema/type_coercion_spec.cr:249": "it \"rejects malformed and missing fields before accepting the next valid timestamp\" do",
+      "spec/amber/schema/type_coercion_spec.cr:438": "it \"accepts one-digit fields\" do",
+      "spec/amber/schema/type_coercion_spec.cr:444": "it \"refuses text after the date or time\" do"
     },
     "source": "`src/amber/schema/type_coercion.cr`",
     "limits": "year 1000-9999 (`type_coercion.cr`); offset under 86,400 seconds",
@@ -3668,10 +3676,11 @@
     "section": "RFC 3339 5.6 (output)",
     "feature": "Coerces Unix seconds to an RFC 3339 time",
     "status": "yes",
-    "spec": "spec/amber/schema/type_coercion_spec.cr:389",
+    "spec": "spec/amber/schema/type_coercion_spec.cr:411",
     "issue": null,
     "evidence": {
-      "spec/amber/schema/type_coercion_spec.cr:389": "it \"accepts the first and the last second a Time can hold\" do"
+      "spec/amber/schema/type_coercion_spec.cr:411": "it \"accepts the first and the last second a Time can hold\" do",
+      "spec/amber/schema/type_coercion_spec.cr:416": "it \"refuses one second outside each end, and the ends of Int64\" do"
     },
     "source": "`src/amber/schema/type_coercion.cr`<br>`<stdlib>/time.cr`",
     "limits": "-62,135,596,800 to 253,402,300,799 (years 0001-9999, stdlib `Time.unix`)",
@@ -4315,11 +4324,16 @@
     "section": "ASVS 3 (no section number); Amber choice",
     "feature": "Session store selection and validation",
     "status": "yes",
-    "spec": "spec/amber/router/session_spec.cr:14",
+    "spec": "spec/amber/configuration/session_config_spec.cr:69",
     "issue": null,
     "evidence": {
-      "spec/amber/router/session_spec.cr:14": "it \"creates a cookie session store for encrypted_cookie\" do",
-      "spec/amber/router/session_spec.cr:6": "it \"creates a cookie session store for signed_cookie\" do"
+      "spec/amber/configuration/session_config_spec.cr:69": "it \"passes for valid store types\" do",
+      "spec/amber/configuration/session_config_spec.cr:75": "it \"accepts store: adapter\" do",
+      "spec/amber/configuration/session_config_spec.cr:89": "it \"raises for invalid store type\" do",
+      "spec/amber/configuration/session_config_spec.cr:7": "it \"has sensible default values\" do",
+      "spec/amber/configuration/session_config_spec.cr:36": "describe \"#store_type\" do",
+      "spec/amber/router/session_spec.cr:6": "it \"creates a cookie session store for signed_cookie\" do",
+      "spec/amber/router/session_spec.cr:14": "it \"creates a cookie session store for encrypted_cookie\" do"
     },
     "source": "`src/amber/configuration/session_config.cr`<br>`src/amber/router/session/session_store.cr`",
     "limits": "`LIST_OF_VALID_STORES` = signed_cookie, encrypted_cookie, adapter, redis; default `signed_cookie`",
@@ -5097,11 +5111,12 @@
     "issue": null,
     "evidence": {
       "spec/amber/mailer/header_field_spec.cr:385": "it \"writes an RFC 2047 section 2 encoded word\" do",
+      "spec/amber/mailer/header_field_spec.cr:396": "it \"uses the last column before folding a one-character longer field name\" do",
       "spec/amber/mailer/header_field_spec.cr:405": "it \"fits 45 bytes in one word with an 85-byte Subject field budget\" do",
       "spec/amber/mailer/header_field_spec.cr:415": "it \"starts a new word before the triggering character and preserves both chunks\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`",
-    "limits": "`ENCODED_WORD_MAX_LENGTH = 75` (`header_field.cr`); `ENCODED_WORD_TEXT_BYTES` = 45 (`header_field.cr`), so each word is at most 72 characters<br>RFC 2 also limits a line holding an encoded word to 76 characters; `Subject: ` plus a 72-character word is 81",
+    "limits": "RFC 2047 §2 limits each encoded word to 75 characters and each line containing one to 76 characters. Amber encodes up to 45 bytes per word (72 characters) and folds before a word that would exceed column 76.",
     "group": "RFC 2047: MIME Part Three (Message Header Extensions for Non-ASCII Text)"
   },
   {
