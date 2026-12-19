@@ -19,7 +19,7 @@ ensure
 end
 ```
 
-Over TLS (`tls: true`, which requires `require "amber/tls"`), the client offers ALPN `["h2", "http/1.1"]`. When the server picks `h2`, `client.protocol` is `Amber::HTTP2::Client::Protocol::HTTP2`; otherwise it speaks `HTTP1_1` on the same connection (`spec/amber/http2/client/tls_client_spec.cr:59`).
+Over TLS (`tls: true`, which requires `require "amber/tls"`), the client offers ALPN `["h2", "http/1.1"]`. When the server picks `h2`, `client.protocol` is `Amber::HTTP2::Client::Protocol::HTTP2` (`spec/amber/http2/client/tls_client_spec.cr:59`); otherwise it speaks `HTTP1_1` on the same connection (`spec/amber/http2/client/tls_client_spec.cr:92`).
 
 In plaintext, pass `h2c: true` for prior-knowledge HTTP/2 or leave it `false` (default) for HTTP/1.1 (`spec/amber/http2/client/h2c_client_spec.cr:93`, `spec/amber/http2/client/h2c_client_spec.cr:337`). You can also construct a client from a `URI` (`spec/amber/http2/client/h2c_client_spec.cr:373`).
 
@@ -118,10 +118,11 @@ end
 
 - **`connect_timeout` (default `10.seconds`):** Time allowed for TCP connect and TLS handshake.
 - **`read_timeout` (default `60.seconds`, range `1.nanosecond..2_147_483_647.milliseconds`):** Default limit for each wait — waiting for a free stream or connection, waiting for the response head, and waiting for each chunk of body (`spec/amber/http2/client/h2c_client_spec.cr:485`, `spec/amber/http2/client/h2c_client_spec.cr:493`, `spec/amber/http2/client/h2c_client_spec.cr:513`, `spec/amber/http2/client/request_lifecycle_spec.cr:318`, `spec/amber/http2/client/request_lifecycle_spec.cr:988`). Values at or below `0` or above `2_147_483_647.milliseconds` raise `ArgumentError` (`spec/amber/http2/client/h2c_client_spec.cr:528`).
-- **`response_head_timeout` (default `nil`, uses `read_timeout`):** Wall-clock limit for the full response head, even if the server trickles bytes (`spec/amber/http2/client/request_lifecycle_spec.cr:406`, `spec/amber/http2/client/request_lifecycle_spec.cr:893`, `spec/amber/http2/client/request_lifecycle_spec.cr:952`).
+- **`response_head_timeout` (default `nil`, uses `read_timeout`):** Wall-clock limit for the full response head, even if the server trickles bytes (`spec/amber/http2/client/request_lifecycle_spec.cr:893`, `spec/amber/http2/client/request_lifecycle_spec.cr:907`, `spec/amber/http2/client/request_lifecycle_spec.cr:952`).
 - **`body_read_timeout` (default `nil`, uses `read_timeout`):** Per-read idle limit once the body begins (`spec/amber/http2/client/request_lifecycle_spec.cr:933`, `spec/amber/http2/client/request_lifecycle_spec.cr:968`).
-- **`request_timeout` (default `nil`, off):** End-to-end wall-clock limit across the entire request (`spec/amber/http2/client/request_lifecycle_spec.cr:773`).
-- **`idle_timeout` (default `90.seconds`) and `ping_timeout` (default `20.seconds`):** Idle HTTP/2 connections close after `idle_timeout`; silent peers with open streams are probed with `PING` and fail with `TimeoutError` if no `PING ACK` arrives within `ping_timeout` (`spec/amber/http2/client/hostile_server_spec.cr:141`, `spec/amber/http2/client/hostile_server_spec.cr:340`).
+- **`request_timeout` (default `nil`, off):** End-to-end wall-clock limit across the entire request (`spec/amber/http2/client/request_lifecycle_spec.cr:406`, `spec/amber/http2/client/request_lifecycle_spec.cr:773`).
+- **`idle_timeout` (default `90.seconds`):** Closes an idle HTTP/2 connection after `idle_timeout` with no active streams.
+- **`ping_timeout` (default `20.seconds`):** Silent peers with open streams are probed with `PING` and fail with `TimeoutError` if no `PING ACK` arrives within `ping_timeout` (`spec/amber/http2/client/hostile_server_spec.cr:141`, `spec/amber/http2/client/hostile_server_spec.cr:340`).
 - **Abandonment (`abandon:`):** Passing a `Channel(Nil)` to `exec` lets another fiber cancel an in-flight request by closing the channel; the HTTP/2 stream is reset with `CANCEL` (or the HTTP/1.1 connection is closed) and `exec` raises `Amber::HTTP2::Client::AbandonedError` (`spec/amber/http2/client/abandon_spec.cr:176`, `spec/amber/http2/client/abandon_spec.cr:346`).
 
 ## Handling Errors
