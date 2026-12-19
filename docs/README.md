@@ -7,6 +7,7 @@
 
 ## Guides
 
+- [HTTP/1.1 Server](guides/http1.md) -- Starting an HTTP/1.1 server, request limits, timeouts, keep-alive settings, and framing refusals
 - [HTTP/2 Server](guides/http2.md) -- HTTP/2 over TLS (ALPN) and h2c behind a proxy, limit presets and abuse limits, app differences, and h2spec conformance
 - [Routing](guides/routing.md) -- Route definitions, HTTP methods, resources, namespaces, pipelines, constraints, API versioning, named routes, and WebSocket routes
 - [Configuration](guides/configuration.md) -- Typed configuration system, environment YAML files, environment variable overrides, custom config sections, and validation
