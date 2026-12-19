@@ -602,7 +602,7 @@ Amber supports bootstrapping WebSockets over HTTP/2 using RFC 8441 extended `CON
 
 ### Enabling or Disabling Extended CONNECT
 
-Extended `CONNECT` is on by default (`server.http2.extended_connect: true`). You can toggle it in `config/environments/<env>.yml` or with `AMBER_SERVER_HTTP2_EXTENDED_CONNECT`:
+Extended `CONNECT` is on by default (`server.http2.extended_connect: true`, `spec/amber/configuration/http2_config_spec.cr:19`). You can toggle it in `config/environments/<env>.yml` or with `AMBER_SERVER_HTTP2_EXTENDED_CONNECT` (`spec/amber/configuration/http2_config_spec.cr:297`):
 
 ```yaml
 server:
@@ -632,11 +632,11 @@ ensure
 end
 ```
 
-`Amber::HTTP2::Client#open_websocket` implements the client side of RFC 8441 over both `h2` (TLS ALPN) and `h2c` (`spec/amber/http2/client/tls_websocket_spec.cr:58`, `spec/amber/http2/client/tls_websocket_spec.cr:68`).
+`Amber::HTTP2::Client#open_websocket` implements the client side of RFC 8441 over both `h2` (TLS ALPN, `spec/amber/http2/client/tls_websocket_spec.cr:58`) and `h2c` (`spec/amber/http2/websocket_over_http2_spec.cr:1129`).
 
 Any RFC 8441 client connecting to Amber must follow these rules:
 
-- **Wait for `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1`:** Do not send an extended `CONNECT` before the server advertises the setting (`spec/amber/http2/websocket_over_http2_spec.cr:1112`). `Amber::HTTP2::Client#open_websocket` raises `Amber::HTTP2::Client::ExtendedConnectUnavailableError` if the connection is HTTP/1.1 or the server did not advertise it (`spec/amber/http2/websocket_over_http2_spec.cr:1146`).
+- **Wait for `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1`:** Do not send an extended `CONNECT` before the server advertises the setting (`spec/amber/http2/websocket_over_http2_spec.cr:1112`). `Amber::HTTP2::Client#open_websocket` raises `Amber::HTTP2::Client::ExtendedConnectUnavailableError` if the server did not advertise it (`spec/amber/http2/websocket_over_http2_spec.cr:1146`).
 - **Required pseudo-headers and headers:** Send `:method CONNECT`, `:protocol websocket` (matched case-insensitively), `:scheme`, `:authority`, `:path`, and `sec-websocket-version: 13`, without `sec-websocket-key` (`spec/amber/http2/websocket_over_http2_spec.cr:980`, `spec/amber/http2/websocket_over_http2_spec.cr:1129`).
 - **Protocol errors:** Sending `:protocol` on a method other than `CONNECT`, sending duplicate `:protocol` fields, or omitting `:path` resets only that stream with `PROTOCOL_ERROR` (`spec/amber/http2/websocket_over_http2_spec.cr:1001`, `spec/amber/http2/websocket_over_http2_spec.cr:1165`).
 - **Handshake status codes:** An accepted handshake answers `200` (not `101`, and with no `Sec-WebSocket-Accept` header) (`spec/amber/http2/websocket_over_http2_spec.cr:1129`). An unsupported `sec-websocket-version` answers `426` with `Sec-WebSocket-Version: 13` (`spec/amber/http2/websocket_over_http2_spec.cr:1023`), a disallowed cross-site `Origin` answers `403` (`spec/amber/http2/websocket_over_http2_spec.cr:1040`), and a path with no socket route answers `404` (`spec/amber/http2/websocket_over_http2_spec.cr:1376`).

@@ -38,11 +38,8 @@ end
 
 private def rewrite_websockets_guide_requires(source : String) : String
   source.each_line.map do |line|
-    case line.strip
-    when %(require "amber")
+    if line.strip == %(require "amber")
       %(require "./src/amber")
-    when %(require "amber/tls")
-      %(require "./src/amber/tls")
     else
       line
     end
@@ -69,6 +66,7 @@ describe "WebSockets RFC 8441 guide section (docs/guides/websockets.md, #2288)" 
   it "is linked from docs/README.md" do
     index = File.read(WEBSOCKETS_DOCS_INDEX_PATH)
     index.should contain("(guides/websockets.md)")
+    index.should contain("RFC 8441")
     File.file?(WEBSOCKETS_GUIDE_PATH).should be_true
   end
 
@@ -97,9 +95,20 @@ describe "WebSockets RFC 8441 guide section (docs/guides/websockets.md, #2288)" 
     list_of_yaml_blocks.size.should eq 1
 
     parsed = YAML.parse(list_of_yaml_blocks.first)
-    http2_config = Amber::Configuration::HTTP2Config.from_yaml(parsed["server"]["http2"].to_yaml)
+    http2_node = parsed["server"]["http2"]
+    http2_keys = http2_node.as_h.keys.map(&.as_s)
+    http2_keys.should eq ["enabled", "extended_connect"]
+
+    http2_config = Amber::Configuration::HTTP2Config.from_yaml(http2_node.to_yaml)
     http2_config.validate!
     http2_config.enabled?.should be_true
     http2_config.allows_extended_connect?.should be_true
+
+    disabled_map = Hash(String, Bool).new
+    http2_keys.each { |key| disabled_map[key] = false }
+    disabled_config = Amber::Configuration::HTTP2Config.from_yaml(disabled_map.to_yaml)
+    disabled_config.validate!
+    disabled_config.enabled?.should be_false
+    disabled_config.allows_extended_connect?.should be_false
   end
 end
