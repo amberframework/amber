@@ -187,7 +187,7 @@ module Amber::Schema
 
     # 2 to the 63rd power, the first Float64 above every Int64.
     private FIRST_FLOAT_ABOVE_INT64 = 9_223_372_036_854_775_808.0
-    private SUPPORTED_YEARS         = 1000..9999
+    private FORM_YEARS              = 1000_u16..9999_u16
 
     # Returns *number* as an Int64, or nil when it has a fraction or an Int64
     # cannot hold it. NaN and the infinities fail the range check.
@@ -275,10 +275,7 @@ module Amber::Schema
         end
         zoned_raw = with_utc_zone(raw)
         if Amber::Support::TextFormats.iso8601_datetime?(zoned_raw, allow_space_separator: true)
-          if time = parse_strict_iso8601(zoned_raw)
-            return JSON::Any.new(format_rfc3339(time)) if supported_year?(time)
-          end
-          return
+          return normalize_timestamp(zoned_raw)
         end
 
         parse_form_time(raw)
@@ -309,7 +306,7 @@ module Amber::Schema
           next unless time.offset.abs < 86_400
           # Validate the parsed time makes sense (year should be reasonable)
           # and consumed the entire string without ignoring trailing text.
-          if supported_year?(time) && time.to_s(format) == padded_raw
+          if supported_form_year?(time) && time.to_s(format) == padded_raw
             return JSON::Any.new(format_rfc3339(time))
           end
         rescue Time::Format::Error | Time::Error | ArgumentError
@@ -346,6 +343,23 @@ module Amber::Schema
       end
     end
 
+    # Crystal Time starts at 0001. Validate 0000 and 0001 one Gregorian
+    # cycle later so offsets can cross their shared boundary in either
+    # direction. The largest offset moves the date by at most one day.
+    private def self.normalize_timestamp(text : String) : JSON::Any?
+      if text.starts_with?("0000-") || text.starts_with?("0001-")
+        shifted = parse_strict_iso8601("04" + text.byte_slice(2_u8))
+        return unless shifted && shifted.to_utc.year >= 400_u16
+
+        return JSON::Any.new("00" + format_rfc3339(shifted).byte_slice(2_u8))
+      end
+
+      time = parse_strict_iso8601(text)
+      return unless time && time.to_utc.year <= 9999_u16
+
+      JSON::Any.new(format_rfc3339(time))
+    end
+
     private def self.parse_strict_iso8601(raw : String) : Time?
       Time.parse_rfc3339(raw)
     rescue Time::Format::Error
@@ -360,8 +374,8 @@ module Amber::Schema
 
     # Years 1000 to 9999 both as written and after the move to UTC, so an
     # offset never carries the normalized timestamp outside the range.
-    private def self.supported_year?(time : Time) : Bool
-      SUPPORTED_YEARS.includes?(time.year) && SUPPORTED_YEARS.includes?(time.to_utc.year)
+    private def self.supported_form_year?(time : Time) : Bool
+      FORM_YEARS.includes?(time.year) && FORM_YEARS.includes?(time.to_utc.year)
     end
 
     # Crystal's `Time#to_rfc3339` accepts only 0, 3, 6, or 9 fraction digits.
