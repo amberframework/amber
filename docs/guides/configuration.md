@@ -512,6 +512,13 @@ or chunked), is answered 400 and closed: RFC
 handoff would have no deadline. TLS handshakes also have Beryl's own
 10-second limit.
 
+For HTTP/1.1 request bodies Amber decodes a single `chunked` transfer coding
+in any letter case. It checks `Transfer-Encoding` lines in order. An empty
+value, a missing final `chunked`, a repeated `chunked`, or a simultaneous
+`Content-Length` gets 400 Bad Request. An unsupported coding followed by
+`chunked` gets 501 Not Implemented. HTTP/1.0 rejects any `Transfer-Encoding`
+with 400. Each refusal closes the connection before an action runs.
+
 At start the server logs the settings it runs with, for example:
 `Connections: limit 3000, listen backlog 4096, keep-alive idle timeout 150s,
 request head deadline 10s, request body deadline 30s, response write
