@@ -51,7 +51,8 @@ module Amber::Configuration
         {"connect_timeout", "read_timeout", "write_timeout", "data_termination_timeout"}.each do |key|
           it "mailer.smtp.#{key} names the key and the exact invalid duration" do
             {0.001.prev_float, 0.0, -1.0, 86_400.0.next_float}.each do |seconds|
-              config = MailerConfig.from_yaml("adapter: smtp\nsmtp:\n  #{key}: #{seconds}")
+              yaml_value = seconds == 0 ? "0" : seconds.to_s
+              config = MailerConfig.from_yaml("adapter: smtp\nsmtp:\n  #{key}: #{yaml_value}")
               error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
               limit = seconds < 0.001 ? "at least 0.001 seconds" : "at most 86400 seconds (one day)"
               error.message.should eq "mailer.smtp.#{key} must be #{limit}, got #{seconds}"

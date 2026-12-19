@@ -20,12 +20,16 @@ module Amber::Configuration
     property helo_domain : String = "localhost"
 
     # Timeout in seconds for opening the connection.
+    @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
     property connect_timeout : Float64 = 30.0
     # Timeout in seconds for reading ordinary replies.
+    @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
     property read_timeout : Float64 = 300.0
     # Timeout in seconds for writing to the server.
+    @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
     property write_timeout : Float64 = 300.0
     # Timeout in seconds for reading the reply to the final DATA dot.
+    @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
     property data_termination_timeout : Float64 = 600.0
 
     def_equals @host, @port, @username, @password, @use_tls, @use_implicit_tls, @ca_certificates_file, @helo_domain,
