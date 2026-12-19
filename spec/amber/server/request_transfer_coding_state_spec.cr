@@ -43,6 +43,22 @@ describe Amber::Server::RequestTransferCodingState do
     end
 
     context "just past the boundary" do
+      it "rejects an empty line after any previous coding and stays invalid" do
+        {absent, missing, chunked, invalid}.each do |before|
+          after_empty_line = before.after_field("")
+          after_empty_line.should eq invalid
+          after_empty_line.after_chunked.should eq invalid
+        end
+      end
+
+      it "keeps an unfinished quote invalid even after a final coding" do
+        unfinished = absent.after_field(%(ext;a="x, chunked))
+        unfinished.should eq invalid
+        unfinished.after_field(%(", chunked)).should eq invalid
+        missing.after_field(%(ext;a="x)).should eq invalid
+        absent.after_field(%(gzip, chunked, ext;a="x)).should eq invalid
+      end
+
       it "refuses empty, repeated and non-final codings" do
         absent.after_field("").should eq invalid
         absent.after_field("chunked, chunked").should eq invalid

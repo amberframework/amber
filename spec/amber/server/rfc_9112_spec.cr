@@ -2570,6 +2570,24 @@ require "../../support/fragmented_request"
     end
   end
 
+  describe Amber::Server::RequestLoop do
+    context "RFC 9112 §6.3 individual Transfer-Encoding field lines" do
+      {
+        "chunked\r\nTransfer-Encoding:",
+        "\r\nTransfer-Encoding: chunked",
+        "gzip\r\nTransfer-Encoding: \t\r\nTransfer-Encoding: chunked",
+        "ext;a=\"x, chunked",
+        "gzip, chunked, ext;a=\"x",
+        "ext;a=\"x\r\nTransfer-Encoding: \", chunked",
+      }.each do |value|
+        it "refuses #{value.inspect} with a single 400 and closes before dispatch" do
+          raw = "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding:#{value}\r\n\r\n0\r\n\r\n"
+          expect_socket_refusal(raw, "400 Bad Request")
+        end
+      end
+    end
+  end
+
   # The listener closes the transport when process returns. Keep the client
   # write side open so waiting for another head times out instead of seeing EOF.
   private def serve_framing_socket(raw : String, &handler : HTTP::Handler::HandlerProc) : String

@@ -104,8 +104,10 @@ class HTTP::Request
       return HTTP::Status::BAD_REQUEST unless HTTP::Request.http_token?(@method) && HTTP::Request.visible_target?(@resource)
       return HTTP::Status::BAD_REQUEST unless headers.all? { |name, _| HTTP::Request.http_token?(name) }
       return HTTP::Status::BAD_REQUEST if version == "HTTP/1.0" && headers.has_key?("Transfer-Encoding")
-      if @original_server_body.nil? && (value = headers["Transfer-Encoding"]?)
-        coding = Amber::Server::RequestTransferCodingState::Absent.after_field(value)
+      # Joining lines hides empty fields and can close a quote on another line.
+      if @original_server_body.nil? && (list_of_values = headers.get?("Transfer-Encoding"))
+        coding = Amber::Server::RequestTransferCodingState::Absent
+        list_of_values.each { |value| coding = coding.after_field(value) }
         return coding.chunked? ? HTTP::Status::NOT_IMPLEMENTED : HTTP::Status::BAD_REQUEST
       end
     {% end %}

@@ -22,12 +22,16 @@ module Amber
       # to its parameter. Once chunked has appeared, any coding is an error.
       # collar: none, called from the request parsers. request_transfer_coding_state_spec.cr tests #after_field directly and rfc_9112_spec.cr checks both statuses.
       def after_field(value : String) : self
+        # Empty list elements are ignored within a line. A field line
+        # with no coding of its own is invalid even after a valid line.
         state = self
+        saw_coding = false
         valid = Support::FieldList.each_element(value) do |coding|
+          saw_coding = true
           return Invalid if state.chunked? || state.invalid?
           state = Support::FieldList.same_token?(coding, "chunked") ? Chunked : MissingFinalChunked
         end
-        valid && !state.absent? ? state : Invalid
+        valid && saw_coding ? state : Invalid
       end
     end
   end
