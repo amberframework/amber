@@ -275,33 +275,29 @@ jobs:
   test-floor:
     needs: changes
     if: ${{ !cancelled() && github.event_name != 'pull_request' && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|')) }}
-    name: Crystal 1.20.0 on ubuntu-24.04
+    name: Crystal 1.22.0 on ubuntu-24.04
     runs-on: ubuntu-24.04
     timeout-minutes: 30 # measured 15 minutes (decision 0042)
     env:
-      CRYSTAL_VERSION: 1.20.0
-      CRYSTAL_TARBALL: crystal-1.20.0-1-linux-x86_64-bundled.tar.gz
-      CRYSTAL_SHA256: 9f6fb0dd6b38daa22b6fba07342ff72390efe533639d181360793a218ca164c9
+      CRYSTAL_VERSION: 1.22.0
+      CRYSTAL_TARBALL: crystal-1.22.0-1-linux-x86_64-bundled.tar.gz
+      CRYSTAL_SHA256: 0ddf1bab1b4bc6659845b44a87da8bff4b49e9ffd82a30acaf6ab7cd57c05048
       SPEC_FILES: ""
       SPEC_STEPS: "|contract|format|http2-mt|"
     steps: *test-steps
 
-  # Code inside `compare_versions(Crystal::VERSION, "1.22.0") < 0` blocks
-  # compiles only below Crystal 1.22, so no 1.22 job sees it. A pull request
-  # that changes src/ type-checks the whole library on the floor release
-  # without running its specs; the minimal JSON app requires src/amber whole
-  # and reaches the server. The full 1.20.0 run above stays push-only
-  # (decision 0062).
+  # Pull requests type-check the library at the supported minimum.
+  # Pushes and releases run the full suite on that same release.
   floor-build:
     needs: changes
     if: ${{ !cancelled() && github.event_name == 'pull_request' && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|floor|')) }}
-    name: Crystal 1.20.0 builds the library on ubuntu-24.04
+    name: Crystal 1.22.0 builds the library on ubuntu-24.04
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      CRYSTAL_VERSION: 1.20.0
-      CRYSTAL_TARBALL: crystal-1.20.0-1-linux-x86_64-bundled.tar.gz
-      CRYSTAL_SHA256: 9f6fb0dd6b38daa22b6fba07342ff72390efe533639d181360793a218ca164c9
+      CRYSTAL_VERSION: 1.22.0
+      CRYSTAL_TARBALL: crystal-1.22.0-1-linux-x86_64-bundled.tar.gz
+      CRYSTAL_SHA256: 0ddf1bab1b4bc6659845b44a87da8bff4b49e9ffd82a30acaf6ab7cd57c05048
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -336,14 +332,6 @@ jobs:
 
       - name: Type-check the library on Crystal ${{ env.CRYSTAL_VERSION }}
         run: crystal build --no-codegen scripts/linkage/minimal_json_app.cr
-
-      - name: Test the below-1.22 region finder
-        run: ruby scripts/check_floor_build_reach_test.rb
-
-      # One build per planted undefined call, so code below 1.22 that the
-      # entry stops reaching fails here (#2190).
-      - name: Prove the build reaches every below-1.22 region
-        run: ruby scripts/check_floor_build_reach.rb --compiler "$(command -v crystal)"
 
   # A minimal JSON API on stock Crystal links no regex engine. The stock
   # tarballs link PCRE2 statically, so the check reads symbols as well as

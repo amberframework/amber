@@ -445,3 +445,28 @@ describe "a chunked body that the action reads to its end" do
     end
   end
 end
+
+# A GET reaches Amber's framing decision on both sides of the Crystal 1.22
+# parser change. Sending only the head makes the exact answer observable.
+describe "HTTP/1.1 transfer coding across request field lines" do
+  {"on" => DEADLINES_ON, "off" => DEADLINES_OFF}.each do |state, timeouts|
+    {
+      {"gzip", "400 Bad Request"},
+      {"gzip, chunked", "501 Not Implemented"},
+      {"gzip\r\nTransfer-Encoding: chunked", "501 Not Implemented"},
+      {"chunked\r\nTransfer-Encoding:", "400 Bad Request"},
+      {"\r\nTransfer-Encoding: chunked", "400 Bad Request"},
+      {"ext;a=\"x\r\nTransfer-Encoding: \", chunked", "400 Bad Request"},
+    }.each do |value, status|
+      it "answers #{value.inspect} with #{status} and closes with deadlines #{state}" do
+        with_server(unread_body_pipeline, timeouts) do |port|
+          raw = "GET /unread-body/ignore HTTP/1.1\r\nHost: x\r\nTransfer-Encoding:#{value}\r\n\r\n"
+          received, has_server_closed = exchange(port, raw)
+          has_server_closed.should be_true
+          received.should start_with "HTTP/1.1 #{status}\r\n"
+          received.should contain "\r\nConnection: close\r\n"
+        end
+      end
+    end
+  end
+end

@@ -14,7 +14,7 @@
     <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/brand/badges-phone-dark.svg">
     <source media="(max-width: 600px)" srcset="docs/brand/badges-phone-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/badges-dark.svg">
-    <img src="docs/brand/badges-light.svg" alt="2.0 beta, Crystal 1.20 or newer, macOS and Linux, SQLite, Postgres and MySQL, MIT license">
+    <img src="docs/brand/badges-light.svg" alt="2.0 beta, Crystal 1.22 or newer, macOS and Linux, SQLite, Postgres and MySQL, MIT license">
   </picture>
 </p>
 
@@ -154,6 +154,8 @@ People and agents follow the same steps. Start with [AGENTS.md](AGENTS.md) (nine
 Each skill is a plain Markdown file: a person reads it as a checklist, and an agent loads it as instructions. The full process is in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 The version is typed once, as `version:` in `shard.yml`. At a release, change it there and run `ruby scripts/version_references.rb write`, which updates `Amber::VERSION`, this README, the install docs and the release scripts that name it. CI runs `ruby scripts/version_references.rb check` on every pull request and fails when any of them differs from `shard.yml`.
+
+Line coverage of `src/` is measured with kcov on Linux in CI (`scripts/coverage.sh`); `.coverage-floor` holds the floor, and a pull request that drops coverage below it fails. Raise the floor when coverage rises.
 
 <details>
 <summary><b>I have an Amber 1.x app</b></summary>

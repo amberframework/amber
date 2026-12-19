@@ -106,12 +106,15 @@ class CiChangesTest < Minitest::Test
 
   def test_documentation_read_by_the_beta_contract_and_crystal_specs
     sources = %w[scripts/check_beta_contract.sh spec/amber/docs/guide_examples_spec.cr
-                 spec/amber/docs/http2_guide_spec.cr spec/amber/readme_version_spec.cr]
+                 spec/amber/docs/http2_guide_spec.cr
+                 spec/amber/docs/websockets_rfc8441_guide_spec.cr
+                 spec/amber/readme_version_spec.cr]
     inputs = sources.flat_map do |path|
       File.read(File.join(ROOT, path)).scan(%r{[\w./-]+\.md\b})
     end.uniq
     assert_includes inputs, "README.md"
     assert_includes inputs, "docs/guides/http2.md"
+    assert_includes inputs, "docs/guides/websockets.md"
     assert_includes inputs, "docs/guides/schema-api.md"
     inputs.each { |path| assert_includes enabled(path), "spec", path }
   end
@@ -398,8 +401,8 @@ class CiChangesTest < Minitest::Test
     # Outside a release event no macOS job is scheduled, even when the selection fails.
     linux = all - %w[test-macos linkage-macos]
     everything = docs.transform_values { "true" }
-    # A pull request also leaves out the full Crystal 1.20.0 run and the Linux
-    # linkage check, and builds the library on Crystal 1.20.0 instead.
+    # A pull request also leaves out the full Crystal 1.22.0 run and the Linux
+    # linkage check, and builds the library on Crystal 1.22.0 instead.
     pull_request = JOB_GROUPS.keys - %w[test-macos linkage-macos] - PUSH_ONLY
     assert_equal %w[test floor-build crystal-alpha regex-on-mica lock-checksums], pull_request
     assert_equal %w[floor-build], scheduled(docs.merge("floor" => "true"), event: "pull_request", ref: "refs/pull/1/merge")
@@ -421,7 +424,7 @@ class CiChangesTest < Minitest::Test
     linkage = "No PCRE2, no OpenSSL with -Dwithout_openssl, no libz with -Dwithout_zlib, on Crystal 1.22.2 on"
     # The split jobs add ", part N of M" on a pull request and nothing otherwise.
     names = ["Crystal 1.22.1 on ubuntu-24.04${{ matrix.part.label }}", "Crystal 1.22.1 on macos-15",
-             "Crystal 1.20.0 on ubuntu-24.04", "Crystal 1.20.0 builds the library on ubuntu-24.04",
+             "Crystal 1.22.0 on ubuntu-24.04", "Crystal 1.22.0 builds the library on ubuntu-24.04",
              "crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04${{ matrix.part.label }}",
              "#{linkage} ubuntu-24.04", "#{linkage} macos-15", "Every regex runs on Mica",
              "shard.lock checksums verified by Minecart"]
@@ -458,18 +461,21 @@ class CiChangesTest < Minitest::Test
     floor = JOBS.fetch("floor-build")
     assert_equal JOBS.fetch("test-floor").fetch("env").slice("CRYSTAL_VERSION", "CRYSTAL_TARBALL", "CRYSTAL_SHA256"),
                  floor.fetch("env")
-    assert_equal "1.20.0", floor.dig("env", "CRYSTAL_VERSION")
+    assert_equal "1.22.0", floor.dig("env", "CRYSTAL_VERSION")
     assert_equal 15, floor["timeout-minutes"]
     runs = floor.fetch("steps").map { |step| step["run"] }.compact
     assert_includes runs.join("\n"), 'echo "$CRYSTAL_SHA256  $archive" | shasum -a 256 -c -'
     assert_includes runs, "shards install --frozen"
     assert_includes runs, "crystal build --no-codegen scripts/linkage/minimal_json_app.cr"
-    # The reach check plants an undefined call in each below-1.22 region and
-    # expects this build to name it (#2190).
-    assert_equal ["ruby scripts/check_floor_build_reach_test.rb",
-                  'ruby scripts/check_floor_build_reach.rb --compiler "$(command -v crystal)"'], runs.last(2)
+    assert_equal "crystal-1.22.0-1-linux-x86_64-bundled.tar.gz", floor.dig("env", "CRYSTAL_TARBALL")
+    assert_equal "0ddf1bab1b4bc6659845b44a87da8bff4b49e9ffd82a30acaf6ab7cd57c05048", floor.dig("env", "CRYSTAL_SHA256")
     entry = File.read(File.join(ROOT, "scripts/linkage/minimal_json_app.cr"))
     assert_includes entry.lines.map(&:strip), 'require "../../src/amber"'
+  end
+
+  def test_manifest_requires_the_first_supported_http_parser
+    manifest = YAML.safe_load(File.read(File.join(ROOT, "shard.yml")))
+    assert_equal ">= 1.22.0, < 2.0", manifest.fetch("crystal")
   end
 
   def test_macos_runs_at_release_time_only
