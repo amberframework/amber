@@ -87,10 +87,13 @@ module Amber::Router::Cookies
       @cookies.each_value
     end
 
-    # The value of the cookie *name* as stored (still URI-encoded when
-    # `#set` wrote it), or `nil` when there is none.
+    # Returns the original plain or permanent value for *name*, or nil
+    # when missing. Signed and encrypted stores read the wire value via
+    # `#get` so a literal plus in Base64 remains intact.
     def [](name : String) : String?
-      get(name)
+      if value = get(name)
+        URI.decode_www_form(value)
+      end
     end
 
     # The value of the cookie *name* as stored (still URI-encoded when
