@@ -7,12 +7,13 @@
 
 ## Guides
 
+- [HTTP/1.1 Server](guides/http1.md) -- Starting an HTTP/1.1 server, request limits, timeouts, keep-alive settings, and framing refusals
 - [File Uploads](guides/uploads.md) -- Multipart form uploads, size limits, RFC 6266/7578 filenames, streaming to disk, and tempfile ownership
 - [Routing](guides/routing.md) -- Route definitions, HTTP methods, resources, namespaces, pipelines, constraints, API versioning, named routes, and WebSocket routes
 - [Configuration](guides/configuration.md) -- Typed configuration system, environment YAML files, environment variable overrides, custom config sections, and validation
 - [Schema API](guides/schema-api.md) -- Type-safe parameter handling with field declarations, type coercion, validation, custom validators, nested schemas, and content-type parsers
 - [Action Helpers](guides/action-helpers.md) -- Form helpers, URL helpers, asset tags, tag helpers, text formatting, and number formatting
-- [WebSockets](guides/websockets.md) -- Channel-based real-time communication, client sockets, message protocol, decoders, presence tracking, connection recovery, and error handling
+- [WebSockets](guides/websockets.md) -- Channel-based real-time communication, client sockets, message protocol, decoders, presence tracking, connection recovery, RFC 8441 (WebSockets over HTTP/2), and error handling
 - [Background Jobs](guides/background-jobs.md) -- Job definition, enqueueing, delayed and scheduled jobs, retries, dead-letter queue, workers, work stealing, and queue adapters
 - [Mailer](guides/mailer.md) -- Email composition with fluent API, attachments, SMTP delivery, memory adapter for testing, and custom delivery adapters
 - [Testing](guides/testing.md) -- Request helpers, test responses, assertions, controller testing, context builder, and WebSocket testing

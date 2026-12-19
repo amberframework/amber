@@ -51,6 +51,7 @@ module Amber::Configuration
 
       # Mailer SMTP sub-section
       apply_mailer_smtp(config.mailer.smtp)
+      apply_smtp_timeouts(config.mailer.smtp, ENV)
 
       # Request parameter limits
       apply_params(config.params)
@@ -521,6 +522,21 @@ module Amber::Configuration
       end
       if v = ENV["AMBER_MAILER_SMTP_HELO_DOMAIN"]?
         config.helo_domain = v
+      end
+    end
+
+    private def self.apply_smtp_timeouts(config : SMTPConfig, environment : ENV.class) : Nil
+      if value = environment["AMBER_MAILER_SMTP_CONNECT_TIMEOUT"]?
+        config.connect_timeout = float_override("AMBER_MAILER_SMTP_CONNECT_TIMEOUT", value)
+      end
+      if value = environment["AMBER_MAILER_SMTP_READ_TIMEOUT"]?
+        config.read_timeout = float_override("AMBER_MAILER_SMTP_READ_TIMEOUT", value)
+      end
+      if value = environment["AMBER_MAILER_SMTP_WRITE_TIMEOUT"]?
+        config.write_timeout = float_override("AMBER_MAILER_SMTP_WRITE_TIMEOUT", value)
+      end
+      if value = environment["AMBER_MAILER_SMTP_DATA_TERMINATION_TIMEOUT"]?
+        config.data_termination_timeout = float_override("AMBER_MAILER_SMTP_DATA_TERMINATION_TIMEOUT", value)
       end
     end
 
