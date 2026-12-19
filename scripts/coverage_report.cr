@@ -341,23 +341,29 @@ module CoverageReport
         floor_path = File.join(scratch, "floor")
         File.write(coverage_path, %({"files": [{"file": "#{Dir.current}/src/x.cr", "covered_lines": "543", "total_lines": "1000"}]}))
         quiet = IO::Memory.new
+        # Runs the report and tells whether it exited with *status* and wrote
+        # *reason* to its error output.
+        exits_with = ->(arguments : Array(String), status : Int32, reason : String) do
+          errors = IO::Memory.new
+          CoverageReport.run(arguments, quiet, errors, nil) == status && errors.to_s.includes?(reason)
+        end
         File.write(floor_path, "54.3\n")
         check.call("a run at the floor exits 0", CoverageReport.run([coverage_path, floor_path], quiet, quiet, nil) == EXIT_AT_OR_ABOVE)
         File.write(floor_path, "54.4\n")
-        check.call("a run one tenth below the floor exits 1", CoverageReport.run([coverage_path, floor_path], quiet, quiet, nil) == EXIT_BELOW_FLOOR)
+        check.call("a run one tenth below the floor exits 1", exits_with.call([coverage_path, floor_path], EXIT_BELOW_FLOOR, "is below the floor of 54.4%"))
         File.write(floor_path, "54.30\n")
-        check.call("a run with a malformed floor exits 2", CoverageReport.run([coverage_path, floor_path], quiet, quiet, nil) == EXIT_UNUSABLE_INPUT)
-        check.call("a run with a missing floor file exits 2", CoverageReport.run([coverage_path, File.join(scratch, "absent")], quiet, quiet, nil) == EXIT_UNUSABLE_INPUT)
-        check.call("a run whose scope holds no file exits 2", CoverageReport.run([coverage_path, "--within", "src/none/"], quiet, quiet, nil) == EXIT_UNUSABLE_INPUT)
+        check.call("a run with a malformed floor exits 2", exits_with.call([coverage_path, floor_path], EXIT_UNUSABLE_INPUT, "coverage_report: the floor must be"))
+        check.call("a run with a missing floor file exits 2", exits_with.call([coverage_path, File.join(scratch, "absent")], EXIT_UNUSABLE_INPUT, File.join(scratch, "absent")))
+        check.call("a run whose scope holds no file exits 2", exits_with.call([coverage_path, "--within", "src/none/"], EXIT_UNUSABLE_INPUT, "lists no files in"))
         File.write(coverage_path, %({"files": [{"file": "x", "covered_lines": 2, "total_lines": 1}]}))
-        check.call("a run with impossible counts exits 2", CoverageReport.run([coverage_path], quiet, quiet, nil) == EXIT_UNUSABLE_INPUT)
+        check.call("a run with impossible counts exits 2", exits_with.call([coverage_path], EXIT_UNUSABLE_INPUT, "2 covered lines of 1"))
         summary_file = File.join(scratch, "summary.md")
         File.write(coverage_path, %({"files": [{"file": "#{Dir.current}/src/x.cr", "covered_lines": "543", "total_lines": "1000"}]}))
         CoverageReport.run([coverage_path], quiet, quiet, summary_file)
         check.call("a run appends its report to the summary path it is given", File.read(summary_file).includes?("543 of 1000 lines"))
         check.call("an empty summary path is ignored", CoverageReport.run([coverage_path], quiet, quiet, "") == EXIT_AT_OR_ABOVE)
         File.write(coverage_path, "{")
-        check.call("a run with broken JSON exits 2", CoverageReport.run([coverage_path], quiet, quiet, nil) == EXIT_UNUSABLE_INPUT)
+        check.call("a run with broken JSON exits 2", exits_with.call([coverage_path], EXIT_UNUSABLE_INPUT, "coverage_report: Unexpected token"))
       ensure
         FileUtils.rm_rf(scratch)
       end

@@ -149,6 +149,7 @@ expect_no_build "a missing compiler builds nothing"
 
 echo "54.4" > "$project/.coverage-floor"
 expect "one tenth below the floor fails" 1 "STUB_GROUP_JSON_1=$half"
+expect_output "one tenth below the floor names the floor it missed" "is below the floor of 54.4%"
 echo "54.3" > "$project/.coverage-floor"
 
 rm "$project/.coverage-floor"
@@ -191,9 +192,11 @@ expect_output "the part's own scope is reported" "Line coverage of src/lsp/"
 expect_output "the rest of src/ is reported" "Line coverage of src/ outside src/lsp/"
 echo "60.1" > "$project/.coverage-floor"
 expect "the main floor missed while the part's floor is met fails" 1 "STUB_GROUP_JSON_1=$two_folders" "COVERAGE_PART=src/lsp/ .coverage-floor-lsp"
+expect_output "the main floor missed names the rest of src/" "of src/ outside src/lsp/ is below the floor of 60.1%"
 echo "60.0" > "$project/.coverage-floor"
 echo "30.1" > "$project/.coverage-floor-lsp"
 expect "the part's floor missed fails" 1 "STUB_GROUP_JSON_1=$two_folders" "COVERAGE_PART=src/lsp/ .coverage-floor-lsp"
+expect_output "the part's floor missed names the part" "of src/lsp/ is below the floor of 30.1%"
 expect "a one-word COVERAGE_PART fails" 64 "STUB_GROUP_JSON_1=$two_folders" "COVERAGE_PART=src/lsp/"
 expect_output "a one-word COVERAGE_PART fails: the refusal names its reason" "coverage: COVERAGE_PART is"
 expect_no_build "a one-word COVERAGE_PART builds nothing"
@@ -227,6 +230,8 @@ expect_no_build "a missing kcov builds nothing"
 
 rm "$project/spec/a/one_spec.cr" "$project/spec/two_spec.cr"
 expect "no spec files fails" 64
+expect_output "no spec files fails: the refusal names its reason" "coverage: no spec files to measure"
+expect_no_build "no spec files builds nothing"
 
 for failure in ${list_of_failures[@]+"${list_of_failures[@]}"}; do echo "coverage_test failed: $failure" >&2; done
 echo "coverage_test: $passes passed, ${#list_of_failures[@]} failed"
