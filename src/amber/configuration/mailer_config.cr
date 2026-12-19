@@ -1,4 +1,5 @@
 require "yaml"
+require "./interval_limit"
 
 module Amber::Configuration
   class SMTPConfig
@@ -18,7 +19,17 @@ module Amber::Configuration
     property ca_certificates_file : String? = nil
     property helo_domain : String = "localhost"
 
-    def_equals @host, @port, @username, @password, @use_tls, @use_implicit_tls, @ca_certificates_file, @helo_domain
+    # Timeout in seconds for opening the connection.
+    property connect_timeout : Float64 = 30.0
+    # Timeout in seconds for reading ordinary replies.
+    property read_timeout : Float64 = 300.0
+    # Timeout in seconds for writing to the server.
+    property write_timeout : Float64 = 300.0
+    # Timeout in seconds for reading the reply to the final DATA dot.
+    property data_termination_timeout : Float64 = 600.0
+
+    def_equals @host, @port, @username, @password, @use_tls, @use_implicit_tls, @ca_certificates_file, @helo_domain,
+      @connect_timeout, @read_timeout, @write_timeout, @data_termination_timeout
 
     def initialize
     end
@@ -63,6 +74,21 @@ module Amber::Configuration
             "mailer.smtp.port must be between 1 and 65535, got #{@smtp.port}"
           )
         end
+      end
+
+      {
+        "mailer.smtp.connect_timeout"          => @smtp.connect_timeout,
+        "mailer.smtp.read_timeout"             => @smtp.read_timeout,
+        "mailer.smtp.write_timeout"            => @smtp.write_timeout,
+        "mailer.smtp.data_termination_timeout" => @smtp.data_termination_timeout,
+      }.each do |key, seconds|
+        # Preserve the smallest supported wait when converting to a socket timeout.
+        message = if seconds < 0.001
+                    "#{key} must be at least 0.001 seconds, got #{seconds}"
+                  else
+                    IntervalLimit.error_for(key, seconds)
+                  end
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new(message) if message
       end
 
       Amber::Exceptions::ConfigurationError.raise_collected(list_of_refusals)

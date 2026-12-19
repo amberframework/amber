@@ -18,6 +18,8 @@ private class RecordingSMTPServer
   property mail_reply = "250 OK\r\n"
   property rcpt_reply = "250 OK\r\n"
   property data_reply = "354 Go\r\n"
+  property rcpt_delay = 0.milliseconds
+  property quit_delay = 0.milliseconds
   property acceptance_delay = 0.milliseconds
   # When true the server never answers the DATA terminator: it waits for
   # the client to close the connection, so only the client's read timeout
@@ -150,7 +152,11 @@ private class RecordingSMTPServer
       if is_reading_message
         next unless line == ".\r\n"
         is_reading_message = false
-        next if withholds_acceptance?
+        if withholds_acceptance?
+          # Leave the client time to expire its own two-second deadline.
+          client.read_timeout = 5.seconds
+          next
+        end
         sleep(acceptance_delay) unless acceptance_delay.zero?
         client << accepted_reply
       elsif line.starts_with?("EHLO")
@@ -158,11 +164,13 @@ private class RecordingSMTPServer
       elsif line.starts_with?("MAIL FROM:")
         client << mail_reply
       elsif line.starts_with?("RCPT TO:")
+        sleep(rcpt_delay) unless rcpt_delay.zero?
         client << rcpt_reply
       elsif line == "DATA\r\n"
         is_reading_message = true
         client << data_reply
       elsif line == "QUIT\r\n"
+        sleep(quit_delay) unless quit_delay.zero?
         reply = quit_reply
         break unless reply
         client << reply
@@ -329,6 +337,70 @@ describe "Amber::Mailer::SMTPAdapter and the message it writes" do
       wire.gsub("\r\n", "").should_not contain("\r")
       server.message.should end_with("\r\n\r\nfirst=3Dline\r\n..starts with a dot\r\n...two dots\r\nlast")
       wire.should end_with("last\r\n.\r\nQUIT\r\n")
+    end
+  end
+end
+
+private def configured_smtp_adapter(server : RecordingSMTPServer) : Amber::Mailer::DeliveryAdapter
+  settings = Amber::Configuration::MailerConfig.from_yaml(<<-YAML)
+    adapter: smtp
+    smtp:
+      host: 127.0.0.1
+      port: #{server.port}
+      use_tls: false
+      read_timeout: 0.25
+      data_termination_timeout: 2
+    YAML
+  Amber::Mailer::Configuration.from_settings(settings).build_adapter
+end
+
+describe "SMTP reply deadlines from MailerConfig" do
+  it "accepts a one-second DATA reply with a two-second deadline and restores the QUIT deadline" do
+    with_recording_server do |server|
+      server.acceptance_delay = 1.second
+      server.quit_delay = 2.seconds
+      adapter = configured_smtp_adapter(server)
+      elapsed = Time.measure do
+        result = adapter.deliver(plain_email)
+        result.error.should be_nil
+        result.is_successful.should be_true
+      end
+      elapsed.should be >= 1.second
+      elapsed.should be < 2.5.seconds
+      server.wait_for_conversation_to_end
+      server.received.to_s.should end_with("\r\n.\r\nQUIT\r\n")
+      server.received.size.should be < 4096
+    end
+  end
+
+  it "reports a read timeout after two seconds of silence at the final dot" do
+    with_recording_server do |server|
+      server.withholds_acceptance = true
+      adapter = configured_smtp_adapter(server)
+      elapsed = Time.measure do
+        result = adapter.deliver(plain_email)
+        result.is_successful.should be_false
+        result.error.should eq("SMTP connection error: Read timed out")
+      end
+      elapsed.should be >= 1.9.seconds
+      elapsed.should be < 4.seconds
+      server.wait_for_conversation_to_end
+      server.received.to_s.should end_with("\r\n.\r\n")
+    end
+  end
+
+  it "ends a slow RCPT at the ordinary read timeout before DATA" do
+    with_recording_server do |server|
+      server.rcpt_delay = 1.second
+      adapter = configured_smtp_adapter(server)
+      elapsed = Time.measure do
+        result = adapter.deliver(plain_email)
+        result.is_successful.should be_false
+        result.error.should eq("SMTP connection error: Read timed out")
+      end
+      elapsed.should be < server.rcpt_delay
+      server.wait_for_conversation_to_end
+      server.received.to_s.should end_with("RCPT TO:<alice@example.com>\r\n")
     end
   end
 end
@@ -516,12 +588,12 @@ describe Amber::Mailer::SMTPAdapter do
 
       it "waits for DATA acceptance inside a 1 second timeout" do
         with_recording_server do |server|
-          # The 1 s read timeout is four times the 250 ms delay (the
+          # The 1 s DATA termination timeout is four times the 250 ms delay (the
           # spec-waits-on-events rule asks for at least twice), so a loaded
           # runner has 750 ms of slack before the acceptance would miss it.
           server.acceptance_delay = 250.milliseconds
           elapsed = Time.measure do
-            result = adapter_for(server, read_timeout: 1.second).deliver(plain_email)
+            result = adapter_for(server, data_termination_timeout: 1.second).deliver(plain_email)
             result.error.should be_nil
             result.is_successful.should be_true
           end
@@ -577,11 +649,11 @@ describe Amber::Mailer::SMTPAdapter do
       it "stops after the DATA terminator if the acknowledgment misses the deadline" do
         with_recording_server do |server|
           # The server answers the terminator only by waiting for the
-          # adapter to hang up, so the 200 ms read timeout is the one thing
-          # that can end the wait (the server's own 2 s read timeout would
+          # adapter to hang up, so the 200 ms DATA timeout is the one thing
+          # that can end the wait (the server's own 5 s read timeout would
           # end it with a different error).
           server.withholds_acceptance = true
-          result = adapter_for(server, read_timeout: 200.milliseconds).deliver(plain_email)
+          result = adapter_for(server, data_termination_timeout: 200.milliseconds).deliver(plain_email)
           result.is_successful.should be_false
           result.error.should eq("SMTP connection error: Read timed out")
           server.wait_for_conversation_to_end
