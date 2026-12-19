@@ -183,6 +183,7 @@ expect_no_build "a groups command that prints only blank lines builds nothing"
 
 expect "a failing spec fails the run with its status" 5 "STUB_GROUP_JSON_1=$half" STUB_KCOV_STATUS_1=5
 expect_output "a failing spec still prints the coverage it reached" "543 of 1000 lines"
+expect_output "a failing spec names its status" "coverage: the specs failed under kcov (status 5)"
 
 two_folders="$(printf '{"files": [{"file": "%s/src/cli.cr", "covered_lines": "60", "total_lines": "100"}, {"file": "%s/src/lsp/a.cr", "covered_lines": "30", "total_lines": "100"}]}' "$project" "$project")"
 echo "30.0" > "$project/.coverage-floor-lsp"

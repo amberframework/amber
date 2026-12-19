@@ -344,8 +344,8 @@ module CoverageReport
         # Runs the report and tells whether it exited with *status* and wrote
         # *reason* to its error output.
         exits_with = ->(arguments : Array(String), status : Int32, reason : String) do
-          errors = IO::Memory.new
-          CoverageReport.run(arguments, quiet, errors, nil) == status && errors.to_s.includes?(reason)
+          captured_errors = IO::Memory.new
+          CoverageReport.run(arguments, quiet, captured_errors, nil) == status && captured_errors.to_s.includes?(reason)
         end
         File.write(floor_path, "54.3\n")
         check.call("a run at the floor exits 0", CoverageReport.run([coverage_path, floor_path], quiet, quiet, nil) == EXIT_AT_OR_ABOVE)
