@@ -135,6 +135,16 @@ describe Amber::Mailer::SMTPAdapter do
       adapter.password.should be_nil
       adapter.use_tls.should be_false
       adapter.helo_domain.should eq("localhost")
+      adapter.connect_timeout.should eq 30.seconds
+      adapter.read_timeout.should eq 5.minutes
+      adapter.write_timeout.should eq 5.minutes
+      adapter.data_termination_timeout.should eq 10.minutes
+
+      settings = Amber::Configuration::MailerConfig.from_yaml("adapter: smtp")
+      adapter = Amber::Mailer::Configuration.from_settings(settings).build_adapter
+      fail "Expected SMTP adapter" unless adapter.is_a?(Amber::Mailer::SMTPAdapter)
+      adapter.read_timeout.should eq 5.minutes
+      adapter.data_termination_timeout.should eq 10.minutes
     end
 
     it "creates an adapter with custom values" do

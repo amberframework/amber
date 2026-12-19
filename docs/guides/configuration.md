@@ -869,6 +869,10 @@ jobs:
 
 ### MailerConfig
 
+SMTP timeouts use seconds, including fractions from 0.001 through 86400.
+Omitted keys use the defaults below. Only the reply to DATA's final dot
+uses `data_termination_timeout`. See the [mailer guide](mailer.md#smtpadapter).
+
 ```yaml
 mailer:
   adapter: "memory"            # Delivery backend (default: "memory")
@@ -882,6 +886,10 @@ mailer:
     use_implicit_tls: false     # TLS from the first byte (port 465)
     ca_certificates_file: null  # PEM roots in place of the Mozilla roots
     helo_domain: "example.com"
+    connect_timeout: 30
+    read_timeout: 300
+    write_timeout: 300
+    data_termination_timeout: 600
 ```
 
 ### PubSubConfig
@@ -1122,6 +1130,10 @@ The naming convention is `AMBER_{SECTION}_{KEY}`:
 | `AMBER_MAILER_SMTP_USE_IMPLICIT_TLS` | `mailer.smtp.use_implicit_tls` |
 | `AMBER_MAILER_SMTP_CA_CERTIFICATES_FILE` | `mailer.smtp.ca_certificates_file` |
 | `AMBER_MAILER_SMTP_HELO_DOMAIN` | `mailer.smtp.helo_domain` |
+| `AMBER_MAILER_SMTP_CONNECT_TIMEOUT` | `mailer.smtp.connect_timeout` |
+| `AMBER_MAILER_SMTP_READ_TIMEOUT` | `mailer.smtp.read_timeout` |
+| `AMBER_MAILER_SMTP_WRITE_TIMEOUT` | `mailer.smtp.write_timeout` |
+| `AMBER_MAILER_SMTP_DATA_TERMINATION_TIMEOUT` | `mailer.smtp.data_termination_timeout` |
 | `AMBER_SECURITY_HEADERS_CONTENT_TYPE_OPTIONS` | `security_headers.content_type_options` |
 | `AMBER_SECURITY_HEADERS_FRAME_OPTIONS` | `security_headers.frame_options` |
 | `AMBER_SECURITY_HEADERS_CONTENT_SECURITY_POLICY` | `security_headers.content_security_policy` |
