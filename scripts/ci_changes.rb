@@ -11,15 +11,10 @@ class CiChanges
   COMMIT_SHA = /\A[0-9a-f]{40}\z/
   class InputError < ArgumentError; end
 
-  # check_beta_contract.sh, readme_version_spec.cr, guide_examples_spec.cr,
-  # http2_client_guide_spec.cr, and websockets_rfc8441_guide_spec.cr read these directly.
-  # Both stock Crystal and crystal-alpha run those checks.
+  # Stock Crystal and crystal-alpha check these inputs, docs/guides/*.md and spec/amber/docs/*_guide_spec.cr.
   SPEC_INPUTS = %w[
     README.md docs/README.md docs/beta-installation.md docs/getting-started.md
     docs/migration-guide.md RELEASE_NOTES_V2_BETA8.md
-    docs/guides/configuration.md docs/guides/action-helpers.md
-    docs/guides/http2-client.md docs/guides/performance.md docs/guides/schema-api.md
-    docs/guides/websockets.md
     scripts/check_beta_contract.sh scripts/install_pinned_iproute2.sh
   ].freeze
 
@@ -29,7 +24,7 @@ class CiChanges
   end
 
   def self.groups_by_name(path)
-    return %w[spec] if SPEC_INPUTS.include?(path)
+    return %w[spec] if SPEC_INPUTS.include?(path) || path.match?(%r{\Adocs/guides/[^/]*\.md\z})
     return [] if path == "CHANGELOG.md" || path.match?(%r{\Adocs/.+\.md\z})
     return [] if path.match?(%r{\Adocs/brand/[^/]+\.(?:svg|png)\z})
     return %w[spec regex] if path.start_with?("spec/")
