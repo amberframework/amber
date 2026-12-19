@@ -1,5 +1,6 @@
 require "http/server"
 require "./http1_shutdown"
+require "./request_transfer_coding"
 
 module Amber
   # Serves HTTP requests through the protocol-specific connection loops.
@@ -17,7 +18,7 @@ module Amber
         # RFC 9112 §6.1: this head's request line names HTTP/1.0, and one
         # of its field lines is a Transfer-Encoding (see #parse).
         @http_1_0_request = false
-        @transfer_encoding_seen = false
+        @transfer_coding = RequestTransferCoding::Absent
         # Bytes of the field lines read so far in this head, each with its
         # line ending, on whichever path Crystal read it (see #gets).
         @section_byte_count = 0_u32
@@ -81,7 +82,11 @@ module Amber
           @request_line_pending = true
           request = yield
           return HTTP::Status::REQUEST_HEADER_FIELDS_TOO_LARGE if @section_too_large
-          return HTTP::Status::BAD_REQUEST if request && @http_1_0_request && @transfer_encoding_seen
+          if request && !@transfer_coding.absent?
+            # Only a single final chunked coding lets Crystal's 501 stand
+            # for an unsupported preceding coding (RFC 9112 §§6.1, 6.3).
+            return HTTP::Status::BAD_REQUEST if @http_1_0_request || !@transfer_coding.chunked?
+          end
           return HTTP::Status::BAD_REQUEST if @invalid_whitespace && request.is_a?(HTTP::Request)
           request
         rescue error : ArgumentError
@@ -98,7 +103,7 @@ module Amber
           @invalid_whitespace = false
           @section_too_large = false
           @http_1_0_request = false
-          @transfer_encoding_seen = false
+          @transfer_coding = RequestTransferCoding::Absent
           @section_byte_count = 0_u32
           @read_failure = nil
         end
@@ -244,7 +249,6 @@ module Amber
             return
           end
           return if length == 0 || length > @field_limit
-          @transfer_encoding_seen = true if transfer_encoding_line?(bytes, length)
           moved = padding_moved_to_front(bytes, length)
           lowercased_chunked(moved || bytes, length, copy: moved.nil?) || moved
         end
@@ -273,7 +277,8 @@ module Amber
         # of exactly `chunked` and answers 501 for any other spelling. A
         # field line whose whole value is `chunked` in any letter case gets
         # the lowercase name, in a private copy unless *copy* is false
-        # (the line is already a copy). Any other value is left to Crystal.
+        # (the line is already a copy). Track other values before Crystal
+        # combines field lines and returns a status instead of a request.
         private def lowercased_chunked(line : Bytes, length : UInt32, *, copy : Bool) : Bytes?
           return unless transfer_encoding_line?(line, length)
           start = TRANSFER_ENCODING_NAME.size.to_u32 + 1_u32
@@ -285,7 +290,12 @@ module Amber
             stop -= 1_u32
           end
           value = line[start, stop - start]
-          return unless value.size == CHUNKED_CODING.size && same_letters?(value, CHUNKED_CODING)
+          unless value.size == CHUNKED_CODING.size && same_letters?(value, CHUNKED_CODING)
+            # Only the unsupported path copies a bounded field for list parsing.
+            @transfer_coding = @transfer_coding.after_field(String.new(value))
+            return
+          end
+          @transfer_coding = @transfer_coding.after_chunked
           return if value == CHUNKED_CODING
           adjusted = copy ? line.dup : line
           adjusted[start, CHUNKED_CODING.size].copy_from(CHUNKED_CODING)

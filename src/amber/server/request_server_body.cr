@@ -5,6 +5,7 @@
 {% end %}
 require "http/request"
 require "./chunked_content_trailer"
+require "./request_transfer_coding"
 require "./field_value_leading_whitespace"
 require "./chunked_content_keeps_read_failure"
 
@@ -80,7 +81,8 @@ class HTTP::Request
   # Crystal 1.22 refuses the framing cases in its own parser. Before that:
   #
   # * A body is built only for a `Transfer-Encoding` of exactly `chunked` (from 1.22 Amber lowercases it in any case first: decision 0044),
-  #   so `Chunked` or `gzip` leaves the body unread: 501 (RFC 9112, section 6.1).
+  #   so an unread body gets 400 for faulty framing or 501 for a final
+  #   chunked coding that this parser cannot decode (RFC 9112 §§6.1, 6.3).
   # * A header name that is not a token is kept as it came, so
   #   `Content-Length : 5` declares no body: 400 (RFC 9112, section 5.1).
   # * An HTTP/1.0 request with any `Transfer-Encoding` has faulty framing
@@ -102,7 +104,10 @@ class HTTP::Request
       return HTTP::Status::BAD_REQUEST unless HTTP::Request.http_token?(@method) && HTTP::Request.visible_target?(@resource)
       return HTTP::Status::BAD_REQUEST unless headers.all? { |name, _| HTTP::Request.http_token?(name) }
       return HTTP::Status::BAD_REQUEST if version == "HTTP/1.0" && headers.has_key?("Transfer-Encoding")
-      return HTTP::Status::NOT_IMPLEMENTED if @original_server_body.nil? && headers.has_key?("Transfer-Encoding")
+      if @original_server_body.nil? && (value = headers["Transfer-Encoding"]?)
+        coding = Amber::Server::RequestTransferCoding::Absent.after_field(value)
+        return coding.chunked? ? HTTP::Status::NOT_IMPLEMENTED : HTTP::Status::BAD_REQUEST
+      end
     {% end %}
     nil
   end
