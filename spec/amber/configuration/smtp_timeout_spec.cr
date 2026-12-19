@@ -53,8 +53,8 @@ module Amber::Configuration
             {0.001.prev_float, 0.0, -1.0, 86_400.0.next_float}.each do |seconds|
               yaml_value = seconds == 0 ? "0" : seconds.to_s
               config = MailerConfig.from_yaml("adapter: smtp\nsmtp:\n  #{key}: #{yaml_value}")
-              error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
               limit = seconds < 0.001 ? "at least 0.001 seconds" : "at most 86400 seconds (one day)"
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
               error.message.should eq "mailer.smtp.#{key} must be #{limit}, got #{seconds}"
             end
           end

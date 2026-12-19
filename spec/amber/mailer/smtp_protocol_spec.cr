@@ -366,7 +366,7 @@ describe "SMTP reply deadlines from MailerConfig" do
         result.is_successful.should be_true
       end
       elapsed.should be >= 1.second
-      elapsed.should be < 2.5.seconds
+      elapsed.should be < 2.5.seconds # Twice the 1 s acceptance delay plus the 250 ms QUIT read_timeout.
       server.wait_for_conversation_to_end
       server.received.to_s.should end_with("\r\n.\r\nQUIT\r\n")
       server.received.size.should be < 4096
@@ -383,7 +383,7 @@ describe "SMTP reply deadlines from MailerConfig" do
         result.error.should eq("SMTP connection error: Read timed out")
       end
       elapsed.should be >= 1.9.seconds
-      elapsed.should be < 4.seconds
+      elapsed.should be < 4.seconds # Twice data_termination_timeout, before the peer closes at 5 s.
       server.wait_for_conversation_to_end
       server.received.to_s.should end_with("\r\n.\r\n")
     end
@@ -398,7 +398,7 @@ describe "SMTP reply deadlines from MailerConfig" do
         result.is_successful.should be_false
         result.error.should eq("SMTP connection error: Read timed out")
       end
-      elapsed.should be < server.rcpt_delay
+      elapsed.should be < server.rcpt_delay # Four times read_timeout.
       server.wait_for_conversation_to_end
       server.received.to_s.should end_with("RCPT TO:<alice@example.com>\r\n")
     end
