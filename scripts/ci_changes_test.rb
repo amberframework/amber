@@ -104,18 +104,35 @@ class CiChangesTest < Minitest::Test
     end
   end
 
+  def test_guide_paths_select_checks_without_a_list_entry
+    assert_equal %w[spec], enabled("docs/guides/security.md")
+    assert_equal %w[spec regex], enabled("spec/amber/docs/cookies_guide_spec.cr")
+    assert_equal [], enabled("docs/guides/sub/x.md")
+    assert_equal [], enabled("docs/decisions/0001-x.md")
+    assert_equal [], enabled("docs/guides.md")
+  end
+
+  # Snapshot before guide selection switched to a pattern (#2322).
+  def test_every_original_spec_input_still_selects_specs
+    %w[
+      README.md docs/README.md docs/beta-installation.md docs/getting-started.md
+      docs/migration-guide.md RELEASE_NOTES_V2_BETA8.md
+      docs/guides/configuration.md docs/guides/action-helpers.md
+      docs/guides/http1.md docs/guides/performance.md docs/guides/schema-api.md
+      docs/guides/websockets.md
+      scripts/check_beta_contract.sh scripts/install_pinned_iproute2.sh
+    ].each { |path| assert_equal %w[spec], enabled(path), path }
+  end
+
   def test_documentation_read_by_the_beta_contract_and_crystal_specs
     sources = %w[scripts/check_beta_contract.sh spec/amber/docs/guide_examples_spec.cr
-                 spec/amber/docs/http1_guide_spec.cr
-                 spec/amber/docs/uploads_guide_spec.cr
-                 spec/amber/docs/websockets_rfc8441_guide_spec.cr
                  spec/amber/readme_version_spec.cr]
+    sources.concat(Dir.glob("spec/amber/docs/*_guide_spec.cr", base: ROOT))
     inputs = sources.flat_map do |path|
       File.read(File.join(ROOT, path)).scan(%r{[\w./-]+\.md\b})
     end.uniq
     assert_includes inputs, "README.md"
     assert_includes inputs, "docs/guides/http1.md"
-    assert_includes inputs, "docs/guides/uploads.md"
     assert_includes inputs, "docs/guides/websockets.md"
     assert_includes inputs, "docs/guides/schema-api.md"
     inputs.each { |path| assert_includes enabled(path), "spec", path }
