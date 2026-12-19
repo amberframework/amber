@@ -5,6 +5,7 @@ module Amber::Controller
   class Error < Base
     def initialize(@context : HTTP::Server::Context, @ex : Exception)
       super(@context)
+      Amber::Support::AcceptHeader.vary_by_accept(@context.response.headers)
       @context.response.content_type = content_type
     end
 
