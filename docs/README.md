@@ -7,6 +7,7 @@
 
 ## Guides
 
+- [HTTP/2 Client](guides/http2-client.md) -- `Amber::HTTP2::Client` requests, connection reuse, streaming, timeouts, abandonment, and error handling
 - [Routing](guides/routing.md) -- Route definitions, HTTP methods, resources, namespaces, pipelines, constraints, API versioning, named routes, and WebSocket routes
 - [Configuration](guides/configuration.md) -- Typed configuration system, environment YAML files, environment variable overrides, custom config sections, and validation
 - [Schema API](guides/schema-api.md) -- Type-safe parameter handling with field declarations, type coercion, validation, custom validators, nested schemas, and content-type parsers
