@@ -178,9 +178,21 @@ describe "a form's declared charset" do
     pipeline.prepare_pipelines
   end
 
+  context "at the boundary: the longest WHATWG label" do
+    it "decodes a form with the 19-byte EUC-JP alias" do
+      label = "cseucpkdfmtjapanese"
+      whatwg_labels_by_name.values.flatten.max_of(&.bytesize).should eq(label.bytesize)
+      label.bytesize.should eq(19_u8)
+      response = create_request_and_return_io(pipeline, form_request(label))
+      response.status_code.should eq(200_u16)
+      response.body.should eq("x")
+      FormCharsetController.action_calls.should eq(1_u8)
+    end
+  end
+
   context "just past the boundary: declared charset length" do
-    it "returns 415 for empty and 65-byte labels, then accepts 64 bytes" do
-      ["", "utf-8" + " " * 60_u8].each do |label|
+    it "returns 415 for empty, unknown and overlong labels, then accepts 64 padded bytes" do
+      ["", "x" * 64_u8, "x" * 65_u8, "utf-8" + " " * 60_u8].each do |label|
         error = expect_raises(Amber::Exceptions::UnsupportedCharset) do
           form_request(label).form_params
         end

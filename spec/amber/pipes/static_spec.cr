@@ -1080,3 +1080,26 @@ module Amber
     end
   end
 end
+
+describe "RFC 3986 dot segments in the static pipe" do
+  it "confines literal, escaped and embedded dots to the public directory" do
+    root = File.tempname("amber-static", "")
+    Dir.mkdir(root)
+    begin
+      public_path = File.join(root, "public")
+      Dir.mkdir(public_path)
+      File.write(File.join(root, "admin"), "outside-marker")
+      File.write(File.join(public_path, "admin"), "inside-marker")
+      pipe = Amber::Pipe::Static.new(public_path)
+      create_request_and_return_io(pipe, HTTP::Request.new("GET", "/admin")).body.should eq "inside-marker"
+      {"/./admin", "/a/../admin", "/%2e/admin", "/%2E%2E/admin", "/.%2e/admin", "/admin/.", "/admin/..",
+       "/v1.2/notes", "/..notes", "/../admin"}.each do |path|
+        response = create_request_and_return_io(pipe, HTTP::Request.new("GET", path))
+        response.body.should_not contain("outside-marker"), path
+      end
+      create_request_and_return_io(pipe, HTTP::Request.new("GET", "/admin")).body.should eq "inside-marker"
+    ensure
+      FileUtils.rm_r(root)
+    end
+  end
+end
