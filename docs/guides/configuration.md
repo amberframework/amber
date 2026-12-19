@@ -101,6 +101,7 @@ The `Amber::Configuration::AppConfig` class holds all configuration sections:
 | `mailer` | `MailerConfig` | Email delivery |
 | `static` | `StaticConfig` | Static file serving |
 | `security_headers` | `SecurityHeadersConfig` | Response headers sent by `Amber::Pipe::SecurityHeaders` |
+| `csrf` | `CSRFConfig` | Trusted origins for unsafe browser requests |
 | `websockets` | `WebSocketsConfig` | Origins that may open a WebSocket |
 | `secrets` | `Hash(String, String)` | Key-value secret storage |
 
@@ -1006,6 +1007,44 @@ pipeline :static do
   plug Amber::Pipe::Static.new("./public")
 end
 ```
+
+### CSRF and trusted origins
+
+The `Amber::Pipe::CSRF` pipe passes GET, HEAD, OPTIONS and TRACE without
+a token. Every other request needs a valid `_csrf` form field or
+`X-CSRF-TOKEN` header. The pipe checks the browser's origin first.
+A refusal returns HTTP 403 (`CSRF check failed.`) and leaves a one-use
+token available.
+
+- `Sec-Fetch-Site: same-origin` and `Sec-Fetch-Site: none` proceed to
+  token verification. Other values, including `same-site` and `cross-site`,
+  require an explicitly trusted `Origin`.
+- With no `Sec-Fetch-Site`, the `Origin` must match the request's scheme,
+  host and effective port or be trusted. An opaque `null` origin fails.
+  Clients that send neither header still need the token.
+
+To accept forms from another origin, list each whole HTTP or HTTPS origin
+in the app's V2 environment file. The default list is empty.
+
+```yaml
+csrf:
+  trusted_origins:
+    - "https://editor.example"
+    - "https://admin.example:8443"
+```
+
+Each entry needs a scheme and host. The port is optional. For IPv6, use a
+bracketed address such as `https://[::1]:8443`. A zone identifier, path,
+trailing slash or wildcard causes a configuration error naming the entry.
+These settings are independent of CORS.
+
+Behind a reverse proxy, preserve the public `Host` including any nondefault
+port. Amber uses `request.scheme`, which honors the configured
+`server.trusted_proxy_headers` family only from peers in
+`server.trusted_proxies`. For example, a trusted proxy reporting
+`X-Forwarded-Proto: https` under the default header family makes
+`https://app.example` match `Host: app.example` over an HTTP connection
+to Amber.
 
 ### WebSocketsConfig
 
