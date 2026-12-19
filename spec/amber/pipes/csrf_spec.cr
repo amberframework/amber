@@ -100,6 +100,34 @@ describe Amber::Pipe::CSRF do
       end
     end
 
+    context "at the boundary: trusted origins" do
+      it "accepts only the listed origin and still requires its token" do
+        config = Amber.settings.csrf
+        previous = config.trusted_origins
+        begin
+          config.trusted_origins = ["https://editor.example:8443"]
+          {"cross-site", "same-site", nil}.each do |site|
+            expect_csrf_action(csrf_request(site, "https://editor.example:8443"), allowed: true)
+            expect_csrf_action(csrf_request(site, "https://editor.example:8443", with_token: false), allowed: false)
+            expect_csrf_action(csrf_request(site, "https://editor.example:8444"), allowed: false)
+            expect_csrf_action(csrf_request(site, "https://editor.example.extra:8443"), allowed: false)
+          end
+          expect_csrf_action(csrf_request("cross-site"), allowed: false)
+        ensure
+          config.trusted_origins = previous
+        end
+      end
+
+      it "bounds allocation on the Origin fallback and rejects a different host" do
+        context = csrf_request(origin: "http://app.example")
+        pipe = Amber::Pipe::CSRF.new
+        pipe.next = ->(_request : HTTP::Server::Context) { nil }
+        expect_allocation_under(4096_u64, "CSRF same-origin POST") { pipe.call(context) }
+        context.request.headers["Origin"] = "http://other.example"
+        expect_csrf_action(context, allowed: false)
+      end
+    end
+
     context "at the boundary: Origin without Fetch Metadata" do
       it "requires only the token when both headers are absent and refuses a null origin" do
         expect_csrf_action(csrf_request, allowed: true)
