@@ -130,6 +130,43 @@ describe Amber::Router::Cookies::Store do
     end
   end
 
+  describe "#plain_value" do
+    it "decodes plain values and preserves literal plus signs in the raw indexer" do
+      store = Amber::Router::Cookies::Store.new
+      store["k"] = "a +%;café"
+      store["k"].should eq "a+%2B%25%3Bcaf%C3%A9"
+      store.get("k").should eq "a+%2B%25%3Bcaf%C3%A9"
+      store.plain_value("k").should eq "a +%;café"
+      headers = HTTP::Headers.new
+      store.write(headers)
+      field = headers["Set-Cookie"]
+      field.should eq "k=a+%2B%25%3Bcaf%C3%A9; path=/"
+      request = HTTP::Request.new("GET", "/", HTTP::Headers{"Cookie" => field.partition(';')[0]})
+      Amber::Router::Cookies::Store.build(request, store.secret).plain_value("k").should eq "a +%;café"
+    end
+
+    context "at the boundary: a present empty cookie" do
+      it "distinguishes the empty string from absence" do
+        store = Amber::Router::Cookies::Store.new
+        store["k"] = ""
+        store.plain_value("k").should eq ""
+        store["k"] = "%20"
+        store.plain_value("k").should eq "%20"
+      end
+    end
+
+    context "just past the boundary: a missing cookie" do
+      it "returns nil before the write and after deletion" do
+        store = Amber::Router::Cookies::Store.new
+        store.plain_value("k").should be_nil
+        store["k"] = "+"
+        store.plain_value("k").should eq "+"
+        store.delete("k")
+        store.plain_value("k").should be_nil
+      end
+    end
+  end
+
   describe "#set" do
     it "queues a cookie that can be read immediately" do
       jar = Amber::Router::Cookies::Store.new

@@ -1,6 +1,6 @@
 # 0076. Return 404 for a whole dot segment
 
-Date: 2026-12-19. Issue: #2284.
+Date: 2026-12-19. Pull request: #2318. Issue: #2284.
 
 ## What was chosen
 Amber's request router answers 404 for a segment made of one or two dots, including percent-encoded dots in either case and mixed forms. A dot inside a longer segment remains data. The static pipe independently confines file reads to its public directory.

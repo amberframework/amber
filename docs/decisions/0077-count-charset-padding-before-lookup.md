@@ -1,6 +1,6 @@
 # 0077. Count charset padding before label lookup
 
-Date: 2026-12-19. Issue: #2285.
+Date: 2026-12-19. Pull request: #2318. Issue: #2285.
 
 ## What was chosen
 Retain the 64-byte limit on the supplied label. For an overlong label the resolver reads the stored byte count and returns nil before trimming, case folding or looking up the label. The form returns 415.

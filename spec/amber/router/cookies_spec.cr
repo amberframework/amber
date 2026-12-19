@@ -140,7 +140,7 @@ module Amber::Router
       it "ignores unset encrypted cookies" do
         cookies = new_cookie_store
 
-        cookies.encrypted["invalid"].should eq nil
+        cookies.encrypted["invalid"].should be_nil
       end
     end
 
@@ -186,7 +186,7 @@ module Amber::Router
       it "ignores unset encrypted cookies" do
         cookies = new_cookie_store
 
-        cookies.signed["invalid"].should eq nil
+        cookies.signed["invalid"].should be_nil
       end
     end
 
@@ -219,7 +219,7 @@ module Amber::Router
 
       cookies.delete "user_name"
 
-      cookies.deleted?("user_name").should eq true
+      cookies.deleted?("user_name").should be_true
     end
   end
 end
@@ -337,22 +337,20 @@ describe Amber::Router::Cookies::Store do
     headers.get("Set-Cookie").should eq ["a=last; path=/"]
   end
 
-  # RFC 6265 section 4.1.1. Permanent values reach the wire verbatim.
-  it "checks raw octets and wrapper names before queuing any field" do
+  # RFC 6265 section 4.1.1. Permanent values are encoded before validation.
+  it "checks wrapper names before queuing and encodes permanent value octets" do
     jar = Amber::Router::Cookies::Store.new
-    {"\x1f", "\x7f"}.each do |value|
-      expect_raises(IO::Error, "Invalid cookie value") { jar.permanent.set("a", value) }
-    end
     expect_raises(IO::Error, "Invalid cookie name") { jar.signed.set("a b", "x") }
     expect_raises(IO::Error, "Invalid cookie name") { jar.encrypted.set("a b", "x") }
     expect_raises(IO::Error, "Invalid cookie name") { jar.permanent.set("a b", "x") }
     jar.has_cookies_to_write?.should be_false
-    jar.permanent.set("a", "!")
+    jar.permanent.set("a", "!\x1f\x7f")
+    jar.permanent.get("a").should eq "!\x1f\x7f"
     jar.permanent.set("b", "~")
     headers = HTTP::Headers.new
     jar.write(headers)
     fields = headers.get("Set-Cookie")
-    fields.first.should start_with("a=!;")
+    fields.first.should start_with("a=%21%1F%7F;")
     fields.last.should start_with("b=~;")
   end
 

@@ -3829,31 +3829,39 @@
   },
   {
     "rfc": "RFC 6265",
-    "section": "RFC 6265 4.1.1 Syntax (encoding of cookie-value is the server's choice)",
-    "feature": "Round-trips plain and permanent cookie values using URI form encoding (lands with #2304)",
-    "status": "n/a",
-    "spec": "spec/amber/router/cookies_spec.cr:148",
+    "section": "RFC 6265 4.1.1 Syntax",
+    "feature": "Plain and permanent cookie values use URI form encoding. The `plain_value` reader and permanent store decode once.",
+    "status": "yes",
+    "spec": "spec/amber/router/cookies/permanent_store_spec.cr:20",
     "issue": null,
     "evidence": {
-      "spec/amber/router/cookies_spec.cr:148": "it \"sets a cookie\" do",
-      "spec/amber/router/cookies_spec.cr:46": "it \"sets a cookie with escapable characters\" do"
+      "spec/amber/router/cookies/permanent_store_spec.cr:20": "it \"keeps plain values and distinguishes spaces, literal plus signs and escapes\" do",
+      "spec/amber/router/cookies/permanent_store_spec.cr:26": "it \"round-trips separators and UTF-8 through a request\" do",
+      "spec/amber/router/cookies/permanent_store_spec.cr:34": "it \"emits only RFC 6265 cookie-octets for every input byte\" do",
+      "spec/amber/router/cookies/permanent_store_spec.cr:48": "it \"distinguishes an empty value from absence and fills the encoded budget\" do",
+      "spec/amber/router/cookies/permanent_store_spec.cr:55": "it \"retains the accepted queue and its 400-day expiration on overflow\" do",
+      "spec/amber/router/cookies/permanent_store_spec.cr:103": "it \"sends a cookie-octet Set-Cookie line and reads the original on the next request\" do",
+      "spec/amber/router/cookies/permanent_store_spec.cr:127": "it \"preserves incomplete or invalid escapes and decodes complete escapes as bytes\" do",
+      "spec/amber/router/cookies_spec.cr:46": "it \"sets a cookie with escapable characters\" do",
+      "spec/amber/router/cookies_spec.cr:238": "it \"checks the plain value after encoding and retains the last accepted write\" do",
+      "spec/amber/router/cookies_spec.cr:341": "it \"checks wrapper names before queuing and encodes permanent value octets\" do"
     },
-    "source": "`src/amber/router/cookies/store.cr`<br>`src/amber/router/cookies/permanent_store.cr`",
-    "limits": "[Head example](https://github.com/amberframework/amber/blob/3a7d61b324544260a7451dc6a07465ca631c5a2d/spec/amber/router/cookies/permanent_store_spec.cr#L34) covers all octets. The current plain store encodes values. Permanent values still go out raw until that change.",
+    "source": "`src/amber/router/cookies/store.cr`, `src/amber/router/cookies/permanent_store.cr`",
+    "limits": "URI unreserved bytes, plus for space and %HH for escaped bytes. Name and encoded value together fit 4096 bytes.",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
     "rfc": "RFC 6265",
     "section": "RFC 6265 4.1.1 Syntax",
-    "feature": "Checks raw cookie octets and wrapper names before queueing",
+    "feature": "Signed, encrypted and permanent stores pass the name unencoded to `HTTP::Cookie`, which validates name and value",
     "status": "yes",
     "spec": "spec/amber/router/cookies_spec.cr:341",
     "issue": null,
     "evidence": {
-      "spec/amber/router/cookies_spec.cr:341": "it \"checks raw octets and wrapper names before queuing any field\" do"
+      "spec/amber/router/cookies_spec.cr:341": "it \"checks wrapper names before queuing and encodes permanent value octets\" do"
     },
     "source": "`src/amber/router/cookies/signed_store.cr`<br>`src/amber/router/cookies/encrypted_store.cr`<br>`src/amber/router/cookies/permanent_store.cr`",
-    "limits": "Invalid octets and wrapper names fail before the response queue changes.",
+    "limits": "Wrapper names must be valid tokens. Bad names fail before queueing. Permanent values use URI form encoding.",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
@@ -3865,7 +3873,7 @@
     "issue": null,
     "evidence": {
       "spec/amber/router/cookies_spec.cr:54": "it \"sets the cookie with expiration\" do",
-      "spec/amber/router/cookies_spec.cr:416": "it \"emits a session cookie at zero seconds and an expiry at 400 days\" do"
+      "spec/amber/router/cookies_spec.cr:414": "it \"emits a session cookie at zero seconds and an expiry at 400 days\" do"
     },
     "source": "`src/amber/router/cookies/store.cr`<br>`src/amber/router/cookies/abstract_store.cr`",
     "limits": "A session with zero lifetime has no Expires field. At 400 days the persistent expiration is checked against the request clock.",
@@ -3927,10 +3935,12 @@
       "spec/amber/router/cookies_spec.cr:253": "it \"counts the cookie name: amber.session holds 4083 value bytes, and a name alone holds 4096\" do",
       "spec/amber/router/cookies_spec.cr:267": "it \"still expires a request cookie whose name alone is past the limit\" do",
       "spec/amber/router/cookies_spec.cr:278": "it \"checks the final sizes of signed, encrypted and permanent values\" do",
-      "spec/amber/router/cookies_spec.cr:298": "it \"recomputes the signed and encrypted input edges for the amber.session name\" do"
+      "spec/amber/router/cookies_spec.cr:298": "it \"recomputes the signed and encrypted input edges for the amber.session name\" do",
+      "spec/amber/router/cookies/permanent_store_spec.cr:48": "it \"distinguishes an empty value from absence and fills the encoded budget\" do",
+      "spec/amber/router/cookies/permanent_store_spec.cr:55": "it \"retains the accepted queue and its 400-day expiration on overflow\" do"
     },
     "source": "`src/amber/router/cookies.cr`<br>`src/amber/router/cookies/store.cr`<br>`src/amber/router/cookies/signed_store.cr`<br>`src/amber/router/cookies/encrypted_store.cr`<br>`src/amber/router/cookies/permanent_store.cr`<br>`src/amber/exceptions/exceptions.cr`",
-    "limits": "`MAX_COOKIE_SIZE` = 4096 (`UInt16`, cookies.cr), checked on the encoded name plus the value as sent (store.cr), as rfc6265bis-22 5.6 step 5 measures; attributes are not counted (decision 0024); a refused write keeps the last accepted value.<br>For `amber.session` (13 bytes): largest plain value 4,083 bytes, signed input 3,027 (value 4,082), encrypted input 3,016 (value 4,080)",
+    "limits": "Count the name plus the final encoded, signed or encrypted value. Accept 4,096 bytes. A 4,097th byte leaves the previously accepted queue intact.",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
@@ -3952,11 +3962,16 @@
     "section": "rfc6265bis-22 4.1.2.7 The SameSite Attribute",
     "feature": "Passes `SameSite` (None, Strict, Lax or absent) through every store",
     "status": "yes",
-    "spec": "spec/amber/router/cookies/cookie_security_spec.cr:22",
+    "spec": "spec/amber/router/cookies/cookie_security_spec.cr:6",
     "issue": null,
     "evidence": {
+      "spec/amber/router/cookies/cookie_security_spec.cr:6": "it \"sets a cookie with SameSite=Lax\" do",
+      "spec/amber/router/cookies/cookie_security_spec.cr:14": "it \"sets a cookie with SameSite=Strict\" do",
       "spec/amber/router/cookies/cookie_security_spec.cr:22": "it \"sets a cookie with SameSite=None\" do",
-      "spec/amber/router/cookies/cookie_security_spec.cr:14": "it \"sets a cookie with SameSite=Strict\" do"
+      "spec/amber/router/cookies/cookie_security_spec.cr:31": "it \"does not include SameSite when nil\" do",
+      "spec/amber/router/cookies/cookie_security_spec.cr:39": "it \"sets SameSite on encrypted cookies\" do",
+      "spec/amber/router/cookies/cookie_security_spec.cr:47": "it \"sets SameSite on signed cookies\" do",
+      "spec/amber/router/cookies/cookie_security_spec.cr:55": "it \"sets SameSite on permanent cookies\" do"
     },
     "source": "`src/amber/router/cookies/abstract_store.cr`<br>`src/amber/router/cookies/store.cr`<br>`src/amber/router/cookies/signed_store.cr`<br>`src/amber/router/cookies/encrypted_store.cr`<br>`src/amber/router/cookies/permanent_store.cr`",
     "limits": "Values: `HTTP::Cookie::SameSite` enum None/Strict/Lax (type-checked)",
@@ -3996,11 +4011,11 @@
     "section": "rfc6265bis-22 5.6 unparsed-attributes step 6 (attribute-value over 1024 octets ignored); 5.7 steps 7 and 11",
     "feature": "Refuses a Path, Domain or extension attribute value over 1024 octets in every store",
     "status": "yes",
-    "spec": "spec/amber/router/cookies_spec.cr:381",
+    "spec": "spec/amber/router/cookies_spec.cr:358",
     "issue": null,
     "evidence": {
-      "spec/amber/router/cookies_spec.cr:381": "it \"bounds each extension attribute value at 1024 octets in every store\" do",
-      "spec/amber/router/cookies_spec.cr:360": "it \"bounds each supplied attribute at 1024 octets and rejects unchanged-value retries\" do"
+      "spec/amber/router/cookies_spec.cr:358": "it \"bounds each supplied attribute at 1024 octets and rejects unchanged-value retries\" do",
+      "spec/amber/router/cookies_spec.cr:379": "it \"bounds each extension attribute value at 1024 octets in every store\" do"
     },
     "source": "`src/amber/router/cookies/store.cr`",
     "limits": "1024 octets per attribute value (store.cr); over it raises `ArgumentError` \"<Attribute> exceeds 1024 bytes\"",

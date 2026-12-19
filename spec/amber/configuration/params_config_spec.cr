@@ -14,6 +14,8 @@ module Amber::Configuration
         config.max_key_bytes.should eq 1_024
         config.max_value_bytes.should eq 1_048_576
         config.max_form_body_bytes.should eq 8_388_608
+        config.max_multipart_body_bytes.should eq 134_217_728_i64
+        config.max_file_bytes.should eq 67_108_864_i64
         config.max_document_body_bytes.should eq 8_388_608
         config.max_multipart_restore_bytes.should eq 8_388_608_i64
       end

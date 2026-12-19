@@ -13,7 +13,8 @@ module Amber::Router::Cookies
       set(name, value)
     end
 
-    abstract def get(name)
+    # Returns the value decoded by this store or nil when absent.
+    abstract def get(name : String) : String?
 
     abstract def set(name : String, value : String, path : String = "/",
                      expires : Time? = nil, domain : String? = nil,
