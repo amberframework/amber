@@ -37,8 +37,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 -B scripts/rfc_map_test.py
-          python3 -B scripts/rfc_map.py --check
+          ruby scripts/rfc_map_test.rb
+          ruby scripts/rfc_map.rb --check
 
       - name: Reject obsolete HTTP citations
         run: |
