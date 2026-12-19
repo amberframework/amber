@@ -726,8 +726,12 @@ server:
 ```
 
 The server logs the slot count, the buffer size and the address space it
-reserved at start. Request slots need Crystal 1.22 or later; on 1.20 and 1.21
-`validate!` refuses `enabled: true`.
+reserved at start. Amber requires Crystal 1.22 or later, below 2.0.
+
+Amber strips leading and trailing spaces and tabs from HTTP field values
+before dispatch. When an action reads a body sent with `Expect: 100-continue`, HTTP/1.1
+sends an interim 100 Continue before the final response. HTTP/1.0 ignores
+that expectation and sends only the final response.
 
 The calls on one response output (`write`, `flush`, `close`) run one at a
 time, so several fibers may write the same response; each call's bytes stay

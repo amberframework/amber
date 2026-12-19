@@ -14,7 +14,7 @@
     <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/brand/badges-phone-dark.svg">
     <source media="(max-width: 600px)" srcset="docs/brand/badges-phone-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/badges-dark.svg">
-    <img src="docs/brand/badges-light.svg" alt="2.0 beta, Crystal 1.20 or newer, macOS and Linux, SQLite, Postgres and MySQL, MIT license">
+    <img src="docs/brand/badges-light.svg" alt="2.0 beta, Crystal 1.22 or newer, macOS and Linux, SQLite, Postgres and MySQL, MIT license">
   </picture>
 </p>
 
