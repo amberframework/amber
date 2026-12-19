@@ -1,6 +1,6 @@
 require "http/server"
 require "./http1_shutdown"
-require "./request_transfer_coding"
+require "./request_transfer_coding_state"
 
 module Amber
   # Serves HTTP requests through the protocol-specific connection loops.
@@ -18,7 +18,7 @@ module Amber
         # RFC 9112 §6.1: this head's request line names HTTP/1.0, and one
         # of its field lines is a Transfer-Encoding (see #parse).
         @http_1_0_request = false
-        @transfer_coding = RequestTransferCoding::Absent
+        @transfer_coding = RequestTransferCodingState::Absent
         # Bytes of the field lines read so far in this head, each with its
         # line ending, on whichever path Crystal read it (see #gets).
         @section_byte_count = 0_u32
@@ -103,7 +103,7 @@ module Amber
           @invalid_whitespace = false
           @section_too_large = false
           @http_1_0_request = false
-          @transfer_coding = RequestTransferCoding::Absent
+          @transfer_coding = RequestTransferCodingState::Absent
           @section_byte_count = 0_u32
           @read_failure = nil
         end

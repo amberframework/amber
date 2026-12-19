@@ -5,7 +5,7 @@
 {% end %}
 require "http/request"
 require "./chunked_content_trailer"
-require "./request_transfer_coding"
+require "./request_transfer_coding_state"
 require "./field_value_leading_whitespace"
 require "./chunked_content_keeps_read_failure"
 
@@ -105,7 +105,7 @@ class HTTP::Request
       return HTTP::Status::BAD_REQUEST unless headers.all? { |name, _| HTTP::Request.http_token?(name) }
       return HTTP::Status::BAD_REQUEST if version == "HTTP/1.0" && headers.has_key?("Transfer-Encoding")
       if @original_server_body.nil? && (value = headers["Transfer-Encoding"]?)
-        coding = Amber::Server::RequestTransferCoding::Absent.after_field(value)
+        coding = Amber::Server::RequestTransferCodingState::Absent.after_field(value)
         return coding.chunked? ? HTTP::Status::NOT_IMPLEMENTED : HTTP::Status::BAD_REQUEST
       end
     {% end %}

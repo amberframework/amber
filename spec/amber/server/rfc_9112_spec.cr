@@ -20,28 +20,6 @@ require "../../support/fragmented_request"
     bytes.should end_with "\r\n\r\n#{status}\n"
   end
 
-  # The listener closes the transport when process returns. Keep the client
-  # write side open so waiting for another head times out instead of seeing EOF.
-  private def serve_framing_socket(raw : String, &handler : HTTP::Handler::HandlerProc) : String
-    UNIXSocket.pair do |client, server|
-      client.read_timeout = server.read_timeout = 2.seconds
-      client.write(raw.to_slice)
-      client.flush
-      Amber::Server::RequestLoop.new(handler).process(server)
-      server.close
-      client.gets_to_end
-    end
-  end
-
-  private def expect_socket_refusal(raw : String, status : String) : Nil
-    calls = 0_u8
-    wire = serve_framing_socket(raw + NEXT_REQUEST) { calls += 1_u8 }
-    calls.should eq 0
-    wire.should start_with "HTTP/1.1 #{status}\r\n"
-    wire.should contain "\r\nConnection: close\r\n"
-    wire.should end_with "\r\n\r\n#{status}\n"
-  end
-
   describe Amber::Server::RequestLoop do
     context "RFC 9112 §3 and §3.2 request line" do
       it "accepts HTTP/1.0 and the visible target edges on HTTP/1.1" do
@@ -2409,6 +2387,9 @@ require "../../support/fragmented_request"
       end
     end
 
+    # RFC 9112 §§6.3 and 7.1 require a single final chunked coding.
+    # Earlier unsupported codings still get 501. The request loop closes
+    # the connection on either refusal before dispatch.
     context "RFC 9112 §§6.1, 6.3 and 7 request Transfer-Encoding" do
       # The field name is compared in any case too (RFC 9110 §5.1).
       {
@@ -2587,5 +2568,27 @@ require "../../support/fragmented_request"
         bytes.should end_with "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
       end
     end
+  end
+
+  # The listener closes the transport when process returns. Keep the client
+  # write side open so waiting for another head times out instead of seeing EOF.
+  private def serve_framing_socket(raw : String, &handler : HTTP::Handler::HandlerProc) : String
+    UNIXSocket.pair do |client, server|
+      client.read_timeout = server.read_timeout = 2.seconds
+      client.write(raw.to_slice)
+      client.flush
+      Amber::Server::RequestLoop.new(handler).process(server)
+      server.close
+      client.gets_to_end
+    end
+  end
+
+  private def expect_socket_refusal(raw : String, status : String) : Nil
+    calls = 0_u8
+    wire = serve_framing_socket(raw + NEXT_REQUEST) { calls += 1_u8 }
+    calls.should eq 0
+    wire.should start_with "HTTP/1.1 #{status}\r\n"
+    wire.should contain "\r\nConnection: close\r\n"
+    wire.should end_with "\r\n\r\n#{status}\n"
   end
 {% end %}
