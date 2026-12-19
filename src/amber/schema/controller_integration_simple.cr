@@ -281,7 +281,7 @@ module Amber::Schema
       end
 
       selected_format = select_response_format(format, list_of_offered_content_types, !schema_entry.nil?)
-      return if schema_entry && refuses_response_format?(selected_format, list_of_offered_content_types)
+      return if schema_entry && answer_unacceptable_format(selected_format, list_of_offered_content_types)
 
       response.status_code = status
       case selected_format
@@ -333,7 +333,7 @@ module Amber::Schema
     end
 
     # A declared schema can reject an explicit format or an unsatisfied Accept.
-    private def refuses_response_format?(selected_format : Symbol?, list_of_offered_content_types : Array(String)) : Bool
+    private def answer_unacceptable_format(selected_format : Symbol?, list_of_offered_content_types : Array(String)) : Bool
       return false if selected_format && list_of_offered_content_types.includes?(schema_content_type(selected_format))
 
       response.status_code = 406

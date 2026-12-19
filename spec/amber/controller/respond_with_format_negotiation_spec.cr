@@ -80,6 +80,13 @@ describe Amber::Schema::ControllerIntegration do
         notes.status_code.should eq 200
         notes.headers["Content-Type"].should eq "application/json; charset=utf-8"
         notes.headers["Vary"]?.should eq "Accept"
+        explicit = create_context(HTTP::Request.new("GET", "/data", HTTP::Headers{"Accept" => "application/cbor"}))
+        controller = NegotiationOpenController.new(explicit)
+        controller.run_before_filter(:show)
+        controller.respond_with({title: "latest"}, format: :json)
+        explicit.response.status_code.should eq 200
+        explicit.response.headers["Content-Type"]?.should eq "application/json"
+        explicit.response.headers["Vary"]?.should be_nil
         json_response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/data", json))
         json_response.status_code.should eq 200
         json_response.headers["Content-Type"].should eq "application/json"
@@ -93,7 +100,9 @@ describe Amber::Schema::ControllerIntegration do
         context.response.headers["Vary"]?.should eq "Accept"
         json_context = create_context(HTTP::Request.new("GET", "/data"))
         json_context.response.headers["Vary"]?.should be_nil
-        NegotiationOpenController.new(json_context).show
+        controller = NegotiationOpenController.new(json_context)
+        controller.run_before_filter(:show)
+        controller.show
         json_context.response.headers["Content-Type"]?.should eq "application/json"
         json_context.response.headers["Vary"]?.should eq "Accept"
       end
@@ -111,7 +120,8 @@ describe Amber::Schema::ControllerIntegration do
         response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/compressed-data", headers))
         response.status_code.should eq 200
         response.headers["Vary"]?.should eq "#{Amber::Pipe::BreachGuard::VARY_FIELDS}, Accept"
-        expect_allocation_under(32_768_u64, "negotiated JSON with compression") do
+        # Measured 7,716–7,737 bytes per call on the M4 Mini with a 1 KiB buffer.
+        expect_allocation_under(10_240_u64, "negotiated JSON with compression") do
           # Keep the transport buffer fixed so the budget measures the handler.
           context = create_context(HTTP::Request.new("GET", "/compressed-data", headers))
           output = context.response.output
