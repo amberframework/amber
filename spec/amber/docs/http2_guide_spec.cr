@@ -90,10 +90,21 @@ describe "HTTP/2 newcomer guide (docs/guides/http2.md, #2288)" do
     list_of_yaml_blocks.size.should eq 1
 
     parsed = YAML.parse(list_of_yaml_blocks.first)
-    http2_config = Amber::Configuration::HTTP2Config.from_yaml(parsed["server"]["http2"].to_yaml)
+    http2_node = parsed["server"]["http2"]
+    http2_keys = http2_node.as_h.keys.map(&.as_s)
+    http2_keys.should eq ["enabled", "h2c", "limits"]
+
+    http2_config = Amber::Configuration::HTTP2Config.from_yaml(http2_node.to_yaml)
     http2_config.validate!
     http2_config.enabled?.should be_true
     http2_config.serves_h2c?.should be_true
     http2_config.limits.should eq "internal_server"
+
+    alternate_yaml = "#{http2_keys[0]}: false\n#{http2_keys[1]}: false\n#{http2_keys[2]}: public_server\n"
+    alternate_config = Amber::Configuration::HTTP2Config.from_yaml(alternate_yaml)
+    alternate_config.validate!
+    alternate_config.enabled?.should be_false
+    alternate_config.serves_h2c?.should be_false
+    alternate_config.limits.should eq "public_server"
   end
 end
