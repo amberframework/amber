@@ -182,7 +182,7 @@ module Amber
         response.body.should eq "Denied"
         response.headers["X-Frame-Options"].should eq "DENY"
         response.headers["Access-Control-Allow-Origin"].should eq "https://app.example"
-        response.headers["Vary"].should eq "Origin"
+        response.headers["Vary"].should eq "Origin, Accept"
         response.headers["Content-Length"].should eq "Denied".bytesize.to_s
         {"Content-Encoding", "ETag", "Last-Modified", "Content-Digest", "Repr-Digest", "Content-Location", "Content-Language"}.each do |name|
           response.headers[name]?.should be_nil

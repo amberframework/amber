@@ -56,6 +56,94 @@ end
 
 describe Amber::Schema::ControllerIntegration do
   describe "#respond_with format negotiation" do
+    describe "Vary on the response sent to a cache" do
+      it "distinguishes an explicit extension and a fixed action from negotiated JSON" do
+        Amber::Server.router.draw :vary_format do
+          get "/notes", ResponsesController, :show
+          get "/fixed", HelloController, :world
+          get "/data", NegotiationOpenController, :show
+        end
+        pipeline = Amber::Pipe::Pipeline.new
+        pipeline.build :vary_format { }
+        pipeline.prepare_pipelines
+
+        html = HTTP::Headers{"Accept" => "text/html"}
+        json = HTTP::Headers{"Accept" => "application/json"}
+        extension = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/notes.json", html))
+        extension.status_code.should eq 200
+        extension.headers["Content-Type"].should eq "application/json; charset=utf-8"
+        extension.headers["Vary"]?.should be_nil
+        fixed = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/fixed", json))
+        fixed.body.should eq "Hello World!"
+        fixed.headers["Vary"]?.should be_nil
+        notes = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/notes", json))
+        notes.status_code.should eq 200
+        notes.headers["Content-Type"].should eq "application/json; charset=utf-8"
+        notes.headers["Vary"]?.should eq "Accept"
+        explicit = create_context(HTTP::Request.new("GET", "/data", HTTP::Headers{"Accept" => "application/cbor"}))
+        controller = NegotiationOpenController.new(explicit)
+        controller.run_before_filter(:show)
+        controller.respond_with({title: "latest"}, format: :json)
+        explicit.response.status_code.should eq 200
+        explicit.response.headers["Content-Type"]?.should eq "application/json"
+        explicit.response.headers["Vary"]?.should be_nil
+        json_response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/data", json))
+        json_response.status_code.should eq 200
+        json_response.headers["Content-Type"].should eq "application/json"
+        json_response.headers["Vary"]?.should eq "Accept"
+      end
+
+      it "varies both default representations when Accept is missing" do
+        context = create_context(HTTP::Request.new("GET", "/notes"))
+        ResponsesController.new(context).show
+        context.response.headers["Content-Type"]?.should eq "text/html"
+        context.response.headers["Vary"]?.should eq "Accept"
+        json_context = create_context(HTTP::Request.new("GET", "/data"))
+        json_context.response.headers["Vary"]?.should be_nil
+        controller = NegotiationOpenController.new(json_context)
+        controller.run_before_filter(:show)
+        controller.show
+        json_context.response.headers["Content-Type"]?.should eq "application/json"
+        json_context.response.headers["Vary"]?.should eq "Accept"
+      end
+
+      it "keeps the compression fields and adds Accept exactly once" do
+        Amber::Server.router.draw :compressed_format do
+          get "/compressed-data", NegotiationOpenController, :show
+        end
+        pipeline = Amber::Pipe::Pipeline.new
+        pipeline.build :compressed_format do
+          plug Amber::Pipe::Compression.new
+        end
+        pipeline.prepare_pipelines
+        headers = HTTP::Headers{"Accept" => "application/json"}
+        response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/compressed-data", headers))
+        response.status_code.should eq 200
+        response.headers["Vary"]?.should eq "#{Amber::Pipe::BreachGuard::VARY_FIELDS}, Accept"
+        # Measured 7,716–7,737 bytes per call on the M4 Mini with a 1 KiB buffer.
+        expect_allocation_under(10_240_u64, "negotiated JSON with compression") do
+          # Keep the transport buffer fixed so the budget measures the handler.
+          context = create_context(HTTP::Request.new("GET", "/compressed-data", headers))
+          output = context.response.output
+          output.buffer_size = 1_024 if output.is_a?(IO::Buffered)
+          pipeline.call(context)
+        end
+      end
+
+      {"0.001" => 200, "0" => 406}.each do |weight, status|
+        it "preserves the app's Vary on #{status} for q=#{weight}" do
+          headers = HTTP::Headers{"Accept" => "application/json;q=#{weight}"}
+          context = create_context(HTTP::Request.new("GET", "/data", headers))
+          context.response.headers["Vary"] = "Origin"
+          controller = NegotiationJSONOnlyController.new(context)
+          controller.run_before_filter(:show)
+          controller.show
+          context.response.status_code.should eq status
+          context.response.headers["Vary"]?.should eq "Origin, Accept"
+        end
+      end
+    end
+
     context "on an endpoint without a response schema" do
       it "answers JSON when the client refuses CBOR with q=0" do
         negotiated_content_type(NegotiationOpenController, "application/cbor;q=0, application/json")
