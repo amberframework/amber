@@ -275,7 +275,14 @@ module Amber::Schema
         end
         zoned_raw = with_utc_zone(raw)
         if Amber::Support::TextFormats.iso8601_datetime?(zoned_raw, allow_space_separator: true)
-          return normalize_timestamp(zoned_raw)
+          if zoned_raw == raw
+            if timestamp = normalize_timestamp(raw)
+              return JSON::Any.new(timestamp)
+            end
+          elsif time = parse_strict_iso8601(zoned_raw)
+            return JSON::Any.new(format_rfc3339(time)) if supported_form_year?(time)
+          end
+          return
         end
 
         parse_form_time(raw)
@@ -346,18 +353,18 @@ module Amber::Schema
     # Crystal Time starts at 0001. Validate 0000 and 0001 one Gregorian
     # cycle later so offsets can cross their shared boundary in either
     # direction. The largest offset moves the date by at most one day.
-    private def self.normalize_timestamp(text : String) : JSON::Any?
+    private def self.normalize_timestamp(text : String) : String?
       if text.starts_with?("0000-") || text.starts_with?("0001-")
         shifted = parse_strict_iso8601("04" + text.byte_slice(2_u8))
         return unless shifted && shifted.to_utc.year >= 400_u16
 
-        return JSON::Any.new("00" + format_rfc3339(shifted).byte_slice(2_u8))
+        return "00" + format_rfc3339(shifted).byte_slice(2_u8)
       end
 
       time = parse_strict_iso8601(text)
       return unless time && time.to_utc.year <= 9999_u16
 
-      JSON::Any.new(format_rfc3339(time))
+      format_rfc3339(time)
     end
 
     private def self.parse_strict_iso8601(raw : String) : Time?
