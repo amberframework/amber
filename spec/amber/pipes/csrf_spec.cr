@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/csrf_authority_cases"
 
 private def csrf_request(site : String? = nil, origin : String? = nil, *,
                          host : String = "app.example", method : String = "POST",
@@ -190,6 +191,31 @@ describe Amber::Pipe::CSRF do
         context.request.headers.delete("Host")
         expect_csrf_action(context, allowed: false)
         expect_csrf_action(csrf_request(origin: ""), allowed: false)
+      end
+    end
+
+    context "just past the boundary: Origin and Host characters" do
+      CSRFAuthorityCases::LIST_OF_EDGES.each do |accepted, refused|
+        it "accepts matching #{accepted.inspect} and refuses matching #{refused.inspect}" do
+          expect_csrf_action(csrf_request(origin: "http://#{accepted}", host: accepted), allowed: true)
+
+          # HTTP::Headers rejects some controls on assignment. Populate the
+          # in-memory fields after setup to exercise the pipe itself.
+          context = csrf_request
+          headers = context.request.headers
+          list_of_origins = ["http://#{accepted}"]
+          list_of_hosts = [accepted]
+          headers["Origin"] = list_of_origins
+          headers["Host"] = list_of_hosts
+          list_of_origins[0_u8] = "http://#{refused}"
+          headers["Origin"].should eq "http://#{refused}"
+          expect_csrf_action(context, allowed: false)
+          list_of_hosts[0_u8] = refused
+          headers["Host"].should eq refused
+          expect_csrf_action(context, allowed: false)
+          list_of_origins[0_u8] = "http://#{accepted}"
+          expect_csrf_action(context, allowed: false)
+        end
       end
     end
   end

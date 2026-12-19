@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/csrf_authority_cases"
 
 describe Amber::Configuration::CSRFOrigin do
   describe ".parse" do
@@ -55,6 +56,18 @@ describe Amber::Configuration::CSRFOrigin do
           end
           failure.message.should eq message
         end
+      end
+    end
+  end
+
+  context "at the boundary: authority characters" do
+    CSRFAuthorityCases::LIST_OF_EDGES.each do |accepted, refused|
+      it "parses #{accepted.inspect} and refuses #{refused.inspect} in both forms" do
+        origin = Amber::Configuration::CSRFOrigin.parse("http://#{accepted}")
+        origin.should_not be_nil
+        Amber::Configuration::CSRFOrigin.from_authority("http", accepted).should eq origin
+        Amber::Configuration::CSRFOrigin.parse("http://#{refused}").should be_nil
+        Amber::Configuration::CSRFOrigin.from_authority("http", refused).should be_nil
       end
     end
   end

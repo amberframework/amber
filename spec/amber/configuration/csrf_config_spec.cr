@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/csrf_authority_cases"
 
 describe Amber::Configuration::CSRFConfig do
   describe "#after_initialize" do
@@ -83,6 +84,25 @@ describe Amber::Configuration::CSRFConfig do
           failure = expect_raises(Amber::Exceptions::ConfigurationError, message) { config.trusted_origins = [entry] }
           failure.message.should eq message
           config.trusted_origins.should be_empty
+        end
+      end
+    end
+
+    context "just past the boundary: trusted origin characters" do
+      CSRFAuthorityCases::LIST_OF_EDGES.each do |accepted, refused|
+        it "keeps #{accepted.inspect} trusted after refusing #{refused.inspect}" do
+          config = Amber::Configuration::CSRFConfig.new
+          entry = "http://#{accepted}"
+          config.trusted_origins = [entry]
+          origin = Amber::Configuration::CSRFOrigin.parse(entry) || fail "Expected #{entry} to parse"
+          config.trusts?(origin).should be_true
+
+          invalid = "http://#{refused}"
+          message = "Invalid csrf.trusted_origins entry #{invalid.inspect}. Expected an HTTP or HTTPS origin with an optional port."
+          failure = expect_raises(Amber::Exceptions::ConfigurationError, message) { config.trusted_origins = [invalid] }
+          failure.message.should eq message
+          config.trusted_origins.should eq [entry]
+          config.trusts?(origin).should be_true
         end
       end
     end
