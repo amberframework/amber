@@ -122,6 +122,50 @@ module Amber
             end
           end
 
+          it "answers an unimplemented token before CSRF and keeps the configured security headers" do
+            Amber::Server.router.draw :web do
+              get "/", HelloController, :world
+            end
+            guarded = Pipeline.new
+            guarded.build :web do
+              plug SecurityHeaders.new
+              plug CSRF.new
+            end
+            guarded.prepare_pipelines
+
+            disallowed = create_request_and_return_io(guarded, HTTP::Request.new("DELETE", "/"))
+            disallowed.status_code.should eq 405
+            disallowed.headers["Allow"].should eq "GET, HEAD, OPTIONS"
+            response = create_request_and_return_io(guarded, HTTP::Request.new("M-SEARCH", "/"))
+            response.status_code.should eq 501
+            response.body.should eq "501 Not Implemented\n"
+            response.headers["Allow"]?.should be_nil
+            response.headers["X-Content-Type-Options"]?.should eq "nosniff"
+            response.headers["X-Frame-Options"]?.should_not be_nil
+          end
+
+          it "distinguishes patch from PATCH on the same resource" do
+            known = create_request_and_return_io(pipeline, HTTP::Request.new("PATCH", "/hello/1"))
+            known.status_code.should eq 200
+            known.body.should eq "Update"
+            unknown = create_request_and_return_io(pipeline, HTTP::Request.new("patch", "/hello/1"))
+            unknown.status_code.should eq 501
+            unknown.body.should eq "501 Not Implemented\n"
+            unknown.headers["Allow"]?.should be_nil
+          end
+
+          it "distinguishes an unknown method from a missing resource" do
+            missing = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/missing"))
+            missing.status_code.should eq 404
+            missing.headers["Allow"]?.should be_nil
+            unknown = create_request_and_return_io(pipeline, HTTP::Request.new("M-SEARCH", "/missing"))
+            unknown.status_code.should eq 501
+            unknown.headers["Allow"]?.should be_nil
+            expect_allocation_under(8_192_u64, "unimplemented method") do
+              create_request_and_return_io(pipeline, HTTP::Request.new("M-SEARCH", "/missing"))
+            end
+          end
+
           it "distinguishes an unknown uppercase method from an invalid name and a missing resource" do
             unknown = create_request_and_return_io(pipeline, HTTP::Request.new("UNREGISTERED", "/valid/route"))
             unknown.status_code.should eq 501
