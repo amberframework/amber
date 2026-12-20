@@ -13,7 +13,8 @@ class RfcMap
   FINISH = "<!-- End RFC counts -->"
   STATES = %w[yes partial no n/a].freeze
   CITE = %r{\A\[(spec/[\w./-]+_spec\.cr):([1-9]\d*)\]\(\.\./\1#L\2\)\z}
-  ISSUE = %r{\A\[#([1-9]\d*)\]\(https://github\.com/amberframework/amber/issues/\1\)\z}
+  ISSUE_LINK = %r{\[#([1-9]\d*)\]\(https://github\.com/amberframework/amber/issues/\1\)}
+  ISSUE = /\A#{ISSUE_LINK}\z/
   RECORD = %r{\A\[[^\]]+\]\((decisions/\d{4}-[a-z0-9-]+\.md)\)\z}
 
   def initialize(&issue_lookup)
@@ -34,7 +35,7 @@ class RfcMap
 
   def render(text)
     prefix, _, rest = text.partition(START)
-    counts, finish, body = rest.partition(FINISH)
+    _, finish, body = rest.partition(FINISH)
     if finish.empty? || text.scan(START).size != 1 || text.scan(FINISH).size != 1
       raise ArgumentError, "expected one counts section"
     end
@@ -42,7 +43,7 @@ class RfcMap
     # Each render checks the current files and issue states once per unique target.
     @specs = {}
     @issues = {}
-    rows = features(body, prefix.count("\n") + counts.count("\n") + 1)
+    rows = features(text)
     [prefix + summary(rows) + body, JSON.pretty_generate(rows) + "\n"]
   end
 
@@ -90,8 +91,6 @@ class RfcMap
   end
 
   def evidence(cell)
-    raise ArgumentError, "expected a spec link: " if cell.empty?
-
     cell.split("<br>", -1).each_with_object({}) do |link, citations|
       match = CITE.match(link)
       raise ArgumentError, "expected a spec link: #{link}" unless match
@@ -108,15 +107,23 @@ class RfcMap
 
   def feature(line, heading)
     cells = line.delete_prefix("| ").delete_suffix(" |").split(" | ", -1)
-    unless heading && line.start_with?("| ") && line.end_with?(" |") && cells.length == 7
+    unless heading && line.start_with?("| ") && line.end_with?(" |") && cells.length == 7 && line.scan(/(?<!\\)\|/).size == 8
       raise ArgumentError, "malformed feature row"
     end
     name, section, source, links, limits, status, gap = cells
-    if !STATES.include?(status) || [name, section, source, limits].any?(&:empty?)
+    if !STATES.include?(status) || cells.any? { |cell| cell.strip.empty? }
       raise ArgumentError, "missing feature data or invalid boundary status"
     end
     if %w[partial no].include?(status)
-      line.scan(%r{github\.com/amberframework/amber/issues/(\d+)}) { |number| require_open_issue(number.first) }
+      # Spec and gap cells have their own anchored grammars. Accept only
+      # canonical issue links in the remaining cells, including secondary ones.
+      prose = [name, section, source, limits].join(" ").gsub(ISSUE_LINK) do
+        require_open_issue(Regexp.last_match(1))
+        ""
+      end
+      if prose.match?(%r{\[|\#\d|/issues/|https?://|<a\b}i)
+        raise ArgumentError, "use canonical Amber issue links in gap rows"
+      end
     end
 
     citations = evidence(links)
@@ -125,24 +132,45 @@ class RfcMap
       source: source, limits: limits, group: heading }
   end
 
-  def features(body, first_line)
+  # Counts and the supplemental HTTP/1 table have six columns. Recognize
+  # seven-column candidates even if the leading pipe or table is missing.
+  def feature_row?(line)
+    line.strip.delete_prefix("|").delete_suffix("|").scan(/(?<!\\)\|/).size >= 6
+  end
+
+  def features(text)
     rows = []
     heading = nil
-    active = false
-    body.each_line(chomp: true).with_index(first_line) do |line, number|
-      heading = line.delete_prefix("## ") if line.start_with?("## ")
-      if line == HEADER
-        active = true
-        next
-      end
-      active = false unless line.start_with?("|")
-      if !active && line.start_with?("| ") && line.include?("_spec.cr") && line.scan(" | ").size == 6
+    state = :counts
+    text.each_line(chomp: true).with_index(1) do |line, number|
+      if state == :counts
+        raise ArgumentError, "feature before end of counts" if feature_row?(line)
+        state = :outside if line == FINISH
+      elsif state == :divider
+        raise ArgumentError, "expected feature divider" unless line == DIVIDER
+        state = :first
+      elsif state == :outside && line == HEADER
+        raise ArgumentError, "missing standard heading" unless heading
+        state = :divider
+      elsif state == :first || state == :rows
+        if line.strip.empty?
+          raise ArgumentError, "empty feature table" if state == :first
+          state = :outside
+          heading = nil
+        else
+          rows << feature(line, heading)
+          state = :rows
+        end
+      elsif feature_row?(line) && line != DIVIDER
         raise ArgumentError, "feature outside its table"
+      elsif line.match?(/\A##(?:\s|$)/)
+        heading = line.delete_prefix("##").strip
+        heading = nil if heading.empty?
       end
-      rows << feature(line, heading) if active && line != DIVIDER
     rescue ArgumentError, SystemCallError => error
       raise ArgumentError, "#{MAP}:#{number}: #{error.message}"
     end
+    raise ArgumentError, "#{MAP}:#{text.lines.size}: incomplete feature table" if [:divider, :first].include?(state)
     rows
   end
 
@@ -152,8 +180,8 @@ class RfcMap
 
     yes = rows.count { |row| row[:status] == "yes" }
     percentage = format("%.1f%%", 100.0 * yes / tested)
-    result = [START, "", "**#{rows.size} features** · #{yes} of #{tested} with limits " \
-              "fully tested (#{percentage}). Rows with no limit are excluded.", "",
+    result = [START, "", "**#{rows.size} features** · #{yes} of #{tested} applicable rows " \
+              "labeled `yes` (#{percentage}). Excludes `n/a`.", "",
               "| Standard | Rows | yes | partial | no | n/a |", "|---|---:|---:|---:|---:|---:|"]
     groups = rows.group_by { |row| row[:group] }
     groups.to_a.push(["Total", rows]).each do |group, members|

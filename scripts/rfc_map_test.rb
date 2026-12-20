@@ -102,7 +102,7 @@ class RfcMapTest < Minitest::Test
 
   def test_citation_bounds_and_every_link
     in_repo do
-      [link(0), link.sub("#L3", "#L1"), "missing", ""].each do |invalid|
+      [link(0), link.sub("#L3", "#L1"), "missing"].each do |invalid|
         refuses_row(row("yes", "-", invalid), "expected a spec link: #{invalid}")
       end
       [2, 4].each do |number|
@@ -119,11 +119,11 @@ class RfcMapTest < Minitest::Test
       assert_includes markdown, "| RFC 1234: Example | 2 | 1 | 1 | 0 | 0 |"
       assert_includes markdown, "| RFC 5678 | 2 | 0 | 0 | 1 | 1 |"
       assert_includes markdown, "| Total | 4 | 1 | 1 | 1 | 1 |"
-      assert_includes markdown, "1 of 3 with limits fully tested (33.3%)"
+      assert_includes markdown, "1 of 3 applicable rows labeled `yes` (33.3%)"
       assert_equal [nil, "docs/decisions/0001-example.md", 1870, nil], JSON.parse(json).map { |r| r["issue"] }
       ["pinned", ""].each { |status| refuses_row(row(status), "missing feature data or invalid boundary status") }
       refuses(document(row("n/a")), "no testable feature rows")
-      refuses(document, "no testable feature rows")
+      refuses(document, "docs/rfc-map.md:6: empty feature table")
     end
   end
 
@@ -132,7 +132,7 @@ class RfcMapTest < Minitest::Test
       %w[partial no].each do |status|
         @open = true
         assert_equal 1870, JSON.parse(@map.render(document(row(status, ISSUE))).last).first["issue"]
-        refuses_row(row(status, ISSUE.sub("/1870", "/1871")), "expected open issue #1871")
+        refuses_row(row(status, ISSUE.gsub("1870", "1871")), "expected open issue #1871")
         @open = false
         refuses_row(row(status, ISSUE), "expected open issue #1870")
         refuses_row(row(status, DECISION).sub("Field", ISSUE), "expected open issue #1870")
@@ -153,7 +153,7 @@ class RfcMapTest < Minitest::Test
   def test_missing_or_malformed_gap
     in_repo do
       %w[partial no].each do |status|
-        ["-", "", DECISION.sub("example", "missing"), "#{ISSUE} extra", ISSUE.sub("#1870", "#1871")].each do |gap|
+        ["-", DECISION.sub("example", "missing"), "#{ISSUE} extra", ISSUE.sub("#1870", "#1871")].each do |gap|
           refuses_row(row(status, gap), "missing decision or open issue for #{status}: #{gap}")
         end
       end
@@ -175,6 +175,75 @@ class RfcMapTest < Minitest::Test
       refuses_row(row.sub(" | 4", ""), "malformed feature row")
       %w[Field §1 source 4].each do |field|
         refuses_row(row.sub(" #{field} ", "  "), "missing feature data or invalid boundary status")
+      end
+    end
+  end
+
+  def refuses_without_writing(text, line, message)
+    File.write(RfcMap::MAP, text)
+    File.write(RfcMap::JSON_MAP, "unchanged")
+    [false, true].each do |check|
+      error = assert_raises(ArgumentError) { @map.run(check: check) }
+      assert_equal "docs/rfc-map.md:#{line}: #{message}", error.message
+      assert_equal text, File.read(RfcMap::MAP)
+      assert_equal "unchanged", File.read(RfcMap::JSON_MAP)
+    end
+  end
+
+  def test_misplaced_feature_cannot_disappear_beside_a_valid_one
+    in_repo do
+      @open = false
+      extra = row("partial", ISSUE)
+      refuses_without_writing(document(row, " #{extra}"), 7, "malformed feature row")
+      refuses_without_writing(document(row, "", extra.delete_prefix("| ")), 8, "feature outside its table")
+      table = ["## RFC 1", RfcMap::HEADER, RfcMap::DIVIDER, extra].join("\n")
+      refuses_without_writing("#{table}\n#{document(row)}", 2, "feature before end of counts")
+      refuses_without_writing(document(row).sub(RfcMap::FINISH, "#{extra}\n#{RfcMap::FINISH}"),
+                              2, "feature before end of counts")
+      refuses_without_writing(document(row, extra), 7, "expected open issue #1870")
+    end
+  end
+
+  def test_each_table_requires_its_own_heading_and_divider
+    in_repo do
+      ["", "##   ", "##"].each do |heading|
+        refuses(document(row).sub("## RFC 1234: Example", heading), "docs/rfc-map.md:4: missing standard heading")
+      end
+      refuses(document(row, "", RfcMap::HEADER, RfcMap::DIVIDER, row), "docs/rfc-map.md:8: missing standard heading")
+      refuses(document(row).sub(RfcMap::DIVIDER, ""), "docs/rfc-map.md:5: expected feature divider")
+      refuses(document(row, RfcMap::HEADER), "docs/rfc-map.md:7: missing feature data or invalid boundary status")
+      refuses(document(row).split("\n").first(5).join("\n"), "docs/rfc-map.md:5: incomplete feature table")
+      refuses_row(row.sub("Field", "Field|other"), "malformed feature row")
+      refuses(document(row, RfcMap::DIVIDER), "docs/rfc-map.md:7: malformed feature row")
+      refuses(document(row, "", "## RFC 2", RfcMap::HEADER, RfcMap::DIVIDER),
+              "docs/rfc-map.md:11: empty feature table")
+    end
+  end
+
+  def test_whitespace_cannot_stand_for_a_feature_field
+    in_repo do
+      7.times do |index|
+        cells = row.delete_prefix("| ").delete_suffix(" |").split(" | ")
+        cells[index] = " \t"
+        refuses_row("| #{cells.join(" | ")} |", "missing feature data or invalid boundary status")
+      end
+    end
+  end
+
+  def test_each_secondary_issue_must_use_the_same_canonical_link
+    in_repo do
+      %w[partial no].each do |status|
+        other = ISSUE.gsub("1870", "2287")
+        @map = RfcMap.new { |number| %w[1870 2287].include?(number) }
+        text = document(row(status, ISSUE).sub("Field", "HTTP::Headers#add and #{other}"))
+        assert_equal 1870, JSON.parse(@map.render(text).last).first["issue"]
+        @map = RfcMap.new { |number| number == "1870" }
+        refuses_without_writing(text, 6, "expected open issue #2287")
+        ["[also](../../issues/2287)", "[x](/amberframework/amber/issues/2287)", "#2287",
+         "[x](https://GitHub.com/AmberFramework/Amber/issues/2287)", "[x][closed]"].each do |link|
+          refuses_without_writing(document(row(status, DECISION).sub("Field", link)), 6,
+                                  "use canonical Amber issue links in gap rows")
+        end
       end
     end
   end

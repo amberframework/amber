@@ -183,7 +183,7 @@ module Amber::Router
         cookies.signed["user_name"].should be_nil
       end
 
-      it "ignores unset encrypted cookies" do
+      it "ignores unset signed cookies" do
         cookies = new_cookie_store
 
         cookies.signed["invalid"].should be_nil
