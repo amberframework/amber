@@ -49,8 +49,11 @@ ensure
 end
 ```
 
-HTTP/2 can carry 100 concurrent requests on one connection ([spec/amber/http2/client/tls_client_spec.cr:83](../../spec/amber/http2/client/tls_client_spec.cr#L83 "carries 100 concurrent requests on one connection")).
-If the server allows only one stream, the client waits for it to become free ([spec/amber/http2/client/h2c_client_spec.cr:170](../../spec/amber/http2/client/h2c_client_spec.cr#L170 "waits for a free stream when the server allows one at a time")).
+Before the server’s `SETTINGS` arrive, the client assumes a limit of 100 concurrent streams. With all 100 open, request 101 waits ([spec/amber/http2/client/hostile_server_spec.cr:550](../../spec/amber/http2/client/hostile_server_spec.cr#L550 "holds request 101")).
+A server that permits only one stream can reject overlapping requests during startup with `REFUSED_STREAM` ([spec/amber/http2/client/hostile_server_spec.cr:161](../../spec/amber/http2/client/hostile_server_spec.cr#L161 "keeps to the server's SETTINGS_MAX_CONCURRENT_STREAMS of 1")).
+
+Once the client learns `SETTINGS_MAX_CONCURRENT_STREAMS = 1`, new requests wait while a stream is open ([spec/amber/http2/client/h2c_client_spec.cr:170](../../spec/amber/http2/client/h2c_client_spec.cr#L170 "waits for a free stream when the server allows one at a time")).
+In a separate TLS test, 100 concurrent requests share one established HTTP/2 connection ([spec/amber/http2/client/tls_client_spec.cr:83](../../spec/amber/http2/client/tls_client_spec.cr#L83 "carries 100 concurrent requests on one connection")).
 On HTTP/1.1, `max_http1_connections` limits the pool ([spec/amber/http2/client/request_lifecycle_spec.cr:426](../../spec/amber/http2/client/request_lifecycle_spec.cr#L426 "caps the HTTP/1.1 connections, and the requests over it wait for one")). The default is 32 ([spec/amber/docs/http2_client_guide_spec.cr:76](../../spec/amber/docs/http2_client_guide_spec.cr#L76 "uses the documented limits on a new client")).
 
 Set `read_timeout` before starting work. Changing it during a response leaves that request's original timeout in effect ([spec/amber/http2/client/request_lifecycle_spec.cr:796](../../spec/amber/http2/client/request_lifecycle_spec.cr#L796 "reads them once, when a request starts")).
