@@ -9,8 +9,9 @@ Check your compiler, Mica pins and deployed environment files before changing ap
 
 - Read a nested JSON request as a serializable type with `params.json_as(Order)`.
   Fetch repeated uploads with `params.files.get_all("photo")` (#1897, #1901).
-- New guides cover HTTP/1.1, cookies and sessions, and WebSockets over HTTP/2
-  (#2293, #2321, #2297).
+- The guides cover HTTP/1.1 (#2293), cookies and sessions (#2321), WebSockets
+  over HTTP/2 (#2297), the HTTP/2 server (#2294) and client (#2295), file
+  uploads (#2296) and security headers, CORS and CSRF (#2380).
 
 ### Changed
 
@@ -42,18 +43,23 @@ Check your compiler, Mica pins and deployed environment files before changing ap
 - Cookie limits count name and encoded value together. HSTS, framing policy
   and trusted proxy prefixes are validated. CONNECT requires a CSRF token
   (#2236, #1894, #1891, #1917, #1904).
+- On unsafe requests, the CSRF pipe checks the browser origin before the
+  token. A failed origin check returns 403 even with a valid token.
+  List trusted exceptions in `csrf.trusted_origins`, which defaults to
+  an empty list (#2291).
 - HTTP/1 rejects ambiguous request framing and HTTP/2 checks outbound fields
   before transmission (#2131, #2290, #2301).
 
 ### Upgrade notes
 
 - Replace the Amber commit selector with the beta.23 version after tagging.
-  Grant 0.31.3 and asset_pipeline 0.44.1 require Mica 0.10.4. Apps using
-  those pins need compatible releases before upgrading (#2301).
+  Grant 0.31.3 and asset_pipeline 0.44.1 pin Mica 0.10.4. Apps using either
+  pin must wait for releases compatible with Mica 0.10.6 (#2301, #2331).
 - Deploy an environment file outside development and test. When setting
   `AMBER_ROOT`, use a directory the process can read and enter (#2228, #2231).
-- [The release page](RELEASE_NOTES_V2_BETA23.md) lists pending changes and
-  known gaps, including WebSocket origins with a default port (#2327).
+- See the [known open items](RELEASE_NOTES_V2_BETA23.md#known-open-items)
+  for gaps in the [RFC map](docs/rfc-map.md) (#2318). Omit default ports
+  in `websockets.allowed_origins` to match browser origins (#2327).
 
 ## 2.0.0-beta.22 (2026-12-13)
 

@@ -50,13 +50,16 @@ amber watch
 
 The trust line lets Homebrew load the compiler and Minecart formulae that `amber_cli` depends on.
 
-The generated project uses ECR. The Amber CLI pins Amber with a `commit:` line
+The generated project uses ECR. Check the [Mica requirements](../RELEASE_NOTES_V2_BETA23.md#upgrade-notes)
+before upgrading. Grant 0.31.3 and asset_pipeline 0.44.1 both pin Mica 0.10.4.
+If you use either pin, wait for the releases compatible with Mica 0.10.6
+tracked in [#2331](https://github.com/amberframework/amber/issues/2331).
+
+The Amber CLI pins Amber with a `commit:` line
 whose comment names the release (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`).
 When that release is older than 2.0.0-beta.23, replace that `commit:` line with
 `version: 2.0.0-beta.23` in its `shard.yml`. Remove the old commit pin so it cannot
-override the version. Use Crystal 1.22 or later in the 1.x series and check
-[the Mica requirements](../RELEASE_NOTES_V2_BETA23.md#upgrade-notes)
-before selecting Grant and asset_pipeline. Run `minecart update amber`
+override the version. Use Crystal 1.22 or later in the 1.x series. Run `minecart update amber`
 with any other changed shard names and check that `shard.lock` lists
 `amber` at `2.0.0-beta.23`. See the
 [beta installation guide](beta-installation.md) for direct binary installation,

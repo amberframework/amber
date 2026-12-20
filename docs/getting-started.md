@@ -26,12 +26,14 @@ are added. The generated application uses:
 
 - Amber from `amberframework/amber`, pinned by a `commit:` line whose comment
   names the release (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`).
-  When that release is older than 2.0.0-beta.23, replace the `commit:` line with
+  Before upgrading, check the [Mica requirements](../RELEASE_NOTES_V2_BETA23.md#upgrade-notes).
+  Grant 0.31.3 and asset_pipeline 0.44.1 both pin Mica 0.10.4. If you use
+  either pin, wait for the releases compatible with Mica 0.10.6 tracked in
+  [#2331](https://github.com/amberframework/amber/issues/2331).
+  When the pinned Amber release is older than 2.0.0-beta.23, replace the `commit:` line with
   `version: 2.0.0-beta.23`, as shown under "Manual framework installation",
   and use Crystal 1.22 or later in the 1.x series. Keep just one Amber selector.
-  Check the [upgrade notes](../RELEASE_NOTES_V2_BETA23.md#upgrade-notes)
-  for Mica compatibility before updating Grant or asset_pipeline. After
-  resolving compatible pins, run `minecart update amber` with the names of
+  Once the pins are compatible, run `minecart update amber` with the names of
   the other changed dependencies and check that `shard.lock` lists
   `amber` at `2.0.0-beta.23`; run `minecart install --frozen` on later installs.
 - ECR templates
