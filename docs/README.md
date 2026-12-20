@@ -12,7 +12,7 @@
 - [Routing](guides/routing.md) -- Route definitions, HTTP methods, resources, namespaces, pipelines, constraints, API versioning, named routes, and WebSocket routes
 - [Configuration](guides/configuration.md) -- Typed configuration system, environment YAML files, environment variable overrides, custom config sections, and validation
 - [Schema API](guides/schema-api.md) -- Type-safe parameter handling with field declarations, type coercion, validation, custom validators, nested schemas, and content-type parsers
-- [File Uploads](guides/uploads.md) -- Multipart form uploads, size limits, RFC 6266/7578 filenames, streaming to disk, and tempfile ownership
+- [File Uploads](guides/uploads.md) -- Multipart form uploads, size limits and `_method` routing, RFC 6266/7578 filenames, streaming to disk, and moving tempfiles to application storage
 - [Action Helpers](guides/action-helpers.md) -- Form helpers, URL helpers, asset tags, tag helpers, text formatting, and number formatting
 - [WebSockets](guides/websockets.md) -- Channel-based real-time communication, client sockets, message protocol, decoders, presence tracking, connection recovery, RFC 8441 (WebSockets over HTTP/2), and error handling
 - [Background Jobs](guides/background-jobs.md) -- Job definition, enqueueing, delayed and scheduled jobs, retries, dead-letter queue, workers, work stealing, and queue adapters
