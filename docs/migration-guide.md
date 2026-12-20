@@ -52,14 +52,13 @@ The trust line lets Homebrew load the compiler and Minecart formulae that `amber
 
 The generated project uses ECR. The Amber CLI pins Amber with a `commit:` line
 whose comment names the release (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`).
-When that release is older than 2.0.0-beta.22, replace that `commit:` line with
-`version: 2.0.0-beta.22` in its `shard.yml`, and move `grant` and
-`asset_pipeline` to the commits given in the upgrade steps of the release notes that the release's entry in
-[CHANGELOG.md](../CHANGELOG.md) names. Then run `minecart update amber grant asset_pipeline`,
-and check that `shard.lock` lists `amber` at `2.0.0-beta.22`. With both lines
-present, Minecart uses the commit and the app stays on the old release. A
-MySQL app also moves `mysql` to the commit those notes give first, and runs
-`minecart update amber grant asset_pipeline mysql`. See the
+When that release is older than 2.0.0-beta.23, replace that `commit:` line with
+`version: 2.0.0-beta.23` in its `shard.yml`. Remove the old commit pin so it cannot
+override the version. Use Crystal 1.22 or later in the 1.x series and check
+[the Mica requirements](../RELEASE_NOTES_V2_BETA23.md#upgrade-notes)
+before selecting Grant and asset_pipeline. Run `minecart update amber`
+with any other changed shard names and check that `shard.lock` lists
+`amber` at `2.0.0-beta.23`. See the
 [beta installation guide](beta-installation.md) for direct binary installation,
 supported platforms, and the exact verification procedure. New web apps use
 Grant with SQLite and Micrate migrations by default. Authentication generators
@@ -87,7 +86,7 @@ dependencies:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.22
+    version: 2.0.0-beta.23
   # No redis dependency needed for default configuration
 ```
 
@@ -438,7 +437,7 @@ dependencies:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.22
+    version: 2.0.0-beta.23
   pg:
     github: will/crystal-pg
   granite:
@@ -684,7 +683,7 @@ earlier pipe set as it is, but code that runs after it and uses
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.22
+    version: 2.0.0-beta.23
 ```
 
 ### Add to shard.yml (as needed)
@@ -704,7 +703,7 @@ is published.
 ## Migration Checklist
 
 - [ ] Install Amber CLI 2.0.22 or newer from `amberframework/amber_cli`
-- [ ] Update `shard.yml` to point to `amberframework/amber` at `2.0.0-beta.22` and remove bundled dependencies
+- [ ] Update `shard.yml` to point to `amberframework/amber` at `2.0.0-beta.23` and remove bundled dependencies
 - [ ] Run `shards install`
 - [ ] Replace `YAML.mapping` with `YAML::Serializable` in all custom types
 - [ ] Rename all `.slang` templates to `.ecr` and convert syntax

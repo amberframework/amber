@@ -26,16 +26,14 @@ are added. The generated application uses:
 
 - Amber from `amberframework/amber`, pinned by a `commit:` line whose comment
   names the release (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`).
-  When that release is older than 2.0.0-beta.22, replace the `commit:` line with
-  `version: 2.0.0-beta.22`, as shown under "Manual framework installation",
-  and move `grant` and `asset_pipeline` to the commits given in the
-  upgrade steps of the release notes that the release's entry in
-  [CHANGELOG.md](../CHANGELOG.md) names. Then run
-  `minecart update amber grant asset_pipeline`, and check that `shard.lock` lists
-  `amber` at `2.0.0-beta.22`; with both lines present, Minecart uses the
-  commit and the app stays on the old release. A MySQL app also moves `mysql`
-  to the commit those notes give first, and runs
-  `minecart update amber grant asset_pipeline mysql`
+  When that release is older than 2.0.0-beta.23, replace the `commit:` line with
+  `version: 2.0.0-beta.23`, as shown under "Manual framework installation",
+  and use Crystal 1.22 or later in the 1.x series. Keep just one Amber selector.
+  Check the [upgrade notes](../RELEASE_NOTES_V2_BETA23.md#upgrade-notes)
+  for Mica compatibility before updating Grant or asset_pipeline. After
+  resolving compatible pins, run `minecart update amber` with the names of
+  the other changed dependencies and check that `shard.lock` lists
+  `amber` at `2.0.0-beta.23`; run `minecart install --frozen` on later installs.
 - ECR templates
 - typed, sectioned environment configuration
 - a manifest-backed static-asset pipeline for CSS, JavaScript, images, fonts,
@@ -143,7 +141,7 @@ branch:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.22
+    version: 2.0.0-beta.23
 
 crystal: ">= 1.22.0, < 2.0"
 ```
