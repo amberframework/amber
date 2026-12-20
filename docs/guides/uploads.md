@@ -1,8 +1,6 @@
-# File Uploads
+# File uploads
 
-Amber V2 parses `multipart/form-data` uploads incrementally while streaming each uploaded file straight to a private tempfile on disk, under strict size and count limits.
-
-## Handling Multipart Form Uploads
+## Receive a multipart form
 
 ```crystal
 require "amber"
@@ -10,20 +8,19 @@ require "amber"
 class UploadsController < Amber::Controller::Base
   def create : String
     response.content_type = "text/plain"
-
     if upload = params.files["document"]?
-      filename = upload.filename || "unnamed"
-      bytes = upload.size || 0_u64
-      content = upload.file.gets_to_end
-      return "received #{filename} (#{bytes} bytes, read #{content.bytesize})"
+      return "received #{upload.filename} (#{upload.size} bytes)"
     end
 
-    all_attachments = params.files.get_all("attachments")
-    "received #{all_attachments.size} attachment(s)"
+    attachments = params.files.get_all("attachments")
+    "received #{attachments.size} attachment(s)"
   end
 end
 
-Amber::Server.configure do
+Amber::Server.configure do |settings|
+  settings.host = "127.0.0.1"
+  settings.port = 3000
+
   pipeline :web do
     plug Amber::Pipe::Error.new
   end
@@ -32,30 +29,33 @@ Amber::Server.configure do
     post "/uploads", UploadsController, :create
   end
 end
+
+Amber::Server.start
 ```
 
-Uploaded files are exposed through `params.files` (`Amber::Router::UploadedFiles`).
+Try `curl -F document=@report.txt http://127.0.0.1:3000/uploads` with a local file. To send two attachments, use `-F attachments=@a.txt -F attachments=@b.txt` in place of `-F document=@report.txt`.
 
-- **Single and multiple files:** Indexing `params.files["document"]` returns the last `Amber::Router::File` part for that field name (`spec/amber/router/uploaded_files_spec.cr:37`). Use `params.files.get_all("attachments")` to read every part submitted under the same field name in arrival order, or `params.files.each_part` to visit every uploaded file across all field names (`spec/amber/router/uploaded_files_spec.cr:21`, `spec/amber/router/uploaded_files_spec.cr:53`, `spec/amber/router/uploaded_files_spec.cr:71`).
-- **Measured size:** `upload.size` reports the actual number of bytes received; any `size=` parameter sent by the client is ignored (`spec/amber/router/parsers/request_budget_spec.cr:255`).
-- **Boundary validation:** The `Content-Type` header must carry a valid RFC 2046 boundary (`1` to `70` allowed characters, not ending with a space, including quoted boundaries with internal spaces: `spec/amber/router/parsers/request_budget_spec.cr:916`, `spec/amber/router/parsers/request_budget_spec.cr:1007`); a missing or invalid boundary (empty, overlong, non-ASCII, forbidden characters, or trailing space) is refused with `400 Bad Request` (`spec/amber/router/parsers/request_budget_spec.cr:925`, `spec/amber/router/parsers/request_budget_spec.cr:932`).
+In a `multipart/form-data` request, a nonempty `filename` puts the part in `params.files`. A missing or empty filename leaves it in the text fields ([spec/amber/router/parsers/multipart_spec.cr:78](../../spec/amber/router/parsers/multipart_spec.cr#L78 "transfers three independent dates and the original bytes to a one-character upload"), [spec/amber/router/parsers/multipart_spec.cr:66](../../spec/amber/router/parsers/multipart_spec.cr#L66 "keeps the payload in the text fields for missing and empty filenames"), [spec/amber/pipes/parameter_limits_request_spec.cr:266](../../spec/amber/pipes/parameter_limits_request_spec.cr#L266 "lets the action read an upload through file, then removes it when the request finishes")).
 
-## Size Limits
+- **Repeated names.** `params.files["document"]` returns the last file for that field. `get_all` returns the files in arrival order, or an empty list for a missing field ([spec/amber/router/parsers/request_budget_spec.cr:226](../../spec/amber/router/parsers/request_budget_spec.cr#L226 "keeps both uploads until cleanup and the last one in the single-file view")). Use `each_part` to visit repeated uploads with their field name ([spec/amber/router/uploaded_files_spec.cr:71](../../spec/amber/router/uploaded_files_spec.cr#L71 "visits repeated field names in arrival order")).
+- **Size.** `upload.size` counts the bytes received ([spec/amber/router/parsers/request_budget_spec.cr:255](../../spec/amber/router/parsers/request_budget_spec.cr#L255 "reports the bytes received, not the client's declared size")). The optional `size=` declaration must fit `0..UInt64::MAX`. One past the maximum or `size=bogus` gives `400 Bad Request` ([spec/amber/router/parsers/multipart_spec.cr:204](../../spec/amber/router/parsers/multipart_spec.cr#L204 "reads the declared size"), [spec/amber/router/parsers/multipart_spec.cr:216](../../spec/amber/router/parsers/multipart_spec.cr#L216 "answers 400 with the header reader's message"), [spec/amber/pipes/parameter_limits_request_spec.cr:416](../../spec/amber/pipes/parameter_limits_request_spec.cr#L416 "answers 400 for malformed multipart metadata")).
+- **Boundary.** Use a `Content-Type` boundary of 1 to 70 allowed characters. Quote a boundary with an internal space ([spec/amber/router/parsers/request_budget_spec.cr:916](../../spec/amber/router/parsers/request_budget_spec.cr#L916 "reads one and seventy boundary characters"), [spec/amber/router/parsers/request_budget_spec.cr:1007](../../spec/amber/router/parsers/request_budget_spec.cr#L1007 "reads a field with a quoted boundary containing an internal space")). Missing, empty, overlong, non-ASCII or space-terminated boundaries and forbidden characters give `400 Bad Request` ([spec/amber/router/parsers/request_budget_spec.cr:925](../../spec/amber/router/parsers/request_budget_spec.cr#L925 "rejects a missing boundary with HTTP 400"), [spec/amber/router/parsers/request_budget_spec.cr:932](../../spec/amber/router/parsers/request_budget_spec.cr#L932 "rejects empty, overlong, non-ASCII, forbidden and space-terminated boundaries")).
+
+## Set upload limits
 
 ```crystal
 require "amber"
 
 Amber::Server.configure do |settings|
-  params_config = settings.params
-  params_config.max_multipart_body_bytes = 134_217_728_i64
-  params_config.max_file_bytes = 67_108_864_i64
-  params_config.max_part_header_bytes = 16_384
-  params_config.max_multipart_restore_bytes = 8_388_608_i64
-  params_config.max_params = 1_000
+  settings.params.max_multipart_body_bytes = 134_217_728_i64
+  settings.params.max_file_bytes = 67_108_864_i64
+  settings.params.max_part_header_bytes = 16_384
+  settings.params.max_params = 1_000
+  settings.params.max_multipart_restore_bytes = 8_388_608_i64
 end
 ```
 
-The same keys work in `config/environments/<env>.yml` under `params:` (or through `AMBER_PARAMS_*` environment variables):
+To lower the limits, add this `params` section to your V2 environment YAML ([spec/amber/docs/uploads_guide_spec.cr:103](../../spec/amber/docs/uploads_guide_spec.cr#L103 "loads the five upload limits from the YAML example through AppConfig"), [spec/amber/configuration/params_config_spec.cr:118](../../spec/amber/configuration/params_config_spec.cr#L118 "validates the effective V2 configuration at load time")). For example, `AMBER_PARAMS_MAX_MULTIPART_RESTORE_BYTES=0` turns off body copies ([spec/amber/configuration/params_config_spec.cr:106](../../spec/amber/configuration/params_config_spec.cr#L106 "reads AMBER_PARAMS_MAX_MULTIPART_RESTORE_BYTES"), [spec/amber/router/parsers/multipart_spec.cr:382](../../spec/amber/router/parsers/multipart_spec.cr#L382 "copies nothing when max_multipart_restore_bytes is 0")).
 
 ```yaml
 params:
@@ -66,56 +66,42 @@ params:
   max_params: 250
 ```
 
-| Setting | Default | Valid range | What it bounds | Proof |
-|---|---|---|---|---|
-| `params.max_multipart_body_bytes` | `134_217_728` (128 MiB) | `1..68_719_476_736` | Entire multipart body while streaming (including epilogue bytes) | `spec/amber/router/parsers/parameter_limits_one_past_spec.cr:805`, `spec/amber/router/parsers/request_budget_spec.cr:197` |
-| `params.max_file_bytes` | `67_108_864` (64 MiB) | `1..1_073_741_824` | Size of one uploaded file while streaming | `spec/amber/router/parsers/parameter_limits_one_past_spec.cr:847`, `spec/amber/router/parsers/param_budget_spec.cr:362` |
-| `params.max_part_header_bytes` | `16_384` (16 KiB) | `1..1_048_576` | One part's boundary line and headers | `spec/amber/router/parsers/parameter_limits_one_past_spec.cr:873`, `spec/amber/router/parsers/request_budget_spec.cr:184` |
-| `params.max_params` | `1_000` | `1..1_000_000` | Combined count of uploaded files and text fields | `spec/amber/router/parsers/parameter_limits_one_past_spec.cr:513`, `spec/amber/router/parsers/param_budget_spec.cr:375` |
-| `params.max_multipart_restore_bytes` | `8_388_608` (8 MiB) | `0..68_719_476_736` | Largest known-length body copied so `request.body` can be read again (`0` disables) | `spec/amber/router/parsers/parameter_limits_one_past_spec.cr:1043` |
+| Setting | Default | What it bounds | Proof |
+|---|---|---|---|
+| `params.max_multipart_body_bytes` | `134_217_728` (128 MiB) | Entire multipart body, including the epilogue after the closing boundary | [spec/amber/configuration/params_config_spec.cr:7](../../spec/amber/configuration/params_config_spec.cr#L7 "bounds every parameter dimension"), [spec/amber/router/parsers/parameter_limits_one_past_spec.cr:805](../../spec/amber/router/parsers/parameter_limits_one_past_spec.cr#L805 "checks the exact multipart body boundary with and without an explicit length"), [spec/amber/router/parsers/request_budget_spec.cr:197](../../spec/amber/router/parsers/request_budget_spec.cr#L197 "counts an epilogue after the closing boundary toward the body cap") |
+| `params.max_file_bytes` | `67_108_864` (64 MiB) | One uploaded file | [spec/amber/configuration/params_config_spec.cr:7](../../spec/amber/configuration/params_config_spec.cr#L7 "bounds every parameter dimension"), [spec/amber/router/parsers/parameter_limits_one_past_spec.cr:847](../../spec/amber/router/parsers/parameter_limits_one_past_spec.cr#L847 "accepts a 16-byte upload and rejects a 17-byte one through Multipart.parse") |
+| `params.max_part_header_bytes` | `16_384` (16 KiB) | One part's boundary line and headers | [spec/amber/allocation_ceilings/multipart_allocation_spec.cr:96](../../spec/amber/allocation_ceilings/multipart_allocation_spec.cr#L96 "raises ParameterLimitExceeded naming max_part_header_bytes within its own ceiling"), [spec/amber/router/parsers/parameter_limits_one_past_spec.cr:873](../../spec/amber/router/parsers/parameter_limits_one_past_spec.cr#L873 "accepts a part whose boundary line and headers fill the limit and rejects one byte more") |
+| `params.max_params` | `1_000` | Files and text fields counted together | [spec/amber/configuration/params_config_spec.cr:7](../../spec/amber/configuration/params_config_spec.cr#L7 "bounds every parameter dimension"), [spec/amber/router/parsers/parameter_limits_one_past_spec.cr:513](../../spec/amber/router/parsers/parameter_limits_one_past_spec.cr#L513 "accepts 3 multipart parts and rejects 4, counting files and fields together") |
+| `params.max_multipart_restore_bytes` | `8_388_608` (8 MiB) | Largest body copied for rereading via `request.body`. A copy requires `Content-Length`. Set `0` to disable it. | [spec/amber/configuration/params_config_spec.cr:7](../../spec/amber/configuration/params_config_spec.cr#L7 "bounds every parameter dimension"), [spec/amber/router/parsers/parameter_limits_one_past_spec.cr:1043](../../spec/amber/router/parsers/parameter_limits_one_past_spec.cr#L1043 "restores a body of exactly the limit and leaves a body one byte longer drained"), [spec/amber/router/parsers/multipart_spec.cr:391](../../spec/amber/router/parsers/multipart_spec.cr#L391 "copies nothing when the request has no Content-Length"), [spec/amber/router/parsers/multipart_spec.cr:382](../../spec/amber/router/parsers/multipart_spec.cr#L382 "copies nothing when max_multipart_restore_bytes is 0") |
 
-Exceeding any limit raises `Amber::Exceptions::ParameterLimitExceeded` (`400 Bad Request`) and deletes every tempfile already created for that request (`spec/amber/router/parsers/request_budget_spec.cr:206`, `spec/amber/router/parsers/request_budget_spec.cr:244`).
+Exceeding any of the first four limits raises `Amber::Exceptions::ParameterLimitExceeded` (`400 Bad Request`), as the boundary specs in those rows show. On rejection Amber cleans up earlier uploads and any body copy ([spec/amber/router/parsers/request_budget_spec.cr:244](../../spec/amber/router/parsers/request_budget_spec.cr#L244 "removes every tempfile, duplicates included, when a later part is rejected"), [spec/amber/router/parsers/multipart_spec.cr:435](../../spec/amber/router/parsers/multipart_spec.cr#L435 "copies the body into the private upload directory and deletes the copy on a rejected parse")). If deletion fails, Amber can retry it ([spec/amber/router/parsers/request_budget_spec.cr:278](../../spec/amber/router/parsers/request_budget_spec.cr#L278 "keeps the limit error when deleting the tempfiles fails")).
 
-## Filenames (RFC 6266 and RFC 7578)
+**The restore threshold only controls copying.** Amber still parses a larger valid body and leaves `request.body` drained ([spec/amber/router/parsers/parameter_limits_one_past_spec.cr:1043](../../spec/amber/router/parsers/parameter_limits_one_past_spec.cr#L1043 "restores a body of exactly the limit and leaves a body one byte longer drained")).
+
+## Choose a filename
+
+Treat the supplied filename as untrusted metadata. Choose the storage directory and generate the basename yourself. See [RFC 7578 §4.2](https://www.rfc-editor.org/rfc/rfc7578.html#section-4.2) for multipart forms and [RFC 6266 §4.3](https://www.rfc-editor.org/rfc/rfc6266.html#section-4.3) for related advice on download names.
 
 ```crystal
 require "amber"
 require "uuid"
 
-class SafeUploadStorage
-  def self.destination_for(upload : Amber::Router::File, directory : String) : String
-    extension = Amber::Router::File.safe_extension(upload.filename)
-    ::File.join(directory, "#{UUID.random}#{extension}")
-  end
-end
-
-class SafeUploadsController < Amber::Controller::Base
-  def create : String
-    response.content_type = "text/plain"
-    upload = params.files["document"]?
-    return "missing" unless upload
-
-    SafeUploadStorage.destination_for(upload, "storage/uploads")
-  end
-end
-
-Amber::Server.configure do
-  routes :web do
-    post "/safe-uploads", SafeUploadsController, :create
-  end
-end
+client_filename = "/home/somewhere/yourfile.txt"
+extension = Amber::Router::File.safe_extension(client_filename)
+destination = File.join("storage/documents", "#{UUID.random}#{extension}")
 ```
 
-Treat `upload.filename` as untrusted display metadata, never as a filesystem path (RFC 7578 section 4.2, RFC 6266 section 4.3).
+- With the path above, `upload.filename` keeps the submitted name and the tempfile has an `amber-upload` prefix and a `.txt` suffix. Even a 304-byte name produces a short tempfile name ([spec/amber/router/file_spec.cr:254](../../spec/amber/router/file_spec.cr#L254 "supports the upload of a file with a path as the filename"), [spec/amber/router/file_spec.cr:273](../../spec/amber/router/file_spec.cr#L273 "keeps the tempfile name independent of an untrusted filename")).
+- `safe_extension` keeps the last extension from `File.extname` when it consists of a dot and 1 to 16 ASCII letters or digits. It returns `""` for missing, empty, longer or malformed extensions ([spec/amber/router/file_spec.cr:443](../../spec/amber/router/file_spec.cr#L443 "keeps only a plain extension"), [spec/amber/router/file_spec.cr:461](../../spec/amber/router/file_spec.cr#L461 "keeps the leading dot and the complete extension"), [spec/amber/router/file_spec.cr:468](../../spec/amber/router/file_spec.cr#L468 "drops the entire suffix")).
+- Each part needs `Content-Disposition: form-data` with a `name` parameter. A missing header, another disposition, a missing name or broken parameter syntax gives `400 Bad Request` ([spec/amber/router/parsers/multipart_spec.cr:255](../../spec/amber/router/parsers/multipart_spec.cr#L255 "rejects a missing header with the exact HTTP 400 error"), [spec/amber/router/parsers/multipart_spec.cr:263](../../spec/amber/router/parsers/multipart_spec.cr#L263 "rejects other disposition types"), [spec/amber/router/parsers/multipart_spec.cr:159](../../spec/amber/router/parsers/multipart_spec.cr#L159 "reports HTTP 400 when the name is missing"), [spec/amber/router/parsers/multipart_spec.cr:270](../../spec/amber/router/parsers/multipart_spec.cr#L270 "rejects an empty token, broken assignment, dangling escape and text after a quote")).
 
-- **Untrusted paths stay metadata:** Even if a client sends a path such as `../../etc/passwd` as `filename`, Amber keeps it only on `upload.filename` and creates the tempfile with a generated `amber-upload*` prefix (`spec/amber/router/file_spec.cr:254`, `spec/amber/router/file_spec.cr:273`).
-- **Safe extensions only:** Amber appends an extension to the tempfile only when `upload.filename` ends with a dot followed by `1` to `16` plain ASCII letters or digits, dropping empty, longer, or non-alphanumeric suffixes (`spec/amber/router/file_spec.cr:443`, `spec/amber/router/file_spec.cr:456`, `spec/amber/router/file_spec.cr:461`, `spec/amber/router/file_spec.cr:468`).
-- **Disposition parsing:** Part `Content-Disposition` headers must be present, use `form-data`, and include a `name` parameter; a missing header, another disposition type, a missing `name`, or malformed part metadata answers `400 Bad Request` (`spec/amber/router/parsers/multipart_spec.cr:158`, `spec/amber/router/parsers/multipart_spec.cr:255`, `spec/amber/router/parsers/multipart_spec.cr:263`, `spec/amber/router/parsers/multipart_spec.cr:270`, `spec/amber/pipes/parameter_limits_request_spec.cr:416`).
+## Stream to disk and keep an upload
 
-## Streaming to Disk and Keeping Uploads
+Amber writes `params.files` uploads to tempfiles ([spec/amber/router/parsers/request_budget_spec.cr:226](../../spec/amber/router/parsers/request_budget_spec.cr#L226 "keeps both uploads until cleanup and the last one in the single-file view")). The router streams a 9 MiB multipart body with bounded memory, with or without a declared length ([spec/amber/router/request_method_keeps_body_spec.cr:378](../../spec/amber/router/request_method_keeps_body_spec.cr#L378 "streams a 9 MiB multipart body to the action in bounded memory")). Read in chunks if you need to inspect the contents before saving the file.
 
 ```crystal
 require "amber"
+require "uuid"
 
 class DocumentsController < Amber::Controller::Base
   def store : String
@@ -123,43 +109,31 @@ class DocumentsController < Amber::Controller::Base
     upload = params.files["document"]?
     return "missing" unless upload
 
-    # Read safely without holding the file in memory.
     byte_count = upload.open_tempfile do |io|
       buffer = Bytes.new(8_192)
-      total = 0_u64
+      total = 0_u32
       while (read = io.read(buffer)) > 0
-        total += read.to_u64
+        total += read.to_u32
       end
       total
     end
 
-    # Move the tempfile to permanent storage; Amber no longer deletes it.
-    stored_path = upload.move_to("storage/documents/report.pdf")
-    "stored #{byte_count} bytes at #{stored_path}"
-  end
-
-  def hand_off : String
-    response.content_type = "text/plain"
-    upload = params.files["document"]?
-    return "missing" unless upload
-
-    # Keep the tempfile in place for a background job; your code now owns cleanup.
-    retained_path = upload.retain!
-    "queued #{retained_path}"
+    Dir.mkdir_p("storage/documents")
+    extension = Amber::Router::File.safe_extension(upload.filename)
+    destination = File.join("storage/documents", "#{UUID.random}#{extension}")
+    upload.move_to(destination)
+    "stored #{byte_count} bytes"
   end
 end
 
 Amber::Server.configure do
   routes :web do
     post "/documents", DocumentsController, :store
-    post "/documents/queue", DocumentsController, :hand_off
   end
 end
 ```
 
-Amber streams every uploaded file directly into a per-user temporary directory with mode `0700` (falling back to a fresh random private directory if the default path is owned by another user) (`spec/amber/router/file_spec.cr:372`, `spec/amber/router/file_spec.cr:430`, `spec/amber/router/parsers/request_budget_spec.cr:860`).
-
-- **Automatic cleanup:** During the action you can read via `upload.file` or `upload.open_tempfile`; when the request ends, Amber closes open handles and deletes every tempfile it still owns (`spec/amber/router/file_spec.cr:287`, `spec/amber/pipes/parameter_limits_request_spec.cr:266`).
-- **Permanent storage (`move_to`):** `upload.move_to(destination)` transfers ownership to your code so Amber leaves the file alone after the request (`spec/amber/router/file_spec.cr:308`, `spec/amber/pipes/parameter_limits_request_spec.cr:276`). Across filesystems, Amber copies to a temporary file beside `destination` and renames it into place atomically, leaving both files intact if the copy fails (`spec/amber/router/file_spec.cr:323`, `spec/amber/router/file_spec.cr:346`).
-- **Background handoff (`retain!`):** `upload.retain!` returns the tempfile path and stops Amber from deleting it when the request ends (`spec/amber/router/file_spec.cr:405`, `spec/amber/pipes/parameter_limits_request_spec.cr:287`).
-- **Identity verification:** Before reading or deleting a tempfile, Amber checks that the path still points to the file it created so a replaced path is never read or removed (`spec/amber/router/file_spec.cr:417`, `spec/amber/router/parsers/request_budget_spec.cr:731`).
+- **Directory.** On Unix the current user owns the directory and group and other permission bits are clear (`permissions & 0o077 == 0`). If the directory allows access by others, Amber switches to a private directory and reuses it ([spec/amber/router/file_spec.cr:430](../../spec/amber/router/file_spec.cr#L430 "reuses one private upload directory owned by this user"), [spec/amber/router/file_spec.cr:372](../../spec/amber/router/file_spec.cr#L372 "uses a new private directory when the shared one is not private")).
+- **Cleanup.** Read through `upload.file` or `upload.open_tempfile`. Request cleanup closes the handle and removes the uploads Amber still owns ([spec/amber/router/parsers/request_budget_spec.cr:720](../../spec/amber/router/parsers/request_budget_spec.cr#L720 "holds no open handle until the action calls file"), [spec/amber/router/parsers/request_budget_spec.cr:706](../../spec/amber/router/parsers/request_budget_spec.cr#L706 "deletes every upload even when closing one handle fails"), [spec/amber/pipes/parameter_limits_request_spec.cr:266](../../spec/amber/pipes/parameter_limits_request_spec.cr#L266 "lets the action read an upload through file, then removes it when the request finishes")). If the path already points to a replacement when checked, Amber refuses to open it and leaves it in place ([spec/amber/router/parsers/request_budget_spec.cr:731](../../spec/amber/router/parsers/request_budget_spec.cr#L731 "refuses to read a tempfile whose path now names another file"), [spec/amber/router/file_spec.cr:417](../../spec/amber/router/file_spec.cr#L417 "leaves a file that replaced the tempfile at its path")).
+- **Move.** After `upload.move_to(destination)`, the destination belongs to your app and survives request cleanup ([spec/amber/router/file_spec.cr:308](../../spec/amber/router/file_spec.cr#L308 "moves an upload out of Amber's cleanup with move_to"), [spec/amber/pipes/parameter_limits_request_spec.cr:276](../../spec/amber/pipes/parameter_limits_request_spec.cr#L276 "keeps an upload the action moved with move_to")). Across filesystems (`EXDEV`), Amber stages the copy beside the destination and renames it when complete. A failed copy leaves the original upload and existing destination intact ([spec/amber/router/parsers/request_budget_spec.cr:362](../../spec/amber/router/parsers/request_budget_spec.cr#L362 "is deleted by a later request once the directory is writable again"), [spec/amber/router/file_spec.cr:323](../../spec/amber/router/file_spec.cr#L323 "leaves both files intact when a cross-file-system copy fails"), [spec/amber/router/file_spec.cr:346](../../spec/amber/router/file_spec.cr#L346 "renames a completed cross-file-system copy into place")).
+- **Keep in place.** `upload.retain!` returns the tempfile path and hands cleanup to your app. Delete the file when you finish using it ([spec/amber/router/file_spec.cr:405](../../spec/amber/router/file_spec.cr#L405 "keeps a retained upload at its path for later use"), [spec/amber/pipes/parameter_limits_request_spec.cr:287](../../spec/amber/pipes/parameter_limits_request_spec.cr#L287 "keeps an upload the action retained for later use")).

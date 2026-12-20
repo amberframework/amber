@@ -7,25 +7,34 @@ private UPLOADS_GUIDE_REPO_ROOT = File.expand_path("../../..", __DIR__)
 private UPLOADS_GUIDE_PATH      = File.join(UPLOADS_GUIDE_REPO_ROOT, "docs/guides/uploads.md")
 private UPLOADS_DOCS_INDEX_PATH = File.join(UPLOADS_GUIDE_REPO_ROOT, "docs/README.md")
 
+# Track other languages too, so a literal example inside a longer fence stays literal.
+private UPLOADS_CODE_FENCE = /\A {0,3}(`{3,}|~{3,})(.*)\z/
+
 private def extract_uploads_guide_blocks(markdown : String, language : String) : Array(String)
   list_of_blocks = [] of String
+  open_fence : String? = nil
   current : Array(String)? = nil
-  opening = "```#{language}"
 
   markdown.each_line do |line|
-    stripped = line.strip
-    if active_lines = current
-      if stripped == "```"
-        list_of_blocks << active_lines.join("\n")
+    match = UPLOADS_CODE_FENCE.match(line)
+    if fence = open_fence
+      if match && match[1].starts_with?(fence) && match[2].strip(" \t").empty?
+        if lines = current
+          list_of_blocks << lines.join("\n")
+        end
         current = nil
-      else
-        active_lines << line
+        open_fence = nil
+      elsif lines = current
+        lines << line
       end
-    elsif stripped == opening
-      current = [] of String
+    elsif match
+      next if match[1].starts_with?('`') && match[2].includes?('`')
+      open_fence = match[1]
+      current = [] of String if match[2].split.first? == language
     end
   end
 
+  raise ArgumentError.new("Unclosed code fence #{open_fence} in #{UPLOADS_GUIDE_PATH}") if open_fence
   list_of_blocks
 end
 
@@ -39,7 +48,7 @@ private def rewrite_uploads_guide_requires(source : String) : String
   end.join("\n")
 end
 
-private def compile_uploads_guide_block(source : String, block_index : UInt32, cache_dir : String, compiler : String) : Tuple(Bool, String)
+private def compile_uploads_guide_block(source : String, block_index : UInt8, cache_dir : String, compiler : String) : Tuple(Bool, String)
   rewritten = rewrite_uploads_guide_requires(source)
   output = IO::Memory.new
   error = IO::Memory.new
@@ -58,21 +67,31 @@ end
 describe "File uploads newcomer guide (docs/guides/uploads.md, #2288)" do
   it "is linked from docs/README.md" do
     index = File.read(UPLOADS_DOCS_INDEX_PATH)
-    index.should contain("(guides/uploads.md)")
+    index.should contain("[File Uploads](guides/uploads.md)")
     File.file?(UPLOADS_GUIDE_PATH).should be_true
   end
 
   it "compiles every Crystal code block with zero warnings" do
     guide = File.read(UPLOADS_GUIDE_PATH)
     list_of_blocks = extract_uploads_guide_blocks(guide, "crystal")
-    list_of_blocks.size.should eq 4
+    list_of_blocks.size.should eq 4_u8
+    list_of_blocks.first.lines.last.should eq "Amber::Server.start"
+
+    # A quoted example must be skipped before collecting the next one.
+    quoted = "````markdown\n```crystal\nliteral\n```\n````\n"
+    extract_uploads_guide_blocks(quoted, "crystal").should be_empty
+    opening = "#{quoted}   ~~~crystal title=`upload`\n"
+    expect_raises(ArgumentError, "Unclosed code fence ~~~ in #{UPLOADS_GUIDE_PATH}") do
+      extract_uploads_guide_blocks("#{opening}body\n~~", "crystal")
+    end
+    extract_uploads_guide_blocks("#{opening}body\n~~~~\nafter", "crystal").should eq ["body"]
 
     compiler = FixtureCompiler.executable
     cache_dir = File.tempname("amber_uploads_guide_cache")
     Dir.mkdir_p(cache_dir)
     begin
       list_of_blocks.each_with_index do |block, index|
-        succeeded, diagnostics = compile_uploads_guide_block(block, index.to_u32, cache_dir, compiler)
+        succeeded, diagnostics = compile_uploads_guide_block(block, index.to_u8, cache_dir, compiler)
         succeeded.should be_true, "Example ##{index + 1} failed to compile:\n#{diagnostics}"
         diagnostics.downcase.should_not contain("warning:"), "Example ##{index + 1} emitted warnings:\n#{diagnostics}"
       end
@@ -81,23 +100,23 @@ describe "File uploads newcomer guide (docs/guides/uploads.md, #2288)" do
     end
   end
 
-  it "uses valid ParamsConfig keys in its YAML example" do
+  it "loads the five upload limits from the YAML example through AppConfig" do
     guide = File.read(UPLOADS_GUIDE_PATH)
     list_of_yaml_blocks = extract_uploads_guide_blocks(guide, "yaml")
-    list_of_yaml_blocks.size.should eq 1
+    list_of_yaml_blocks.size.should eq 1_u8
 
-    parsed = YAML.parse(list_of_yaml_blocks.first)
-    params_node = parsed["params"]
-    params_keys = params_node.as_h.keys.map(&.as_s)
-    params_keys.should eq [
-      "max_multipart_body_bytes",
+    yaml = list_of_yaml_blocks.first
+    parsed = YAML.parse(yaml)
+    parsed.as_h.keys.map(&.as_s).should eq ["params"]
+    parsed["params"].as_h.keys.map(&.as_s).sort.should eq [
       "max_file_bytes",
-      "max_part_header_bytes",
+      "max_multipart_body_bytes",
       "max_multipart_restore_bytes",
       "max_params",
+      "max_part_header_bytes",
     ]
 
-    params_config = Amber::Configuration::ParamsConfig.from_yaml(params_node.to_yaml)
+    params_config = Amber::Configuration::AppConfig.from_yaml(yaml).params
     params_config.validate!
     params_config.max_multipart_body_bytes.should eq 65_536_i64
     params_config.max_file_bytes.should eq 32_768_i64
