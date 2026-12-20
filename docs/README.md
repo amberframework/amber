@@ -9,6 +9,7 @@
 
 - [HTTP/1.1 Server](guides/http1.md) -- Starting an HTTP/1.1 server, request limits, timeouts, keep-alive settings, and framing refusals
 - [Cookies and Sessions](guides/cookies-and-sessions.md) -- Reading and setting cookies, signed and encrypted stores, RFC 6265 permanent store encoding, `__Host-`/`__Secure-` prefixes, and session configuration and stores
+- [Security](guides/security.md) -- Security headers and HSTS, CORS preflights and credentials, CSRF tokens and trusted origins
 - [Routing](guides/routing.md) -- Route definitions, HTTP methods, resources, namespaces, pipelines, constraints, API versioning, named routes, and WebSocket routes
 - [Configuration](guides/configuration.md) -- Typed configuration system, environment YAML files, environment variable overrides, custom config sections, and validation
 - [Schema API](guides/schema-api.md) -- Type-safe parameter handling with field declarations, type coercion, validation, custom validators, nested schemas, and content-type parsers
