@@ -52,6 +52,13 @@ Without it GitHub's 360-minute default applies: on 2026-12-15 a 1.20.0 job
 (run 49615311010) and a crystal-alpha job (run 49632999871) on `v2-dev` pushes
 hung for more than 3 hours each, holding a shared runner until canceled.
 
+On 2026-12-19, the Crystal 1.22.0 floor job moved from 30 to 60 minutes
+(#2324), matching the 1.22.1 whole suite. This supersedes the 30-minute
+limit above, which was based on a 15-minute run on 1.20.0. Of eight
+`v2-dev` pushes, four floor jobs finished in 28:12 to 29:33 and four hit
+the 30-minute limit during the four-worker HTTP/2 step. That step took
+at most 5:47 when it finished, so its 14-minute limit stays in place.
+
 Runs share concurrency groups. A newer pull-request head cancels the older
 head's run, as before. Pushes to `v2-dev` now share one group that never
 cancels a running run: the run in progress finishes, and GitHub keeps only
