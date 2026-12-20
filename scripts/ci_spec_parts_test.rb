@@ -214,7 +214,7 @@ class CiSpecPartsTest < Minitest::Test
   # A hung spec holds one of the org's shared runners only until its job's
   # timeout, about twice the measured time (decision 0042).
   def test_every_spec_job_has_a_timeout
-    expected = {"test" => "${{ matrix.part.label == '' && 60 || 25 }}", "test-macos" => 45, "test-floor" => 30,
+    expected = {"test" => "${{ matrix.part.label == '' && 60 || 25 }}", "test-macos" => 45, "test-floor" => 60,
                 "crystal-alpha" => "${{ matrix.part.label == '' && 60 || 45 }}"}
     assert_equal expected, expected.keys.to_h { |id| [id, JOBS.fetch(id)["timeout-minutes"]] }
   end
