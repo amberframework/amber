@@ -36,7 +36,7 @@ private def check_security_example(source : String, arguments : Array(String)) :
       FixtureCompiler.executable,
       arguments + ["--error-on-warnings", "--no-color", "--stdin-filename", "security_guide_example.cr"],
       chdir: SECURITY_GUIDE_ROOT,
-      env: {"CRYSTAL_CACHE_DIR" => cache_dir},
+      env: {"CRYSTAL_CACHE_DIR" => cache_dir, "AMBER_ENV" => "test"},
       input: IO::Memory.new(rewritten),
       output: diagnostics,
       error: diagnostics,
@@ -103,8 +103,10 @@ describe "Security newcomer guide (docs/guides/security.md, #2311)" do
         "Origin" => "http://127.0.0.1:3001",
         "Sec-Fetch-Site" => "same-site",
       }
-      raise "Expected 403 without a token" unless post("/", nil, headers).status_code == 403
-      raise "Expected 403 for the wrong token" unless post("/", "_csrf=wrong", headers).status_code == 403
+      missing = post("/", nil, headers)
+      raise "Expected 403 without a token" unless missing.status_code == 403 && missing.body == "CSRF check failed."
+      wrong = post("/", "_csrf=wrong", headers)
+      raise "Expected 403 for the wrong token" unless wrong.status_code == 403 && wrong.body == "CSRF check failed."
       saved = post("/", HTTP::Params.encode({"_csrf" => field[1]}), headers)
       raise "Expected the action to answer" unless saved.status_code == 200 && saved.body == "saved"
       raise "Missing CORS origin" unless saved.headers["Access-Control-Allow-Origin"] == headers["Origin"]
@@ -113,8 +115,8 @@ describe "Security newcomer guide (docs/guides/security.md, #2311)" do
       headers["Sec-Fetch-Site"] = "same-origin"
       headers["X-CSRF-TOKEN"] = field[1]
       raise "Expected the token header to work" unless post("/", nil, headers).status_code == 200
-      unlisted = HTTP::Headers{"Origin" => "http://127.0.0.1:3002"}
-      raise "Expected 403 for an unlisted origin" unless get("/", unlisted).status_code == 403
+      unlisted = get("/", HTTP::Headers{"Origin" => "http://127.0.0.1:3002"})
+      raise "Expected 403 for an unlisted origin" unless unlisted.status_code == 403 && unlisted.body == "403 Forbidden\n"
       CRYSTAL
     setup << requests
     check_security_example(setup.join("\n"), ["run"])
