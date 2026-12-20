@@ -45,7 +45,7 @@ private WHATWG_LABEL_TABLE = <<-TABLE
   x-user-defined: x-user-defined
   TABLE
 
-private LIST_OF_ENCODINGS_WITHOUT_A_DECODER = ["replacement", "x-user-defined", "windows-1255", "windows-1258"]
+private LIST_OF_EXCLUDED_ENCODINGS = ["replacement", "x-user-defined", "windows-1255", "windows-1258"]
 
 private def whatwg_labels_by_name : Hash(String, Array(String))
   WHATWG_LABEL_TABLE.lines.to_h do |line|
@@ -85,9 +85,9 @@ end
 
 private LIST_OF_REFUSED_CHARSETS = {
   "UTF-7"                    => "UTF-7",
-  "an iconv-only name"       => "ISO-2022-CN-EXT",
-  "an odd-cased iconv name"  => "iSo-2022-cN-eXt",
-  "another iconv-only name"  => "IBM1047",
+  "a replacement alias"      => "ISO-2022-CN-EXT",
+  "a mixed-case alias"       => "iSo-2022-cN-eXt",
+  "an iconv-only name"       => "IBM1047",
   "an iconv option suffix"   => "UTF-16//TRANSLIT",
   "the replacement encoding" => "iso-2022-kr",
   "x-user-defined"           => "x-user-defined",
@@ -115,13 +115,13 @@ describe Amber::Router::Parsers::EncodingLabel do
     end
   end
 
-  it "resolves every label of the standard to its encoding" do
+  it "resolves every supported WHATWG label to its encoding" do
     labels_by_name = whatwg_labels_by_name
     labels_by_name.size.should eq 40
     labels_by_name.values.sum(&.size).should eq 228
 
     labels_by_name.each do |name, list_of_labels|
-      next if LIST_OF_ENCODINGS_WITHOUT_A_DECODER.includes?(name)
+      next if LIST_OF_EXCLUDED_ENCODINGS.includes?(name)
       list_of_labels.each do |label|
         encoding = Amber::Router::Parsers::EncodingLabel.resolve?(label)
         encoding.should_not be_nil, "#{label} did not resolve"
@@ -138,9 +138,9 @@ describe Amber::Router::Parsers::EncodingLabel do
     Amber::Router::Parsers::EncodingLabel.resolve?("ISO-8859-1").try(&.name).should eq "windows-1252"
   end
 
-  it "resolves no label of an encoding without a decoder" do
+  it "refuses every label of the four encodings Amber excludes" do
     labels_by_name = whatwg_labels_by_name
-    LIST_OF_ENCODINGS_WITHOUT_A_DECODER.each do |name|
+    LIST_OF_EXCLUDED_ENCODINGS.each do |name|
       labels_by_name[name].each do |label|
         Amber::Router::Parsers::EncodingLabel.resolve?(label).should be_nil
       end
@@ -153,9 +153,9 @@ describe Amber::Router::Parsers::EncodingLabel do
     end
   end
 
-  it "decodes ASCII with every decoder on this platform" do
+  it "decodes ASCII with one label for each supported encoding" do
     whatwg_labels_by_name.each do |name, list_of_labels|
-      next if LIST_OF_ENCODINGS_WITHOUT_A_DECODER.includes?(name)
+      next if LIST_OF_EXCLUDED_ENCODINGS.includes?(name)
       body = name.starts_with?("UTF-16") ? "title=ok".encode(name) : "title=ok"
       request = form_request(list_of_labels.first, body)
       Amber::Router::Parsers::FormData.parse(request)["title"]?.should eq("ok"), "#{name} did not decode"
@@ -192,7 +192,7 @@ describe "a form's declared charset" do
 
   context "just past the boundary: declared charset length" do
     it "returns 415 for empty, unknown and overlong labels, then accepts 64 padded bytes" do
-      ["", "x" * 64_u8, "x" * 65_u8, "utf-8" + " " * 60_u8].each do |label|
+      ["", "x", "x" * 64_u8, "x" * 65_u8, "utf-8" + " " * 60_u8].each do |label|
         error = expect_raises(Amber::Exceptions::UnsupportedCharset) do
           form_request(label).form_params
         end

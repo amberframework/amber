@@ -479,7 +479,9 @@ describe "RFC 3986 dot segments in the routing pipeline" do
       pipeline.build :web { }
       pipeline.prepare_pipelines
 
-      create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/admin")).body.should eq "Index"
+      first = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/admin"))
+      first.status_code.should eq 200_u16
+      first.body.should eq "Index"
       {"/./admin", "/a/../admin", "/%2e/admin", "/%2E%2E/admin", "/.%2e/admin", "/admin/.", "/admin/.."}.each do |path|
         response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", path))
         response.status_code.should eq(404_u16), path
@@ -489,7 +491,9 @@ describe "RFC 3986 dot segments in the routing pipeline" do
         response.status_code.should eq(200_u16), path
         response.body.should eq "Show"
       end
-      create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/admin")).body.should eq "Index"
+      last = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/admin"))
+      last.status_code.should eq 200_u16
+      last.body.should eq "Index"
     end
   end
 end

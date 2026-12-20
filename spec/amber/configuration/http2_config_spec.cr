@@ -281,6 +281,17 @@ module Amber::Configuration
         end
       end
 
+      context "at the boundary: the smallest positive Float64 timeout" do
+        {% for setting in %w[preface_timeout_seconds idle_timeout_seconds drain_timeout_seconds] %}
+          it "accepts {{setting.id}} just above zero" do
+            config = HTTP2Config.new
+            config.{{setting.id}} = 0.0.next_float
+            config.validate!.should be_nil
+            config.{{setting.id}}.should eq 0.0.next_float
+          end
+        {% end %}
+      end
+
       it "refuses 0 for every timeout with the positive message, as before the one-day limit" do
         ["preface_timeout_seconds", "idle_timeout_seconds", "header_timeout_seconds", "ping_timeout_seconds", "drain_timeout_seconds"].each do |setting|
           error = expect_raises(Amber::Exceptions::ConfigurationError, "server.http2.#{setting} must be positive, got 0.0") { HTTP2Config.from_yaml("#{setting}: 0\n").validate! }

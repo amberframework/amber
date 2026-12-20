@@ -90,6 +90,15 @@ module Amber::Configuration
         end
       end
 
+      context "at the boundary: trim_interval_seconds above zero" do
+        it "accepts the smallest positive Float64 setting" do
+          config = RequestSlotsConfig.new
+          config.trim_interval_seconds = 0.0.next_float
+          config.validate!.should be_nil
+          config.trim_interval_seconds.should eq 0.0.next_float
+        end
+      end
+
       context "at the boundary: trim_interval_seconds 86,400 (one day)" do
         it "accepts it" do
           config = RequestSlotsConfig.new
@@ -99,9 +108,9 @@ module Amber::Configuration
         end
       end
 
-      context "just past the boundary: trim_interval_seconds above 86,400, infinite or not a number" do
+      context "just past the boundary: trim_interval_seconds zero, above 86,400, infinite or not a number" do
         it "raises ConfigurationError naming the setting instead of failing at boot" do
-          {86_400.5, Float64::INFINITY, Float64::NAN, 1e300}.each do |seconds|
+          {0.0, 86_400.0.next_float, 86_400.5, Float64::INFINITY, Float64::NAN, 1e300}.each do |seconds|
             config = RequestSlotsConfig.new
             config.trim_interval_seconds = seconds
             error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }

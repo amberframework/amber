@@ -107,13 +107,15 @@ module Amber::Configuration
         config.validate! # should not raise
       end
 
-      it "raises for smtp adapter with empty host" do
+      it "rejects an empty SMTP host and accepts a one-byte host" do
         config = MailerConfig.new
         config.adapter = "smtp"
         config.smtp.host = ""
-        expect_raises(Amber::Exceptions::ConfigurationError, /smtp\.host/) do
-          config.validate!
-        end
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+        error.message.should eq "mailer.smtp.host must be set when mailer adapter is 'smtp'"
+        config.smtp.host = "x"
+        config.validate!.should be_nil
+        config.smtp.host.should eq "x"
       end
 
       it "raises for smtp adapter with invalid port" do

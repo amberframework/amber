@@ -17,7 +17,7 @@ describe Amber::Contract::MethodContract do
     end
 
     it "reads an unbounded parameter's reason beside a bounded one" do
-      contract = Amber::Controller::Helpers::TextHelpers.list_of_method_contracts.find!(&.method_label.ends_with?("#word_wrap"))
+      contract = Amber::Controller::Helpers::TextHelpers.list_of_method_contracts.find! { |entry| entry.method_label.ends_with?("#word_wrap") }
       text, line_width = contract.list_of_parameters
       text.boundary_kind.unbounded?.should be_true
       text.bound_text.should eq("any value (any text wraps, and a word longer than the line stays whole)")
