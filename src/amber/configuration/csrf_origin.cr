@@ -7,17 +7,22 @@ module Amber::Configuration
     private def initialize(@scheme : String, @host : String, @port : UInt16)
     end
 
-    # Parses one serialized HTTP or HTTPS origin.
+    # Parses one HTTP or HTTPS origin. Returns nil for an invalid origin.
     def self.parse(value : String) : self?
       scheme, separator, authority = value.partition("://")
       return if separator.empty?
-      from_authority(scheme.downcase(:ascii), authority)
+      from_authority(scheme, authority)
     end
 
-    # Resolves the effective port while preserving bracketed IPv6 hosts.
+    # Resolves the default port and normalizes the scheme and host. Returns
+    # nil for other schemes, invalid hosts or ports outside 0 through 65535.
     def self.from_authority(scheme : String, authority : String) : self?
-      return unless scheme == "http" || scheme == "https"
-      port = scheme == "https" ? 443_u16 : 80_u16
+      scheme = scheme.downcase(:ascii) unless scheme.in?("http", "https")
+      port = case scheme
+             when "http"  then 80_u16
+             when "https" then 443_u16
+             else              return
+             end
       host = authority
       if authority.includes?(':') && !authority.ends_with?(']')
         host, _, digits = authority.rpartition(':')
@@ -25,19 +30,21 @@ module Amber::Configuration
         port = digits.to_u16?
         return unless port
       end
-      return unless valid_host?(host)
-      new(scheme, host.downcase(:ascii), port)
+      canonical = canonical_host(host) || return
+      new(scheme, canonical, port)
     end
 
-    private def self.valid_host?(host : String) : Bool
-      return false if host.empty?
+    private def self.canonical_host(host : String) : String?
+      return if host.empty?
       if host.starts_with?('[') && host.ends_with?(']')
         # The socket parser allows zone IDs, but browser origins omit them.
-        return false if host.includes?('%')
-        return ::Socket::IPAddress.valid_v6?(host.byte_slice(1, host.bytesize - 2))
+        return if host.includes?('%')
+        fields = ::Socket::IPAddress.parse_v6_fields?(host.byte_slice(1, host.bytesize - 2)) || return
+        return "[#{::Socket::IPAddress.v6(fields, 0_u16).address}]"
       end
-      return false if host.starts_with?('.') || host.includes?("..")
-      host.each_char.all? { |char| char.ascii_alphanumeric? || char.in?('.', '-', '_') }
+      return if host.starts_with?('.') || host.includes?("..")
+      return unless host.each_char.all? { |char| char.ascii_alphanumeric? || char.in?('.', '-', '_') }
+      host.downcase(:ascii)
     end
   end
 end

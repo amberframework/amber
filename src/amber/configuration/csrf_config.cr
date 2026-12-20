@@ -1,5 +1,6 @@
 require "yaml"
 require "set"
+require "../exceptions/configuration_error"
 require "./csrf_origin"
 
 module Amber::Configuration

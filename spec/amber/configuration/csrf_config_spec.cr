@@ -19,13 +19,26 @@ describe Amber::Configuration::CSRFConfig do
 
     context "at the boundary: the smallest trust list" do
       it "trusts no origins when the section is absent or empty" do
-        Amber::Configuration::AppConfig.from_yaml("server: {}").csrf.trusted_origins.should be_empty
-        Amber::Configuration::AppConfig.from_yaml("csrf: {trusted_origins: []}").csrf.trusted_origins.should be_empty
+        origin = Amber::Configuration::CSRFOrigin.parse("https://app.example") || fail "Expected origin to parse"
+        {"server: {}", "csrf: {}", "csrf: {trusted_origins: []}"}.each do |yaml|
+          config = Amber::Configuration::AppConfig.from_yaml(yaml).csrf
+          config.trusted_origins.should be_empty
+          config.trusts?(origin).should be_false
+        end
       end
     end
 
     context "just past the boundary: csrf.trusted_origins" do
-      {"app.example", "https://app.example/", "https://app.example/path", "https://app.example?x", "https://app.example#x",
+      it "refuses an unknown key in the csrf section" do
+        message = "Unknown yaml attribute: allowed_origins at line 1, column 8"
+        failure = expect_raises(YAML::ParseException, message) do
+          Amber::Configuration::AppConfig.from_yaml("csrf: {allowed_origins: []}")
+        end
+        failure.message.should eq message
+      end
+
+      {"://app.example", "ftp://app.example", "ws://app.example", "httpx://app.example",
+       "app.example", "https://app.example/", "https://app.example/path", "https://app.example?x", "https://app.example#x",
        "https://user@app.example", "https://", "https://*", "*", "null", "", "https://[::1%]", "https://[::1%eth0]:65535", "https://app.example:-1",
        "https://app.example:65536", "https://app.example:", "https://app.example:abc"}.each do |entry|
         it "names #{entry.inspect} when refusing the settings file" do
@@ -67,12 +80,14 @@ describe Amber::Configuration::CSRFConfig do
       it "accepts both port boundaries and removes all trust on clearing the list" do
         config = Amber::Configuration::CSRFConfig.new
         entries = ["http://localhost:0", "https://app.example:65535"]
+        origins = entries.map { |entry| Amber::Configuration::CSRFOrigin.parse(entry) || fail "Expected #{entry} to parse" }
+        origins.each { |origin| config.trusts?(origin).should be_false }
         config.trusted_origins = entries
         config.trusted_origins.should eq entries
+        origins.each { |origin| config.trusts?(origin).should be_true }
         config.trusted_origins = [] of String
         config.trusted_origins.should be_empty
-        origin = Amber::Configuration::CSRFOrigin.parse("http://localhost:0") || fail "Expected a valid origin"
-        config.trusts?(origin).should be_false
+        origins.each { |origin| config.trusts?(origin).should be_false }
       end
     end
 

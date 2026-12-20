@@ -1029,11 +1029,12 @@ end
 
 ### CSRF and trusted origins
 
-The `Amber::Pipe::CSRF` pipe passes GET, HEAD, OPTIONS and TRACE without
-a token. Every other request needs a valid `_csrf` form field or
-`X-CSRF-TOKEN` header. The pipe checks the browser's origin first.
-A refusal returns HTTP 403 (`CSRF check failed.`) and leaves a one-use
-token available.
+The `Amber::Pipe::CSRF` pipe passes GET, HEAD, OPTIONS and TRACE on the
+request line without a token. Every other request needs a valid token
+in the `_csrf` parameter or, if absent, the `X-CSRF-TOKEN` header. The
+pipe checks the browser's origin before reading the token. A failed origin
+check returns HTTP 403 (`CSRF check failed.`) and leaves a one-use token
+available.
 
 - `Sec-Fetch-Site: same-origin` and `Sec-Fetch-Site: none` proceed to
   token verification. Other values, including `same-site` and `cross-site`,
@@ -1052,15 +1053,16 @@ csrf:
     - "https://admin.example:8443"
 ```
 
-Each entry needs a scheme and host. The port is optional. For IPv6, use a
-bracketed address such as `https://[::1]:8443`. A zone identifier, path,
+Each entry needs a scheme and host. The port defaults to 80 for HTTP and
+443 for HTTPS. For IPv6, use brackets as in `https://[::1]:8443`. Equivalent
+spellings of the same IPv6 address match. A zone identifier, path,
 trailing slash or wildcard causes a configuration error naming the entry.
 These settings are independent of CORS.
 
 Behind a reverse proxy, preserve the public `Host` including any nondefault
-port. Amber uses `request.scheme`, which honors the configured
-`server.trusted_proxy_headers` family only from peers in
-`server.trusted_proxies`. For example, a trusted proxy reporting
+port. Amber uses `request.scheme`, which honors the configured header family
+for [trusted proxies](#running-behind-a-tls-terminating-proxy), including
+UNIX socket peers when `server.unix_socket` is set. A trusted proxy reporting
 `X-Forwarded-Proto: https` under the default header family makes
 `https://app.example` match `Host: app.example` over an HTTP connection
 to Amber.
