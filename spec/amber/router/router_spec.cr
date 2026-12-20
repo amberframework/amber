@@ -466,3 +466,34 @@ module Amber
     end
   end
 end
+
+describe "RFC 3986 dot segments in the routing pipeline" do
+  context "at the boundary: dots inside a segment" do
+    it "routes embedded dots and answers 404 for every whole dot segment" do
+      Amber::Server.router.draw :web do
+        get "/admin", HelloController, :index
+        get "/v1.2/notes", HelloController, :show
+        get "/..notes", HelloController, :show
+      end
+      pipeline = Amber::Pipe::Pipeline.new
+      pipeline.build :web { }
+      pipeline.prepare_pipelines
+
+      first = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/admin"))
+      first.status_code.should eq 200_u16
+      first.body.should eq "Index"
+      {"/./admin", "/a/../admin", "/%2e/admin", "/%2E%2E/admin", "/.%2e/admin", "/admin/.", "/admin/.."}.each do |path|
+        response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", path))
+        response.status_code.should eq(404_u16), path
+      end
+      {"/v1.2/notes", "/..notes"}.each do |path|
+        response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", path))
+        response.status_code.should eq(200_u16), path
+        response.body.should eq "Show"
+      end
+      last = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/admin"))
+      last.status_code.should eq 200_u16
+      last.body.should eq "Index"
+    end
+  end
+end

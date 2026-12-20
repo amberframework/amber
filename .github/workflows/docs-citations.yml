@@ -16,6 +16,7 @@ concurrency:
 
 permissions:
   contents: read
+  issues: read
 
 jobs:
   docs-citations:
@@ -31,6 +32,21 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Verify RFC map examples, gap issues and generated totals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ruby scripts/rfc_map_test.rb
+          ruby scripts/rfc_map.rb --check
+
+      - name: Reject obsolete HTTP citations
+        run: |
+          if git grep -inE 'rfc[[:space:]-]*(7230|7231|7540)([^0-9]|$)' -- src spec docs; then
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
 
       - name: Install Crystal 1.22.1 (sha256-verified)
         run: |
