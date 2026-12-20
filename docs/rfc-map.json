@@ -4396,10 +4396,10 @@
       "spec/amber/support/message_verifier_spec.cr:53": "it \"generates and verifies a signed message\" do",
       "spec/amber/support/message_formats_spec.cr:137": "it \"reads a signed message\" do",
       "spec/amber/support/message_formats_spec.cr:193": "it \"refuses a signed message with any byte changed, and one under another secret\" do",
-      "spec/amber/pipes/csrf_spec.cr:12": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
-      "spec/amber/pipes/csrf_spec.cr:35": "it \"retains the token after near misses and spends it on the exact match\" do",
-      "spec/amber/pipes/csrf_spec.cr:152": "it \"raises a forbidden error for params token\" do",
-      "spec/amber/pipes/csrf_spec.cr:220": "it \"properly unmasks masked token\" do",
+      "spec/amber/pipes/csrf_spec.cr:254": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
+      "spec/amber/pipes/csrf_spec.cr:277": "it \"retains the token after near misses and spends it on the exact match\" do",
+      "spec/amber/pipes/csrf_spec.cr:394": "it \"raises a forbidden error for params token\" do",
+      "spec/amber/pipes/csrf_spec.cr:462": "it \"properly unmasks masked token\" do",
       "spec/amber/router/cookies_spec.cr:162": "it \"returns nil for tampered cookie signature\" do"
     },
     "source": "`src/amber/support/message_verifier.cr`<br>`src/amber/support/message_encryptor.cr`<br>`src/amber/pipes/csrf.cr`",
@@ -4475,12 +4475,12 @@
     "section": "RFC 4648 5 Base 64 Encoding with URL and Filename Safe Alphabet",
     "feature": "Encodes the session and masked CSRF tokens and recovers the session bytes",
     "status": "partial",
-    "spec": "spec/amber/pipes/csrf_spec.cr:12",
+    "spec": "spec/amber/pipes/csrf_spec.cr:254",
     "issue": 2346,
     "evidence": {
-      "spec/amber/pipes/csrf_spec.cr:12": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
-      "spec/amber/pipes/csrf_spec.cr:196": "it \"masks token for client\" do",
-      "spec/amber/pipes/csrf_spec.cr:220": "it \"properly unmasks masked token\" do"
+      "spec/amber/pipes/csrf_spec.cr:254": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
+      "spec/amber/pipes/csrf_spec.cr:438": "it \"masks token for client\" do",
+      "spec/amber/pipes/csrf_spec.cr:462": "it \"properly unmasks masked token\" do"
     },
     "source": "`src/amber/pipes/csrf.cr`",
     "limits": "Source uses unpadded URL-safe Base64 for the session token and padded URL-safe Base64 for the masked token. The examples unmask to the session bytes. Alphabet and padding assertions remain open.",
@@ -4696,14 +4696,14 @@
     "section": "OWASP CSRF Cheat Sheet \"Synchronizer Token Pattern\" (tokens should not travel in URLs)",
     "feature": "Reads a CSRF token from route, query or body parameters or the token header",
     "status": "partial",
-    "spec": "spec/amber/pipes/csrf_spec.cr:107",
+    "spec": "spec/amber/pipes/csrf_spec.cr:349",
     "issue": 2368,
     "evidence": {
-      "spec/amber/pipes/csrf_spec.cr:107": "it \"accepts requests params token\" do",
-      "spec/amber/pipes/csrf_spec.cr:120": "it \"accepts requests for header token\" do",
-      "spec/amber/pipes/csrf_spec.cr:135": "it \"is valid across request\" do",
-      "spec/amber/pipes/csrf_spec.cr:92": "it \"requires a token and returns 403 when it is missing\" do",
-      "spec/amber/pipes/csrf_spec.cr:152": "it \"raises a forbidden error for params token\" do"
+      "spec/amber/pipes/csrf_spec.cr:349": "it \"accepts requests params token\" do",
+      "spec/amber/pipes/csrf_spec.cr:362": "it \"accepts requests for header token\" do",
+      "spec/amber/pipes/csrf_spec.cr:377": "it \"is valid across request\" do",
+      "spec/amber/pipes/csrf_spec.cr:334": "it \"requires a token and returns 403 when it is missing\" do",
+      "spec/amber/pipes/csrf_spec.cr:394": "it \"raises a forbidden error for params token\" do"
     },
     "source": "`src/amber/pipes/csrf.cr`<br>`src/amber/router/params.cr`",
     "limits": "The pipe checks `_csrf` in params before X-CSRF-TOKEN. The examples assign params, supply the real header and validate a query token across requests. Route and body extraction and competing inputs remain open. The real header mismatch is tracked by [#2342](https://github.com/amberframework/amber/issues/2342).",
@@ -4714,12 +4714,12 @@
     "section": "ASVS 4.2.2; ASVS 3.2.2 (64 bits or more)",
     "feature": "Stores the session CSRF token separately from each masked rendering",
     "status": "partial",
-    "spec": "spec/amber/pipes/csrf_spec.cr:196",
+    "spec": "spec/amber/pipes/csrf_spec.cr:438",
     "issue": 2348,
     "evidence": {
-      "spec/amber/pipes/csrf_spec.cr:196": "it \"masks token for client\" do",
-      "spec/amber/pipes/csrf_spec.cr:12": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
-      "spec/amber/pipes/csrf_spec.cr:220": "it \"properly unmasks masked token\" do"
+      "spec/amber/pipes/csrf_spec.cr:438": "it \"masks token for client\" do",
+      "spec/amber/pipes/csrf_spec.cr:254": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
+      "spec/amber/pipes/csrf_spec.cr:462": "it \"properly unmasks masked token\" do"
     },
     "source": "`src/amber/pipes/csrf.cr`",
     "limits": "Source stores 32 random bytes under csrf.token in encoded form. The masked value decodes to 64 bytes and recovers the session token. The stored key and decoded size still need a joint assertion.",
@@ -4730,13 +4730,13 @@
     "section": "OWASP CSRF Cheat Sheet (BREACH mitigation by masking)",
     "feature": "Persistent strategy: masks the token per render (32-byte pad + XOR) and accepts only a 64-byte decoded token",
     "status": "yes",
-    "spec": "spec/amber/pipes/csrf_spec.cr:12",
+    "spec": "spec/amber/pipes/csrf_spec.cr:254",
     "issue": null,
     "evidence": {
-      "spec/amber/pipes/csrf_spec.cr:12": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
-      "spec/amber/pipes/csrf_spec.cr:196": "it \"masks token for client\" do",
-      "spec/amber/pipes/csrf_spec.cr:207": "it \"generates random tokens for client\" do",
-      "spec/amber/pipes/csrf_spec.cr:220": "it \"properly unmasks masked token\" do"
+      "spec/amber/pipes/csrf_spec.cr:254": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
+      "spec/amber/pipes/csrf_spec.cr:438": "it \"masks token for client\" do",
+      "spec/amber/pipes/csrf_spec.cr:449": "it \"generates random tokens for client\" do",
+      "spec/amber/pipes/csrf_spec.cr:462": "it \"properly unmasks masked token\" do"
     },
     "source": "`src/amber/pipes/csrf.cr`",
     "limits": "64 decoded bytes pass. At 63 or 65 the pipe raises Forbidden with 403 and `CSRF check failed.` A fresh mask changes the wire token.",
@@ -4747,10 +4747,10 @@
     "section": "OWASP CSRF Cheat Sheet \"Synchronizer Token Pattern\"",
     "feature": "Refreshable strategy: one-use token, compared unmasked",
     "status": "yes",
-    "spec": "spec/amber/pipes/csrf_spec.cr:35",
+    "spec": "spec/amber/pipes/csrf_spec.cr:277",
     "issue": null,
     "evidence": {
-      "spec/amber/pipes/csrf_spec.cr:35": "it \"retains the token after near misses and spends it on the exact match\" do"
+      "spec/amber/pipes/csrf_spec.cr:277": "it \"retains the token after near misses and spends it on the exact match\" do"
     },
     "source": "`src/amber/pipes/csrf.cr`",
     "limits": "42 or 44 bytes leave the 43-byte token spendable. Exact match succeeds once. Replay gives Forbidden with 403 and `CSRF check failed.` The next token differs.",
@@ -4758,17 +4758,38 @@
   },
   {
     "rfc": "OWASP ASVS 4.0.3 4.2.2 and the OWASP CSRF Prevention Cheat Sheet",
-    "section": "OWASP CSRF Cheat Sheet \"Verifying Origin With Standard Headers\"; Fetch 3.2 `Origin` header",
-    "feature": "Proposed Fetch Metadata and Origin checks before CSRF token validation",
-    "status": "no",
-    "spec": "spec/amber/pipes/csrf_spec.cr:92",
-    "issue": 2283,
+    "section": "[Fetch Metadata §2.3](https://www.w3.org/TR/fetch-metadata/#sec-fetch-site-header), [RFC 6454 §§5–6](https://www.rfc-editor.org/rfc/rfc6454#section-5), [OWASP CSRF Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#using-standard-headers-to-verify-origin)",
+    "feature": "Checks `Sec-Fetch-Site` and `Origin` before the CSRF token on unsafe requests",
+    "status": "yes",
+    "spec": "spec/amber/pipes/csrf_spec.cr:35",
+    "issue": null,
     "evidence": {
-      "spec/amber/pipes/csrf_spec.cr:92": "it \"requires a token and returns 403 when it is missing\" do",
-      "spec/amber/pipes/csrf_spec.cr:99": "it \"accepts a matching token\" do"
+      "spec/amber/pipes/csrf_spec.cr:35": "it \"accepts a same-origin POST and rejects the same token from another origin\" do",
+      "spec/amber/pipes/csrf_spec.cr:43": "it \"requires a token on a same-origin form and rejects a cross-site submission of that form\" do",
+      "spec/amber/pipes/csrf_spec.cr:52": "it \"accepts none or same-origin with a token and refuses untrusted cross-site\" do",
+      "spec/amber/pipes/csrf_spec.cr:59": "it \"keeps a refreshable token on refusal, spends it on acceptance and refuses replay\" do",
+      "spec/amber/pipes/csrf_spec.cr:79": "it \"passes #{method} without a token while refusing the cross-site POST\" do",
+      "spec/amber/pipes/csrf_spec.cr:87": "it \"refuses a same-site subdomain with a valid token\" do",
+      "spec/amber/pipes/csrf_spec.cr:101": "it \"refuses empty, unknown and conflicting site fields\" do",
+      "spec/amber/pipes/csrf_spec.cr:112": "it \"accepts only the listed origin and still requires its token\" do",
+      "spec/amber/pipes/csrf_spec.cr:144": "it \"requires only the token when both headers are absent and refuses a null origin\" do",
+      "spec/amber/pipes/csrf_spec.cr:150": "it \"compares host names case insensitively and uses the effective HTTP port\" do",
+      "spec/amber/pipes/csrf_spec.cr:156": "it \"compares the entire bracketed IPv6 authority\" do",
+      "spec/amber/pipes/csrf_spec.cr:163": "it \"accepts HTTPS reported by a trusted proxy and disregards it from another peer\" do",
+      "spec/amber/pipes/csrf_spec.cr:176": "it \"uses only the configured proxy header family and the request Host\" do",
+      "spec/amber/pipes/csrf_spec.cr:197": "it \"refuses #{origin} when one component differs\" do",
+      "spec/amber/pipes/csrf_spec.cr:203": "it \"requires one usable origin and a Host for the comparison\" do",
+      "spec/amber/pipes/csrf_spec.cr:220": "it \"accepts matching #{accepted.inspect} and refuses matching #{refused.inspect}\" do",
+      "spec/amber/configuration/csrf_origin_spec.cr:24": "it \"accepts a single host with an explicit port\" do",
+      "spec/amber/configuration/csrf_origin_spec.cr:60": "it \"accepts the first and last port\" do",
+      "spec/amber/configuration/csrf_origin_spec.cr:67": "it \"refuses a missing host, malformed address or out-of-range port\" do",
+      "spec/amber/configuration/csrf_origin_spec.cr:83": "it \"parses #{accepted.inspect} and refuses #{refused.inspect} in both forms\" do",
+      "spec/amber/configuration/csrf_config_spec.cr:6": "it \"starts empty and indexes origins at both port boundaries during YAML loading\" do",
+      "spec/amber/configuration/csrf_config_spec.cr:21": "it \"trusts no origins when the section is absent or empty\" do",
+      "spec/amber/configuration/csrf_config_spec.cr:44": "it \"names #{entry.inspect} when refusing the settings file\" do"
     },
-    "source": "`src/amber/pipes/csrf.cr`",
-    "limits": "This revision checks the token on unsafe requests. It does not use Fetch Metadata, Origin or Referer. The proposed change is tracked in the inventory above.",
+    "source": "`src/amber/pipes/csrf.cr`<br>`src/amber/configuration/csrf_origin.cr`<br>`src/amber/configuration/csrf_config.cr`",
+    "limits": "`same-origin` and `none` proceed to the token check. Any other site value requires an explicitly trusted Origin. Without a site field, a supplied Origin must be trusted or match the resolved scheme, Host and effective port. With neither field, only the token is required. Trust starts empty. HTTP and HTTPS ports span 0–65535. Origin refusal gives 403 without spending a one-use token.",
     "group": "OWASP ASVS 4.0.3 4.2.2 and the OWASP CSRF Prevention Cheat Sheet: CSRF tokens"
   },
   {
@@ -4776,14 +4797,15 @@
     "section": "ASVS 4.2.2",
     "feature": "A failed check raises `Forbidden` (403)",
     "status": "n/a",
-    "spec": "spec/amber/pipes/csrf_spec.cr:64",
+    "spec": "spec/amber/pipes/csrf_spec.cr:306",
     "issue": null,
     "evidence": {
-      "spec/amber/pipes/csrf_spec.cr:64": "it \"raises forbidden error for #{method} request\" do",
-      "spec/amber/pipes/csrf_spec.cr:92": "it \"requires a token and returns 403 when it is missing\" do"
+      "spec/amber/pipes/csrf_spec.cr:306": "it \"raises forbidden error for #{method} request\" do",
+      "spec/amber/pipes/csrf_spec.cr:334": "it \"requires a token and returns 403 when it is missing\" do",
+      "spec/amber/pipes/csrf_spec.cr:87": "it \"refuses a same-site subdomain with a valid token\" do"
     },
     "source": "`src/amber/pipes/csrf.cr`<br>`src/amber/exceptions/exceptions.cr`",
-    "limits": "Status 403",
+    "limits": "A missing token or an untrusted same-site request raises `Forbidden` with 403 and `CSRF check failed.`",
     "group": "OWASP ASVS 4.0.3 4.2.2 and the OWASP CSRF Prevention Cheat Sheet: CSRF tokens"
   },
   {
