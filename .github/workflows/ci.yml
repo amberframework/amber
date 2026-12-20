@@ -277,7 +277,7 @@ jobs:
     if: ${{ !cancelled() && github.event_name != 'pull_request' && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|')) }}
     name: Crystal 1.22.0 on ubuntu-24.04
     runs-on: ubuntu-24.04
-    timeout-minutes: 30 # measured 15 minutes (decision 0042)
+    timeout-minutes: 60 # 28:12–29:33 completed, 4 hit 30 min on 2026-12-19 (decision 0042)
     env:
       CRYSTAL_VERSION: 1.22.0
       CRYSTAL_TARBALL: crystal-1.22.0-1-linux-x86_64-bundled.tar.gz
