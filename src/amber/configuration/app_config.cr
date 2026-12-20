@@ -42,6 +42,10 @@ module Amber::Configuration
     @[YAML::Field(key: "security_headers")]
     property security_headers : SecurityHeadersConfig = SecurityHeadersConfig.new
 
+    # Configures the additional origins trusted by the CSRF pipe.
+    @[YAML::Field(key: "csrf")]
+    property csrf : CSRFConfig = CSRFConfig.new
+
     @[YAML::Field(key: "websockets")]
     property websockets : WebSocketsConfig = WebSocketsConfig.new
 

@@ -410,6 +410,11 @@ module Amber::Environment
       to_app_config.websockets
     end
 
+    # Returns the CSRF pipe's trusted origin settings.
+    def csrf : Amber::Configuration::CSRFConfig
+      to_app_config.csrf
+    end
+
     # Returns the full AppConfig, building it from V1 properties if needed.
     def to_app_config : Amber::Configuration::AppConfig
       @_app_config ||= build_app_config_from_v1
