@@ -5,6 +5,8 @@ Start with **Crystal 1.22**, your application's dependency pins and its producti
 environment file. Then check typed JSON and WebSocket callbacks, request limits,
 mail delivery and job queues below. Each linked PR opens its diff. The upgrade tables also link to representative tests.
 Items labeled **Pending** still need confirmation before tagging.
+This page is a draft. Check the [published releases](https://github.com/amberframework/amber/releases)
+before using the version shown in the installation examples.
 
 ## Added
 
@@ -58,6 +60,14 @@ Once compatible, run `minecart update amber` with the other changed shard names,
 check the versions and checksums in `shard.lock`, commit it and run
 `minecart install --frozen` on subsequent installs.
 
+**MySQL apps.** If you already use the beta.22 [crystal-mysql 0.21.1](https://github.com/crimson-knight/crystal-mysql/releases/tag/v0.21.1)
+pin, keep `commit: a7f8bf8ca865783a8a8faa7c207ab5a13a2d09ee` for `mysql`.
+If changing the driver pin as well, include `mysql` in the update command and
+verify its lock entry. For projects older than beta.22, apply the
+[earlier migration steps](https://github.com/amberframework/amber/releases/tag/v2.0.0-beta.22)
+first, including the session changes. For an existing lock, use the targeted
+Minecart update above before a frozen install.
+
 ### Routes, parameters and schemas
 
 | From beta.22 | What to write or check in beta.23 | Diff and tests |
@@ -65,7 +75,7 @@ check the versions and checksums in `shard.lock`, commit it and run
 | A route inside `resources` could escape its parent path. Host constraints could depend on case. | Include the resource prefix in client URLs. Declare a top-level route outside the block if it should remain at the root. Compare hosts as in `example.com` for `EXAMPLE.COM`. | [#2244](https://github.com/amberframework/amber/pull/2244/files), [#2031](https://github.com/amberframework/amber/pull/2031/files) · [spec](https://github.com/amberframework/amber/blob/1224659839a5e4dbfb47dad931be2f7669506760/spec/amber/router/namespaced_scope_spec.cr) |
 | Matchers could disagree on escapes. | Pass a Symbol or String verb and a String resource to `Router#match`. Use valid escapes. `%7E` matches `~`, `%2F` stays escaped in captures and an invalid escape cannot match. An invalid route declaration raises `ArgumentError`. | [#1899](https://github.com/amberframework/amber/pull/1899/files) · [spec](https://github.com/amberframework/amber/blob/1224659839a5e4dbfb47dad931be2f7669506760/spec/amber/router/engine/route_path_spec.cr) |
 | Missing and malformed JSON could look like empty parameters or raise a server error. | Send an object such as `{}` for empty JSON parameters. Invalid or empty declared JSON and a field nested past 512 containers get 400. Use `Amber::Router::JSONRequestObject.read(body)` for the low-level reader. | [#1897](https://github.com/amberframework/amber/pull/1897/files), [#1900](https://github.com/amberframework/amber/pull/1900/files), [#2001](https://github.com/amberframework/amber/pull/2001/files) · [spec](https://github.com/amberframework/amber/blob/1224659839a5e4dbfb47dad931be2f7669506760/spec/amber/router/json_request_object_spec.cr) |
-| `params.json(key)`, response JSON helpers and boundary fixtures used dynamic JSON. | Supply a type with `params.json(:order, Order)`, `response.json(Order)` and `assert_json_body(response, Order)`. Give `describe_schema_boundaries` a `JSON::Serializable` instance. | [#2170](https://github.com/amberframework/amber/pull/2170/files) · [spec](https://github.com/amberframework/amber/blob/1224659839a5e4dbfb47dad931be2f7669506760/spec/amber/controller/schema_integration_spec.cr) |
+| `params.json(key)`, response JSON helpers and boundary fixtures used dynamic JSON. | Supply a type with `params.json(:order, Order)`, `response.json(Order)` and `assert_json_body(response, Order)`. A missing, empty or mismatched JSON parameter raises `BadRequest`. Give `describe_schema_boundaries` a `JSON::Serializable` instance. | [#2170](https://github.com/amberframework/amber/pull/2170/files) · [spec](https://github.com/amberframework/amber/blob/1224659839a5e4dbfb47dad931be2f7669506760/spec/amber/controller/schema_integration_spec.cr) |
 | Query and form strings could change type early. Object and array values could display as Crystal literals. | Declare the field type in the schema. Read `"001"` as text when spelling matters. Read structured validated parameters as JSON text, for example `[1,2]`. | [#1898](https://github.com/amberframework/amber/pull/1898/files), [#2261](https://github.com/amberframework/amber/pull/2261/files) · [spec](https://github.com/amberframework/amber/blob/1224659839a5e4dbfb47dad931be2f7669506760/spec/amber/schema/parsers/form_data_parser_spec.cr) |
 | UUID format and typed fields could disagree. A malformed URN could pass. | Use 32 hex digits, the canonical dashed form or `urn:uuid:` followed by that dashed form. `format: "uuid"` applies the same check. | [#1913](https://github.com/amberframework/amber/pull/1913/files), [#2234](https://github.com/amberframework/amber/pull/2234/files) · [spec](https://github.com/amberframework/amber/blob/1224659839a5e4dbfb47dad931be2f7669506760/spec/amber/schema/uuid_format_spec.cr) |
 | Zoned years below 1000 could fail or lose leading zeros. | Supply a four-digit year, for example `0001-01-01T00:00:00Z`. Keep the normalized UTC year in 0000–9999. Unzoned form dates still use 1000–9999. | [#1923](https://github.com/amberframework/amber/pull/1923/files), [#2313](https://github.com/amberframework/amber/pull/2313/files) · [spec](https://github.com/amberframework/amber/blob/1224659839a5e4dbfb47dad931be2f7669506760/spec/amber/schema/type_coercion_spec.cr) |
