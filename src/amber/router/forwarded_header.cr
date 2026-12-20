@@ -114,7 +114,7 @@ module Amber::Router
     end
 
     # Splits *text* on *separator*, leaving separators inside a quoted string
-    # (RFC 7230 `quoted-string`, with backslash escapes) in place. Keeps empty
+    # (RFC 9110 §5.6.4 `quoted-string`, with backslash escapes) in place. Keeps empty
     # parts so that every `Forwarded` element keeps its position. Returns
     # `nil` when a quoted string is never closed.
     private def self.split_outside_quotes(text : String, separator : Char) : Array(String)?

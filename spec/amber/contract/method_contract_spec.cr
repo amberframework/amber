@@ -57,4 +57,10 @@ describe Amber::Contract::BoundaryError do
     error.message.should eq("Amber::Pipe::Compression.new: level must be in -1..9, got 10")
     {error.method_label, error.parameter_name}.should eq({"Amber::Pipe::Compression.new", "level"})
   end
+
+  # The generated cases move with the annotation. Pin the public lower bound independently.
+  it "refuses the compression level one step below -1 with the exact range" do
+    error = expect_raises(Amber::Contract::BoundaryError) { Amber::Pipe::Compression.new(level: -2_i8) }
+    error.message.should eq("Amber::Pipe::Compression.new: level must be in -1..9, got -2")
+  end
 end

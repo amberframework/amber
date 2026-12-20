@@ -542,7 +542,7 @@ module Amber::Controller
           context.response.status_code.should eq 403
         end
 
-        # Regression for RFC 7231 Accept parsing: split on "," first, then strip ";<params>".
+        # Regression for RFC 9110 §12.5.1 Accept parsing: split on "," first, then strip ";<params>".
         # Before the fix, "application/json; charset=utf-8" was silently dropped because
         # the code split on ";" first, leaving only the text before the first param.
         it "responds with html when text/html is first in a complex Accept header" do

@@ -159,6 +159,15 @@ describe Amber::WebSockets::Server::Handler do
       response.headers["Upgrade"]?.should eq "websocket"
     end
     context "at the boundary: HTTP/1.1, a Host, version 13 and a 16-byte nonce" do
+      it "upgrades with a one-byte Host" do
+        handler = Amber::WebSockets::Server.create_endpoint("/ws/authority", UserSocket)
+        request = websocket_handshake_request("/ws/authority")
+        request.headers["Host"] = "x"
+        response = response_for_handshake(handler, request)
+        response.status_code.should eq 101_u16
+        response.upgrade_handler.should_not be_nil
+      end
+
       it "accepts later HTTP/1.x versions supplied by a request source" do
         handler = Amber::WebSockets::Server.create_endpoint("/ws/later-version", UserSocket)
         {"HTTP/1.2", "HTTP/1.9"}.each do |version|
