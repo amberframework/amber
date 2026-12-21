@@ -1,5 +1,70 @@
 # Changelog
 
+## 2.0.0-beta.23 (unreleased)
+
+Upgrading from beta.22? Start with [the migration tables and linked specs](RELEASE_NOTES_V2_BETA23.md#upgrade-notes).
+Check your compiler, Mica pins and deployed environment files before changing application code.
+
+### Added
+
+- Read a nested JSON request as a serializable type with `params.json_as(Order)`.
+  Fetch repeated uploads with `params.files.get_all("photo")` (#1897, #1901).
+- The guides cover HTTP/1.1 (#2293), cookies and sessions (#2321), WebSockets
+  over HTTP/2 (#2297), the HTTP/2 server (#2294) and client (#2295), file
+  uploads (#2296) and security headers, CORS and CSRF (#2380).
+
+### Changed
+
+- Crystal 1.22.0 is the minimum. Amber pins Mica 0.10.6 and retains Beryl
+  0.2.10 (#2300, #2301).
+- JSON helpers take a type. Channel and pub/sub callbacks receive
+  `Amber::WebSockets::Message`. Server capacities and byte counts use unsigned
+  types (#2170, #2176, #2133, #2134, #2138).
+- Job workers drain ready work immediately. The memory adapter bounds pending
+  work and retained results. SMTP has separate timeouts for connecting,
+  reading, writing and accepting DATA (#2241, #2122, #2165, #2303).
+- Amber distinguishes 404, 405 and 501, negotiates formats by weight, and
+  varies data and error responses by Accept (#1904, #2041, #2299, #2312).
+
+### Fixed
+
+- Nested resource routes retain their parent path, parameter validation
+  returns 400 and UUID and timestamp coercion follow their declared formats
+  (#2244, #1893, #2234, #2313).
+- HTTP responses respect committed lengths. Stream resets return HTTP/2
+  credit and shutdown ends pending protocol reads (#1973, #2033, #2080,
+  #2086, #1934, #2245).
+- Plain and permanent cookies round-trip encoded values. A dead job leaves
+  no runnable copy. Mail headers and attachments are isolated for each
+  message (#2304, #2210, #2227, #2110).
+
+### Security
+
+- Cookie limits count name and encoded value together. HSTS, framing policy
+  and trusted proxy prefixes are validated. CONNECT requires a CSRF token
+  (#2236, #1894, #1891, #1917, #1904).
+- On unsafe requests, the CSRF pipe checks the browser origin before the
+  token. A failed origin check returns 403 even with a valid token.
+  List trusted exceptions in `csrf.trusted_origins`, which defaults to
+  an empty list (#2291).
+- HTTP/1 rejects ambiguous request framing and HTTP/2 checks outbound fields
+  before transmission (#2131, #2290, #2301).
+
+### Upgrade notes
+
+- After tagging, replace old selectors in `shard.yml` with Amber 2.0.0-beta.23,
+  Grant 0.32.1 and asset_pipeline 0.44.2. All three pin Mica 0.10.6 (#2301, #2331).
+  Grant requires crystal-db 0.15.0. [MySQL apps using Grant](RELEASE_NOTES_V2_BETA23.md#mysql-apps)
+  must also move to crystal-mysql 0.22.0 and include `mysql` in the update.
+  Run `minecart update amber grant asset_pipeline`, omitting unused shards.
+  Check the [versions and checksums](RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline),
+  commit `shard.lock` and use `minecart install --frozen` thereafter.
+- Deploy an environment file outside development and test. When setting
+  `AMBER_ROOT`, use a directory the process can read and enter (#2228, #2231).
+- See the [known open items](RELEASE_NOTES_V2_BETA23.md#known-open-items)
+  for gaps in the [RFC map](docs/rfc-map.md) (#2318). Omit default ports
+  in `websockets.allowed_origins` to match browser origins (#2327).
+
 ## 2.0.0-beta.22 (2026-12-13)
 
 Amber 2.0.0-beta.22 binds signed and encrypted cookies to their names, adds

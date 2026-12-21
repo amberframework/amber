@@ -42,8 +42,8 @@ The trust line lets Homebrew load the compiler and Minecart formulae that `amber
 Open <http://localhost:3000> for your first page, and `/pets` for the feature you just made.
 
 > [!IMPORTANT]
-> **Amber 2.0.0-beta.22 is the newest release. Every release before the final Amber 2.0 is a beta:** use a beta to try Amber and for new projects that can take breaking changes, and run production on a release that is not a beta.
-> A new app can start on an older release than the newest: [move it to the newest](docs/getting-started.md#create-the-application).
+> **Amber 2.0.0-beta.23 is the newest release. Every release before the final Amber 2.0 is a beta:** use a beta to try Amber and for new projects that can take breaking changes, and run production on a release that is not a beta.
+> A new app can start on an older release. [Update Amber, Grant and asset_pipeline together](docs/getting-started.md#create-the-application).
 
 [Installation guide](docs/beta-installation.md) · [First app, step by step](docs/getting-started.md) · [Coming from Amber 1.x](docs/migration-guide.md) · [Help build Amber](#help-build-amber)
 
@@ -173,7 +173,7 @@ Amber 1.x is deprecated and takes no more changes. Its last release is [v1.5.0](
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.22
+    version: 2.0.0-beta.23
 ```
 
 Then run `shards install` and follow [routing](docs/guides/routing.md) and [configuration](docs/guides/configuration.md).
