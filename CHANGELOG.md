@@ -52,9 +52,13 @@ Check your compiler, Mica pins and deployed environment files before changing ap
 
 ### Upgrade notes
 
-- Replace the Amber commit selector with the beta.23 version after tagging.
-  Grant 0.31.3 and asset_pipeline 0.44.1 pin Mica 0.10.4. Apps using either
-  pin must wait for releases compatible with Mica 0.10.6 (#2301, #2331).
+- After tagging, replace old selectors in `shard.yml` with Amber 2.0.0-beta.23,
+  Grant 0.32.1 and asset_pipeline 0.44.2. All three pin Mica 0.10.6 (#2301, #2331).
+  Grant requires crystal-db 0.15.0. [MySQL apps using Grant](RELEASE_NOTES_V2_BETA23.md#mysql-apps)
+  must also move to crystal-mysql 0.22.0 and include `mysql` in the update.
+  Run `minecart update amber grant asset_pipeline`, omitting unused shards.
+  Check the [versions and checksums](RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline),
+  commit `shard.lock` and use `minecart install --frozen` thereafter.
 - Deploy an environment file outside development and test. When setting
   `AMBER_ROOT`, use a directory the process can read and enter (#2228, #2231).
 - See the [known open items](RELEASE_NOTES_V2_BETA23.md#known-open-items)

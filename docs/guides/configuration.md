@@ -174,9 +174,10 @@ drops `-Duse_openssl` from its build scripts, because the flag no longer does
 anything. If its database uses client certificates, which beta.16 served
 only with `-Duse_openssl`, it moves to Grant 0.30.0 for PostgreSQL
 (`sslcert` and `sslkey` on Beryl) or, for MySQL, to crystal-mysql 0.19.0 on
-beta.17, 0.20.0 on beta.18, 0.21.0 on beta.19 and 0.21.1 on beta.20 through beta.23
-(`ssl-cert` and `ssl-key` on Beryl), and
-builds with no flag.
+beta.17, 0.20.0 on beta.18, 0.21.0 on beta.19 and 0.21.1 on beta.20 through beta.22
+(`ssl-cert` and `ssl-key` on Beryl), and builds with no flag.
+On beta.23, [MySQL apps using Grant 0.32.1](../../RELEASE_NOTES_V2_BETA23.md#mysql-apps)
+move to crystal-mysql 0.22.0 so both shards use crystal-db 0.15.0.
 
 #### Running behind a TLS-terminating proxy
 

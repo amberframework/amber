@@ -43,26 +43,30 @@ brew trust --formula crimson-knight/agent-crystal/agent-crystal amberframework/a
 brew install amberframework/amber_cli/amber_cli
 amber new my_app --type web
 cd my_app
-shards install
+minecart install
 crystal spec
 amber watch
 ```
 
 The trust line lets Homebrew load the compiler and Minecart formulae that `amber_cli` depends on.
 
-The generated project uses ECR. Check the [Mica requirements](../RELEASE_NOTES_V2_BETA23.md#upgrade-notes)
-before upgrading. Grant 0.31.3 and asset_pipeline 0.44.1 both pin Mica 0.10.4.
-If you use either pin, wait for the releases compatible with Mica 0.10.6
-tracked in [#2331](https://github.com/amberframework/amber/issues/2331).
-
-The Amber CLI pins Amber with a `commit:` line
+The generated project uses ECR. The CLI pins Amber with a `commit:` line
 whose comment names the release (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`).
-When that release is older than 2.0.0-beta.23, replace that `commit:` line with
-`version: 2.0.0-beta.23` in its `shard.yml`. Remove the old commit pin so it cannot
-override the version. Use Crystal 1.22 or later in the 1.x series. Run `minecart update amber`
-with any other changed shard names and check that `shard.lock` lists
-`amber` at `2.0.0-beta.23`. See the
-[beta installation guide](beta-installation.md) for direct binary installation,
+Use Crystal 1.22 or later in the 1.x series. After Amber beta.23 ships,
+upgrade the app's dependencies together.
+
+1. When the pinned Amber release is older than 2.0.0-beta.23, replace its `commit:` line with
+   `version: 2.0.0-beta.23` in its `shard.yml`.
+2. Pin `grant` with `version: "0.32.1"` and `asset_pipeline` with
+   `version: "0.44.2"`. Both pin Mica 0.10.6, as Amber does. Remove old
+   `commit:` lines. Grant requires crystal-db 0.15.0, so [MySQL apps](../RELEASE_NOTES_V2_BETA23.md#mysql-apps)
+   must also move to crystal-mysql 0.22.0 and include `mysql` in the update.
+3. Run `minecart update amber grant asset_pipeline`, omitting shards the app
+   does not use. Check that `shard.lock` lists `amber` at `2.0.0-beta.23`.
+   Verify the [companion versions and checksums](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline),
+   commit both files and use `minecart install --frozen` for subsequent installs.
+
+See the [beta installation guide](beta-installation.md) for direct binary installation,
 supported platforms, and the exact verification procedure. New web apps use
 Grant with SQLite and Micrate migrations by default. Authentication generators
 remain preview surfaces during this beta.
@@ -698,16 +702,15 @@ dependencies:
 
 ```
 
-Do not copy a moving Grant branch into an existing application. Amber CLI
-2.0.6 writes the tested, immutable Grant revision into new web applications;
-use that generated manifest as the reference until Grant's coordinated release
-is published.
+For apps that use Grant or asset_pipeline, follow the
+[companion upgrade steps](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline)
+to pin Grant 0.32.1 and asset_pipeline 0.44.2 alongside Amber.
 
 ## Migration Checklist
 
 - [ ] Install Amber CLI 2.0.22 or newer from `amberframework/amber_cli`
 - [ ] Update `shard.yml` to point to `amberframework/amber` at `2.0.0-beta.23` and remove bundled dependencies
-- [ ] Run `shards install`
+- [ ] Update the app's dependency pins together and verify `minecart install --frozen` with the new lockfile
 - [ ] Replace `YAML.mapping` with `YAML::Serializable` in all custom types
 - [ ] Rename all `.slang` templates to `.ecr` and convert syntax
 - [ ] Update all `render` calls to reference `.ecr` files

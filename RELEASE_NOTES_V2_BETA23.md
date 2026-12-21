@@ -5,9 +5,10 @@ Start with **Crystal 1.22**, your application's dependency pins and its producti
 environment file. Then check typed JSON and WebSocket callbacks, request limits,
 mail delivery and job queues below. The upgrade tables link to PR diffs and tests.
 
-This draft awaits only the compatible Grant and asset_pipeline pins ([#2331](https://github.com/amberframework/amber/issues/2331))
-and [verification at tagging](#verification). Check the [published releases](https://github.com/amberframework/amber/releases)
-before using the version shown in the installation examples.
+The [companion releases](#apps-with-grant-or-asset_pipeline) are available.
+Only [verification at tagging](#verification) remains for this draft. Check
+[Amber releases](https://github.com/amberframework/amber/releases) for
+`v2.0.0-beta.23` before using the version in the installation examples.
 
 ## Added
 
@@ -42,6 +43,10 @@ before using the version shown in the installation examples.
 
 ## Upgrade notes
 
+For projects older than beta.22, apply the
+[earlier migration steps](https://github.com/amberframework/amber/releases/tag/v2.0.0-beta.22)
+first, including the session changes.
+
 ### Build and boot
 
 | From beta.22 | What to write or check in beta.23 | Diff and tests |
@@ -54,23 +59,54 @@ before using the version shown in the installation examples.
 | Server capacities accepted signed variables. | In server configuration use `max_connections = 500_u32` (0–2,147,483,647), `listen_backlog = 128_u16` (1–65,535), `request_slots.count = 256_u16` (1–16,384) and `buffer_bytesize = 32_768_u32` (4,096–1,048,576). Pool indices and counts are UInt16, buffer sizes UInt32. For HTTP/2 use `ResponsePool.new(capacity: 64_u16, buffer_bytesize: 32_768_u32)`. Use UInt16 for TCP listener port and backlog. | [#2133](https://github.com/amberframework/amber/pull/2133/files), [#2138](https://github.com/amberframework/amber/pull/2138/files) · [spec](https://github.com/amberframework/amber/blob/c29f2332bfb94d55b654c715b312698a2a318270/spec/amber/configuration/server_config_spec.cr) |
 | Other size getters and constructor arguments used signed counts. | Use UInt32 for credential file and total limits (0–2,147,483,647), session and subscription counts. HTTP/2 byte settings also use UInt32 up to 2,147,483,647. Start `initial_window_size` and `max_header_list_bytes` at 1 or more, `connection_window_size` at 65,535 or more. Use UInt64 for asset byte counts up to 9,223,372,036,854,775,807. Convert validated variables with `.to_u32` or `.to_u64`. The static handler's 100-range constant is UInt8. | [#2134](https://github.com/amberframework/amber/pull/2134/files), [#2233](https://github.com/amberframework/amber/pull/2233/files) · [spec](https://github.com/amberframework/amber/blob/c29f2332bfb94d55b654c715b312698a2a318270/spec/amber/configuration/http2_config_spec.cr) |
 
-**Apps with Grant or asset_pipeline.** The [Grant 0.31.3 manifest](https://github.com/crimson-knight/grant/blob/v0.31.3/shard.yml)
-and [asset_pipeline 0.44.1 manifest](https://github.com/amberframework/asset_pipeline/blob/v0.44.1/shard.yml)
-both pin Mica 0.10.4. Amber beta.23 pins Mica 0.10.6. Neither companion shard
-is in Amber's lock. Keep apps using either pin on beta.22 until the compatible
-releases tracked in [#2331](https://github.com/amberframework/amber/issues/2331) are published and verified for your app.
-Once compatible, run `minecart update amber` with the other changed shard names,
-check the versions and checksums in `shard.lock`, commit it and run
-`minecart install --frozen` on subsequent installs.
-<!-- pending #2331: update to Grant 0.32.1 and asset_pipeline 0.44.2 once published -->
+### Apps with Grant or asset_pipeline
 
-**MySQL apps.** If you already use the beta.22 [crystal-mysql 0.21.1](https://github.com/crimson-knight/crystal-mysql/releases/tag/v0.21.1)
-pin, keep `commit: a7f8bf8ca865783a8a8faa7c207ab5a13a2d09ee` for `mysql`.
-If changing the driver pin as well, include `mysql` in the update command and
-verify its lock entry. For projects older than beta.22, apply the
-[earlier migration steps](https://github.com/amberframework/amber/releases/tag/v2.0.0-beta.22)
-first, including the session changes. For an existing lock, use the targeted
-Minecart update above before a frozen install.
+[Grant 0.32.1](https://github.com/crimson-knight/grant/releases/tag/v0.32.1)
+and [asset_pipeline 0.44.2](https://github.com/amberframework/asset_pipeline/releases/tag/v0.44.2)
+both pin Mica 0.10.6, the same version as Amber 2.0.0-beta.23
+([#2331](https://github.com/amberframework/amber/issues/2331)). After beta.23
+ships, update these entries together in your app's `shard.yml`. Remove old
+`commit:` lines for these shards and omit any shard your app doesn't use.
+
+```yaml
+dependencies:
+  amber:
+    github: amberframework/amber
+    version: 2.0.0-beta.23
+  grant:
+    github: crimson-knight/grant
+    version: "0.32.1"
+  asset_pipeline:
+    github: amberframework/asset_pipeline
+    version: "0.44.2"
+```
+
+Grant now requires crystal-db 0.15.0. If you pin `db` directly, set it to
+`0.15.0`. [MySQL apps using Grant](#mysql-apps) must update the driver in the same step.
+If you use Micrate, check that each `.sql` migration version has 14 or 17
+digits and names a distinct instant. See the [Grant 0.32 upgrade notes](https://github.com/crimson-knight/grant/releases/tag/v0.32.0).
+
+Run `minecart update amber grant asset_pipeline`, omitting unused shards and
+including any other direct pins you changed. Compare the versions and Minecart
+checksums in your app's `shard.lock` with the table below. Amber's own lock
+includes Mica but neither companion shard.
+
+| Shard | Release tag | Commit | Minecart checksum |
+|---|---|---|---|
+| `grant` | `v0.32.1` | `e21c0f83aceda9734ce3b99479f42d94ca881454` | `sha256-v2:d23e6fb1514ab3637ca0230b2cf652b2388fddc91b179e8620c6e74b2760637d` |
+| `asset_pipeline` | `v0.44.2` | `40e1f534c3dbc9eb98d4afc86b6e839d5513b8ea` | `sha256-v2:981f05dec2fc76ac4c7b7d5270c34d13d2cfbe13d19319c2ed7dbadc5913f16f` |
+| `mica` | `v0.10.6` | `6ca707ab9a78413087b37b6c9863f72c37ccea9c` | `sha256-v2:a4d4122ca665db1ee2a15699b2aba8134ac1e8b1e15720e0940b8bbb81d4e58d` |
+
+Commit `shard.yml` and `shard.lock` together. Run `minecart install --frozen`
+on subsequent installs.
+
+### MySQL apps
+
+Grant 0.32.1 cannot resolve with crystal-mysql 0.21.1, which requires
+crystal-db 0.14.x. For `mysql`, pin [crystal-mysql 0.22.0](https://github.com/crimson-knight/crystal-mysql/releases/tag/v0.22.0)
+with `commit: ab5128bfe473618e9c86d6303fbf486d61430e8a`. Run
+`minecart update amber grant asset_pipeline mysql` and verify that
+`shard.lock` lists crystal-db 0.15.0 and mysql 0.22.0.
 
 ### Routes, parameters and schemas
 
