@@ -8,8 +8,9 @@
 # An owner of the organization runs it with `gh` signed in: GitHub shows draft advisories only to
 # them. An advisory blocks the release when it is unpublished ("draft" or "triage") and either
 #   * names this version or an earlier one as its patched version, or
-#   * names no patched version yet, so that somebody has to decide.
-# Its output holds advisory IDs and versions only, so it can go into a release record.
+#   * has an affected package without a patched version, or with one this script cannot read as
+#     MAJOR.MINOR.PATCH[-PRERELEASE], so that somebody has to decide.
+# Keep its output private: it names advisories that nobody has published yet.
 #
 # Exit 0: nothing is waiting. Exit 1: the release has to wait. Exit 2: the list could not be read.
 require "json"
@@ -20,6 +21,9 @@ module PrivateFixes
   ORGANIZATION = "amberframework"
   REPOSITORY = "#{ORGANIZATION}/amber"
   OPEN_STATES = %w[draft triage].freeze
+  VERSION = /v?\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?/.freeze
+  # The whole field: one version or several with commas between them, each with an optional operator.
+  PATCHED_VERSIONS = /\A\s*(?:>=|>|=)?\s*#{VERSION}(?:\s*,\s*(?:>=|>|=)?\s*#{VERSION})*\s*\z/.freeze
 
   module_function
 
@@ -31,25 +35,25 @@ module PrivateFixes
   def blocking(advisories, release)
     limit = version(release)
     advisories.select { |advisory| OPEN_STATES.include?(advisory["state"]) }.map do |advisory|
-      patched = patched_versions(advisory)
-      due = patched.select { |text| version(text) <= limit }.min_by { |text| version(text) }
-      if patched.empty?
-        [advisory["ghsa_id"], "names no patched version"]
-      elsif due
-        [advisory["ghsa_id"], "promises its fix in #{due}"]
-      end
+      reason = reason_to_wait(advisory, limit)
+      [advisory["ghsa_id"], reason] if reason
     end.compact
   end
 
-  def patched_versions(advisory)
-    (advisory["vulnerabilities"] || []).flat_map do |entry|
-      entry["patched_versions"].to_s.scan(/\d+(?:\.\d+)+(?:-[0-9A-Za-z.]+)?/)
-    end
+  # Every affected package has to name a later version. A field that is not understood blocks too, and is
+  # not repeated in the reason.
+  def reason_to_wait(advisory, limit)
+    fields = (advisory["vulnerabilities"] || []).map { |entry| entry["patched_versions"].to_s.strip }
+    return "names no patched version" if fields.empty? || fields.any?(&:empty?)
+    return "names a patched version that cannot be read" unless fields.all? { |field| field.match?(PATCHED_VERSIONS) }
+
+    due = fields.flat_map { |field| field.scan(VERSION) }.select { |text| version(text) <= limit }
+    "promises its fix in #{due.min_by { |text| version(text) }}" unless due.empty?
   end
 
   # The repository's own list answers `200 []` to an account it does not trust, which reads like "nothing
   # is waiting". The organization's list is therefore the source, and it always holds published advisories
-  # too: a list without a single one means that this account cannot see them.
+  # too: an empty one means that this account cannot see them.
   def fetch
     text, error, status = Open3.capture3("gh", "api", "--paginate", "--slurp",
       "orgs/#{ORGANIZATION}/security-advisories?per_page=100")

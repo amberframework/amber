@@ -13,7 +13,8 @@ CLI that pins it passes the vision gate.
    ```
 
    It stops the release while an unpublished advisory promises its fix in this
-   version or an earlier one, or names no patched version. Merge such a fix
+   version or an earlier one, or names no patched version it can read. Keep
+   its output private, since it names unpublished advisories. Merge such a fix
    last, through its advisory, because the merge makes it public. Once the
    release is out, publish the advisory with the released version as its
    patched version, and run the script once more.
