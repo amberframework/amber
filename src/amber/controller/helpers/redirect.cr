@@ -1,23 +1,72 @@
 module Amber::Controller::Helpers
   module Redirect
+    # Sends the browser to *location*: a path (`"/pets"`), a reference relative
+    # to the request (`"?page=2"`, `"#top"`, `"edit"`), or an `http` or `https`
+    # URL with the request's own host and port.
+    #
+    # Any other host needs `allow_other_host: true`, for example a login
+    # provider. The option belongs in calls whose location the application
+    # chose; a location taken from a request goes without it.
+    #
+    # ```
+    # redirect_to "/pets", status: 303, flash: {"success" => "Pet saved"}
+    # redirect_to params["next"]? || "/"
+    # redirect_to "https://login.example/authorize", allow_other_host: true
+    # ```
+    #
+    # An absolute URL counts as this host when its host and port match the
+    # `Host` header, compared as the CSRF pipe compares origins. A step up from
+    # `http` to `https` is accepted. A step down from `https` to `http` needs
+    # the option, because it takes the visitor off an encrypted connection.
+    # Behind a proxy, `HTTP::Request#scheme` decides which one the visitor
+    # used, and the proxy must pass the public `Host` on.
+    #
+    # Raises `Exceptions::Controller::Redirect` for a refused location. An
+    # empty location, another scheme such as `javascript:`, a control character
+    # and a malformed URL are refused with the option too.
+    #
+    # Also takes `status:` (300 to 308, 302 by default), `params:` (added to
+    # the query) and `flash:`.
     def redirect_to(location : String, **args)
       Redirector.new(location, **args).redirect(self)
     end
 
+    # Sends the browser to the route of *action* in this controller, and takes
+    # the same options. *params* fill the route's placeholders first; the rest
+    # go to the query.
     def redirect_to(action : Symbol, **args)
       Redirector.from_controller_action(
         controller_name_no_underscore, action, **args
       ).redirect(self)
     end
 
+    # Sends the browser to the route of *action* in *controller*, and takes the
+    # same options.
     def redirect_to(controller : Symbol | Class, action : Symbol, **args)
       Redirector.from_controller_action(controller, action, **args).redirect(self)
     end
 
-    def redirect_back(**args)
-      # Without a `Referer` header the location is empty, which the
-      # redirector rejects with `Exceptions::Controller::Redirect`.
-      Redirector.new(request.headers["Referer"]? || "", **args).redirect(self)
+    # Sends the browser back to the page in the `Referer` header, or to
+    # *fallback_location* when `#redirect_to` would refuse that page or the
+    # header is empty or missing.
+    #
+    # ```
+    # redirect_back(fallback_location: "/pets")
+    # redirect_back(fallback_location: "/pets", status: 303, flash: {"success" => "Pet saved"})
+    # ```
+    #
+    # Takes the same options as `#redirect_to`, for whichever page it uses. A
+    # `Referer` on another host needs `allow_other_host: true`.
+    #
+    # The fallback goes through the same check: a refused one raises
+    # `Exceptions::Controller::Redirect`. Without a fallback, a refused, empty
+    # or missing `Referer` raises it.
+    def redirect_back(*, fallback_location : String? = nil, allow_other_host : Bool = false, **args)
+      location = request.headers["Referer"]? || ""
+      if fallback_location && !RedirectReach.of(location, request).accepted?(allow_other_host)
+        location = fallback_location
+      end
+      Redirector.new(location, **args, allow_other_host: allow_other_host).redirect(self)
     end
   end
 
@@ -26,6 +75,7 @@ module Amber::Controller::Helpers
     LOCATION_HEADER     = "Location"
 
     getter location, status, params, flash
+    getter? allow_other_host : Bool
 
     @location : String
     @status : Int32 = DEFAULT_STATUS_CODE
@@ -46,11 +96,11 @@ module Amber::Controller::Helpers
       params = options[:params]?
       location, params = route.not_nil!.substitute_keys_in_path(params)
       status = options[:status]? || DEFAULT_STATUS_CODE
-      new(location, status: status, params: params, flash: options[:flash]?)
+      new(location, status: status, params: params, flash: options[:flash]?, allow_other_host: options[:allow_other_host]? || false)
     end
 
-    def initialize(@location, @status = DEFAULT_STATUS_CODE, @params = nil, @flash = nil)
-      raise_redirect_error(location) if location.empty?
+    def initialize(@location, @status = DEFAULT_STATUS_CODE, @params = nil, @flash = nil, @allow_other_host = false)
+      raise Exceptions::Controller::Redirect.new(location) if location.empty?
       # The redirects Amber implements span RFC 9110 section 15.4.
       unless 300 <= @status <= 308
         raise ArgumentError.new("Redirect status must be in 300..308, got #{@status}")
@@ -58,6 +108,7 @@ module Amber::Controller::Helpers
     end
 
     def redirect(controller)
+      check_location(controller.request)
       set_flash(controller)
       url_path = encode_query_string(location, params)
       controller.response.headers[LOCATION_HEADER] = url_path
@@ -83,10 +134,14 @@ module Amber::Controller::Helpers
       end
     end
 
-    private def raise_redirect_error(location)
-      if !location.url? || !location.chars.first == '/'
-        raise Exceptions::Controller::Redirect.new(location)
-      end
+    # Raises unless a browser that sent *request* may be sent to `location`.
+    # `params` need no check of their own: they are percent-encoded into the
+    # query, after the part of the location that names a host.
+    private def check_location(request : HTTP::Request) : Nil
+      reach = RedirectReach.of(location, request)
+      return if reach.accepted?(allow_other_host?)
+
+      raise Exceptions::Controller::Redirect.new(location, reach.advice)
     end
 
     private def set_flash(controller)

@@ -130,9 +130,23 @@ module Amber
     end
 
     module Controller
+      # Raised when `redirect_to` or `redirect_back` refuses a location. The
+      # location often comes from a request, so the message quotes at most
+      # `QUOTED_LOCATION_SIZE` characters of it, with control characters
+      # escaped.
       class Redirect < Base
-        def initialize(location)
-          super("Cannot redirect to this location: #{location}")
+        # The most characters of the location the message quotes.
+        QUOTED_LOCATION_SIZE = 100_u8
+
+        # Builds the message from the refused *location*. *advice* follows it
+        # and states what the application can do about the refusal.
+        def initialize(location : String, advice : String? = nil)
+          super(String.build do |message|
+            message << "Cannot redirect to this location: "
+            location[0, QUOTED_LOCATION_SIZE].inspect_unquoted(message)
+            message << "..." if location.size > QUOTED_LOCATION_SIZE
+            message << ". " << advice if advice
+          end)
         end
       end
     end

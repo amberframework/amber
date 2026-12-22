@@ -37,10 +37,10 @@ module Amber::Controller::Helpers
         path = "/" + "a" * 4_096
         Redirector.new(path).redirect(controller)
         assert_expected_response?(controller, path, 302)
-        failure = expect_raises(ArgumentError) do
+        failure = expect_raises(Amber::Exceptions::Controller::Redirect) do
           Redirector.new("/first\r\nsecond").redirect(build_controller)
         end
-        failure.message.should eq "Header content contains invalid character '\\r'"
+        failure.message.should eq "Cannot redirect to this location: /first\\r\\nsecond. Only a path on this host or a well-formed http or https URL is accepted, with or without allow_other_host: true."
       end
 
       it "redirects to location" do
