@@ -252,7 +252,7 @@ describe Amber::Controller::Helpers::Redirect do
 
     it "leaves the flash alone when it refuses" do
       controller = controller_at(OUR_HOST)
-      expect_raises(Amber::Exceptions::Controller::Redirect) do
+      expect_raises(Amber::Exceptions::Controller::Redirect, "Cannot redirect to this location: //evil.example#{NEEDS_OPTION}") do
         controller.redirect_to("//evil.example", flash: {"notice" => "signed in"})
       end
       controller.flash["notice"]?.should be_nil

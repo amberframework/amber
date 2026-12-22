@@ -1,6 +1,6 @@
 # 0078. Redirects stay on the request's host by default
 
-Date: 2026-12-22. Pull request: #NNNN. Issue: none.
+Date: 2026-12-22. Advisory: GHSA-2rf3-3xfm-hcvj.
 
 ## What was chosen
 
