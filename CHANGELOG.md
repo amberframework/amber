@@ -1,6 +1,20 @@
 # Changelog
 
-## 2.0.0-beta.23 (unreleased)
+## 2.0.0-beta.24 (unreleased)
+
+A small release on top of beta.23, with the same dependency pins. An app on
+beta.23 changes one line in `shard.yml`; see
+[the release notes](RELEASE_NOTES_V2_BETA24.md).
+
+### Changed
+
+- The release checklist asks for security fixes that are still private and
+  stops a release while one of them is waiting for it
+  (`scripts/check_private_fixes.rb`).
+- The installation, first-app and migration guides no longer speak of beta.23
+  as a coming release.
+
+## 2.0.0-beta.23 (2026-12-20)
 
 Upgrading from beta.22? Start with [the migration tables and linked specs](RELEASE_NOTES_V2_BETA23.md#upgrade-notes).
 Check your compiler, Mica pins and deployed environment files before changing application code.
