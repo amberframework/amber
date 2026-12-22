@@ -53,7 +53,7 @@ app. Change it where your app sets it:
 - The app calls `apply_severity_to_log`, or uses `logging.severity` in `config/logger.cr`: change
   `logging.severity`.
 - The app calls `Log.setup_from_env`: change `LOG_LEVEL`.
-- The app calls `Log.setup` with a level of its own: change that level.
+- The app calls `Log.setup` or `Log.builder.bind` with a level of its own: change that level.
 - The app does none of these: it already logs at `info`.
 
 Advisory:

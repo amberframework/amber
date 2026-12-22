@@ -61,6 +61,8 @@ upgrade the app's dependencies together.
    `version: "0.44.2"`. Both pin Mica 0.10.6, as Amber does. Remove old
    `commit:` lines. Grant requires crystal-db 0.15.0, so [MySQL apps](../RELEASE_NOTES_V2_BETA23.md#mysql-apps)
    must also move to crystal-mysql 0.22.0 and include `mysql` in the update.
+   If your app uses Grant's own SQLite engine,
+   [check its database files](../RELEASE_NOTES_V2_BETA24.md#apps-with-grant) before it starts again.
 3. Run `minecart update amber grant asset_pipeline`, omitting shards the app
    does not use. Check that `shard.lock` lists `amber` at `2.0.0-beta.24`.
    Verify the versions and checksums of [Grant](../RELEASE_NOTES_V2_BETA24.md#apps-with-grant) and
