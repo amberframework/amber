@@ -4653,10 +4653,13 @@
       "spec/amber/pipes/session_and_cookie_emission_spec.cr:169": "it \"gives the visitor a new session id when the action regenerates the session at sign-in\" do",
       "spec/amber/router/session/session_security_spec.cr:57": "it \"destroys the old session after regeneration\" do",
       "spec/amber/router/session/session_security_spec.cr:34": "it \"regenerates session ID and migrates data\" do",
-      "spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr:146": "it \"lists a session once it was signed in through regenerate_id\" do"
+      "spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr:146": "it \"lists a session once it was signed in through regenerate_id\" do",
+      "spec/amber/router/session/sign_in_rotates_csrf_token_spec.cr:150": "it \"drops only the CSRF token at sign-in and keeps every other value, under a new id\" do",
+      "spec/amber/router/session/sign_in_rotates_csrf_token_spec.cr:191": "it \"gives the session a new id and keeps its other values, in every store\" do",
+      "spec/amber/router/session/sign_in_rotates_csrf_token_spec.cr:114": "it \"refuses the pre-login token after a sign-in form POST, and accepts the victim's fresh token (PersistentToken)\" do"
     },
     "source": "`src/amber/router/context.cr`<br>`src/amber/router/session/adapter_session_store.cr`<br>`src/amber/router/session/cookie_store.cr`",
-    "limits": "An explicit regenerate_session! call changes the adapter ID, keeps the cart and invalidates the old ID. CookieStore also regenerates by source. Its data and old-ID behavior require separate assertions.",
+    "limits": "An explicit regenerate_session! call gives the session a new ID in every store, keeps its other values and drops the CSRF token, so a token from before sign-in gets 403. The adapter store refuses the old ID. The old ID of a cookie session requires a separate assertion.",
     "group": "OWASP ASVS 4.0.3 V3: Session Management"
   },
   {

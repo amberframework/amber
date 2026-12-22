@@ -1,7 +1,97 @@
 # Amber 2.0.0-beta.24
 
-A small release on top of [beta.23](https://github.com/amberframework/amber/releases/tag/v2.0.0-beta.23).
+A security release on top of [beta.23](https://github.com/amberframework/amber/releases/tag/v2.0.0-beta.23).
 It keeps the same compiler, dependency pins and configuration.
+An app that redirects to another site needs a [small code change](#redirects-to-another-site).
+
+## Security
+
+This release fixes three security issues in the Amber V2 betas. We recommend every V2 app update.
+
+### A CSRF token from before sign-in stayed valid after it
+
+**Affected:** apps on 2.0.0-beta.23 or earlier that use the `CSRF` pipe and call
+`regenerate_session!` at sign-in.
+
+`regenerate_session!` gave the session a new id and kept its CSRF token. Someone who could plant a
+session cookie in a visitor's browser before sign-in knew that token, and could use it to forge a
+form post from the signed-in visitor. In beta.23 the origin check already refuses such a post when
+the browser sends `Sec-Fetch-Site` or `Origin`, unless `csrf.trusted_origins` lists the site it
+comes from. Earlier betas checked only the token.
+
+`regenerate_session!` now drops the token. The next page that asks for one gets a fresh token, and
+the old one is answered with 403. The session keeps its other values.
+
+**What you may notice:** a form that was open in another tab before sign-in needs a reload. A page
+that signs in with a script and stays open needs a fresh token before its next post.
+
+**If you can't update yet,** add one line after the call:
+
+```crystal
+context.regenerate_session!
+context.session.delete(Amber::Pipe::CSRF::CSRF_KEY)
+```
+
+Reported by @zohuyhieuzo03. Advisory:
+[GHSA-9hq8-6927-x3x7](https://github.com/amberframework/amber/security/advisories/GHSA-9hq8-6927-x3x7).
+
+### A request could write its own lines into the debug log
+
+**Affected:** apps on 2.0.0-beta.23 or earlier that use the `Logger` pipe
+and write debug lines. `debug` is the default of `logging.severity`.
+
+The pipe wrote cookie, header, parameter and session values into the log as they arrived. A
+parameter with a line break could add a false log line, and one with a terminal escape code reached
+the terminal of whoever was reading the log.
+
+The pipe now writes control characters as visible escapes, such as `\n` and `\e`, and a byte that
+isn't valid UTF-8 as `\x` and two hex digits. Other text is logged as before.
+
+**If you can't update yet,** keep the log level at `info` or higher wherever strangers can reach the
+app. Set `logging.severity`, or `LOG_LEVEL` when your app doesn't call `apply_severity_to_log`.
+
+Advisory:
+[GHSA-r6gj-4whp-vmwx](https://github.com/amberframework/amber/security/advisories/GHSA-r6gj-4whp-vmwx).
+
+### A redirect could send a visitor to another site
+
+**Affected:** apps on 2.0.0-beta.23 or earlier, back to beta.1, that pass a location from the request
+to `redirect_to`, such as `params["next"]`, or that call `redirect_back`.
+
+Both methods sent the browser to any address they were given. A link to your own site, such as
+`/login?next=https://evil.example/`, could take a visitor from your sign-in page to a copy of it on
+another site. `redirect_back` followed a `Referer` from another site in the same way.
+
+Both now keep the browser on the request's own host and port. They accept a path, a relative
+reference such as `?page=2`, or an `http` or `https` URL on that host. Any other site needs
+`allow_other_host: true`. An empty location, a control character, a malformed URL and any other
+scheme, such as `javascript:`, are refused with the option too. A refusal raises
+`Amber::Exceptions::Controller::Redirect`.
+
+**Before you update,** find each redirect to another site and add the option. The
+[upgrade notes](#upgrade-notes) show how.
+
+**If you can't update yet,** send visitors only to paths on your own site. This check works in every
+beta. It answers anything else with `/`:
+
+```crystal
+private def path_on_this_site(location : String?) : String
+  return "/" unless location && location.starts_with?('/')
+  return "/" if location.starts_with?("//") || location.includes?('\\')
+  location.each_char.any?(&.control?) ? "/" : location
+end
+```
+
+Call `redirect_to path_on_this_site(params["next"]?)`, and replace each `redirect_back` with a
+`redirect_to` a page you choose.
+
+Reported by @sivaprasathl57-ctrl. Advisory:
+[GHSA-2rf3-3xfm-hcvj](https://github.com/amberframework/amber/security/advisories/GHSA-2rf3-3xfm-hcvj).
+
+## Added
+
+- `redirect_back(fallback_location: "/pets")` names the page to use when the `Referer` header is
+  missing, empty or refused.
 
 ## Changed
 
@@ -10,6 +100,37 @@ It keeps the same compiler, dependency pins and configuration.
 - The [installation](docs/beta-installation.md), [first-app](docs/getting-started.md) and [migration](docs/migration-guide.md) guides describe the update as a step you can take now.
 
 ## Upgrade notes
+
+### Redirects to another site
+
+An app that redirects to another site, such as a login provider or a payment page, adds
+`allow_other_host: true` to that call:
+
+```crystal
+redirect_to "https://login.example/authorize", allow_other_host: true
+```
+
+- A subdomain counts as another site. A redirect from `example.com` to `app.example.com` needs the
+  option, and so does one from `https` to `http` on the same host.
+- Leave the option out where the location comes from the request, such as `params["next"]`. A refusal
+  that your app doesn't rescue answers `500`. Rescue `Amber::Exceptions::Controller::Redirect` there
+  and redirect to a page of your own, as the
+  [security guide](docs/guides/security.md#keep-redirects-on-your-own-host) shows.
+- `redirect_back` refuses a `Referer` from another site. Give it a page to use instead:
+  `redirect_back(fallback_location: "/pets")`.
+- A line break in a location raised `ArgumentError` before. It now raises
+  `Amber::Exceptions::Controller::Redirect`.
+- Behind a proxy, pass the public `Host` on to Amber, because a full URL to your own site is compared
+  with it. List a proxy that ends TLS on another machine in `server.trusted_proxies`, or Amber can't
+  refuse a redirect from `https` to `http`.
+
+### Sign-in and logs
+
+- A page that signs in with a script and stays open needs a fresh CSRF token before its next post.
+- A tool that reads the `Logger` pipe's debug lines finds a tab or a line break in a value as `\t` or
+  `\n`.
+
+### Update the version
 
 From beta.23, change the Amber line in `shard.yml` and update the lock:
 

@@ -1,10 +1,24 @@
 # Changelog
 
-## 2.0.0-beta.24 (unreleased)
+## 2.0.0-beta.24 (2026-12-22)
 
-A small release on top of beta.23, with the same dependency pins. An app on
-beta.23 changes one line in `shard.yml`; see
+A security release on top of beta.23, with the same dependency pins. An app on
+beta.23 changes one line in `shard.yml` and adds `allow_other_host: true` to
+each redirect to another site; see
 [the release notes](RELEASE_NOTES_V2_BETA24.md).
+
+### Security
+
+- `redirect_to` and `redirect_back` keep the browser on the request's own
+  host unless the call passes `allow_other_host: true`, so a location from the
+  request can't send a visitor to another site (GHSA-2rf3-3xfm-hcvj, reported
+  by @sivaprasathl57-ctrl).
+- `regenerate_session!` drops the session's CSRF token, so a token handed out
+  before sign-in is refused after it (GHSA-9hq8-6927-x3x7, reported by
+  @zohuyhieuzo03).
+- The `Logger` pipe writes control characters in request values as visible
+  escapes, so a request can't add false lines to the log
+  (GHSA-r6gj-4whp-vmwx).
 
 ### Added
 
@@ -49,6 +63,10 @@ beta.23 changes one line in `shard.yml`; see
   your own site is compared with it. List a proxy that ends TLS on another
   machine in `server.trusted_proxies`, or Amber cannot refuse a redirect from
   `https` to `http`.
+- A page that signs in with a script and stays open needs a fresh CSRF token
+  before its next post, because `regenerate_session!` drops the old one.
+- A tool that reads the `Logger` pipe's debug lines finds a tab or a line break
+  in a value as `\t` or `\n`.
 
 ## 2.0.0-beta.23 (2026-12-20)
 
