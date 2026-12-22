@@ -25,6 +25,11 @@
   Leave the option out where the location comes from the request, such as
   `params["next"]`. A redirect from `https` to `http` on the same host needs
   it as well.
+- A subdomain counts as another host. A redirect from `example.com` to
+  `app.example.com` needs `allow_other_host: true`.
+- A refusal that the application does not rescue answers `500`. Rescue
+  `Amber::Exceptions::Controller::Redirect` where the location comes from the
+  request, and redirect to a page of your own.
 - `redirect_back` refuses a `Referer` from another host. Give it a
   `fallback_location`.
 - A location with a line break or another control character raises
@@ -32,7 +37,9 @@
   `ArgumentError` before, so change a `rescue ArgumentError` around
   `redirect_to`.
 - Behind a proxy, pass the public `Host` on to Amber. An absolute URL to
-  your own site is compared with it.
+  your own site is compared with it. List a proxy that ends TLS on another
+  machine in `server.trusted_proxies`, or Amber cannot refuse a redirect from
+  `https` to `http`.
 
 ## 2.0.0-beta.23 (unreleased)
 
