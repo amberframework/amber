@@ -1084,7 +1084,7 @@
     "feature": "Redirects back to the request Referer",
     "status": "yes",
     "spec": "spec/amber/controller/redirect_spec.cr:190",
-    "issue": 2359,
+    "issue": null,
     "evidence": {
       "spec/amber/controller/redirect_spec.cr:190": "it \"raises Exceptions::Controller::Redirect when the request has no Referer header\" do",
       "spec/amber/controller/redirect_spec.cr:183": "it \"raises an error\" do",

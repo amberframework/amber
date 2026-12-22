@@ -50,7 +50,9 @@ each redirect to another site; see
   it as well.
 - A subdomain counts as another host. A redirect from `example.com` to
   `app.example.com` needs `allow_other_host: true`.
-- A refusal that the application does not rescue answers `500`. Rescue
+- A refusal that the application does not rescue answers `500`. In a sign-in
+  action it also leaves the visitor signed out, and with the adapter session
+  store the old session's data is lost. Rescue
   `Amber::Exceptions::Controller::Redirect` where the location comes from the
   request, and redirect to a page of your own.
 - `redirect_back` refuses a `Referer` from another host. Give it a

@@ -38,9 +38,9 @@ Reported by @zohuyhieuzo03. Advisory:
 ### A request could write its own lines into the debug log
 
 **Affected:** apps on 2.0.0-beta.23 or earlier that use the `Logger` pipe
-and write debug lines. `debug` is the default of `logging.severity`.
+and log at `debug`. That is the default level once your app applies `logging.severity`.
 
-The pipe wrote cookie, header, parameter and session values into the log as they arrived. A
+The pipe wrote parameter names and values, and session values, into the log as they arrived. A
 parameter with a line break could add a false log line, and one with a terminal escape code reached
 the terminal of whoever was reading the log.
 
@@ -48,7 +48,13 @@ The pipe now writes control characters as visible escapes, such as `\n` and `\e`
 isn't valid UTF-8 as `\x` and two hex digits. Other text is logged as before.
 
 **If you can't update yet,** keep the log level at `info` or higher wherever strangers can reach the
-app. Set `logging.severity`, or `LOG_LEVEL` when your app doesn't call `apply_severity_to_log`.
+app. Change it where your app sets it:
+
+- The app calls `apply_severity_to_log`, or uses `logging.severity` in `config/logger.cr`: change
+  `logging.severity`.
+- The app calls `Log.setup_from_env`: change `LOG_LEVEL`.
+- The app calls `Log.setup` with a level of its own: change that level.
+- The app does none of these: it already logs at `info`.
 
 Advisory:
 [GHSA-r6gj-4whp-vmwx](https://github.com/amberframework/amber/security/advisories/GHSA-r6gj-4whp-vmwx).
@@ -113,9 +119,11 @@ redirect_to "https://login.example/authorize", allow_other_host: true
 - A subdomain counts as another site. A redirect from `example.com` to `app.example.com` needs the
   option, and so does one from `https` to `http` on the same host.
 - Leave the option out where the location comes from the request, such as `params["next"]`. A refusal
-  that your app doesn't rescue answers `500`. Rescue `Amber::Exceptions::Controller::Redirect` there
-  and redirect to a page of your own, as the
-  [security guide](docs/guides/security.md#keep-redirects-on-your-own-host) shows.
+  that your app doesn't rescue answers `500`. In a sign-in action it also leaves the visitor signed
+  out, and with the adapter session store the data of the old session, such as a cart, is lost.
+- Rescue `Amber::Exceptions::Controller::Redirect` there and redirect to a page of your own, as the
+  [security guide](docs/guides/security.md#keep-redirects-on-your-own-host) shows. The sign-in then
+  completes.
 - `redirect_back` refuses a `Referer` from another site. Give it a page to use instead:
   `redirect_back(fallback_location: "/pets")`.
 - A line break in a location raised `ArgumentError` before. It now raises
