@@ -57,13 +57,14 @@ upgrade the app's dependencies together.
 
 1. When the pinned Amber release is older than 2.0.0-beta.24, replace its `commit:` line with
    `version: 2.0.0-beta.24` in its `shard.yml`.
-2. Pin `grant` with `version: "0.32.1"` and `asset_pipeline` with
+2. Pin `grant` with `version: "0.32.2"` and `asset_pipeline` with
    `version: "0.44.2"`. Both pin Mica 0.10.6, as Amber does. Remove old
    `commit:` lines. Grant requires crystal-db 0.15.0, so [MySQL apps](../RELEASE_NOTES_V2_BETA23.md#mysql-apps)
    must also move to crystal-mysql 0.22.0 and include `mysql` in the update.
 3. Run `minecart update amber grant asset_pipeline`, omitting shards the app
    does not use. Check that `shard.lock` lists `amber` at `2.0.0-beta.24`.
-   Verify the [companion versions and checksums](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline),
+   Verify the versions and checksums of [Grant](../RELEASE_NOTES_V2_BETA24.md#apps-with-grant) and
+   [asset_pipeline](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline),
    commit both files and use `minecart install --frozen` for subsequent installs.
 
 See the [beta installation guide](beta-installation.md) for direct binary installation,
@@ -704,7 +705,7 @@ dependencies:
 
 For apps that use Grant or asset_pipeline, follow the
 [companion upgrade steps](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline)
-to pin Grant 0.32.1 and asset_pipeline 0.44.2 alongside Amber.
+to pin [Grant 0.32.2](../RELEASE_NOTES_V2_BETA24.md#apps-with-grant) and asset_pipeline 0.44.2 alongside Amber.
 
 ## Migration Checklist
 

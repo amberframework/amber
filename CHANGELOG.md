@@ -38,7 +38,7 @@ each redirect to another site; see
   stops a release while one of them is waiting for it
   (`scripts/check_private_fixes.rb`).
 - The installation, first-app and migration guides no longer speak of beta.23
-  as a coming release.
+  as a coming release, and they pin Grant 0.32.2.
 
 ### Upgrade notes
 

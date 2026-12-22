@@ -156,7 +156,18 @@ minecart install --frozen
 
 Commit both files. From an older release, follow the
 [beta.23 upgrade notes](RELEASE_NOTES_V2_BETA23.md#upgrade-notes) first; they also list the
-[versions of Grant and asset_pipeline](RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline) that fit.
+[version of asset_pipeline](RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline) that fits.
+
+### Apps with Grant
+
+Move Grant to [0.32.2](https://github.com/crimson-knight/grant/releases/tag/v0.32.2) with
+`version: "0.32.2"`, and if your app requires `grant/adapter/sqlite/grant_engine`,
+[check and repair](https://github.com/crimson-knight/grant/blob/v0.32.2/docs/migration/check-and-repair-sqlite-files.md)
+its SQLite files before it starts again. Grant 0.32.2 fixes faults in its own SQLite engine that
+could lose rows, store duplicate rows or store wrong values.
+
+Its commit is `db6cea351c9b2a7df5821911f035f8bbea3f7ffa`, and its checksum in `shard.lock` is
+`sha256-v2:1519e2d2032eeb665ae65b8b1dcedf964d8f7fa3f4ce9415dc369981df06b328`.
 
 ## Pinned dependencies
 
