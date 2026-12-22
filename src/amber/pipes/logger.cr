@@ -39,6 +39,68 @@ module Amber
         @painted_sources = build_sources(painted: true)
       end
 
+      # Returns *value* with every control character written as a visible
+      # escape, so a request value cannot start a new log line or send a
+      # terminal escape sequence to whoever reads the log: CR, LF, TAB and
+      # ESC as `\r`, `\n`, `\t` and `\e`, every other C0 control
+      # (U+0000 to U+001F), DEL (U+007F) and every C1 control (U+0080 to
+      # U+009F) as `\u` and four hex digits, and each byte that is not
+      # valid UTF-8 as `\x` and two hex digits. Everything else, backslash
+      # included, is kept as it is, and a value with nothing to escape is
+      # returned unchanged.
+      #
+      # ```
+      # Amber::Pipe::Logger.escape_control_characters("a\r\nb\e[2J") # => "a\\r\\nb\\e[2J"
+      # Amber::Pipe::Logger.escape_control_characters("caf\u00E9")   # => "caf\u00E9"
+      # ```
+      def self.escape_control_characters(value : String) : String
+        return value unless holds_control_character?(value)
+
+        String.build(value.bytesize + 16) do |line|
+          reader = Char::Reader.new(value)
+          while reader.has_next?
+            if invalid_byte = reader.error
+              line << "\\x"
+              invalid_byte.to_s(line, 16, precision: 2, upcase: true)
+            else
+              write_escaped(line, reader.current_char)
+            end
+            reader.next_char
+          end
+        end
+      end
+
+      # Whether *value* holds a byte `escape_control_characters` rewrites.
+      # Text in ASCII without controls is returned at once; any other byte at
+      # or above 0x80 sends the value through the full check.
+      private def self.holds_control_character?(value : String) : Bool
+        if value.ascii_only?
+          value.each_byte.any? { |byte| byte < 0x20_u8 || byte == 0x7F_u8 }
+        else
+          !value.valid_encoding? || value.each_char.any? { |char| control_character?(char) }
+        end
+      end
+
+      private def self.control_character?(char : Char) : Bool
+        char.ord < 0x20 || (0x7F..0x9F).includes?(char.ord)
+      end
+
+      private def self.write_escaped(line : IO, char : Char) : Nil
+        case char
+        when '\r' then line << "\\r"
+        when '\n' then line << "\\n"
+        when '\t' then line << "\\t"
+        when '\e' then line << "\\e"
+        else
+          if control_character?(char)
+            line << "\\u"
+            char.ord.to_s(line, 16, precision: 4, upcase: true)
+          else
+            line << char
+          end
+        end
+      end
+
       # Returns `true` when *log* would write a debug line.
       #
       # ```
@@ -119,10 +181,17 @@ module Amber
       private def log_value(log, key, value, color) : Nil
         return if @skip.includes? key
         if @filter.includes? key.to_s
-          log.debug { "#{key}: #{paint("FILTERED", :white).mode(:underline)}" }
+          log.debug { "#{Logger.escape_control_characters(key.to_s)}: #{paint("FILTERED", :white).mode(:underline)}" }
         else
-          log.debug { "#{key}: #{paint(value, color)}" }
+          log.debug { "#{Logger.escape_control_characters(key.to_s)}: #{paint_request_text(value.to_s, color)}" }
         end
+      end
+
+      # Paints *text* that came from the request (or that the app derived
+      # from it) after `Logger.escape_control_characters` has made its
+      # controls visible.
+      private def paint_request_text(text : String, color : Symbol) : Colorize::Object(String)
+        paint(Logger.escape_control_characters(text), color)
       end
 
       private def http_status(status)
