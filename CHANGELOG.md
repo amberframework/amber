@@ -1,18 +1,74 @@
 # Changelog
 
-## 2.0.0-beta.24 (unreleased)
+## 2.0.0-beta.24 (2026-12-22)
 
-A small release on top of beta.23, with the same dependency pins. An app on
-beta.23 changes one line in `shard.yml`; see
+A security release on top of beta.23, with the same dependency pins. An app on
+beta.23 changes one line in `shard.yml` and adds `allow_other_host: true` to
+each redirect to another site; see
 [the release notes](RELEASE_NOTES_V2_BETA24.md).
+
+### Security
+
+- `redirect_to` and `redirect_back` keep the browser on the request's own
+  host unless the call passes `allow_other_host: true`, so a location from the
+  request can't send a visitor to another site (GHSA-2rf3-3xfm-hcvj, reported
+  by @sivaprasathl57-ctrl).
+- `regenerate_session!` drops the session's CSRF token, so a token handed out
+  before sign-in is refused after it (GHSA-9hq8-6927-x3x7, reported by
+  @zohuyhieuzo03).
+- The `Logger` pipe writes control characters in request values as visible
+  escapes, so a request can't add false lines to the log
+  (GHSA-r6gj-4whp-vmwx).
+
+### Added
+
+- `redirect_back(fallback_location: "/pets")` names the page to use when the
+  `Referer` header is missing, empty or refused.
 
 ### Changed
 
+- `redirect_to` and `redirect_back` keep the browser on the request's own
+  host by default: a path, a relative reference such as `?page=2`, or an
+  `http` or `https` URL with the request's host and port. A redirect to
+  another host needs `allow_other_host: true`. Decision record 0078.
+- Both refuse an empty location, a scheme other than `http` and `https`, a
+  control character and a malformed URL, with the option too. A refusal
+  raises `Amber::Exceptions::Controller::Redirect`.
 - The release checklist asks for security fixes that are still private and
   stops a release while one of them is waiting for it
   (`scripts/check_private_fixes.rb`).
 - The installation, first-app and migration guides no longer speak of beta.23
-  as a coming release.
+  as a coming release, and they pin Grant 0.32.2.
+
+### Upgrade notes
+
+- Redirects to another host need `allow_other_host: true`, for example to a
+  login provider or a payment page:
+  `redirect_to "https://login.example/authorize", allow_other_host: true`.
+  Leave the option out where the location comes from the request, such as
+  `params["next"]`. A redirect from `https` to `http` on the same host needs
+  it as well.
+- A subdomain counts as another host. A redirect from `example.com` to
+  `app.example.com` needs `allow_other_host: true`.
+- A refusal that the application does not rescue answers `500`. In a sign-in
+  action it also leaves the visitor signed out, and with the adapter session
+  store the old session's data is lost. Rescue
+  `Amber::Exceptions::Controller::Redirect` where the location comes from the
+  request, and redirect to a page of your own.
+- `redirect_back` refuses a `Referer` from another host. Give it a
+  `fallback_location`.
+- A location with a line break or another control character raises
+  `Amber::Exceptions::Controller::Redirect`. A line break raised
+  `ArgumentError` before, so change a `rescue ArgumentError` around
+  `redirect_to`.
+- Behind a proxy, pass the public `Host` on to Amber. An absolute URL to
+  your own site is compared with it. List a proxy that ends TLS on another
+  machine in `server.trusted_proxies`, or Amber cannot refuse a redirect from
+  `https` to `http`.
+- A page that signs in with a script and stays open needs a fresh CSRF token
+  before its next post, because `regenerate_session!` drops the old one.
+- A tool that reads the `Logger` pipe's debug lines finds a tab or a line break
+  in a value as `\t` or `\n`.
 
 ## 2.0.0-beta.23 (2026-12-20)
 

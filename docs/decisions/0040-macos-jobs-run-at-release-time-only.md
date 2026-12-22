@@ -16,7 +16,7 @@ selection on a pull request or a `v2-dev` push runs every Linux job and no
 macOS job. One
 `macOS` check passes when each macOS job passed or was skipped.
 
-The release checklist (`docs/RELEASE_CHECKLIST.md`) starts with a macOS run
+Step 2 of the release checklist (`docs/RELEASE_CHECKLIST.md`) is a macOS run
 on the release commit. That run is the first macOS run of every change since
 the last release, including the contributor-process programs: their specs
 under `spec/scripts/contributing` run in the macOS spec job, so a macOS-only

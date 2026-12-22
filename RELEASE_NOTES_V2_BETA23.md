@@ -5,10 +5,9 @@ Start with **Crystal 1.22**, your application's dependency pins and its producti
 environment file. Then check typed JSON and WebSocket callbacks, request limits,
 mail delivery and job queues below. The upgrade tables link to PR diffs and tests.
 
-The [companion releases](#apps-with-grant-or-asset_pipeline) are available.
-Only [verification at tagging](#verification) remains for this draft. Check
-[Amber releases](https://github.com/amberframework/amber/releases) for
-`v2.0.0-beta.23` before using the version in the installation examples.
+The [companion releases](#apps-with-grant-or-asset_pipeline) are available, and
+[verification](#verification) lists the commit, tree and checksum of the
+[published release](https://github.com/amberframework/amber/releases/tag/v2.0.0-beta.23).
 
 ## Added
 
@@ -52,7 +51,7 @@ first, including the session changes.
 | From beta.22 | What to write or check in beta.23 | Diff and tests |
 |---|---|---|
 | Crystal 1.20 and 1.21 could build Amber. | Use `crystal: ">= 1.22.0, < 2.0"`. The minimum-version job checks `Expect` and field padding on 1.22.0. For Homebrew, follow the [tap and trust steps](https://github.com/amberframework/amber/blob/c29f2332bfb94d55b654c715b312698a2a318270/docs/beta-installation.md) before installing. | [#2300](https://github.com/amberframework/amber/pull/2300/files), [#1911](https://github.com/amberframework/amber/pull/1911/files) · [spec](https://github.com/amberframework/amber/blob/c29f2332bfb94d55b654c715b312698a2a318270/spec/amber/server/rfc_9110_request_spec.cr) |
-| Amber pinned Mica 0.10.4. A generated app may still have an Amber commit pin. | Replace that selector with `version: 2.0.0-beta.23` under `github: amberframework/amber` after tagging. If you list Mica, set `version: "0.10.6"`. | [#2301](https://github.com/amberframework/amber/pull/2301/files) · [spec](https://github.com/amberframework/amber/blob/c29f2332bfb94d55b654c715b312698a2a318270/spec/amber/http2/outbound_checks_spec.cr) |
+| Amber pinned Mica 0.10.4. A generated app may still have an Amber commit pin. | Replace that selector with `version: 2.0.0-beta.23` under `github: amberframework/amber`. If you list Mica, set `version: "0.10.6"`. | [#2301](https://github.com/amberframework/amber/pull/2301/files) · [spec](https://github.com/amberframework/amber/blob/c29f2332bfb94d55b654c715b312698a2a318270/spec/amber/http2/outbound_checks_spec.cr) |
 | A missing environment file could silently leave defaults in effect. | Development and test warn once. Other environments raise `EnvironmentFileMissing`. Ship `config/environments/production.yml` or `config/environments/.production.enc` for production. | [#1954](https://github.com/amberframework/amber/pull/1954/files), [#2228](https://github.com/amberframework/amber/pull/2228/files) · [spec](https://github.com/amberframework/amber/blob/c29f2332bfb94d55b654c715b312698a2a318270/spec/amber/environment/missing_file_spec.cr) |
 | Relative config and key lookup assumed the working directory. | Set `AMBER_ROOT=/srv/app` to a readable, searchable directory. An empty or inaccessible root raises `AmberRootNotReadable`. An explicit environment path wins. Pass a String path to `FileEncryptor.encryption_key` or omit it. For encryption, `AMBER_ENCRYPTION_KEY` takes precedence, followed by the root's `.encryption_key` and the working-directory fallback. | [#2228](https://github.com/amberframework/amber/pull/2228/files), [#2231](https://github.com/amberframework/amber/pull/2231/files) · [spec](https://github.com/amberframework/amber/blob/c29f2332bfb94d55b654c715b312698a2a318270/spec/amber/environment/config_directory_spec.cr) |
 | Validation could stop at one bad setting or report a number without its variable. | Correct all listed server, session, jobs and mailer errors. Write a decimal value such as `AMBER_SERVER_MAX_CONNECTIONS=500`. A zero process count on a UNIX socket is reported once. | [#2154](https://github.com/amberframework/amber/pull/2154/files), [#2156](https://github.com/amberframework/amber/pull/2156/files), [#2183](https://github.com/amberframework/amber/pull/2183/files) · [spec](https://github.com/amberframework/amber/blob/c29f2332bfb94d55b654c715b312698a2a318270/spec/amber/configuration/validation_collects_every_refusal_spec.cr) |
@@ -64,8 +63,8 @@ first, including the session changes.
 [Grant 0.32.1](https://github.com/crimson-knight/grant/releases/tag/v0.32.1)
 and [asset_pipeline 0.44.2](https://github.com/amberframework/asset_pipeline/releases/tag/v0.44.2)
 both pin Mica 0.10.6, the same version as Amber 2.0.0-beta.23
-([#2331](https://github.com/amberframework/amber/issues/2331)). After beta.23
-ships, update these entries together in your app's `shard.yml`. Remove old
+([#2331](https://github.com/amberframework/amber/issues/2331)). Update these
+entries together in your app's `shard.yml`. Remove old
 `commit:` lines for these shards and omit any shard your app doesn't use.
 
 ```yaml
@@ -192,8 +191,9 @@ passed h2spec **146 of 146 over h2c and 146 of 146 over TLS**.
 ## Verification
 
 ```text
-Tag: filled in at the tag
-Commit: filled in at the tag
-Tree: filled in at the tag
-SHA256: filled in at the tag
+Tag: v2.0.0-beta.23
+Commit: b37647a91a07579e1511824c72e21ab250b0aded
+Tree: e1a48a0464eb74f767c5a117be82409ceaa243ef
+Tarball: amber-2.0.0-beta.23.tar.gz
+SHA256: d47f611b36ebb9436dc5f7feeb541212fd27a50a3650fba9a164f790aec29a80
 ```

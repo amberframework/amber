@@ -1069,26 +1069,32 @@
       "spec/amber/controller/redirect_spec.cr:7": "it \"accepts a one-character path at both status edges\" do",
       "spec/amber/controller/redirect_spec.cr:29": "it \"refuses an empty location with the exact redirect error\" do",
       "spec/amber/controller/redirect_spec.cr:35": "it \"keeps a long location intact and rejects an embedded line break\" do",
-      "spec/amber/controller/redirect_spec.cr:91": "it \"adds params with '?' before a fragment when the location has no query\" do"
+      "spec/amber/controller/redirect_spec.cr:91": "it \"adds params with '?' before a fragment when the location has no query\" do",
+      "spec/amber/controller/redirect_location_spec.cr:140": "it \"refuses #{description}: #{location.inspect}\" do",
+      "spec/amber/controller/redirect_location_spec.cr:226": "it \"refuses the control character in #{location.inspect}\" do",
+      "spec/amber/controller/redirect_other_host_spec.cr:36": "it \"accepts #{location.inspect}\" do"
     },
-    "source": "`src/amber/controller/helpers/redirect.cr`<br>`<stdlib>/http/headers.cr`",
-    "limits": "A slash is sufficient. An empty location raises Redirect. A line break fails header validation.",
+    "source": "`src/amber/controller/helpers/redirect.cr`<br>`src/amber/controller/helpers/redirect_reach.cr`",
+    "limits": "A slash is sufficient. An empty location, a control character and a scheme other than http and https raise `Redirect`. Another host needs `allow_other_host: true`.",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
     "rfc": "RFC 9110",
     "section": "RFC 9110 10.1.3 Referer; 10.2.2 Location",
     "feature": "Redirects back to the request Referer",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/controller/redirect_spec.cr:190",
-    "issue": 2359,
+    "issue": null,
     "evidence": {
       "spec/amber/controller/redirect_spec.cr:190": "it \"raises Exceptions::Controller::Redirect when the request has no Referer header\" do",
       "spec/amber/controller/redirect_spec.cr:183": "it \"raises an error\" do",
-      "spec/amber/controller/redirect_spec.cr:177": "it \"sets the correct response headers\" do"
+      "spec/amber/controller/redirect_spec.cr:177": "it \"sets the correct response headers\" do",
+      "spec/amber/controller/redirect_location_spec.cr:348": "it \"returns to a Referer on this host\" do",
+      "spec/amber/controller/redirect_location_spec.cr:379": "it \"refuses a Referer from another host, port or scheme\" do",
+      "spec/amber/controller/redirect_other_host_spec.cr:108": "it \"returns to a Referer on another host\" do"
     },
     "source": "`src/amber/controller/helpers/redirect.cr`",
-    "limits": "A relative Referer sets Location. Missing or empty raises `Redirect`. Source applies no origin filter. An absolute foreign Referer is untested.",
+    "limits": "A relative Referer or one on the request's own host sets Location. Missing or empty raises `Redirect`, and so does another host without `allow_other_host: true`.",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -4647,10 +4653,13 @@
       "spec/amber/pipes/session_and_cookie_emission_spec.cr:169": "it \"gives the visitor a new session id when the action regenerates the session at sign-in\" do",
       "spec/amber/router/session/session_security_spec.cr:57": "it \"destroys the old session after regeneration\" do",
       "spec/amber/router/session/session_security_spec.cr:34": "it \"regenerates session ID and migrates data\" do",
-      "spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr:146": "it \"lists a session once it was signed in through regenerate_id\" do"
+      "spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr:146": "it \"lists a session once it was signed in through regenerate_id\" do",
+      "spec/amber/router/session/sign_in_rotates_csrf_token_spec.cr:150": "it \"drops only the CSRF token at sign-in and keeps every other value, under a new id\" do",
+      "spec/amber/router/session/sign_in_rotates_csrf_token_spec.cr:191": "it \"gives the session a new id and keeps its other values, in every store\" do",
+      "spec/amber/router/session/sign_in_rotates_csrf_token_spec.cr:114": "it \"refuses the pre-login token after a sign-in form POST, and accepts the victim's fresh token (PersistentToken)\" do"
     },
     "source": "`src/amber/router/context.cr`<br>`src/amber/router/session/adapter_session_store.cr`<br>`src/amber/router/session/cookie_store.cr`",
-    "limits": "An explicit regenerate_session! call changes the adapter ID, keeps the cart and invalidates the old ID. CookieStore also regenerates by source. Its data and old-ID behavior require separate assertions.",
+    "limits": "An explicit regenerate_session! call gives the session a new ID in every store, keeps its other values and drops the CSRF token, so a token from before sign-in gets 403. The adapter store refuses the old ID. The old ID of a cookie session requires a separate assertion.",
     "group": "OWASP ASVS 4.0.3 V3: Session Management"
   },
   {

@@ -40,12 +40,13 @@ environment configuration into the new project.
 Update the generated `shard.yml` in one step.
 When the pinned Amber release is older than 2.0.0-beta.24, replace its `commit:` line with
 `version: 2.0.0-beta.24`, as shown under "Manual framework installation".
-For `grant`, replace the old selector with `version: "0.32.1"`. For
+For `grant`, replace the old selector with `version: "0.32.2"`. For
 `asset_pipeline`, use `version: "0.44.2"`. All three require Mica 0.10.6.
 [MySQL apps](../RELEASE_NOTES_V2_BETA23.md#mysql-apps) also need crystal-mysql 0.22.0.
 
 Run `minecart update amber grant asset_pipeline`, adding `mysql` if you use it.
-Compare `shard.lock` with the [published versions and checksums](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline).
+Compare `shard.lock` with the published versions and checksums of [Grant](../RELEASE_NOTES_V2_BETA24.md#apps-with-grant)
+and [asset_pipeline](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline).
 Commit both files once the lock lists
 `amber` at `2.0.0-beta.24`; run `minecart install --frozen` on later installs.
 
