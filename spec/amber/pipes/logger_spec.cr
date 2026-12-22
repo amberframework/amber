@@ -1,6 +1,20 @@
 require "log/spec"
 require "../../spec_helper"
 
+# The escape `Logger.escape_control_characters` writes for *char*.
+private def visible_escape(char : Char) : String
+  case char
+  when '\r' then "\\r"
+  when '\n' then "\\n"
+  when '\t' then "\\t"
+  when '\e' then "\\e"
+  else           "\\u%04X" % char.ord
+  end
+end
+
+# Every C0 control, DEL and every C1 control.
+private CONTROL_CHARACTERS = ((0x00..0x1F).to_a + (0x7F..0x9F).to_a).map(&.chr)
+
 module Amber::Pipe
   private def self.requested_url_line(pipe : Logger) : String
     pipe.next = ->(_context : HTTP::Server::Context) { }
@@ -12,6 +26,25 @@ module Amber::Pipe
       line = logs.entry.message
     end
     line
+  end
+
+  # Sends *request* through a Logger that colors nothing, with *action* as
+  # the controller, and returns every debug line it wrote.
+  private def self.logged_lines(request : HTTP::Request, &action : HTTP::Server::Context -> Nil) : Array(String)
+    pipe = Logger.new(filter: [] of String, skip: [] of String, colorize: false)
+    pipe.next = action
+    backend = ::Log::MemoryBackend.new
+    ::Log.builder.bind("*", :debug, backend)
+    begin
+      pipe.call(create_context(request))
+    ensure
+      ::Log.builder.unbind("*", :debug, backend)
+    end
+    backend.entries.map(&.message)
+  end
+
+  private def self.logged_lines(request : HTTP::Request) : Array(String)
+    logged_lines(request) { |_context| }
   end
 
   private def self.with_global_colorize(enabled : Bool, &)
@@ -90,6 +123,57 @@ module Amber::Pipe
       it "logs colored text when colorize is true" do
         with_global_colorize(true) do
           requested_url_line(Logger.new(colorize: true)).should eq "Requested Url: \e[35m/logger_spec\e[39m"
+        end
+      end
+
+      context "at the boundary: control characters in the request values it logs" do
+        it "escapes a param value that would forge a log line" do
+          lines = logged_lines(HTTP::Request.new("GET", "/logger_spec?q=%0d%0aStatus:%20200%20Method:%20GET"))
+
+          lines.should contain "q: \\r\\nStatus: 200 Method: GET"
+          lines.each { |line| line.should_not match /[\r\n\e]/ }
+        end
+
+        it "escapes a terminal escape sequence in a param value" do
+          lines = logged_lines(HTTP::Request.new("GET", "/logger_spec?q=%1b%5b2J"))
+
+          lines.should contain "q: \\e[2J"
+        end
+
+        it "escapes each control character at the start and at the end of a param value and a param name" do
+          CONTROL_CHARACTERS.each do |char|
+            encoded = URI.encode_www_form(char.to_s)
+            escaped = visible_escape(char)
+            lines = logged_lines(HTTP::Request.new("GET", "/logger_spec?#{encoded}k=#{encoded}v&k#{encoded}=v#{encoded}"))
+
+            lines.should contain "#{escaped}k: #{escaped}v"
+            lines.should contain "k#{escaped}: v#{escaped}"
+          end
+        end
+
+        it "escapes a TAB in a header value, the one control a header value may hold" do
+          lines = logged_lines(HTTP::Request.new("GET", "/logger_spec", HTTP::Headers{"X-Note" => "a\tb"}))
+
+          lines.should contain %(X-Note: ["a\\tb"])
+          lines.each { |line| line.should_not match /\t/ }
+        end
+
+        it "escapes control characters in a session value the app stored" do
+          lines = logged_lines(HTTP::Request.new("GET", "/logger_spec")) do |context|
+            context.session["note"] = "first\r\nsecond\u0085"
+          end
+
+          lines.should contain "note: first\\r\\nsecond\\u0085"
+        end
+      end
+
+      context "just past the boundary: printable request values" do
+        it "logs printable request values unchanged" do
+          lines = logged_lines(HTTP::Request.new("GET", "/logger_spec?q=caf%C3%A9%20%7E"))
+
+          lines.should contain "q: caf\u00E9 ~"
+          lines.should_not contain "q: caf\\u00E9 \\u007E"
+          lines.should contain "Requested Url: /logger_spec?q=caf%C3%A9%20%7E"
         end
       end
     end

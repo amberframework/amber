@@ -134,12 +134,16 @@ module Amber::Router::Session
       session.clear
     end
 
-    # Gives the session a new id and a new issue time, and keeps its data.
-    # Call it (through `HTTP::Server::Context#regenerate_session!`) after
-    # sign-in: the session's lifetime starts again from here.
+    # Gives the session a new id and a new issue time, and keeps its data
+    # apart from the CSRF token (`Amber::Pipe::CSRF::CSRF_KEY`), which it
+    # drops so the next request that asks for one issues a fresh token: a
+    # token handed out before sign-in is refused after it. Call it (through
+    # `HTTP::Server::Context#regenerate_session!`) after sign-in: the
+    # session's lifetime starts again from here.
     def regenerate_id : String
       end_websocket_connections
       new_id = UUID.random.to_s
+      session.delete(Amber::Pipe::CSRF::CSRF_KEY)
       session["id"] = new_id
       session[ISSUED_AT_KEY] = Time.utc.to_unix.to_s
       session[SIGNED_IN_KEY] = "1"

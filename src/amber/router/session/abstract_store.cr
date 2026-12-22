@@ -7,10 +7,12 @@ module Amber::Router::Session
     abstract def set_session
     abstract def current_session
 
-    # Gives the session a new id and keeps its data, and returns the new id.
-    # `HTTP::Server::Context#regenerate_session!` calls it at sign-in. A
-    # store that does not define it raises, so a sign-in never keeps its
-    # old id unnoticed.
+    # Gives the session a new id and keeps its data, apart from the CSRF
+    # token (`Amber::Pipe::CSRF::CSRF_KEY`), and returns the new id.
+    # `HTTP::Server::Context#regenerate_session!` calls it at sign-in, and
+    # drops the CSRF token itself afterward too, so a store that keeps it
+    # here is still covered there. A store that does not define it raises,
+    # so a sign-in never keeps its old id unnoticed.
     def regenerate_id : String
       raise NotImplementedError.new("#{self.class}#regenerate_id, which regenerate_session! needs: give the session a new id, keep its data and return the new id")
     end
