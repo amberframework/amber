@@ -6,7 +6,7 @@
 #   ruby scripts/check_private_fixes.rb 2.0.0-beta.24
 #
 # An owner of the organization runs it with `gh` signed in: GitHub shows draft advisories only to
-# them. An advisory blocks the release when it is unpublished ("draft" or "triage") and either
+# them. An advisory blocks the release when it is unpublished ("draft" or "triage") and
 #   * names this version or an earlier one as its patched version, or
 #   * has an affected package without a patched version, or with one this script cannot read as
 #     MAJOR.MINOR.PATCH[-PRERELEASE], so that somebody has to decide.
@@ -20,7 +20,8 @@ require "rubygems"
 module PrivateFixes
   ORGANIZATION = "amberframework"
   REPOSITORY = "#{ORGANIZATION}/amber"
-  OPEN_STATES = %w[draft triage].freeze
+  # Every other state ("draft", "triage", or one GitHub adds later) counts as unpublished.
+  FINISHED_STATES = %w[published closed withdrawn].freeze
   VERSION = /v?\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?/.freeze
   # The whole field: one version or several with commas between them, each with an optional operator.
   PATCHED_VERSIONS = /\A\s*(?:>=|>|=)?\s*#{VERSION}(?:\s*,\s*(?:>=|>|=)?\s*#{VERSION})*\s*\z/.freeze
@@ -34,7 +35,7 @@ module PrivateFixes
   # The advisories that keep `release` from going out, each with its reason.
   def blocking(advisories, release)
     limit = version(release)
-    advisories.select { |advisory| OPEN_STATES.include?(advisory["state"]) }.map do |advisory|
+    advisories.reject { |advisory| FINISHED_STATES.include?(advisory["state"]) }.map do |advisory|
       reason = reason_to_wait(advisory, limit)
       [advisory["ghsa_id"], reason] if reason
     end.compact

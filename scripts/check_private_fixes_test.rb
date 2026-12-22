@@ -67,9 +67,9 @@ class PrivateFixesTest < Minitest::Test
     assert blocked?(">= 2.0.0-beta.23", "v2.0.0-beta.23")
   end
 
-  def test_a_published_or_closed_advisory_never_blocks
-    refute blocked?("2.0.0-beta.23", "2.0.0-beta.23", state: "published")
-    refute blocked?("2.0.0-beta.23", "2.0.0-beta.23", state: "closed")
+  def test_only_a_finished_advisory_never_blocks
+    %w[published closed withdrawn].each { |state| refute blocked?("2.0.0-beta.23", "2.0.0-beta.23", state: state), state }
+    ["draft", "triage", "new-state", nil].each { |state| assert blocked?("2.0.0-beta.23", "2.0.0-beta.23", state: state), state.inspect }
   end
 
   def test_no_advisories_block_nothing
