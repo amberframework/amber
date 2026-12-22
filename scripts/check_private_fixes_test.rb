@@ -85,6 +85,8 @@ class PrivateFixesTest < Minitest::Test
     here = { "html_url" => "https://github.com/amberframework/amber/security/advisories/GHSA-1" }
     there = { "html_url" => "https://github.com/amberframework/amber_cli/security/advisories/GHSA-2" }
     assert_equal [here], PrivateFixes.of_this_repository([there, here])
+    error = assert_raises(RuntimeError) { PrivateFixes.of_this_repository([there]) }
+    assert_equal "the list names no advisory of amberframework/amber", error.message
   end
 
   # Runs the script with a stand-in for `gh` that prints `answer` and exits with `status`.

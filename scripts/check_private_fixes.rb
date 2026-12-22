@@ -61,10 +61,13 @@ module PrivateFixes
     of_this_repository(JSON.parse(text).flatten(1))
   end
 
-  # The organization's list names the repository only in each advisory's link.
+  # The organization's list names the repository only in each advisory's link. This repository has advisories,
+  # so finding none of them (after a rename, for example) is an error too.
   def of_this_repository(advisories)
     raise "the list is empty: sign in to gh as an owner of #{ORGANIZATION}" if advisories.empty?
-    advisories.select { |advisory| advisory["html_url"].to_s.start_with?("https://github.com/#{REPOSITORY}/") }
+    here = advisories.select { |advisory| advisory["html_url"].to_s.start_with?("https://github.com/#{REPOSITORY}/") }
+    raise "the list names no advisory of #{REPOSITORY}" if here.empty?
+    here
   end
 end
 
