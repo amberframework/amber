@@ -74,7 +74,7 @@ end
 
 if $PROGRAM_NAME == __FILE__
   release = ARGV.first
-  unless ARGV.size == 1 && release.match?(/\Av?\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?\z/)
+  unless ARGV.size == 1 && release.match?(/\A#{PrivateFixes::VERSION}\z/)
     warn "usage: ruby scripts/check_private_fixes.rb VERSION"
     exit 2
   end

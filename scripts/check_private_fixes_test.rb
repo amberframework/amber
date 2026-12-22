@@ -35,8 +35,10 @@ class PrivateFixesTest < Minitest::Test
   end
 
   def test_an_advisory_without_a_patched_version_blocks
-    assert blocked?(nil, "2.0.0-beta.24")
-    assert blocked?("", "2.0.0-beta.24")
+    [nil, ""].each do |missing|
+      assert_equal [["GHSA-test", "names no patched version"]],
+        PrivateFixes.blocking([advisory(missing)], "2.0.0-beta.24")
+    end
     assert_equal [["GHSA-test", "names no patched version"]],
       PrivateFixes.blocking([{ "ghsa_id" => "GHSA-test", "state" => "triage" }], "2.0.0")
   end
@@ -64,7 +66,11 @@ class PrivateFixesTest < Minitest::Test
   end
 
   def test_operators_and_a_leading_v_are_read
-    assert blocked?(">= 2.0.0-beta.23", "v2.0.0-beta.23")
+    [">= ", "> ", "= ", "v"].each do |prefix|
+      due = PrivateFixes.blocking([advisory("#{prefix}2.0.0-beta.24")], "v2.0.0-beta.24")
+      assert_match(/\Apromises its fix in v?2\.0\.0-beta\.24\z/, due.first.last, prefix)
+      refute blocked?("#{prefix}2.0.0-beta.25", "v2.0.0-beta.24"), prefix
+    end
   end
 
   def test_only_a_finished_advisory_never_blocks
@@ -129,7 +135,7 @@ class PrivateFixesTest < Minitest::Test
   end
 
   def test_exit_2_without_exactly_one_version
-    [[], ["beta"], ["2.0"], ["2.0.0", "2.0.1"]].each do |arguments|
+    [[], ["beta"], ["2.0"], ["2.0.0-beta.24."], ["2.0.0-."], ["2.0.0-beta..24"], ["2.0.0", "2.0.1"]].each do |arguments|
       assert_equal [2, "", "usage: ruby scripts/check_private_fixes.rb VERSION\n"], run_script(*arguments)
     end
   end
