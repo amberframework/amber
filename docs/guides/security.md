@@ -95,3 +95,51 @@ The CSRF pipe checks the origin before spending a refreshable token ([spec/amber
 | `same-site` or `cross-site` | Supply a trusted `Origin`. Trusting `https://editor.example:8443` does not cover port `8444`. | [spec/amber/pipes/csrf_spec.cr:112](../../spec/amber/pipes/csrf_spec.cr#L112 "accepts only the listed origin and still requires its token") |
 | Absent, with `Origin` | Match the request scheme, host, and effective port or a trusted origin. HTTP port 80 matches an omitted HTTP port. | [spec/amber/pipes/csrf_spec.cr:197](../../spec/amber/pipes/csrf_spec.cr#L197 "when one component differs"), [spec/amber/pipes/csrf_spec.cr:150](../../spec/amber/pipes/csrf_spec.cr#L150 "compares host names case insensitively and uses the effective HTTP port"), [spec/amber/pipes/csrf_spec.cr:112](../../spec/amber/pipes/csrf_spec.cr#L112 "accepts only the listed origin and still requires its token") |
 | Both headers absent | The token alone suffices. Sending `Origin: null` instead fails. | [spec/amber/pipes/csrf_spec.cr:144](../../spec/amber/pipes/csrf_spec.cr#L144 "requires only the token when both headers are absent and refuses a null origin") |
+
+## Keep redirects on your own host
+
+`redirect_to` accepts a path, a reference relative to the request such as `?page=2`, and an `http` or `https` URL with the request's own host and port ([spec/amber/controller/redirect_location_spec.cr:76](../../spec/amber/controller/redirect_location_spec.cr#L76 "accepts #{description}: #{location.inspect}"), [spec/amber/controller/redirect_location_spec.cr:102](../../spec/amber/controller/redirect_location_spec.cr#L102 "accepts #{location.inspect} on #{scheme} with Host #{host.inspect}")). A visitor can put any address in a parameter such as `next`, so pass it on without further options and answer the refusal:
+
+```crystal
+require "amber"
+
+class SessionsController < Amber::Controller::Base
+  def create
+    redirect_to params["next"]? || "/"
+  rescue Amber::Exceptions::Controller::Redirect
+    redirect_to "/"
+  end
+
+  def login_provider
+    redirect_to "https://login.example/authorize", allow_other_host: true
+  end
+end
+```
+
+Without the `rescue`, a refused location answers `500`.
+
+| Location | Result | Proof |
+|---|---|---|
+| Another host or port, `//host`, or `http` from an `https` request | Needs `allow_other_host: true`. Give the option only to locations your application chose. | [spec/amber/controller/redirect_location_spec.cr:140](../../spec/amber/controller/redirect_location_spec.cr#L140 "refuses #{description}: #{location.inspect}"), [spec/amber/controller/redirect_location_spec.cr:155](../../spec/amber/controller/redirect_location_spec.cr#L155 "refuses the step down from https to http on the same host"), [spec/amber/controller/redirect_other_host_spec.cr:36](../../spec/amber/controller/redirect_other_host_spec.cr#L36 "accepts #{location.inspect}") |
+| `https` on the same host from an `http` request | Accepted. | [spec/amber/controller/redirect_location_spec.cr:107](../../spec/amber/controller/redirect_location_spec.cr#L107 "accepts the step up from http to https on the same host") |
+| Empty, another scheme such as `javascript:`, a control character, a leading space, or a host cut off by a backslash | Refused, with the option too. | [spec/amber/controller/redirect_other_host_spec.cr:83](../../spec/amber/controller/redirect_other_host_spec.cr#L83 "refuses #{location.inspect}"), [spec/amber/controller/redirect_location_spec.cr:178](../../spec/amber/controller/redirect_location_spec.cr#L178 "refuses the backslash form #{location.inspect}"), [spec/amber/controller/redirect_location_spec.cr:226](../../spec/amber/controller/redirect_location_spec.cr#L226 "refuses the control character in #{location.inspect}") |
+
+`redirect_back` applies the same rules to the `Referer` header ([spec/amber/controller/redirect_location_spec.cr:379](../../spec/amber/controller/redirect_location_spec.cr#L379 "refuses a Referer from another host, port or scheme"), [spec/amber/controller/redirect_other_host_spec.cr:108](../../spec/amber/controller/redirect_other_host_spec.cr#L108 "returns to a Referer on another host")). Name a page of your own for a `Referer` that is missing, empty or refused ([spec/amber/controller/redirect_back_fallback_spec.cr:40](../../spec/amber/controller/redirect_back_fallback_spec.cr#L40 "uses the fallback for the Referer #{referer.inspect}")):
+
+```crystal
+require "amber"
+
+class PetsController < Amber::Controller::Base
+  def update
+    redirect_back(fallback_location: "/pets")
+  end
+end
+```
+
+The fallback is checked too ([spec/amber/controller/redirect_back_fallback_spec.cr:71](../../spec/amber/controller/redirect_back_fallback_spec.cr#L71 "refuses an unsafe fallback")). `allow_other_host: true` covers both the `Referer` and the fallback ([spec/amber/controller/redirect_back_fallback_spec.cr:95](../../spec/amber/controller/redirect_back_fallback_spec.cr#L95 "returns to a Referer on another host"), [spec/amber/controller/redirect_back_fallback_spec.cr:102](../../spec/amber/controller/redirect_back_fallback_spec.cr#L102 "accepts a fallback on another host")). Without a fallback, a refused `Referer` raises.
+
+Behind a proxy, Amber takes the scheme from `request.scheme` and the host from `Host`. `X-Forwarded-Host` is not read ([spec/amber/controller/redirect_location_spec.cr:271](../../spec/amber/controller/redirect_location_spec.cr#L271 "compares with the scheme a trusted proxy reported and with Host, never X-Forwarded-Host")).
+
+A proxy that ends TLS must do two things. It passes the public `Host` on, and it sends `X-Forwarded-Proto` from an address listed in `server.trusted_proxies`. The list starts with the loopback addresses, so add a proxy that runs on another machine. From an unlisted proxy Amber sees `http` on every request. `https://app.example/x` and `https://app.example:443/x` are still accepted ([spec/amber/controller/redirect_location_spec.cr:289](../../spec/amber/controller/redirect_location_spec.cr#L289 "accepts the public https URL when the proxy ends TLS and reports no scheme")), but so is the step down to `http://app.example/x`, which Amber refuses once it knows the visitor used `https` ([spec/amber/controller/redirect_location_spec.cr:281](../../spec/amber/controller/redirect_location_spec.cr#L281 "disregards the scheme an untrusted peer reported"), [spec/amber/controller/redirect_location_spec.cr:155](../../spec/amber/controller/redirect_location_spec.cr#L155 "refuses the step down from https to http on the same host")).
+
+A proxy that rewrites `Host` hides the public name, so your own public URLs are refused, and so is `redirect_back` ([spec/amber/controller/redirect_location_spec.cr:307](../../spec/amber/controller/redirect_location_spec.cr#L307 "refuses the public URL when the proxy rewrites Host, and accepts its path")). Set the proxy to pass the original `Host` on, for example with `proxy_set_header Host $http_host;` in nginx. The CSRF origin check needs the same setting. Until then, redirect to paths and keep a `fallback_location` in each `redirect_back`.

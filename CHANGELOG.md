@@ -6,13 +6,49 @@ A small release on top of beta.23, with the same dependency pins. An app on
 beta.23 changes one line in `shard.yml`; see
 [the release notes](RELEASE_NOTES_V2_BETA24.md).
 
+### Added
+
+- `redirect_back(fallback_location: "/pets")` names the page to use when the
+  `Referer` header is missing, empty or refused.
+
 ### Changed
 
+- `redirect_to` and `redirect_back` keep the browser on the request's own
+  host by default: a path, a relative reference such as `?page=2`, or an
+  `http` or `https` URL with the request's host and port. A redirect to
+  another host needs `allow_other_host: true`. Decision record 0078.
+- Both refuse an empty location, a scheme other than `http` and `https`, a
+  control character and a malformed URL, with the option too. A refusal
+  raises `Amber::Exceptions::Controller::Redirect`.
 - The release checklist asks for security fixes that are still private and
   stops a release while one of them is waiting for it
   (`scripts/check_private_fixes.rb`).
 - The installation, first-app and migration guides no longer speak of beta.23
   as a coming release.
+
+### Upgrade notes
+
+- Redirects to another host need `allow_other_host: true`, for example to a
+  login provider or a payment page:
+  `redirect_to "https://login.example/authorize", allow_other_host: true`.
+  Leave the option out where the location comes from the request, such as
+  `params["next"]`. A redirect from `https` to `http` on the same host needs
+  it as well.
+- A subdomain counts as another host. A redirect from `example.com` to
+  `app.example.com` needs `allow_other_host: true`.
+- A refusal that the application does not rescue answers `500`. Rescue
+  `Amber::Exceptions::Controller::Redirect` where the location comes from the
+  request, and redirect to a page of your own.
+- `redirect_back` refuses a `Referer` from another host. Give it a
+  `fallback_location`.
+- A location with a line break or another control character raises
+  `Amber::Exceptions::Controller::Redirect`. A line break raised
+  `ArgumentError` before, so change a `rescue ArgumentError` around
+  `redirect_to`.
+- Behind a proxy, pass the public `Host` on to Amber. An absolute URL to
+  your own site is compared with it. List a proxy that ends TLS on another
+  machine in `server.trusted_proxies`, or Amber cannot refuse a redirect from
+  `https` to `http`.
 
 ## 2.0.0-beta.23 (2026-12-20)
 
