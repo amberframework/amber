@@ -34,7 +34,7 @@ to "is this our own origin".
 ## Evidence
 
 - `spec/amber/controller/redirect_location_spec.cr` holds the accepted and refused forms without the option, `redirect_other_host_spec.cr` those with it.
-- The same file checks that a local path is classified without an allocation.
+- `redirect_reach_spec.cr` checks that a local path is classified without an allocation.
 
 ## Rejected
 

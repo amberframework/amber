@@ -1070,8 +1070,8 @@
       "spec/amber/controller/redirect_spec.cr:29": "it \"refuses an empty location with the exact redirect error\" do",
       "spec/amber/controller/redirect_spec.cr:35": "it \"keeps a long location intact and rejects an embedded line break\" do",
       "spec/amber/controller/redirect_spec.cr:91": "it \"adds params with '?' before a fragment when the location has no query\" do",
-      "spec/amber/controller/redirect_location_spec.cr:134": "it \"refuses #{description}: #{location.inspect}\" do",
-      "spec/amber/controller/redirect_location_spec.cr:218": "it \"refuses the control character in #{location.inspect}\" do",
+      "spec/amber/controller/redirect_location_spec.cr:140": "it \"refuses #{description}: #{location.inspect}\" do",
+      "spec/amber/controller/redirect_location_spec.cr:226": "it \"refuses the control character in #{location.inspect}\" do",
       "spec/amber/controller/redirect_other_host_spec.cr:36": "it \"accepts #{location.inspect}\" do"
     },
     "source": "`src/amber/controller/helpers/redirect.cr`<br>`src/amber/controller/helpers/redirect_reach.cr`",
@@ -1089,9 +1089,9 @@
       "spec/amber/controller/redirect_spec.cr:190": "it \"raises Exceptions::Controller::Redirect when the request has no Referer header\" do",
       "spec/amber/controller/redirect_spec.cr:183": "it \"raises an error\" do",
       "spec/amber/controller/redirect_spec.cr:177": "it \"sets the correct response headers\" do",
-      "spec/amber/controller/redirect_location_spec.cr:333": "it \"returns to a Referer on this host\" do",
-      "spec/amber/controller/redirect_location_spec.cr:341": "it \"refuses a Referer from another host, port or scheme\" do",
-      "spec/amber/controller/redirect_other_host_spec.cr:110": "it \"returns to a Referer on another host\" do"
+      "spec/amber/controller/redirect_location_spec.cr:348": "it \"returns to a Referer on this host\" do",
+      "spec/amber/controller/redirect_location_spec.cr:365": "it \"refuses a Referer from another host, port or scheme\" do",
+      "spec/amber/controller/redirect_other_host_spec.cr:108": "it \"returns to a Referer on another host\" do"
     },
     "source": "`src/amber/controller/helpers/redirect.cr`",
     "limits": "A relative Referer or one on the request's own host sets Location. Missing or empty raises `Redirect`, and so does another host without `allow_other_host: true`.",

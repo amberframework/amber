@@ -47,6 +47,12 @@ private def expect_refused(location : String, reason : String, host : String? = 
   end
 end
 
+private def draw_leading_parameter_route : Nil
+  Amber::Server.router.draw :web do
+    get "/:id/redirect_location", RedirectLocationSpecController, :show
+  end
+end
+
 describe Amber::Controller::Helpers::Redirect do
   describe "#redirect_to with a location" do
     context "at the boundary: locations that stay on this host" do
@@ -147,7 +153,9 @@ describe Amber::Controller::Helpers::Redirect do
       end
 
       it "refuses the step down from https to http on the same host" do
-        expect_refused("http://ours.example/safe", NEEDS_OPTION, scheme: "https")
+        controller = controller_at(OUR_HOST, scheme: "https")
+        failure = expect_raises(Amber::Exceptions::Controller::Redirect) { controller.redirect_to("http://ours.example/safe") }
+        failure.message.should eq "Cannot redirect to this location: http://ours.example/safe#{NEEDS_OPTION}"
       end
 
       it "refuses every absolute URL without a Host header, or with one that names no host" do
@@ -228,8 +236,10 @@ describe Amber::Controller::Helpers::Redirect do
       end
 
       it "refuses an empty location before it reads the request" do
-        expect_refused("", "")
-        expect_refused("", "", host: nil)
+        {OUR_HOST, nil}.each do |host|
+          failure = expect_raises(Amber::Exceptions::Controller::Redirect) { controller_at(host).redirect_to("") }
+          failure.message.should eq "Cannot redirect to this location: "
+        end
       end
     end
 
@@ -258,21 +268,6 @@ describe Amber::Controller::Helpers::Redirect do
   end
 
   describe "#redirect_to behind a proxy" do
-    it "accepts the public https URL when the proxy ends TLS and reports no scheme" do
-      {"https://app.example/x", "https://app.example:443/x"}.each do |location|
-        controller = controller_at("app.example")
-        controller.request.headers.delete("X-Forwarded-Proto")
-        controller.redirect_to(location)
-        expect_location(controller, location)
-      end
-      expect_refused("https://app.example:444/x", NEEDS_OPTION, host: "app.example")
-    end
-
-    it "refuses the public URL when the proxy rewrites Host, and accepts its path" do
-      expect_refused("https://app.example/x", NEEDS_OPTION, host: "app.internal:3000")
-      expect_redirect("/x", host: "app.internal:3000")
-    end
-
     it "compares with the scheme a trusted proxy reported and with Host, never X-Forwarded-Host" do
       controller = controller_at(OUR_HOST, scheme: "https")
       controller.request.headers["X-Forwarded-Host"] = "evil.example"
@@ -289,6 +284,31 @@ describe Amber::Controller::Helpers::Redirect do
       controller.redirect_to("http://ours.example/safe")
       expect_location(controller, "http://ours.example/safe")
     end
+
+    context "at the boundary: the public URL with and without its default port" do
+      it "accepts the public https URL when the proxy ends TLS and reports no scheme" do
+        {"https://app.example/x", "https://app.example:443/x"}.each do |location|
+          controller = controller_at("app.example")
+          controller.request.headers.delete("X-Forwarded-Proto")
+          controller.redirect_to(location)
+          expect_location(controller, location)
+        end
+      end
+    end
+
+    context "just past the boundary: another port, or a rewritten Host" do
+      it "refuses the next port" do
+        controller = controller_at("app.example")
+        controller.request.headers.delete("X-Forwarded-Proto")
+        failure = expect_raises(Amber::Exceptions::Controller::Redirect) { controller.redirect_to("https://app.example:444/x") }
+        failure.message.should eq "Cannot redirect to this location: https://app.example:444/x#{NEEDS_OPTION}"
+      end
+
+      it "refuses the public URL when the proxy rewrites Host, and accepts its path" do
+        expect_refused("https://app.example/x", NEEDS_OPTION, host: "app.internal:3000")
+        expect_redirect("/x", host: "app.internal:3000")
+      end
+    end
   end
 
   describe "#redirect_to with a controller and action" do
@@ -302,55 +322,78 @@ describe Amber::Controller::Helpers::Redirect do
       controller.flash["notice"].should eq "saved"
     end
 
-    it "refuses a route parameter that turns the path into another host" do
-      Amber::Server.router.draw :web do
-        get "/:id/redirect_location", RedirectLocationSpecController, :show
+    context "at the boundary: a route parameter right after the first slash" do
+      it "accepts a parameter that holds a host name" do
+        draw_leading_parameter_route
+        controller = controller_at(OUR_HOST)
+        controller.redirect_to(RedirectLocationSpecController, :show, params: {"id" => "evil.example"})
+        expect_location(controller, "/evil.example/redirect_location")
       end
-      controller = controller_at(OUR_HOST)
-      expect_refusal(controller, "Cannot redirect to this location: //evil.example/redirect_location#{NEEDS_OPTION}") do
-        controller.redirect_to(RedirectLocationSpecController, :show, params: {"id" => "/evil.example"})
+    end
+
+    context "just past the boundary: a parameter that adds a second slash" do
+      it "refuses a route parameter that turns the path into another host" do
+        draw_leading_parameter_route
+        controller = controller_at(OUR_HOST)
+        failure = expect_raises(Amber::Exceptions::Controller::Redirect) do
+          controller.redirect_to(RedirectLocationSpecController, :show, params: {"id" => "/evil.example"})
+        end
+        failure.message.should eq "Cannot redirect to this location: //evil.example/redirect_location#{NEEDS_OPTION}"
+        controller.response.headers.has_key?("Location").should be_false
       end
-      controller.redirect_to(RedirectLocationSpecController, :show, params: {"id" => "evil.example", "page" => "2"}, flash: {"notice" => "saved"})
-      expect_location(controller, "/evil.example/redirect_location?page=2")
-      controller.flash["notice"].should eq "saved"
     end
   end
 
   describe "#redirect_back" do
-    it "gives one rescue the empty, missing and foreign Referer alike" do
-      {"", nil, "https://evil.example/", "javascript:alert(1)"}.each do |referer|
-        controller = controller_at(OUR_HOST, referer: referer)
-        begin
-          controller.redirect_back(flash: {"notice" => "saved"})
-        rescue Amber::Exceptions::Controller::Redirect
-          controller.redirect_to("/pets")
-        end
-        expect_location(controller, "/pets")
-        controller.flash["notice"]?.should be_nil
-      end
-    end
-
     it "returns to a Referer on this host" do
-      {"http://ours.example/form?step=2", "https://ours.example/form", "/form"}.each do |referer|
-        controller = controller_at(OUR_HOST, referer: referer)
-        controller.redirect_back
-        expect_location(controller, referer)
+      controller = controller_at(OUR_HOST, referer: "http://ours.example/form?step=2")
+      controller.redirect_back
+      expect_location(controller, "http://ours.example/form?step=2")
+    end
+
+    context "at the boundary: a Referer that still counts as this host" do
+      it "accepts a path, the default port and a step up to https" do
+        {"/form", "http://ours.example:80/form", "https://ours.example/form"}.each do |referer|
+          controller = controller_at(OUR_HOST, referer: referer)
+          controller.redirect_back
+          expect_location(controller, referer)
+        end
       end
     end
 
-    it "refuses a Referer from another host, port or scheme" do
-      {"https://evil.example/", "http://ours.example.evil.example/", "http://ours.example:81/form"}.each do |referer|
-        controller = controller_at(OUR_HOST, referer: referer)
-        expect_refusal(controller, "Cannot redirect to this location: #{referer}#{NEEDS_OPTION}") { controller.redirect_back }
+    context "just past the boundary: a Referer it refuses" do
+      it "refuses a Referer from another host, port or scheme" do
+        {
+          {"https://evil.example/", NEEDS_OPTION},
+          {"http://ours.example.evil.example/", NEEDS_OPTION},
+          {"http://ours.example:81/form", NEEDS_OPTION},
+          {"javascript:alert(1)", NEVER_ACCEPTED},
+        }.each do |referer, reason|
+          controller = controller_at(OUR_HOST, referer: referer)
+          failure = expect_raises(Amber::Exceptions::Controller::Redirect) { controller.redirect_back }
+          failure.message.should eq "Cannot redirect to this location: #{referer}#{reason}"
+          controller.response.headers.has_key?("Location").should be_false
+        end
       end
-      controller = controller_at(OUR_HOST, referer: "javascript:alert(1)")
-      expect_refusal(controller, "Cannot redirect to this location: javascript:alert(1)#{NEVER_ACCEPTED}") { controller.redirect_back }
-    end
 
-    it "refuses an empty or missing Referer as an empty location" do
-      {"", nil}.each do |referer|
-        controller = controller_at(OUR_HOST, referer: referer)
-        expect_refusal(controller, "Cannot redirect to this location: ") { controller.redirect_back }
+      it "refuses an empty or missing Referer as an empty location" do
+        {"", nil}.each do |referer|
+          controller = controller_at(OUR_HOST, referer: referer)
+          expect_refusal(controller, "Cannot redirect to this location: ") { controller.redirect_back }
+        end
+      end
+
+      it "gives one rescue the empty, missing and foreign Referer alike" do
+        {"", nil, "https://evil.example/", "javascript:alert(1)"}.each do |referer|
+          controller = controller_at(OUR_HOST, referer: referer)
+          begin
+            controller.redirect_back(flash: {"notice" => "saved"})
+          rescue Amber::Exceptions::Controller::Redirect
+            controller.redirect_to("/pets")
+          end
+          expect_location(controller, "/pets")
+          controller.flash["notice"]?.should be_nil
+        end
       end
     end
   end

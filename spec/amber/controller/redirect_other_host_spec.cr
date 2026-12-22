@@ -47,6 +47,15 @@ describe Amber::Controller::Helpers::Redirect do
         expect_location(controller, "https://login.example/")
       end
 
+      it "applies to the path that route parameters produce" do
+        Amber::Server.router.draw :web do
+          get "/:id/redirect_other_host", RedirectOtherHostSpecController, :show
+        end
+        controller = controller_with_referer
+        controller.redirect_to(RedirectOtherHostSpecController, :show, params: {"id" => "/login.example"}, allow_other_host: true)
+        expect_location(controller, "//login.example/redirect_other_host")
+      end
+
       it "keeps status, params and flash" do
         controller = controller_with_referer
         controller.redirect_to("https://login.example/?a=1", allow_other_host: true, status: 303, params: {"b" => "2"}, flash: {"notice" => "bye"})
@@ -95,17 +104,6 @@ describe Amber::Controller::Helpers::Redirect do
     end
   end
 
-  describe "#redirect_to with a controller, an action and allow_other_host: true" do
-    it "applies the option to the path the route parameters produce" do
-      Amber::Server.router.draw :web do
-        get "/:id/redirect_other_host", RedirectOtherHostSpecController, :show
-      end
-      controller = controller_with_referer
-      controller.redirect_to(RedirectOtherHostSpecController, :show, params: {"id" => "/login.example"}, allow_other_host: true)
-      expect_location(controller, "//login.example/redirect_other_host")
-    end
-  end
-
   describe "#redirect_back with allow_other_host: true" do
     it "returns to a Referer on another host" do
       controller = controller_with_referer("https://partner.example/start")
@@ -113,17 +111,22 @@ describe Amber::Controller::Helpers::Redirect do
       expect_location(controller, "https://partner.example/start")
     end
 
-    it "refuses a Referer with another scheme" do
-      controller = controller_with_referer("javascript:alert(1)")
-      expect_never_accepted(controller, "javascript:alert(1)") { controller.redirect_back(allow_other_host: true) }
+    context "at the boundary: the shortest host" do
+      it "accepts a host of one letter" do
+        controller = controller_with_referer("https://p")
+        controller.redirect_back(allow_other_host: true)
+        expect_location(controller, "https://p")
+      end
     end
-  end
 
-  describe "the check on a local path" do
-    it "allocates nothing" do
-      request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "ours.example"})
-      expect_allocation_under(1_u64, "redirect to a local path") do
-        Amber::Controller::Helpers::RedirectReach.of("/users/42/edit?tab=profile#name", request)
+    context "just past the boundary: no host, or another scheme" do
+      it "refuses both" do
+        {"https://", "javascript:alert(1)"}.each do |referer|
+          controller = controller_with_referer(referer)
+          failure = expect_raises(Amber::Exceptions::Controller::Redirect) { controller.redirect_back(allow_other_host: true) }
+          failure.message.should eq "Cannot redirect to this location: #{referer}. Only a path on this host or a well-formed " \
+                                    "http or https URL is accepted, with or without allow_other_host: true."
+        end
       end
     end
   end

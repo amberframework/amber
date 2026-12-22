@@ -61,7 +61,7 @@ module Amber::Controller::Helpers
     # The fallback goes through the same check: a refused one raises
     # `Exceptions::Controller::Redirect`. Without a fallback, a refused, empty
     # or missing `Referer` raises it.
-    def redirect_back(*, fallback_location : String? = nil, allow_other_host : Bool = false, **args)
+    def redirect_back(*, fallback_location : String? = nil, allow_other_host : Bool = false, **args) : Int32
       location = request.headers["Referer"]? || ""
       if fallback_location && !RedirectReach.of(location, request).accepted?(allow_other_host)
         location = fallback_location
