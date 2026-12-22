@@ -19,31 +19,34 @@ module Amber::Controller::Helpers
 
     # Classifies *location* as the answer to *request*. A location without a
     # scheme or a leading `//` is decided without allocating.
+    # collar: none, the checker does not index enum methods; redirect_reach_spec.cr ".of" has the golden and both boundary cases
     def self.of(location : String, request : HTTP::Request) : self
       return Unusable if location.empty? || location.starts_with?(' ') || holds_control_character?(location)
       return Unusable if location.starts_with?('\\') || location.starts_with?("/\\")
-      return authority_at(location, 2) ? OtherHost : Unusable if location.starts_with?("//")
+      return authority_at(location, 2_u32) ? OtherHost : Unusable if location.starts_with?("//")
 
       scheme_bytesize = scheme_bytesize_of(location)
       return ThisHost unless scheme_bytesize
 
-      scheme = location.byte_slice(0, scheme_bytesize).downcase(:ascii)
+      scheme = location.byte_slice(0_u32, scheme_bytesize).downcase(:ascii)
       return Unusable unless scheme.in?("http", "https")
-      return Unusable unless location.byte_slice?(scheme_bytesize, 3) == "://"
+      return Unusable unless location.byte_slice?(scheme_bytesize, 3_u32) == "://"
 
-      authority = authority_at(location, scheme_bytesize + 3)
+      authority = authority_at(location, scheme_bytesize + 3_u32)
       return Unusable unless authority
       own_origin?(scheme, authority, request) ? ThisHost : OtherHost
     end
 
     # Whether a redirect may go this far. *allow_other_host* is the option the
     # application passed.
+    # collar: none, the checker does not index enum methods; redirect_reach_spec.cr "#accepted?" has the golden and both boundary cases
     def accepted?(allow_other_host : Bool) : Bool
       this_host? || (other_host? && allow_other_host)
     end
 
     # Returns what a refusal tells the application to do, or nil for a
     # location that is never refused.
+    # collar: none, the checker does not index enum methods; redirect_reach_spec.cr "#advice" has the golden and both boundary cases
     def advice : String?
       return if this_host?
       if other_host?
@@ -61,6 +64,7 @@ module Amber::Controller::Helpers
     # over the request's scheme, so a step down never matches. The host comes
     # from `Host` and the scheme from `HTTP::Request#scheme`, as in
     # `Amber::Pipe::CSRF` (decision 0074).
+    # collar: none, private; reached through .of (redirect_location_spec.cr absolute URL rows)
     private def self.own_origin?(scheme : String, authority : String, request : HTTP::Request) : Bool
       host = request.headers["Host"]?
       return false unless host
@@ -75,34 +79,37 @@ module Amber::Controller::Helpers
     # fragment starts before it. RFC 3986 section 4.2 keeps such a `:` out of
     # relative references, so what precedes it is read as a scheme even where
     # a browser would not (`1:a`).
-    private def self.scheme_bytesize_of(location : String) : Int32?
-      index = 0
+    # collar: none, private; reached through .of (redirect_location_spec.cr scheme and relative reference rows)
+    private def self.scheme_bytesize_of(location : String) : UInt32?
+      index = 0_u32
       while byte = location.byte_at?(index)
         case byte.unsafe_chr
         when ':'                 then return index
         when '/', '\\', '?', '#' then return
         end
-        index += 1
+        index += 1_u32
       end
     end
 
     # Returns the authority that starts at byte *start*, or nil when it is
     # empty or holds a space or a `\`. A browser ends the host at a `\`, while
     # other URL parsers read on to an `@` behind it and see another host.
-    private def self.authority_at(location : String, start : Int32) : String?
+    # collar: none, private; reached through .of (redirect_location_spec.cr backslash and empty host rows)
+    private def self.authority_at(location : String, start : UInt32) : String?
       finish = start
       while byte = location.byte_at?(finish)
         case byte.unsafe_chr
         when '/', '?', '#' then break
         when '\\', ' '     then return
         end
-        finish += 1
+        finish += 1_u32
       end
       location.byte_slice(start, finish - start) if finish > start
     end
 
     # Whether *location* holds a C0 control character, DEL or a C1 control
     # character.
+    # collar: none, private; reached through .of (redirect_location_spec.cr control character rows)
     private def self.holds_control_character?(location : String) : Bool
       location.each_char do |char|
         return true if char.ascii_control? || '\u0080' <= char <= '\u009f'

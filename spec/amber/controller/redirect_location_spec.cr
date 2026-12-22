@@ -352,6 +352,13 @@ describe Amber::Controller::Helpers::Redirect do
     end
 
     context "at the boundary: a Referer that still counts as this host" do
+      it "accepts a path with a byte that is not valid UTF-8 and sends it unchanged" do
+        controller = controller_at(OUR_HOST, referer: "/\xFF")
+        controller.redirect_back
+        controller.response.headers["Location"].to_slice.should eq Bytes['/'.ord, 0xFF]
+        controller.response.status_code.should eq 302
+      end
+
       it "accepts a path, the default port and a step up to https" do
         {"/form", "http://ours.example:80/form", "https://ours.example/form"}.each do |referer|
           controller = controller_at(OUR_HOST, referer: referer)
@@ -362,6 +369,13 @@ describe Amber::Controller::Helpers::Redirect do
     end
 
     context "just past the boundary: a Referer it refuses" do
+      it "refuses a host with a byte that is not valid UTF-8 and escapes it in the message" do
+        controller = controller_at(OUR_HOST, referer: "//\xFF")
+        failure = expect_raises(Amber::Exceptions::Controller::Redirect) { controller.redirect_back }
+        failure.message.should eq "Cannot redirect to this location: //\\xFF#{NEEDS_OPTION}"
+        controller.response.headers.has_key?("Location").should be_false
+      end
+
       it "refuses a Referer from another host, port or scheme" do
         {
           {"https://evil.example/", NEEDS_OPTION},
