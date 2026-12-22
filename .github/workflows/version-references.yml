@@ -26,3 +26,5 @@ jobs:
         run: ruby scripts/version_references.rb check
       - name: Test the check
         run: ruby scripts/version_references_test.rb
+      - name: Test the check for private security fixes
+        run: ruby scripts/check_private_fixes_test.rb

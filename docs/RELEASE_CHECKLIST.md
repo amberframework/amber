@@ -4,7 +4,20 @@ Generated apps pin a framework version, so a framework prerelease reaches users
 through an Amber CLI release. A framework release is announced only after the
 CLI that pins it passes the vision gate.
 
-1. Run the macOS jobs on the exact commit you will tag, and wait for them to
+1. Ask whether a private security fix belongs in this release, as an owner of
+   the organization, before the release branch is cut and again right before
+   the tag:
+
+   ```bash
+   ruby scripts/check_private_fixes.rb <version to release>
+   ```
+
+   It stops the release while an unpublished advisory promises its fix in this
+   version or an earlier one, or names no patched version. Merge such a fix
+   last, through its advisory, because the merge makes it public. Once the
+   release is out, publish the advisory with the released version as its
+   patched version, and run the script once more.
+2. Run the macOS jobs on the exact commit you will tag, and wait for them to
    pass. Pull requests and pushes to `v2-dev` skip macOS (decision 0040), so
    this is the first macOS run of the release's changes. Commit every release
    edit first, then push that commit to a `release/**` branch (which starts the
@@ -19,13 +32,13 @@ CLI that pins it passes the vision gate.
    For a run started by the `release/**` push instead, use `-e push` in the
    same command. The run on the commit to tag must show `conclusion` =
    `success`, with `Crystal 1.22.1 on macos-15`, the macOS linkage job and the
-   `macOS` check green. Tag only that commit (step 2); if the branch gains a
+   `macOS` check green. Tag only that commit (step 3); if the branch gains a
    commit, run macOS again on the new one.
-2. Publish the framework prerelease with its tag commit and source archive
+3. Publish the framework prerelease with its tag commit and source archive
    checksum (`scripts/release_checksums.sh`).
-3. Move the Amber CLI's generated-app pin to it and release the CLI
+4. Move the Amber CLI's generated-app pin to it and release the CLI
    (amberframework/amber_cli `docs/RELEASE_CHECKLIST.md`).
-4. Publishing that CLI release starts the vision gate on its own
+5. Publishing that CLI release starts the vision gate on its own
    (`release: published`, using the release's own `.sha256` assets). To run it
    again by hand, pass the CLI tag, the three archive sha256 values from the
    release's `.sha256` assets, and the current compiler:
@@ -51,8 +64,8 @@ CLI that pins it passes the vision gate.
    apps must pass `integrity_check`. The gate also checks amber and amber-lsp
    from the release archive and from the Homebrew bottles, minecart, and
    crystal-alpha, and a `-Duse_pcre2` control that must fail.
-5. Confirm the generated apps pin this framework prerelease: each cell's
+6. Confirm the generated apps pin this framework prerelease: each cell's
    `shard.lock` in the gate evidence names it.
-6. Announce the framework release once all three `Vision gate <target>` jobs
+7. Announce the framework release once all three `Vision gate <target>` jobs
    are green, and keep `gate/summary.md` from each platform's
    `vision-gate-<target>` artifact with the release record.
