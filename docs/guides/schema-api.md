@@ -323,7 +323,7 @@ content_type "application/json", "application/cbor", "application/cose"
 
 JSON is the default: a request with no `Accept` header, or with only a wildcard, gets JSON. Keep it that way for browser clients. Offer CBOR to Crystal clients, such as a native app or another server, that ask for it by name.
 
-Measured on 2026-12-04 (Round 28, cards AC4 and AC7; method and raw data in `benchmarks/digitalocean/round28/AC7/RESULTS.md`):
+Measured on 2026-12-04 (Round 28, cards AC4 and AC7; method in [`benchmarks/digitalocean/round28/AC7/RESULTS.md`](../../benchmarks/digitalocean/round28/AC7/RESULTS.md); [how to get the raw data](../../benchmarks/digitalocean/round28/harness/README.md#where-the-results-live)):
 
 | Per message, decode time | 202-byte game update | 2 KB record | 50 KB list |
 |---|---:|---:|---:|

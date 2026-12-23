@@ -111,7 +111,7 @@ A bad request never reaches your code:
 </picture>
 </p>
 
-Measured December 4, 2026, on a development build from after beta.17: the app `amber new --tls` makes, plus two test endpoints, on DigitalOcean's smallest server (1 vCPU, 512 MB), with TLS 1.3 and 16 connections. Each bar is the median run. [Method, ranges and every result](benchmarks/digitalocean/round28/AC6/RESULTS.md), including where Amber loses.
+Measured December 4, 2026, on a development build from after beta.17: the app `amber new --tls` makes, plus two test endpoints, on DigitalOcean's smallest server (1 vCPU, 512 MB), with TLS 1.3 and 16 connections. Each bar is the median run. [Method, ranges and every result](benchmarks/digitalocean/round28/AC6/RESULTS.md), including where Amber loses. The [raw files of every run](benchmarks/digitalocean/round28/harness/README.md#where-the-results-live) are a separate download.
 
 ## Meet the crew
 

@@ -1,0 +1,13 @@
+# Raw results are in a release archive; harness/README.md, "Where the results live", has the rule.
+/AC*/**
+!/AC*/**/
+!/AC*/**/*.md
+!/AC*/**/*.rb
+!/AC*/**/*.sh
+!/AC*/**/*.cr
+/attempts/**
+!/attempts/**/
+!/attempts/**/*.md
+!/attempts/**/*.rb
+!/attempts/**/*.sh
+!/attempts/**/*.cr

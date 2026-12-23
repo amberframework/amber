@@ -560,7 +560,7 @@ measurement or CI run has covered. It is off by default; measure before
 turning it on.
 
 Measured on a game relay in Round 28 (AC11, sessions ac11gc-202612042205
-and ac11gccmp-202612042320 in `benchmarks/digitalocean/round28/AC11/`): a
+and ac11gccmp-202612042320; [results and raw data](https://github.com/amberframework/amber/blob/5233d27040e4605e702bd3c0c2fe204bdf55c010/benchmarks/digitalocean/round28/AC11/GC_RESULTS.md)): a
 $4 droplet (1 vCPU, 512 MiB) relaying WebSockets over TLS 1.3 for 300 and
 600 players in rooms of 4. Once the relay allocated 10.6 bytes per relayed
 message at 600 players instead of 4,914 (in process, without TLS or the

@@ -1,6 +1,6 @@
 # Round 28, card AC4: CBOR against JSON, server and client
 
-Plan: vault `agent_resources/plans/amber-capacity-2026-12-03/PLAN.md`, section 7, "AC4". Run on 2026-12-04: the server side on DigitalOcean nyc1 (session `ac4-202612040023`), the client side on m4-mini-02 (Mac mini M4).
+Plan: vault `agent_resources/plans/amber-capacity-2026-12-03/PLAN.md`, section 7, "AC4". Run on 2026-12-04: the server side on DigitalOcean nyc1 (session `ac4-202612040023`), the client side on m4-mini-02 (Mac mini M4). The raw files this page names (`summary.json`, `session.json`, every run folder) are in a release archive: `/usr/bin/ruby ../harness/fetch_raw_results.rb` puts them back ([where the results live](../harness/README.md#where-the-results-live)).
 
 ## Result
 

@@ -6,7 +6,7 @@
 #   /usr/bin/ruby archive_pcaps.rb ../AC3 /path/to/vault/.../AC3/pcaps --handshakes-over 1000000
 # With --handshakes-over BYTES, connection-setup captures (tls_handshakes.pcap) larger than BYTES
 # move too (AC3's HTTP/2 captures at 256 connections reach 17 MB); smaller ones stay in the
-# repository beside the summary that decodes them.
+# session folder beside the summary that decodes them.
 require "digest"
 require "fileutils"
 arguments = ARGV.dup
