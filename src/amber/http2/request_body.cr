@@ -273,6 +273,7 @@ module Amber::HTTP2
     # (`#view_lent_bytes`): the view is empty, no chunk and no uncredited
     # byte waits before them, and the body takes data. Runs under the
     # connection's lock, in the fiber reading the body.
+    # collar: none, called under a live connection's lock; request_body_spec.cr drives every state it reads
     protected def can_view_next_bytes? : Bool
       @view.empty? && @first_chunk.nil? && @unacknowledged_bytesize == 0 && accepts_data?
     end

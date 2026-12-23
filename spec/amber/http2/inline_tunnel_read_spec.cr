@@ -384,8 +384,10 @@ end
 
 # The last message before the tunnel ends was viewed in a borrowed buffer
 # that no request body lists: the reader gives it back before its next read.
-private def check_buffer_given_back_after_the_tunnel_ends : Nil
+# Returns whether it did.
+private def gives_buffer_back_after_the_tunnel_ends? : Bool
   handler = InlineTunnelReadHandler.new
+  is_given_back = false
   serving_inline_tunnel_read_connection(handler, waits_on_plaintext: true) do |client, connection|
     stream_id = open_inline_tunnel_read_websocket(client)
     close_frame = IO::Memory.new
@@ -394,31 +396,34 @@ private def check_buffer_given_back_after_the_tunnel_ends : Nil
     client.send_body(stream_id, close_frame.to_slice, ends_stream: false)
     inline_tunnel_read_eventually { client.stream(stream_id).has_ended? }.should be_true
     INLINE_TUNNEL_READ_COUNTS.count_of_lone_frames.should eq 1
-    inline_tunnel_read_eventually { connection.@lock.synchronize { connection.@lent_read_buffer.nil? } }.should be_true
+    is_given_back = inline_tunnel_read_eventually { connection.@lock.synchronize { connection.@lent_read_buffer.nil? } }
   end
+  is_given_back
 end
 
-# Messages of each length a WebSocket header writes differently, and of a
-# whole DATA frame and one byte more, reach the handler unchanged.
-private def check_messages_at_the_size_edges(waits_on_plaintext : Bool) : Nil
+# A masked WebSocket header is 6, 8 or 14 bytes long: 16,376 bytes fill one
+# DATA frame and 16,377 take two.
+private LIST_OF_INLINE_TUNNEL_READ_EDGE_SIZES = [0, 1, 125, 126, 16_376, 16_377, 65_535, 65_536]
+
+# Sends a message of each edge size and returns the sizes that reached the
+# handler unchanged.
+private def list_of_sizes_received_whole(waits_on_plaintext : Bool) : Array(Int32)
+  list_of_sizes = [] of Int32
   handler = InlineTunnelHandBackHandler.new
   serving_inline_tunnel_read_connection(handler, waits_on_plaintext) do |client, connection|
     stream_id = open_inline_tunnel_read_websocket(client)
     client.send_body(stream_id, masked_inline_tunnel_read_text_frame("first"), ends_stream: false)
     receive_inline_tunnel_read_text(handler).should eq "first"
     INLINE_TUNNEL_READ_COUNTS.arm(connection)
-    # A masked header is 6, 8 or 14 bytes long: 16,376 bytes fill one
-    # DATA frame and 16,377 take two.
-    {0, 1, 125, 126, 16_376, 16_377, 65_535, 65_536}.each_with_index do |bytesize, index|
+    LIST_OF_INLINE_TUNNEL_READ_EDGE_SIZES.each_with_index do |bytesize, index|
       text = String.build(bytesize) { |io| bytesize.times { |offset| io << ('a' + offset % 26) } }
       client.send_body(stream_id, masked_inline_tunnel_read_text_frame(text), ends_stream: false)
-      received = receive_inline_tunnel_read_text(handler)
-      received.bytesize.should eq bytesize
-      (received == text).should be_true
+      list_of_sizes << bytesize if receive_inline_tunnel_read_text(handler) == text
       # The short ones each came in one read, as one DATA frame.
       INLINE_TUNNEL_READ_COUNTS.count_of_lone_frames.should eq index + 1 if bytesize <= 126
     end
   end
+  list_of_sizes
 end
 
 private def receive_inline_tunnel_read_text(handler : InlineTunnelHandBackHandler) : String
@@ -432,16 +437,16 @@ end
 
 describe "Amber::HTTP2::ServeConnection's inline tunnel reading its own socket" do
   it "gives the borrowed buffer of the tunnel's last message back once the tunnel ended (as over TLS)" do
-    check_buffer_given_back_after_the_tunnel_ends
+    gives_buffer_back_after_the_tunnel_ends?.should be_true
   end
 
   describe "messages at the edges of the WebSocket header lengths and of one DATA frame" do
     it "reach the handler unchanged (h2c)" do
-      check_messages_at_the_size_edges(waits_on_plaintext: false)
+      list_of_sizes_received_whole(waits_on_plaintext: false).should eq LIST_OF_INLINE_TUNNEL_READ_EDGE_SIZES
     end
 
     it "reach the handler unchanged (as over TLS)" do
-      check_messages_at_the_size_edges(waits_on_plaintext: true)
+      list_of_sizes_received_whole(waits_on_plaintext: true).should eq LIST_OF_INLINE_TUNNEL_READ_EDGE_SIZES
     end
   end
 

@@ -292,7 +292,7 @@ private def settings(id : H2::SettingId, value : Int32) : H2::SettingsFrame
 end
 
 describe Amber::HTTP2::StreamTunnel do
-  describe "#write_message on send credit" do
+  describe "#write_message" do
     it "sends the messages after a direct one without the connection's lock" do
       TunnelSendCreditSpec.serving do |scene|
         scene.credit.should eq 0
@@ -358,6 +358,15 @@ describe Amber::HTTP2::StreamTunnel do
     end
 
     context "just past the boundary: one byte over the credit, and the longer WebSocket headers" do
+      it "refuses an empty message once the tunnel has closed" do
+        TunnelSendCreditSpec.serving do |scene|
+          scene.lend_credit
+          scene.tunnel.close
+          expect_raises(IO::Error, "Closed stream") { scene.protocol.send(Bytes.empty) }
+          scene.expect_exact_windows(102)
+        end
+      end
+
       { {16_381_u32, 4}, {65_535_u32, 4}, {65_536_u32, 10} }.each do |payload_bytesize, head_bytesize|
         it "sends #{payload_bytesize} bytes through the connection's queue, in full DATA frames" do
           TunnelSendCreditSpec.serving do |scene|

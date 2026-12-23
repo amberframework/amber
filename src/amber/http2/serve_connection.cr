@@ -325,6 +325,7 @@ module Amber::HTTP2
     # stream the server accepted. Open streams finish; the connection closes
     # when the last one does. A connection that is already closing, or
     # whose core has ended, has nothing to drain.
+    # collar: none, needs a live connection; the drain cases of tunnel_send_credit_spec.cr and websocket_over_http2_spec.cr drive it
     def start_drain : Nil
       list_of_tunnels = [] of StreamTunnel
       @lock.synchronize do
@@ -586,6 +587,7 @@ module Amber::HTTP2
     # Reserves send window in the core and lends it to *stream*'s tunnel.
     # Runs under the lock, once the core gave *stream* a frame header for a
     # direct send: its HEADERS were sent and no frame waits before its next.
+    # collar: none, needs a live connection; tunnel_send_credit_spec.cr drives it
     private def lend_tunnel_send_credit(stream : Stream) : Nil
       credit = @core.reserve_send_credit(stream.id, SocketWriteRight::MOST_CREDIT_BYTESIZE)
       @write_right.lend_credit(stream.id, credit.to_u16) if credit > 0
@@ -607,6 +609,7 @@ module Amber::HTTP2
     #   `#send_frame_directly`), END_STREAM included;
     # - the end of a stream (`#forget_stream`), a drain (`#start_drain`), a
     #   close (`#begin_closing`) and a failed write (`#give_up_writing`).
+    # collar: none, needs a live connection; tunnel_send_credit_spec.cr drives every caller
     private def take_back_tunnel_send_credit : Nil
       return_send_credit_to_core(*@write_right.take_back_credit)
     end
@@ -624,6 +627,7 @@ module Amber::HTTP2
     # queued control frames, a spent window or a drain send it through the
     # queue. The caller checks the stream is the connection's only one.
     # Runs under the lock, before the stream's headers are queued.
+    # collar: none, needs a live connection; response_direct_send_spec.cr drives it
     private def can_send_response_directly?(stream : Stream, payload : Bytes) : Bool
       return false if stream.has_ended_response?
       return false if @is_closing || @is_draining || @has_begun_teardown || @write_right.held?
@@ -658,6 +662,7 @@ module Amber::HTTP2
     # right to write, writes them, and sends the payload in a later pass;
     # with no headers copied out, the slice is empty and the right is not
     # taken. Runs under the lock.
+    # collar: none, needs a live connection; response_direct_send_spec.cr drives it
     private def take_direct_response_head(stream : Stream, payload_bytesize : Int32, ends_stream : Bool) : {Bytes, Bool}
       queued_bytesize = @core.outbound_bytes
       head = take_queued_frames_into_direct_send_head(::Mica::HTTP2::FRAME_HEADER_SIZE)
@@ -676,6 +681,7 @@ module Amber::HTTP2
     # writer then sends them). `#can_send_response_directly?` held before
     # the pass queued them, so they are all the pass's own. Runs under the
     # lock.
+    # collar: none, needs a live connection; response_direct_send_spec.cr drives it
     private def take_direct_frames_head : Bytes
       return Bytes.empty if @core.outbound_bytes == 0
       head = take_queued_frames_into_direct_send_head(0)
@@ -700,6 +706,7 @@ module Amber::HTTP2
     # write a direct sender took; then gives the right up. A write that
     # fails gives up the right to write and closes the connection, as on the
     # queued path, and raises to the caller.
+    # collar: none, needs a live connection; direct_send_race_spec.cr drives it
     private def write_directly(head : Bytes, payload : Bytes) : Nil
       begin
         @write_right.write(head, payload)
@@ -1329,6 +1336,7 @@ module Amber::HTTP2
     # connection's only stream (`#prepare_to_wait_for_request_data`); only
     # that read could have brought another, and nothing hands reading off
     # during it.
+    # collar: none, needs a live connection; inline_tunnel_read_spec.cr drives it
     private def take_lone_tunnel_frame(bytes : Bytes, borrowed_buffer : Bytes?, now : Time::Instant) : Bool
       tunnel = @inline_tunnel
       return false unless tunnel && @list_of_streams_waiting_for_window.empty?

@@ -68,6 +68,7 @@ module Amber::HTTP2
     # changed nothing, when the credit lent to that stream is smaller, a
     # fiber holds the right, or a writer is asked for. Takes no lock and
     # never waits.
+    # collar: none, internal to the HTTP/2 connection; socket_write_right_spec.cr drives it directly and raced on four threads
     def take_on_credit(stream_id : Int32, data_bytesize : UInt32) : Bool
       state = @state.get(:relaxed)
       loop do
@@ -81,6 +82,7 @@ module Amber::HTTP2
     # Takes the right and returns `true`, or, while another fiber holds it,
     # asks that fiber for a writer and returns `false`. Runs under the
     # connection's lock.
+    # collar: none, internal to the HTTP/2 connection; socket_write_right_spec.cr drives it directly and raced on four threads
     def take_or_ask : Bool
       return false if @state.or(FLAGS) & HELD != 0
       # Only a fiber with the lock asks, so this forgets no one's request.
@@ -132,6 +134,7 @@ module Amber::HTTP2
     # Takes back the credit lent, so that no frame is sent on it from now
     # on, and returns the stream it was lent to and the bytes it did not
     # use. Runs under the connection's lock.
+    # collar: none, internal to the HTTP/2 connection; socket_write_right_spec.cr drives it directly and raced on four threads
     def take_back_credit : {Int32, UInt16}
       # Credit is lent under the lock the caller holds: none seen is none.
       return {0, 0_u16} if @state.get(:relaxed) <= FLAGS
@@ -145,6 +148,7 @@ module Amber::HTTP2
 
     # Writes *head*, then *payload*, and flushes once (on TLS, one record
     # and one socket write). The caller holds the right.
+    # collar: none, internal to the HTTP/2 connection; tunnel_send_credit_spec.cr drives it, its timeout and its failure
     def write(head : Bytes, payload : Bytes) : Nil
       socket = @socket
       socket.write(head)
