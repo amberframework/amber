@@ -120,6 +120,8 @@ module TunnelSendCreditSpec
     getter tunnel : Amber::HTTP2::StreamTunnel
     getter tunnel_id : Int32
     getter performed : Channel(Nil)
+    # What the client opened each window to.
+    @window_bytesize : Int64 = WINDOW_BYTESIZE.to_i64
 
     def initialize(@client, @connection, @socket, @handler, @performed)
       @tunnel_id = @client.send_request("CONNECT", "/tunnel", [{":protocol", "websocket"}], sends_body_later: true)
@@ -144,6 +146,28 @@ module TunnelSendCreditSpec
     # Sends one message of `MESSAGE_BYTESIZE` bytes filled with *letter*.
     def send_message(letter : Char = 'm') : Nil
       @tunnel.write_message(HEAD, Bytes.new(100, letter.ord.to_u8))
+    end
+
+    # Frames messages as the relay's WebSockets do, on the tunnel.
+    def protocol : Amber::WebSockets::BoundedProtocol
+      Amber::WebSockets::BoundedProtocol.new(@tunnel, 1_048_576, sync_close: false)
+    end
+
+    # The payloads of the WebSocket messages the client received, in order.
+    def list_of_messages_received : Array(Bytes)
+      received = IO::Memory.new(@client.stream(@tunnel_id).body.to_slice)
+      protocol = HTTP::WebSocket::Protocol.new(received, masked: true)
+      buffer = Bytes.new(65_536)
+      list_of_messages = [] of Bytes
+      message = IO::Memory.new
+      while received.pos < received.size
+        info = protocol.receive(buffer)
+        message.write(buffer[0, info.size])
+        next unless info.final
+        list_of_messages << message.to_slice.dup
+        message.clear
+      end
+      list_of_messages
     end
 
     # Sends one message directly, which lends the tunnel the whole credit.
@@ -182,11 +206,25 @@ module TunnelSendCreditSpec
       @connection.@lock.synchronize { {@connection.@core.stream_send_window(@tunnel_id), @connection.@core.connection_send_window} }
     end
 
-    # Checks that no credit is lent and both windows are exactly the first
-    # ones less *sent_bytesize*.
-    def expect_exact_windows(sent_bytesize : Int32, file = __FILE__, line = __LINE__) : Nil
+    # Opens both windows by *increment* more bytes and waits until they are.
+    def open_windows(increment : UInt32) : Nil
+      @window_bytesize += increment
+      @client.send_window_update(0, increment.to_i32)
+      @client.send_window_update(@tunnel_id, increment.to_i32)
+      wait_until { send_windows == {@window_bytesize, @window_bytesize} }
+    end
+
+    # Checks that the ended stream refuses a message: its tunnel says so once
+    # the handler has closed it, and until then the connection does.
+    def expect_message_refused(file = __FILE__, line = __LINE__) : Nil
+      expect_raises(IO::Error, /\A(Closed stream|HTTP\/2 stream #{@tunnel_id} is closed)\z/, file: file, line: line) { send_message }
+    end
+
+    # Checks that no credit is lent and both windows are exactly what the
+    # client opened less *sent_bytesize*.
+    def expect_exact_windows(sent_bytesize : UInt32, file = __FILE__, line = __LINE__) : Nil
       credit.should eq(0), file: file, line: line
-      left = (WINDOW_BYTESIZE - sent_bytesize).to_i64
+      left = @window_bytesize - sent_bytesize
       send_windows.should eq({left, left}), file: file, line: line
     end
 
@@ -209,6 +247,19 @@ module TunnelSendCreditSpec
       else                        frame.type.to_s
       end
     end
+  end
+
+  # Returns *bytesize* bytes that tell their place in the message.
+  def self.payload(bytesize : UInt32) : Bytes
+    Bytes.new(bytesize.to_i32) { |index| (index % 251).to_u8 }
+  end
+
+  # Returns the header of a plain DATA frame.
+  def self.data_frame_header(stream_id : Int32, bytesize : UInt32) : Bytes
+    header = Bytes.new(H2::FRAME_HEADER_SIZE)
+    IO::ByteFormat::BigEndian.encode(bytesize << 8, header[0, 4])
+    IO::ByteFormat::BigEndian.encode(stream_id, header[5, 4])
+    header
   end
 
   # Serves one connection on a loopback port and yields its `Scene`.
@@ -287,12 +338,105 @@ describe Amber::HTTP2::StreamTunnel do
       end
     end
 
+    context "at the boundary: each length of a WebSocket header, up to the whole credit" do
+      # Payload bytes and the header RFC 6455 section 5.2 gives them; the
+      # last fills the credit (and one DATA frame) exactly.
+      { {0_u32, 2}, {1_u32, 2}, {125_u32, 2}, {126_u32, 4}, {16_380_u32, 4} }.each do |payload_bytesize, head_bytesize|
+        it "sends #{payload_bytesize} bytes on the credit, in one DATA frame" do
+          TunnelSendCreditSpec.serving do |scene|
+            scene.lend_credit
+            payload = TunnelSendCreditSpec.payload(payload_bytesize)
+            scene.protocol.send(payload)
+            sent_bytesize = head_bytesize + payload_bytesize
+            scene.credit.should eq TunnelSendCreditSpec::WHOLE_CREDIT_BYTESIZE - sent_bytesize
+            scene.wait_until { scene.client.received_data_bytesize.get == 102 + sent_bytesize }
+            scene.list_of_frame_names.should eq ["DATA 102", "DATA #{sent_bytesize}"]
+            scene.list_of_messages_received.last.should eq payload
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: one byte over the credit, and the longer WebSocket headers" do
+      { {16_381_u32, 4}, {65_535_u32, 4}, {65_536_u32, 10} }.each do |payload_bytesize, head_bytesize|
+        it "sends #{payload_bytesize} bytes through the connection's queue, in full DATA frames" do
+          TunnelSendCreditSpec.serving do |scene|
+            scene.open_windows(1_000_000)
+            scene.lend_credit
+            payload = TunnelSendCreditSpec.payload(payload_bytesize)
+            scene.protocol.send(payload)
+            sent_bytesize = head_bytesize + payload_bytesize
+            scene.expect_exact_windows(102_u32 + sent_bytesize)
+            scene.wait_until { scene.client.received_data_bytesize.get == 102 + sent_bytesize }
+            full_frame_count, rest = sent_bytesize.divmod(TunnelSendCreditSpec::WHOLE_CREDIT_BYTESIZE)
+            scene.list_of_frame_names.should eq ["DATA 102"] + ["DATA 16384"] * full_frame_count + ["DATA #{rest}"]
+            scene.list_of_messages_received.last.should eq payload
+            # The next message is sent directly, and lends credit again.
+            scene.lend_credit
+          end
+        end
+      end
+    end
+
+    it "sends an empty message directly once the credit is spent to its last byte, which lends it again" do
+      TunnelSendCreditSpec.serving do |scene|
+        scene.lend_credit
+        scene.protocol.send(Bytes.new(16_380))
+        scene.credit.should eq 0
+        scene.protocol.send(Bytes.empty)
+        scene.credit.should eq TunnelSendCreditSpec::WHOLE_CREDIT_BYTESIZE
+        scene.wait_until { scene.client.received_data_bytesize.get == 102 + 16_384 + 2 }
+        scene.list_of_messages_received.map(&.size).should eq [100, 16_380, 0]
+      end
+    end
+
+    it "lends no more than the client's window when that is smaller than the most credit" do
+      TunnelSendCreditSpec.serving do |scene|
+        scene.client.write_frame(settings(:initial_window_size, 102 + 300))
+        scene.wait_until { scene.connection.@core.peer_initial_window_size == 402 && !scene.connection.@write_right.held? }
+        scene.send_message
+        scene.credit.should eq 300
+        # The window's last byte, on the credit.
+        scene.protocol.send(Bytes.new(296))
+        scene.credit.should eq 0
+        scene.wait_until { scene.client.received_data_bytesize.get == 402 }
+        scene.send_windows.should eq({0_i64, TunnelSendCreditSpec::WINDOW_BYTESIZE - 402_i64})
+      end
+    end
+
+    it "gives the credit back when two of the client's messages arrive in one read" do
+      TunnelSendCreditSpec.serving do |scene|
+        scene.lend_credit
+        data_frame = IO::Memory.new
+        data_frame.write(TunnelSendCreditSpec.data_frame_header(scene.tunnel_id, 100))
+        data_frame.write(Bytes.new(100))
+        data_frame.write(data_frame.to_slice.dup)
+        scene.client.write_bytes(data_frame.to_slice)
+        scene.wait_until { scene.connection.@core.@streams[scene.tunnel_id].received_content_bytes == 200 }
+        scene.wait_until { scene.credit == 0 }
+        scene.expect_exact_windows(102)
+        scene.lend_credit
+      end
+    end
+
+    it "gives the credit back at the client's GOAWAY, and lends none after it" do
+      TunnelSendCreditSpec.serving do |scene|
+        scene.lend_credit
+        scene.client.send_goaway
+        scene.wait_until { scene.connection.@lock.synchronize { scene.connection.@is_draining } }
+        scene.expect_exact_windows(102)
+        2.times { scene.send_message }
+        scene.expect_exact_windows(306)
+        scene.wait_until { scene.client.received_data_bytesize.get == 306 }
+      end
+    end
+
     it "uses the client's windows to the last byte, and not past it" do
       TunnelSendCreditSpec.serving do |scene|
         message_count, rest = TunnelSendCreditSpec::WINDOW_BYTESIZE.divmod(TunnelSendCreditSpec::MESSAGE_BYTESIZE)
         message_count.times { scene.send_message }
         scene.tunnel.write_message(TunnelSendCreditSpec::HEAD, Bytes.new(rest - 2))
-        scene.expect_exact_windows(TunnelSendCreditSpec::WINDOW_BYTESIZE)
+        scene.expect_exact_windows(TunnelSendCreditSpec::WINDOW_BYTESIZE.to_u32)
         finished = Channel(Nil).new(1)
         spawn { scene.send_message('z'); finished.send(nil) }
         scene.wait_until { !scene.connection.@list_of_streams_waiting_for_window.empty? }
@@ -311,7 +455,7 @@ describe Amber::HTTP2::StreamTunnel do
         scene.send_message('1')
         # Past one frame: buffered and queued, in two DATA frames.
         scene.tunnel.write_message(TunnelSendCreditSpec::HEAD, Bytes.new(20_000, '2'.ord.to_u8))
-        scene.expect_exact_windows(204 + 20_002)
+        scene.expect_exact_windows(204_u32 + 20_002)
         scene.wait_until { scene.client.received_data_bytesize.get == 204 + 20_002 }
         scene.lend_credit
         scene.send_message('3')
@@ -415,7 +559,7 @@ describe Amber::HTTP2::StreamTunnel do
         finished = scene.hold_message_on_credit
         scene.tunnel.close
         scene.expect_exact_windows(204)
-        expect_raises(IO::Error) { scene.send_message }
+        expect_raises(IO::Error, "Closed stream") { scene.send_message }
         scene.socket.release_held_write
         finished.receive.should be_nil
         scene.wait_until { scene.client.stream(scene.tunnel_id).has_ended? }
@@ -430,7 +574,7 @@ describe Amber::HTTP2::StreamTunnel do
         scene.wait_until { scene.connection.@streams.empty? }
         scene.credit.should eq 0
         scene.send_windows.should eq({nil, TunnelSendCreditSpec::WINDOW_BYTESIZE - 102_i64})
-        expect_raises(IO::Error) { scene.send_message }
+        scene.expect_message_refused
       end
     end
 
@@ -445,7 +589,7 @@ describe Amber::HTTP2::StreamTunnel do
         scene.tunnel.@stream.reset_with_internal_error
         scene.credit.should eq 0
         scene.send_windows[1].should eq TunnelSendCreditSpec::WINDOW_BYTESIZE - 205
-        expect_raises(IO::Error) { scene.send_message }
+        scene.expect_message_refused
         scene.socket.release_held_write
         finished.receive.should be_nil
         scene.wait_until { scene.list_of_frame_names.includes?("RstStream") }
@@ -472,7 +616,7 @@ describe Amber::HTTP2::StreamTunnel do
         finished = scene.hold_message_on_credit
         scene.connection.abort
         scene.credit.should eq 0
-        expect_raises(IO::Error) { scene.send_message }
+        scene.expect_message_refused
         scene.socket.release_held_write
         finished.receive.should be_nil
         scene.performed.receive
@@ -486,7 +630,7 @@ describe Amber::HTTP2::StreamTunnel do
         scene.client.close
         scene.performed.receive
         scene.credit.should eq 0
-        expect_raises(IO::Error) { scene.send_message }
+        scene.expect_message_refused
       end
     end
 
@@ -500,7 +644,7 @@ describe Amber::HTTP2::StreamTunnel do
         error.try(&.message).should eq "the held write failed"
         scene.credit.should eq 0
         scene.connection.@write_right.held?.should be_false
-        expect_raises(IO::Error) { scene.send_message }
+        scene.expect_message_refused
         scene.performed.receive
         scene.list_of_frame_names.should eq ["DATA 102"]
       end
@@ -540,7 +684,7 @@ describe Amber::HTTP2::StreamTunnel do
       server_socket.write_timeout = 100.milliseconds
       write_right = Amber::HTTP2::SocketWriteRight.new(server_socket)
       # A client that takes nothing: the kernel's buffers fill.
-      expect_raises(IO::TimeoutError) do
+      expect_raises(IO::TimeoutError, "Write timed out") do
         100_000.times { write_right.write(Bytes.new(9), Bytes.new(16_384)) }
       end
       client_socket.close

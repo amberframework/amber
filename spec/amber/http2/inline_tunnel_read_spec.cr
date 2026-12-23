@@ -65,14 +65,14 @@ private class InlineTunnelReadCounts
   @armed_connection : Amber::HTTP2::ServeConnection? = nil
   @count_of_body_takes = 0
   @count_of_receives = 0
-  @count_of_lone_frames = 0
+  @count_of_lone_frames = 0_u32
 
   def arm(connection : Amber::HTTP2::ServeConnection) : Nil
     @lock.synchronize do
       @armed_connection = connection
       @count_of_body_takes = 0
       @count_of_receives = 0
-      @count_of_lone_frames = 0
+      @count_of_lone_frames = 0_u32
     end
   end
 
@@ -93,7 +93,7 @@ private class InlineTunnelReadCounts
   end
 
   # The reads taken straight into the view (`#take_lone_tunnel_frame`).
-  def count_of_lone_frames : Int32
+  def count_of_lone_frames : UInt32
     @lock.synchronize { @count_of_lone_frames }
   end
 
@@ -398,9 +398,51 @@ private def check_buffer_given_back_after_the_tunnel_ends : Nil
   end
 end
 
+# Messages of each length a WebSocket header writes differently, and of a
+# whole DATA frame and one byte more, reach the handler unchanged.
+private def check_messages_at_the_size_edges(waits_on_plaintext : Bool) : Nil
+  handler = InlineTunnelHandBackHandler.new
+  serving_inline_tunnel_read_connection(handler, waits_on_plaintext) do |client, connection|
+    stream_id = open_inline_tunnel_read_websocket(client)
+    client.send_body(stream_id, masked_inline_tunnel_read_text_frame("first"), ends_stream: false)
+    receive_inline_tunnel_read_text(handler).should eq "first"
+    INLINE_TUNNEL_READ_COUNTS.arm(connection)
+    # A masked header is 6, 8 or 14 bytes long: 16,376 bytes fill one
+    # DATA frame and 16,377 take two.
+    {0, 1, 125, 126, 16_376, 16_377, 65_535, 65_536}.each_with_index do |bytesize, index|
+      text = String.build(bytesize) { |io| bytesize.times { |offset| io << ('a' + offset % 26) } }
+      client.send_body(stream_id, masked_inline_tunnel_read_text_frame(text), ends_stream: false)
+      received = receive_inline_tunnel_read_text(handler)
+      received.bytesize.should eq bytesize
+      (received == text).should be_true
+      # The short ones each came in one read, as one DATA frame.
+      INLINE_TUNNEL_READ_COUNTS.count_of_lone_frames.should eq index + 1 if bytesize <= 126
+    end
+  end
+end
+
+private def receive_inline_tunnel_read_text(handler : InlineTunnelHandBackHandler) : String
+  select
+  when text = handler.message_text.receive
+    text
+  when timeout(5.seconds)
+    fail "timed out waiting for a message"
+  end
+end
+
 describe "Amber::HTTP2::ServeConnection's inline tunnel reading its own socket" do
   it "gives the borrowed buffer of the tunnel's last message back once the tunnel ended (as over TLS)" do
     check_buffer_given_back_after_the_tunnel_ends
+  end
+
+  describe "messages at the edges of the WebSocket header lengths and of one DATA frame" do
+    it "reach the handler unchanged (h2c)" do
+      check_messages_at_the_size_edges(waits_on_plaintext: false)
+    end
+
+    it "reach the handler unchanged (as over TLS)" do
+      check_messages_at_the_size_edges(waits_on_plaintext: true)
+    end
   end
 
   describe "a paced message, one socket read each" do

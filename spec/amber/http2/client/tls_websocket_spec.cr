@@ -74,4 +74,14 @@ describe "Amber::HTTP2::Client#open_websocket over TLS 1.3" do
     outcome = TLSWebSocketProbe.outcome
     outcome.value_for("ws_at_rest").should eq("read=0 outbound_copy=0 core_outbound=0 parser=0 tunnel=0 streams=1"), outcome.output
   end
+
+  it "sends a lone WebSocket's messages after the first on send credit, each spending its DATA frame's bytes" do
+    outcome = TLSWebSocketProbe.outcome
+    outcome.value_for("ws_on_credit").should eq("16384,16282,16180,16078"), outcome.output
+  end
+
+  it "carries messages at the edges of the WebSocket header lengths and of the send credit each way" do
+    outcome = TLSWebSocketProbe.outcome
+    outcome.value_for("ws_message_sizes").should eq("0,1,125,126,16380,16381,65535,65536"), outcome.output
+  end
 end
