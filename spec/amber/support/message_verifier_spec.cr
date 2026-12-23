@@ -254,9 +254,9 @@ module Amber::Support
       end
 
       it "refuses a digest outside the set" do
-        expect_raises(ArgumentError, "Amber signs messages with :sha256, :sha384, :sha512, :sha1; :md5 is not one of them") do
-          MessageVerifier.new("secret", digest: :md5)
-        end
+        message = "Amber signs messages with :sha256, :sha384, :sha512, :sha1; :md5 is not one of them"
+        error = expect_raises(ArgumentError, message) { MessageVerifier.new("secret", digest: :md5) }
+        error.message.should eq message
       end
     end
   end
