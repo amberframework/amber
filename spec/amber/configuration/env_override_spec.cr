@@ -3,11 +3,11 @@ require "../../spec_helper"
 # Sets env vars (nil removes one) for the block, then restores what each held
 # before, also when the block raises.
 private def with_env(vars : Hash(String, String) | Hash(String, Nil), &)
-  previous = vars.keys.map { |k| {k, ENV[k]?} }
-  vars.each { |k, v| ENV[k] = v }
+  previous = vars.keys.map { |name| {name, ENV[name]?} }
+  vars.each { |name, value| ENV[name] = value }
   yield
 ensure
-  vars.each_key { |k| ENV.delete(k) }
+  previous.try(&.each { |name, value| ENV[name] = value })
 end
 
 struct SpecOverrideSmtpConfig
