@@ -121,7 +121,7 @@ module TunnelSendCreditSpec
     getter tunnel_id : Int32
     getter performed : Channel(Nil)
     # What the client opened each window to.
-    @window_bytesize : Int64 = WINDOW_BYTESIZE.to_i64
+    @window_bytesize : UInt32 = WINDOW_BYTESIZE.to_u32
 
     def initialize(@client, @connection, @socket, @handler, @performed)
       @tunnel_id = @client.send_request("CONNECT", "/tunnel", [{":protocol", "websocket"}], sends_body_later: true)
