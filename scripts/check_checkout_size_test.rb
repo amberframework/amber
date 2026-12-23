@@ -84,8 +84,7 @@ class CheckCheckoutSizeTest < Minitest::Test
   def test_an_unknown_base_is_an_error_and_not_a_pass
     commit("kept.txt" => 1)
     output, error, status = check("0" * 40)
-    assert_equal ["", 2], [output, status]
-    assert_match(/\Agit diff: .*#{"0" * 40}/, error)
+    assert_equal ["", "git diff: fatal: bad object #{"0" * 40}\n", 2], [output, error, status]
   end
 
   def test_a_wrong_argument_shows_the_usage

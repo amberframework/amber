@@ -66,6 +66,17 @@ class RawResultsTest < Minitest::Test
     assert_equal before, after.map { |path| File.binread(path) }
   end
 
+  def test_a_commit_with_exactly_one_raw_file_is_packed
+    git("rm", "-q", "-r", "--cached", "#{FOLDER}/AC1/ac1-202612032002", "#{FOLDER}/attempts")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "One")
+    pack("HEAD", "one")
+    @archive = File.join(@tmp, "one", "round28-raw-results.tar.gz")
+    contents = RAW_FILES.fetch("AC1/summary.json")
+    assert_equal ["AC1/summary.json"], archive_names
+    assert_equal "#{Digest::SHA256.hexdigest(contents)}  AC1/summary.json\n", Zlib::GzipReader.open(harness("raw_results.sha256.gz"), &:read)
+    assert_equal [1, contents.bytesize, Digest::SHA256.file(@archive).hexdigest], lock.values_at("files", "file_bytes", "sha256")
+  end
+
   def test_a_commit_without_raw_results_is_refused
     git("rm", "-q", "-r", "--cached", "#{FOLDER}/AC1/summary.json", "#{FOLDER}/AC1/ac1-202612032002", "#{FOLDER}/attempts")
     git("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "Move")
