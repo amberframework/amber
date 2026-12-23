@@ -124,7 +124,6 @@ describe "File uploads newcomer guide (docs/guides/uploads.md, #2288)" do
     params_config.max_multipart_restore_bytes.should eq 2_048_i64
     params_config.max_params.should eq 250
   end
-
   {% if flag?(:unix) %}
     it "creates a private destination on Unix and leaves existing permissions unchanged" do
       example = extract_uploads_guide_blocks(File.read(UPLOADS_GUIDE_PATH), "crystal").last
