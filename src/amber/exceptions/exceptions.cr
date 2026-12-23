@@ -6,10 +6,21 @@ module Amber
     class Base < Exception
       getter status_code : Int32 = 500
 
+      # Writes this error to *response* as plain text. Outside development a
+      # 5xx gets a fixed text and a request id, and the log gets this error
+      # with the same id.
       def set_response(response)
         response.headers["Content-Type"] = "text/plain"
-        response.print message
+        response.print text_for_client
         response.status_code = status_code
+      end
+
+      private def text_for_client : String?
+        return message if !Support::ServerFault.status?(status_code) || Support::ServerFault.shows_details?
+
+        request_id = Support::ServerFault.new_request_id
+        ::Log.for("error").error(exception: self) { "Error #{status_code} - Request ID: #{request_id}" }
+        "#{Support::ServerFault::PUBLIC_MESSAGE}\nRequest ID: #{request_id}"
       end
     end
 

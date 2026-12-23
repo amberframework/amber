@@ -2,8 +2,29 @@
 
 ## 2.0.0-beta.25 (unreleased)
 
+### Security
+
+- Outside development, a 5xx error page holds a fixed text and a request id.
+  The exception's message and backtrace go to the log with the same id. Until
+  now the page showed the message of any unrescued exception, such as a
+  database driver's, as JSON, HTML or plain text (GHSA-r3rw-rqm2-g7fh).
+  Decision record 0080.
+
+### Added
+
+- `Amber::Controller::Error#request_id` gives an application's own error page
+  the id that is in the log.
+
 ### Changed
 
+- The log line for a 5xx ends with `Request ID:` and the id. It is written
+  before the error page is made, so the exception is logged when an
+  application's own error page raises too.
+- A `BadRequest` or schema `RequestParseError` with a status of 500 or above
+  is answered and logged as a server error.
+- The schema API's own 500 answers (`response_schema_mismatch` and
+  `cose_not_configured`) carry `meta.request_id`, and the log says what was
+  wrong.
 - An app that installs Amber gets 1,827 files (19 MB) instead of 85,283
   (610 MB). Round 28's raw benchmark results left the repository for one
   archive on the `v2.0.0-beta.24` release, with its SHA-256 committed.
@@ -11,6 +32,20 @@
   back. Decision record 0079 (#2329).
 - CI fails when the repository tracks 5,000 files or more, or when the files a
   pull request adds total 20 MB or more.
+
+### Upgrade notes
+
+- A client or a test that reads the message of a 500 now gets "The server
+  could not answer this request." and a request id. Raise
+  `Amber::Exceptions::BadRequest` or `Forbidden` for a text the client should
+  see. Their messages are still sent.
+- The rule covers every environment except `development`, `test` included. A
+  spec that checked the message of a 500 checks the status, or the log with
+  `Log.capture`.
+- Set `AMBER_ENV` on every server that others can reach. Amber runs in
+  development without it, and development pages show the exception.
+- An application's own `internal_server_error` works as before. If it prints
+  `@ex.message`, show `request_id` in its place.
 
 ## 2.0.0-beta.24 (2026-12-22)
 

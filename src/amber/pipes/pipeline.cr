@@ -282,6 +282,8 @@ module Amber
 
         UnsentResponseBody.discard(context)
         write_application_security_headers(context)
+        return Error.new.render_error_page(context, error) if Amber::Support::ServerFault.status?(status)
+
         context.response.status_code = status
         context.response.print(Amber::Controller::Error.new(context, error).bad_request)
       end

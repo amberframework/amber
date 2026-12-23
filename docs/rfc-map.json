@@ -900,10 +900,11 @@
     "issue": null,
     "evidence": {
       "spec/amber/pipes/error_spec.cr:195": "it \"returns status code 500 for all other exceptions\" do",
-      "spec/amber/pipes/error_spec.cr:209": "it \"raises a client error again, with no error page and no error logged\" do"
+      "spec/amber/pipes/error_spec.cr:209": "it \"raises a client error again, with no error page and no error logged\" do",
+      "spec/amber/pipes/error_server_fault_spec.cr:53": "it \"answers a fixed text and a request id in every format in #{environment}\" do"
     },
     "source": "`src/amber/pipes/error.cr`<br>`src/amber/exceptions/exceptions.cr`",
-    "limits": "The error pipe re-raises client errors and exceptions after commitment. The examples observe an ordinary 500 and a re-raised client error.",
+    "limits": "The error pipe re-raises client errors and exceptions after commitment. The examples observe an ordinary 500 and a re-raised client error. Outside development the page holds a fixed text and a request id, and the log holds the exception.",
     "group": "RFC 9110: HTTP Semantics"
   },
   {

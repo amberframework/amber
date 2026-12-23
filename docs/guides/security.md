@@ -143,3 +143,24 @@ Behind a proxy, Amber takes the scheme from `request.scheme` and the host from `
 A proxy that ends TLS must do two things. It passes the public `Host` on, and it sends `X-Forwarded-Proto` from an address listed in `server.trusted_proxies`. The list starts with the loopback addresses, so add a proxy that runs on another machine. From an unlisted proxy Amber sees `http` on every request. `https://app.example/x` and `https://app.example:443/x` are still accepted ([spec/amber/controller/redirect_location_spec.cr:289](../../spec/amber/controller/redirect_location_spec.cr#L289 "accepts the public https URL when the proxy ends TLS and reports no scheme")), but so is the step down to `http://app.example/x`, which Amber refuses once it knows the visitor used `https` ([spec/amber/controller/redirect_location_spec.cr:281](../../spec/amber/controller/redirect_location_spec.cr#L281 "disregards the scheme an untrusted peer reported"), [spec/amber/controller/redirect_location_spec.cr:155](../../spec/amber/controller/redirect_location_spec.cr#L155 "refuses the step down from https to http on the same host")).
 
 A proxy that rewrites `Host` hides the public name, so your own public URLs are refused, and so is `redirect_back` ([spec/amber/controller/redirect_location_spec.cr:307](../../spec/amber/controller/redirect_location_spec.cr#L307 "refuses the public URL when the proxy rewrites Host, and accepts its path")). Set the proxy to pass the original `Host` on, for example with `proxy_set_header Host $http_host;` in nginx. The CSRF origin check needs the same setting. Until then, redirect to paths and keep a `fallback_location` in each `redirect_back`.
+
+## Keep error details in the log
+
+Outside development, a 5xx answer holds a fixed text and a request id, as JSON, HTML or plain text ([spec/amber/pipes/error_server_fault_spec.cr:53](../../spec/amber/pipes/error_server_fault_spec.cr#L53 "answers a fixed text and a request id in every format in #{environment}")). The log has the exception, its backtrace and the same id ([spec/amber/pipes/error_server_fault_spec.cr:106](../../spec/amber/pipes/error_server_fault_spec.cr#L106 "logs the whole exception once, with the id of the page and the cause")). Search the log for the id a visitor sends you.
+
+A 4xx answer keeps the message of its exception ([spec/amber/pipes/error_server_fault_spec.cr:166](../../spec/amber/pipes/error_server_fault_spec.cr#L166 "keeps the messages of the refusals Amber answers with a 4xx")), so write the text of a `BadRequest` or `Forbidden` for the visitor.
+
+`AMBER_ENV` decides which answer goes out. Without it Amber runs in development and shows the exception, so set it on every server that others can reach.
+
+To show a page of your own, define `internal_server_error`. `request_id` is the id in the log ([spec/amber/pipes/error_server_fault_spec.cr:306](../../spec/amber/pipes/error_server_fault_spec.cr#L306 "gives an application's own page the request id, the same one at every call")):
+
+```crystal
+require "amber"
+
+class Amber::Controller::Error
+  def internal_server_error
+    response.content_type = "text/html"
+    "<h1>Something went wrong</h1><p>Please quote #{request_id} when you write to us.</p>"
+  end
+end
+```
