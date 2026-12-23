@@ -12,13 +12,16 @@ module Amber::HTTP2
     end
 
     # The connection ended while the request was open: the server closed
-    # it, a write failed, or the client was closed.
+    # it (before its response, or partway through the response's head or
+    # body), a write failed, or the client was closed.
     class ConnectionLostError < Error
     end
 
     # The server sent an HTTP/1.1 response the client cannot read: a
-    # malformed status line or header field, or a body the reader refused
-    # for a reason other than a failed read. The connection is closed.
+    # malformed status line or header field, more than 16,384 bytes of header
+    # fields, a transfer coding other than `chunked`, or a body the reader
+    # refused for a reason other than a failed read. The connection is
+    # closed.
     class InvalidResponseError < Error
     end
 

@@ -1,0 +1,298 @@
+require "../../../spec_helper"
+
+private MALFORMED_SECTION       = "The HTTP/1.1 response's header section is malformed"
+private UNSUPPORTED_CODING      = "The HTTP/1.1 response's transfer coding is not supported"
+private CLOSED_INSIDE_THE_HEAD  = "The server closed the HTTP/1.1 connection before its response's header section ended"
+private CLOSED_BEFORE_AN_ANSWER = "The server closed the HTTP/1.1 connection before it answered"
+
+# `HTTP::MAX_HEADERS_SIZE`, the bytes of header fields the parser accepts.
+private HEADER_SECTION_LIMIT = 16_384_u16
+
+# The field after the padding field; `ok` is the body.
+private LENGTH_FIELD = "Content-Length: 2\r\n"
+
+# The server's side of a connection as a list of pieces: each read or peek
+# sees the bytes of one piece, so a spec decides where the reads split.
+# After the last piece the input is at its end. Writes are dropped.
+private class PiecewiseIO < IO
+  @piece = Bytes.empty
+
+  def initialize(@list_of_pieces : Array(Bytes))
+  end
+
+  def peek : Bytes
+    @piece = @list_of_pieces.shift? || Bytes.empty if @piece.empty?
+    @piece
+  end
+
+  def read(slice : Bytes) : Int32
+    count = Math.min(peek.size, slice.size)
+    @piece[0, count].copy_to(slice)
+    @piece += count
+    count
+  end
+
+  def write(slice : Bytes) : Nil
+  end
+end
+
+# A header section that ends in a padding field: *padding* letters in
+# `X-Big`, after `Content-Length: 2`.
+private def head_padded_with(padding : UInt16) : String
+  "HTTP/1.1 200 OK\r\n#{LENGTH_FIELD}X-Big: #{"a" * padding}\r\n\r\n"
+end
+
+# The padding that makes both fields of `head_padded_with` take
+# *section_bytesize* bytes, both line ends included.
+private def padding_for(section_bytesize : UInt16) : UInt16
+  section_bytesize - LENGTH_FIELD.bytesize - "X-Big: \r\n".bytesize
+end
+
+# Yields a session whose server answers with *list_of_pieces*. The TCP
+# connection under it is a loopback one that carries nothing.
+private def with_session_over(list_of_pieces : Array(Bytes), & : Amber::HTTP2::Client::HTTP1Session ->) : Nil
+  server = TCPServer.new("127.0.0.1", 0)
+  tcp_socket = Amber::HTTP2::Client::UpstreamSocket.new("127.0.0.1", server.local_address.port)
+  peer = server.accept
+  session = Amber::HTTP2::Client::HTTP1Session.new(PiecewiseIO.new(list_of_pieces), tcp_socket, 0, 1.second)
+  begin
+    yield session
+  ensure
+    session.close
+    peer.close
+    server.close
+  end
+end
+
+private def send_get(session : Amber::HTTP2::Client::HTTP1Session) : HTTP::Client::Response
+  session.send_request(HTTP::Request.new("GET", "/"), Amber::HTTP2::Client::RequestClock.new(1.second, nil), can_send_body_again: true)
+end
+
+private def in_one_piece(raw : String) : Array(Bytes)
+  [raw.to_slice]
+end
+
+private def byte_by_byte(raw : String) : Array(Bytes)
+  Array(Bytes).new(raw.bytesize) { |index| raw.to_slice[index, 1] }
+end
+
+# Expects the head in *raw* to be refused with exactly *message*, the
+# session closed, whether it arrives in one piece or a byte at a time.
+private def expect_refusal(raw : String, error_class : Amber::HTTP2::Client::Error.class, message : String) : Nil
+  {in_one_piece(raw), byte_by_byte(raw)}.each do |list_of_pieces|
+    with_session_over(list_of_pieces) do |session|
+      error = expect_raises(Amber::HTTP2::Client::Error, message) { send_get(session) }
+      error.class.should eq error_class
+      error.message.should eq message
+      session.usable?.should be_false
+    end
+  end
+end
+
+# A loopback server: the first connection answers its first request with
+# *first_answer*, and closes after it when *closes_after_it*; every other
+# request gets a 200 with the body `ok`.
+private class FirstAnswerServer
+  getter accepted_count = Atomic(UInt8).new(0_u8)
+
+  def initialize(@first_answer : String, @closes_after_it : Bool)
+    @server = TCPServer.new("127.0.0.1", 0)
+    spawn(name: "final header section spec server") { accept_connections }
+  end
+
+  def port : Int32
+    @server.local_address.port
+  end
+
+  def close : Nil
+    @server.close
+  end
+
+  private def accept_connections : Nil
+    while socket = @server.accept?
+      answer_requests(socket, is_the_first: @accepted_count.add(1_u8) == 0)
+    end
+  rescue IO::Error
+    # The spec closed the server.
+  end
+
+  private def answer_requests(socket : TCPSocket, *, is_the_first : Bool) : Nil
+    spawn(name: "final header section spec connection") do
+      answers_first = is_the_first
+      while HTTP::Request.from_io(socket).is_a?(HTTP::Request)
+        socket << (answers_first ? @first_answer : "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+        socket.flush
+        break if answers_first && @closes_after_it
+        answers_first = false
+      end
+    rescue IO::Error
+      # The client closed the connection.
+    ensure
+      socket.close
+    end
+  end
+end
+
+private def with_client_of(first_answer : String, *, closes_after_it : Bool = false, & : Amber::HTTP2::Client, FirstAnswerServer ->) : Nil
+  server = FirstAnswerServer.new(first_answer, closes_after_it)
+  client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
+  begin
+    yield client, server
+  ensure
+    client.close
+    server.close
+  end
+end
+
+describe Amber::HTTP2::Client::HTTP1Session do
+  describe "a final response's header section" do
+    context "at the boundary: 16,384 bytes of fields, line ends included" do
+      it "is read, and the next request uses the same connection" do
+        head = head_padded_with(padding_for(HEADER_SECTION_LIMIT))
+        with_client_of(head + "ok") do |client, server|
+          response = client.get("/")
+          response.status_code.should eq 200
+          response.body.should eq "ok"
+          response.headers["X-Big"].bytesize.should eq padding_for(HEADER_SECTION_LIMIT)
+          client.get("/next").body.should eq "ok"
+          server.accepted_count.get.should eq 1
+        end
+      end
+
+      it "is read in one piece" do
+        with_session_over(in_one_piece(head_padded_with(padding_for(HEADER_SECTION_LIMIT)) + "ok")) do |session|
+          send_get(session).body_io.gets_to_end.should eq "ok"
+          session.usable?.should be_true
+        end
+      end
+
+      # A line that no single read holds whole is counted without its line
+      # end, and one byte is kept for it, so the limit is three bytes later.
+      it "is read a byte at a time up to 16,387 bytes" do
+        with_session_over(byte_by_byte(head_padded_with(padding_for(HEADER_SECTION_LIMIT + 3)) + "ok")) do |session|
+          send_get(session).body_io.gets_to_end.should eq "ok"
+          session.usable?.should be_true
+        end
+      end
+    end
+
+    context "just past the boundary: one byte more" do
+      it "raises InvalidResponseError for 16,385 bytes in one piece" do
+        with_session_over(in_one_piece(head_padded_with(padding_for(HEADER_SECTION_LIMIT + 1)) + "ok")) do |session|
+          expect_raises(Amber::HTTP2::Client::InvalidResponseError, MALFORMED_SECTION) { send_get(session) }
+          session.usable?.should be_false
+        end
+      end
+
+      it "raises InvalidResponseError for 16,388 bytes a byte at a time" do
+        with_session_over(byte_by_byte(head_padded_with(padding_for(HEADER_SECTION_LIMIT + 4)) + "ok")) do |session|
+          expect_raises(Amber::HTTP2::Client::InvalidResponseError, MALFORMED_SECTION) { send_get(session) }
+          session.usable?.should be_false
+        end
+      end
+    end
+
+    it "accepts a token field name, the neighbor of the refused ones" do
+      with_session_over(in_one_piece("HTTP/1.1 200 OK\r\nBad-Header: x\r\n#{LENGTH_FIELD}\r\nok")) do |session|
+        send_get(session).headers["Bad-Header"].should eq "x"
+      end
+    end
+
+    {
+      "a space in a field name"          => "Bad Header: x\r\n",
+      "a line without a colon"           => "NoColon\r\n",
+      "a line with an empty field name"  => ": x\r\n",
+      "a control byte in a field value"  => "X-Value: a\u0001b\r\n",
+      "a NUL byte in a field value"      => "X-Value: a\u0000b\r\n",
+      "a non-ASCII byte in a field name" => "X-Näme: x\r\n",
+    }.each do |description, line|
+      it "raises InvalidResponseError for #{description}" do
+        expect_refusal("HTTP/1.1 200 OK\r\n#{line}#{LENGTH_FIELD}\r\nok", Amber::HTTP2::Client::InvalidResponseError, MALFORMED_SECTION)
+      end
+    end
+
+    it "raises InvalidResponseError for a complete malformed line the server closes after" do
+      expect_refusal("HTTP/1.1 200 OK\r\nNoColon\r\n", Amber::HTTP2::Client::InvalidResponseError, MALFORMED_SECTION)
+    end
+
+    it "raises InvalidResponseError for a transfer coding it cannot decode" do
+      expect_refusal("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n", Amber::HTTP2::Client::InvalidResponseError, UNSUPPORTED_CODING)
+    end
+
+    {
+      "Bad Header" => "Bad Header: x\r\n",
+      "NoColon"    => "NoColon\r\n",
+      "X-Big"      => "X-Big: #{"a" * 16_384}\r\n",
+    }.each do |description, line|
+      it "gives the caller no body for #{description}, keeps no idle session, and answers the next request on a new connection" do
+        with_client_of("HTTP/1.1 200 OK\r\n#{line}#{LENGTH_FIELD}\r\nok") do |client, server|
+          block_runs = 0_u8
+          expect_raises(Amber::HTTP2::Client::InvalidResponseError, MALFORMED_SECTION) do
+            client.get("/") { block_runs += 1_u8 }
+          end
+          block_runs.should eq 0
+          client.@list_of_idle_sessions.should be_empty
+          client.get("/next").body.should eq "ok"
+          server.accepted_count.get.should eq 2
+        end
+      end
+    end
+
+    context "at the boundary: the server closes the connection inside the head" do
+      {
+        "after the status line"              => "HTTP/1.1 200 OK\r\n",
+        "between two fields"                 => "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n",
+        "inside a field name"                => "HTTP/1.1 200 OK\r\nContent-Le",
+        "inside a field with a refused name" => "HTTP/1.1 200 OK\r\nBad Header: x",
+        "inside a field value"               => "HTTP/1.1 200 OK\r\nContent-Length: 2",
+        "inside the line end of the head"    => "HTTP/1.1 200 OK\r\nContent-Length: 2\r",
+      }.each do |description, raw|
+        it "raises ConnectionLostError #{description}" do
+          expect_refusal(raw, Amber::HTTP2::Client::ConnectionLostError, CLOSED_INSIDE_THE_HEAD)
+        end
+      end
+    end
+
+    context "just past the boundary: the server closes the connection before the head" do
+      it "raises ConnectionLostError with the message of an unanswered request" do
+        expect_refusal("", Amber::HTTP2::Client::ConnectionLostError, CLOSED_BEFORE_AN_ANSWER)
+      end
+
+      it "keeps that message for a client whose server closes without an answer" do
+        with_client_of("", closes_after_it: true) do |client, server|
+          expect_raises(Amber::HTTP2::Client::ConnectionLostError, CLOSED_BEFORE_AN_ANSWER) { client.get("/") }
+          client.get("/next").body.should eq "ok"
+          server.accepted_count.get.should eq 2
+        end
+      end
+    end
+  end
+
+  describe "a reused connection whose next response head cannot be used" do
+    {
+      "malformed" => {"HTTP/1.1 200 OK\r\nNoColon\r\n", Amber::HTTP2::Client::InvalidResponseError, MALFORMED_SECTION},
+      "cut off"   => {"HTTP/1.1 200 OK\r\nContent-Le", Amber::HTTP2::Client::ConnectionLostError, CLOSED_INSIDE_THE_HEAD},
+    }.each do |description, (raw, error_class, message)|
+      it "raises for a #{description} head, though the request may be sent again" do
+        with_session_over([("HTTP/1.1 200 OK\r\n#{LENGTH_FIELD}\r\nok").to_slice, raw.to_slice]) do |session|
+          send_get(session).body_io.gets_to_end.should eq "ok"
+          error = expect_raises(Amber::HTTP2::Client::Error, message) { send_get(session) }
+          error.class.should eq error_class
+          error.message.should eq message
+        end
+      end
+    end
+  end
+
+  describe "an interim response's header section" do
+    it "raises InvalidResponseError for a line without a colon, though a final response follows" do
+      expect_refusal("HTTP/1.1 103 Early Hints\r\nNoColon\r\nHTTP/1.1 200 OK\r\n#{LENGTH_FIELD}\r\nok",
+        Amber::HTTP2::Client::InvalidResponseError, "The HTTP/1.1 interim response's header section is malformed")
+    end
+
+    it "raises ConnectionLostError when the server closes inside it" do
+      expect_refusal("HTTP/1.1 103 Early Hints\r\nLink: </a.css>",
+        Amber::HTTP2::Client::ConnectionLostError, "The server closed the HTTP/1.1 connection before its interim response's header section ended")
+    end
+  end
+end

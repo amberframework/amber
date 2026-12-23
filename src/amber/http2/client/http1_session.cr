@@ -109,7 +109,7 @@ module Amber::HTTP2
       #   may have acted on it.
       #
       # A wait the clock does not allow raises `TimeoutError`, never retried;
-      # a malformed response head, `InvalidResponseError`; any other
+      # a response head it cannot read, `InvalidResponseError`; any other
       # transport failure, `ConnectionLostError`. Anything else (a request
       # body that does not match its `Content-Length`, for one) is raised as
       # it is.
@@ -147,16 +147,17 @@ module Amber::HTTP2
       end
 
       # Reads response heads from *io* until the final one and returns it,
-      # or `nil` when the server closed the connection first, or the final
-      # head's header section did not parse (as `HTTP::Client::Response.from_io?`). An interim
-      # response (1xx other than 101, such as 100 Continue or 103 Early
+      # or `nil` when the server closed the connection before its status
+      # line. A header section that cannot be read raises, as
+      # `#read_header_section` describes. An interim response (1xx other
+      # than 101, such as 100 Continue or 103 Early
       # Hints) carries no body and is followed by the final response on the
       # same connection (RFC 9110 section 15.2), so it is read and dropped. A
       # 101 Switching Protocols is returned as it is: the connection speaks
       # another protocol after it. More than `MAX_INTERIM_RESPONSES` interim
       # responses for one request, or a status line longer than
       # `STATUS_LINE_MAX_BYTES`, raise `InvalidResponseError`.
-      private def read_final_response_head(io : IO, request : ::HTTP::Request) : ::HTTP::Client::Response?
+      private def read_final_response_head(io : ClockedIO, request : ::HTTP::Request) : ::HTTP::Client::Response?
         count_of_interim_responses = 0
         loop do
           raw_status_line = io.gets(STATUS_LINE_MAX_BYTES, chomp: false)
@@ -188,8 +189,7 @@ module Amber::HTTP2
             # An interim response ends at its header section, whatever its
             # header fields say (RFC 9112 section 6.3), so its fields are
             # read with no body.
-            read = ::HTTP.parse_headers_and_body(io, body_type: ::HTTP::BodyType::Prohibited, decompress: false) { }
-            raise InvalidResponseError.new("The HTTP/1.1 interim response's header section is malformed") if read.is_a?(::HTTP::Status)
+            read_header_section(io, ::HTTP::BodyType::Prohibited, "interim response") { }
             next
           end
 
@@ -197,11 +197,36 @@ module Amber::HTTP2
           body_type = ::HTTP::BodyType::OnDemand
           body_type = ::HTTP::BodyType::Mandatory if ::HTTP::Client::Response.mandatory_body?(status)
           body_type = ::HTTP::BodyType::Prohibited if request.ignore_body?
-          ::HTTP.parse_headers_and_body(io, body_type: body_type, decompress: false) do |headers, body|
+          read_header_section(io, body_type, "response") do |headers, body|
             return ::HTTP::Client::Response.new(status, nil, headers, status_message, http_version, body)
           end
-          return nil
         end
+      end
+
+      # Reads one header section from *io* and yields its fields and the
+      # reader of the body after it. *message_name* names the message in the
+      # errors: "response" or "interim response".
+      #
+      # Raises `InvalidResponseError` for a complete line that is no header
+      # field, for more than `HTTP::MAX_HEADERS_SIZE` (16,384) bytes of
+      # fields, and for a `Transfer-Encoding` other than `chunked`. Raises
+      # `ConnectionLostError` when the server closed the connection before
+      # the empty line that ends the section
+      # (docs/decisions/0080-a-response-head-cut-off-by-the-server-is-a-lost-connection.md).
+      private def read_header_section(io : ClockedIO, body_type : ::HTTP::BodyType, message_name : String, & : ::HTTP::Headers, IO? ->) : Nil
+        refusal = ::HTTP.parse_headers_and_body(io, body_type: body_type, decompress: false) do |headers, body|
+          yield headers, body
+          return
+        end
+        # The parser reads no further than the line it refuses, so it meets the
+        # end of the input only when that line, or the next one, is cut off.
+        if io.has_reached_the_end?
+          raise ConnectionLostError.new("The server closed the HTTP/1.1 connection before its #{message_name}'s header section ended")
+        end
+        if refusal && refusal.not_implemented?
+          raise InvalidResponseError.new("The HTTP/1.1 #{message_name}'s transfer coding is not supported")
+        end
+        raise InvalidResponseError.new("The HTTP/1.1 #{message_name}'s header section is malformed")
       end
 
       # Whether *status* is an interim response: 1xx other than 101.
@@ -272,7 +297,7 @@ module Amber::HTTP2
       # The error to raise for *error*, raised while the response head was
       # read.
       private def failure_while_reading(error : Exception, request : ::HTTP::Request, may_send_again : Bool) : Exception
-        return error if error.is_a?(TimeoutError) || error.is_a?(InvalidResponseError)
+        return error if error.is_a?(TimeoutError) || error.is_a?(InvalidResponseError) || error.is_a?(ConnectionLostError)
         unless error.is_a?(IO::Error)
           return InvalidResponseError.new("The HTTP/1.1 response head is malformed: #{error.message}", cause: error)
         end
