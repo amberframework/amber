@@ -1511,15 +1511,17 @@
   {
     "rfc": "RFC 9113",
     "section": "RFC 9113 3.4 HTTP/2 Connection Preface",
-    "feature": "Sends every connection on the HTTP/2-only plaintext listener to HTTP/2",
-    "status": "partial",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:594",
-    "issue": 2351,
+    "feature": "Sends every connection on the HTTP/2-only plaintext listener to HTTP/2 and closes one that does not open with the preface and SETTINGS",
+    "status": "yes",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:600",
+    "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:594": "it \"serves HTTP/2 and answers anything else with GOAWAY PROTOCOL_ERROR\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:600": "it \"serves HTTP/2 and closes #{name}, with PROTOCOL_ERROR on every GOAWAY received (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2380": "it \"closes a connection that sends no SETTINGS at the preface deadline and serves the next client (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2405": "it \"answers DATA on stream 0 with GOAWAY PROTOCOL_ERROR and serves the next client (§6.1)\" do"
     },
-    "source": "`src/amber/http2/dual_protocol_server.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
-    "limits": "A valid client gets hello. HTTP/1.1 input closes the connection. The test checks PROTOCOL_ERROR only if GOAWAY arrives. Mica requires SETTINGS after the preface. The dedicated listener still needs independent prefix and missing SETTINGS cases.",
+    "source": "`src/amber/http2/dual_protocol_server.cr`<br>`src/amber/http2/serve_connection.cr`<br>`lib/mica/src/mica/http2/frame_parser.cr`",
+    "limits": "The 24 preface bytes and an empty SETTINGS frame get hello. A wrong 24th byte or an HTTP/1.1 request closes the connection without a handler call. RFC 9113 lets a server omit GOAWAY there, so Amber promises the close, and every GOAWAY received carries PROTOCOL_ERROR. A preface with no SETTINGS closes at `preface_timeout_seconds`. The next client is served after each refusal.",
     "group": "RFC 9113: HTTP/2"
   },
   {
@@ -4404,12 +4406,12 @@
       "spec/amber/support/message_formats_spec.cr:193": "it \"refuses a signed message with any byte changed, and one under another secret\" do",
       "spec/amber/pipes/csrf_spec.cr:254": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
       "spec/amber/pipes/csrf_spec.cr:277": "it \"retains the token after near misses and spends it on the exact match\" do",
-      "spec/amber/pipes/csrf_spec.cr:394": "it \"raises a forbidden error for params token\" do",
-      "spec/amber/pipes/csrf_spec.cr:462": "it \"properly unmasks masked token\" do",
+      "spec/amber/pipes/csrf_spec.cr:476": "it \"refuses a masked token whose first or last token byte differs by one bit and accepts the original\" do",
+      "spec/amber/pipes/csrf_spec.cr:497": "it \"refuses a refreshable token whose first or last character differs and accepts the original\" do",
       "spec/amber/router/cookies_spec.cr:162": "it \"returns nil for tampered cookie signature\" do"
     },
     "source": "`src/amber/support/message_verifier.cr`<br>`src/amber/support/message_encryptor.cr`<br>`src/amber/pipes/csrf.cr`",
-    "limits": "MessageVerifier, format 1 authentication and both CSRF strategies call `Crypto::Subtle.constant_time_compare`. This is a source property. Examples check match, mismatch and refusal outcomes without measuring timing. A mismatched signed tag returns nil from verified and raises InvalidSignature from verify.",
+    "limits": "MessageVerifier, format 1 authentication and `valid_token?` in both `PersistentToken` and `RefreshableToken` call `Crypto::Subtle.constant_time_compare`. The timing property rests on that call in the source. Examples check match, mismatch and refusal outcomes without measuring timing. For each CSRF strategy the original token passes, and a token of the same length with its first or last byte changed gives 403. A mismatched signed tag returns nil from verified and raises InvalidSignature from verify.",
     "group": "RFC 2104: HMAC (with SHA-2 per FIPS 180-4)"
   },
   {

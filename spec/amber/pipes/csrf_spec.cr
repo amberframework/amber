@@ -471,6 +471,48 @@ module Amber
           decoded_token.should eq unmasked
         end
       end
+
+      context "at the boundary: one changed byte in a token of the right length" do
+        it "refuses a masked token whose first or last token byte differs by one bit and accepts the original" do
+          previous = CSRF.token_strategy
+          begin
+            CSRF.token_strategy = CSRF::PersistentToken
+            context = create_context(HTTP::Request.new("POST", "/"))
+            masked = CSRF.token(context)
+            # The second half of the 64 bytes carries the token under its pad.
+            [32, 63].each do |index|
+              changed = Base64.decode(masked)
+              changed[index] ^= 1_u8
+              changed.size.should eq 64
+              context.request.headers[CSRF::HEADER_KEY] = Base64.urlsafe_encode(changed)
+              expect_csrf_action(context, allowed: false)
+            end
+            context.request.headers[CSRF::HEADER_KEY] = masked
+            expect_csrf_action(context, allowed: true)
+          ensure
+            CSRF.token_strategy = previous
+          end
+        end
+
+        it "refuses a refreshable token whose first or last character differs and accepts the original" do
+          previous = CSRF.token_strategy
+          begin
+            CSRF.token_strategy = CSRF::RefreshableToken
+            context = create_context(HTTP::Request.new("POST", "/"))
+            token = CSRF.token(context)
+            [0, 42].each do |index|
+              changed = token.sub(index, token[index] == 'A' ? 'B' : 'A')
+              changed.bytesize.should eq 43
+              context.request.headers[CSRF::HEADER_KEY] = changed
+              expect_csrf_action(context, allowed: false)
+            end
+            context.request.headers[CSRF::HEADER_KEY] = token
+            expect_csrf_action(context, allowed: true)
+          ensure
+            CSRF.token_strategy = previous
+          end
+        end
+      end
     end
   end
 end
