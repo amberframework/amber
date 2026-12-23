@@ -21,7 +21,9 @@ abort "usage: compare_http2_websocket_user_time.rb BEFORE AFTER [pairs] [drive a
 pairs = Integer(pairs || 10)
 abort "pairs must be 2 to 31" unless pairs.between?(2, 31)
 
-def mean(values) = values.sum / values.size
+def mean(values)
+  values.sum / values.size
+end
 
 def interval(values)
   middle = mean(values)
