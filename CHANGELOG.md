@@ -9,9 +9,14 @@
   now the page showed the message of any unrescued exception, such as a
   database driver's, as JSON, HTML or plain text (GHSA-r3rw-rqm2-g7fh).
   Decision record 0080.
+- `link_back` links to the page in the `Referer` header only when it is on the
+  request's own host, the rule `redirect_back` follows since beta.24. Until
+  now any `Referer` went into the link, one with a `javascript:` address
+  included. A refused page gives `#`.
 
 ### Added
 
+- `link_back(allow_other_host: true)` links back to a page on another host.
 - `Amber::Controller::Error#request_id` gives an application's own error page
   the id that is in the log.
 
@@ -46,6 +51,9 @@
   development without it, and development pages show the exception.
 - An application's own `internal_server_error` works as before. If it prints
   `@ex.message`, show `request_id` in its place.
+- `link_back` links to `#` for a visitor who came from another host, a
+  subdomain included. Pass `allow_other_host: true` where a link back to other
+  sites is wanted. Behind a proxy, pass the public `Host` on to Amber.
 
 ## 2.0.0-beta.24 (2026-12-22)
 
