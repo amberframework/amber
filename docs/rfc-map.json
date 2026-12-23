@@ -3996,16 +3996,21 @@
     "rfc": "RFC 3339",
     "section": "RFC 3339 5.6 Internet Date/Time Format",
     "feature": "Initializes, writes and reads scheduled_at and created_at on job envelopes",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/jobs/job_envelope_spec.cr:171",
-    "issue": 2364,
+    "issue": null,
     "evidence": {
       "spec/amber/jobs/job_envelope_spec.cr:171": "it \"serializes and deserializes an envelope\" do",
       "spec/amber/jobs/job_envelope_spec.cr:5": "it \"creates an envelope with default values\" do",
-      "spec/amber/jobs/job_envelope_spec.cr:23": "it \"creates an envelope with custom values\" do"
+      "spec/amber/jobs/job_envelope_spec.cr:23": "it \"creates an envelope with custom values\" do",
+      "spec/amber/jobs/job_envelope_spec.cr:191": "it \"writes each as its own UTC date-time and restores both\" do",
+      "spec/amber/jobs/job_envelope_spec.cr:204": "it \"rolls the second over into the next year\" do",
+      "spec/amber/jobs/job_envelope_spec.cr:211": "it \"writes whole seconds, so a fraction is dropped\" do",
+      "spec/amber/jobs/job_envelope_spec.cr:218": "it \"schedules an envelope for its creation when no time is given\" do",
+      "spec/amber/jobs/job_envelope_spec.cr:227": "it \"refuses a malformed #{field} and reads the next envelope\" do"
     },
     "source": "`src/amber/jobs/job_envelope.cr`",
-    "limits": "The envelope delegates RFC 3339 serialization of its Time fields to Crystal JSON. Examples check initialization and the other restored fields. Timestamp text and recovery remain unverified.",
+    "limits": "The envelope delegates RFC 3339 serialization of its Time fields to Crystal JSON. Two distinct instants are written as exact UTC text and restored, also across a year rollover. A fraction of a second is dropped. Malformed time text raises `Time::Format::Error` and the next envelope is read.",
     "group": "RFC 3339: Date and Time on the Internet: Timestamps"
   },
   {
@@ -4355,18 +4360,21 @@
     "rfc": "RFC 2104",
     "section": "RFC 2104 2 Definition of HMAC; FIPS 180-4 6.2 SHA-256",
     "feature": "Signs with HMAC over a closed digest set, SHA-256 by default",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/support/message_formats_spec.cr:232",
-    "issue": 2375,
+    "issue": null,
     "evidence": {
       "spec/amber/support/message_formats_spec.cr:232": "it \"verifies SHA-256, SHA-384 and SHA-512 signatures and writes the same bytes\" do",
       "spec/amber/support/message_verifier_spec.cr:106": "it \"allows specifying SHA1 digest explicitly\" do",
       "spec/amber/support/message_formats_spec.cr:244": "it \"verifies a message signed under a previous secret\" do",
       "spec/amber/support/message_formats_spec.cr:256": "it \"raises ArgumentError, naming the supported digests, for any other\" do",
-      "spec/amber/support/message_verifier_token_shape_spec.cr:16": "it \"preserves the empty marker and both published token shapes\" do"
+      "spec/amber/support/message_verifier_token_shape_spec.cr:16": "it \"preserves the empty marker and both published token shapes\" do",
+      "spec/amber/support/message_verifier_spec.cr:239": "it \"is #{tag_bytesize} bytes for #{digest_name.inspect}\" do",
+      "spec/amber/support/message_verifier_spec.cr:250": "it \"is the SHA-256 tag when no digest is named\" do",
+      "spec/amber/support/message_verifier_spec.cr:256": "it \"refuses a digest outside the set\" do"
     },
     "source": "`src/amber/support/message_authentication.cr`<br>`src/amber/support/message_verifier.cr`",
-    "limits": "SHA-256 is the default. The source defines tag lengths of 32, 48, 64 and 20 bytes for SHA-256, SHA-384, SHA-512 and SHA-1. The SHA-2 fixtures match exactly. SHA-1 has a round trip, without a decoded length assertion.",
+    "limits": "SHA-256 is the default. The source defines tag lengths of 32, 48, 64 and 20 bytes for SHA-256, SHA-384, SHA-512 and SHA-1. The SHA-2 fixtures match exactly. The examples decode the tag of each digest and check its length, and refuse `:md5`.",
     "group": "RFC 2104: HMAC (with SHA-2 per FIPS 180-4)"
   },
   {
@@ -4449,16 +4457,20 @@
     "rfc": "RFC 4648",
     "section": "RFC 4648 4 Base 64 Encoding; 5 Base 64 Encoding with URL and Filename Safe Alphabet",
     "feature": "Writes standard Base64 data and tags for signed messages and rejects invalid Base64 data",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/support/message_formats_spec.cr:232",
-    "issue": 2375,
+    "issue": null,
     "evidence": {
       "spec/amber/support/message_formats_spec.cr:232": "it \"verifies SHA-256, SHA-384 and SHA-512 signatures and writes the same bytes\" do",
       "spec/amber/support/message_verifier_token_shape_spec.cr:16": "it \"preserves the empty marker and both published token shapes\" do",
-      "spec/amber/support/message_verifier_token_shape_spec.cr:179": "it \"names the Base64 check for data signed with the secret that is not Base64\" do"
+      "spec/amber/support/message_verifier_token_shape_spec.cr:179": "it \"names the Base64 check for data signed with the secret that is not Base64\" do",
+      "spec/amber/support/message_verifier_token_shape_spec.cr:242": "it \"writes #{standard_spelling}, and reads #{url_safe_spelling} signed with the secret as the same bytes\" do",
+      "spec/amber/support/message_verifier_token_shape_spec.cr:252": "it \"refuses the URL-safe spelling under the tag of the standard one\" do",
+      "spec/amber/support/message_verifier_token_shape_spec.cr:261": "it \"compares the tag by its standard spelling, so its URL-safe spelling is refused\" do",
+      "spec/amber/support/message_verifier_token_shape_spec.cr:275": "it \"names the check for missing data and for signed data in neither alphabet\" do"
     },
     "source": "`src/amber/support/message_verifier.cr`<br>`<stdlib>/base64.cr`",
-    "limits": "Writes use the standard alphabet with padding and a dot marker for empty data. Authenticated data goes through Crystal Base64.decode, which accepts both alphabets. The examples check standard output and reject malformed data. The tag comparison uses the generated spelling. A successful read using the alternate alphabet still needs an example.",
+    "limits": "Writes use the standard alphabet with padding and a dot marker for empty data. Authenticated data goes through Crystal Base64.decode, which accepts both alphabets. The examples check standard output and reject malformed data. Data signed in the URL-safe spelling is read as the same bytes, with none, one and two padding characters. The tag comparison uses the generated spelling, so a URL-safe tag is refused.",
     "group": "RFC 4648: The Base16, Base32, and Base64 Data Encodings"
   },
   {
@@ -5959,18 +5971,19 @@
     "rfc": "RFC 9052",
     "section": "RFC 9052 3 Header Parameters (\"labels ... MUST be unique\"); 3.1 Common COSE Header Parameters",
     "feature": "Reads the unprotected header: only kid (4) and IV (5), each at most once, both required",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/schema/cose_spec.cr:134",
-    "issue": 2374,
+    "issue": null,
     "evidence": {
       "spec/amber/schema/cose_spec.cr:134": "it \"rejects missing, duplicate and extra labels\" do",
       "spec/amber/schema/cose_spec.cr:185": "it \"round-trips authenticated CBOR in a tagged COSE Encrypt0 message\" do",
       "spec/amber/schema/cose_spec.cr:244": "it \"refuses an empty, 11-byte or 13-byte IV and an empty or 15-byte tag\" do",
       "spec/amber/schema/cose_spec.cr:48": "it \"opens the tagged three-element empty message with either unprotected map order\" do",
-      "spec/amber/schema/cose_spec.cr:110": "it \"retains the 64-byte ID and its message across the 65th byte and a key addition\" do"
+      "spec/amber/schema/cose_spec.cr:110": "it \"retains the 64-byte ID and its message across the 65th byte and a key addition\" do",
+      "spec/amber/schema/cose_spec.cr:441": "it \"opens kid (4) and IV (5) once in either order, and refuses each repeated, missing or extra label\" do"
     },
     "source": "`src/amber/schema/cose.cr`",
-    "limits": "Only two labels can succeed. Missing labels, duplicate kid and extra labels fail. Duplicate IV remains open. The CBOR guard of 16,384 items is separate. A kid beyond 64 bytes leaves the stack buffer.",
+    "limits": "Only two labels can succeed. Missing labels, a duplicate kid or IV with the same valid value, and extra labels fail. The CBOR guard of 16,384 items is separate. A kid beyond 64 bytes leaves the stack buffer.",
     "group": "RFC 9052: CBOR Object Signing and Encryption (COSE): Structures and Process"
   },
   {
