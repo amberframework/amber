@@ -1,4 +1,4 @@
-# 0081. `redirect_back` answers 400 only for a malformed Referer
+# NNNN. `redirect_back` answers 400 only for a malformed Referer
 
 Date: 2026-12-23.
 
@@ -10,7 +10,7 @@ Date: 2026-12-23.
 |---|---|
 | Missing or empty | 500 |
 | A URL that `redirect_back` does not follow: another host, a step down to `http`, another scheme | 500 |
-| No URL: a space, a control character, a byte outside ASCII, a fragment, an `http` address without a host | 400 |
+| Not allowed by the standard: a space, a control character, a byte outside ASCII, a `%` without two hexadecimal digits, a port that is not a number, broken brackets around the host, an `http` address without a host, a fragment, user information (`user@`) | 400 |
 
 A refused `fallback_location` and a refused `redirect_to` stay at 500. The 400 is `Exceptions::Controller::MalformedReferer`, a subclass of `Exceptions::Controller::Redirect`, so one `rescue` still covers both.
 
@@ -20,7 +20,7 @@ A refused `fallback_location` and a refused `redirect_to` stay at 500. The 400 i
 
 [Section 10.1.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.1.3) defines `Referer` as an absolute or partial URI. It tells clients to leave the field out or send `about:blank` when the page has no address of its own, and to leave it out on the way from a secure page to an insecure one. A visitor who follows a link from another site also sends a correct request. In each of these cases the client did what the standard says, and the action has no page for a normal visitor. That is the application's to fix, with a `fallback_location`, and a 500 puts it in the error log with that advice.
 
-A value that is no URI breaks the syntax of the field. Sending the same request again cannot succeed, which is what a 400 says.
+A value that is no URI breaks the syntax of the field, and the same section forbids a client to send a fragment or user information. Sending the same request again cannot succeed, which is what a 400 says.
 
 `redirect_to` gets a location from the application. Amber cannot tell whether it came from the request, so the application decides: it rescues the refusal and answers as it sees fit.
 
@@ -32,7 +32,8 @@ A value that is no URI breaks the syntax of the field. Sending the same request 
 
 - 400 for every refused `Referer`: it blames visitors who come from another site, and hides an action that fails for them from the error log.
 - 500 for every refused `Referer`: a client that sends broken headers could fill the error log.
-- Refusing the characters `` \ ^ ` { | } ``: RFC 3986 leaves them out of a URI, but browsers send them in a query.
+- Refusing the characters `` \ ^ ` { | } [ ] `` after the host: RFC 3986 leaves them out there, but browsers send them in a query.
+- Refusing a port above 65535: RFC 3986 sets no upper bound, so the value is a correct URI.
 - Making the 400 a `BadRequest`: a `rescue` of `Redirect`, which the beta.24 notes recommend, would miss it.
 
 ## What would change it

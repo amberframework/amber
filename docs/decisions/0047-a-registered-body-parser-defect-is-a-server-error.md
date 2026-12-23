@@ -2,6 +2,9 @@
 
 Date: 2026-12-15. Pull request: #2104. Issue: #2008 (with #2007 and #2009).
 
+
+Changed 2026-12-23: the 400 no longer carries the parser's message, and the server's own I/O and database errors are a 500. See the last section.
+
 ## What was chosen
 `ParserRegistry.parse_with_registered_parser` answers a parser's failure to parse with 400 `invalid_request_body`, as before, except for two kinds of error, which it raises as they are so `Amber::Pipe::Error` answers them as a server error and logs them:
 
@@ -29,3 +32,14 @@ A body read cannot tell the client's fault from the connection's by class: the H
 
 ## What would change it
 A body parser interface with its own error type that registered parsers are required to raise for malformed input, or a body reader that raises a distinct class for a failed connection.
+
+## Changed on 2026-12-23
+
+The 400 used to send the message of whatever exception a registered parser raised. That text can name a host, a path or a database user. Two things changed:
+
+- The 400 says "Malformed request body" or "The request body could not be read", and a request id. The exception goes to the log with the same id. Development still shows the message. A parser that has a text for the client, such as the line and column of a mistake, raises `RequestParseError` with it.
+- An `IO::Error` counts as the client's only when reading the request body raised it. `BoundedIO` remembers that error, so it can now be told apart from the parser's own I/O, which is a 500. So are an error of a database library (`DB`, `PQ`, `PG`, `SQLite3`, `MySql` and `Grant` by the first part of the class name) and an exception caused by one of these. An `IO::EOFError` stays a 400, because a parser raises it for a body that ends early.
+
+`parse_request_once` no longer turns an unknown exception into a 400. A failure to store an upload during a schema's multipart parse is a 500, as it already was without a schema.
+
+`spec/amber/schema/body_fault_spec.cr` holds these cases.

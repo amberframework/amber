@@ -5,12 +5,17 @@ module Amber::Router::Parsers
   # A segment limit can be opened on top of the total, for example around a
   # multipart part's headers, so one long header line is rejected as soon as
   # it passes the segment allowance.
+  #
+  # It remembers an `IO::Error` from the wrapped IO. The code around it can
+  # then tell a body that cannot be read, which is the client's fault, from a
+  # failure elsewhere, such as a full disk.
   class BoundedIO < IO
     getter bytes_read : Int64 = 0_i64
 
     # :nodoc:
     getter wrapped_io : IO
 
+    @read_failure : IO::Error? = nil
     @segment_limit : Int64? = nil
     @segment_name : String = ""
     @segment_bytes : Int64 = 0_i64
@@ -29,8 +34,13 @@ module Amber::Router::Parsers
       @segment_limit = nil
     end
 
+    # Whether *exception* is the one that reading the wrapped IO raised.
+    def raised?(exception : Exception) : Bool
+      exception.same?(@read_failure)
+    end
+
     def read(slice : Bytes) : Int32
-      count = @wrapped_io.read(slice)
+      count = remember_failure { @wrapped_io.read(slice) }
       charge(count)
       count
     end
@@ -40,7 +50,7 @@ module Amber::Router::Parsers
     # that scans the peek buffer (such as `gets`) cannot copy more than that
     # before its `skip` trips the limit.
     def peek : Bytes?
-      peeked = @wrapped_io.peek
+      peeked = remember_failure { @wrapped_io.peek }
       return peeked unless peeked
 
       allowance = @limit - @bytes_read
@@ -53,11 +63,18 @@ module Amber::Router::Parsers
 
     def skip(bytes_count : Int) : Nil
       charge(bytes_count)
-      @wrapped_io.skip(bytes_count)
+      remember_failure { @wrapped_io.skip(bytes_count) }
     end
 
     def write(slice : Bytes) : Nil
       raise IO::Error.new("BoundedIO is read-only")
+    end
+
+    private def remember_failure(&)
+      yield
+    rescue ex : IO::Error
+      @read_failure = ex
+      raise ex
     end
 
     private def charge(count : Int) : Nil

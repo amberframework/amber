@@ -83,8 +83,10 @@ describe "a server fault in a schema answer" do
           response = refuse_body_with(status_code)
           response.status_code.should eq status_code
           response.body.should_not contain("10.0.0.7")
+          JSON.parse(response.body)["errors"][0]["field"].as_s.should eq "body"
           response.body.should contain("The server could not answer this request.")
           logs.check(:error, "Error #{status_code} - POST /pets - Request ID: #{request_id_of(response)} - The server could not answer this request. (key store 10.0.0.7 is down\\n)")
+          logs.entry.exception.should be_a(Amber::Schema::RequestParseError)
         end
       end
     end

@@ -27,6 +27,21 @@ private class ErrorWithAnyStatus < Amber::Exceptions::Base
   end
 end
 
+private struct ServerFaultSpecSocket < Amber::WebSockets::ClientSocket
+end
+
+# A route constraint that fails while it checks the request.
+private class FailingConstraint
+  include Amber::Router::Constraint
+
+  def initialize(@exception : Exception)
+  end
+
+  def matches?(request : HTTP::Request) : Bool
+    raise @exception
+  end
+end
+
 private def in_environment(environment : Symbol, &) : Nil
   Amber.env = environment
   yield
@@ -209,6 +224,31 @@ describe Amber::Pipe::Error do
             response.status_code.should eq status_code
             response.body.should eq "#{PUBLIC_MESSAGE}\nRequest ID: #{request_id_in(response.body)}"
             logs.check(:error, "Error #{status_code} - GET / - Request ID: #{request_id_in(response.body)}")
+          end
+        end
+      end
+    end
+
+    it "answers a WebSocket handshake the same way" do
+      in_environment(:production) do
+        {500, 503}.each do |status_code|
+          exception = Amber::Schema::RequestParseError.new(SECRET, http_status: status_code)
+          Amber::Server.router.draw :web do
+            constraint(FailingConstraint.new(exception)) { websocket "/server-fault-socket-#{status_code}", ServerFaultSpecSocket }
+          end
+          pipeline = Amber::Pipe::Pipeline.new
+          pipeline.build(:web) { plug Amber::Pipe::Error.new }
+          pipeline.prepare_pipelines
+          request = HTTP::Request.new("GET", "/server-fault-socket-#{status_code}", HTTP::Headers{
+            "Host" => "ours.example", "Connection" => "Upgrade", "Upgrade" => "websocket",
+            "Sec-WebSocket-Version" => "13", "Sec-WebSocket-Key" => "dGhlIHNhbXBsZSBub25jZQ==",
+          })
+          ::Log.capture("*", :error) do |logs|
+            response = create_request_and_return_io(pipeline, request)
+            response.status_code.should eq status_code
+            response.body.should eq "#{PUBLIC_MESSAGE}\nRequest ID: #{request_id_in(response.body)}"
+            logs.check(:error, "Error #{status_code} - GET /server-fault-socket-#{status_code} - Request ID: #{request_id_in(response.body)}")
+            logs.entry.exception.should be exception
           end
         end
       end

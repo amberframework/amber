@@ -151,7 +151,7 @@ The automatic failure statuses are:
 | `406` | The requested response media type is not declared by the response schema. |
 | `415` | The request `Content-Type` is not declared by the request schema, or is an XML type (`application/xml`, `text/xml`, `+xml`) with no opt-in parser registered. |
 | `422` | The document parsed, but its values do not satisfy the schema. |
-| `500` | Application code produced a response shape or status outside its declared contract. |
+| `500` | Application code produced a response shape or status outside its declared contract, or the server failed while it read the body, for example because an upload could not be stored. |
 | `503` | A COSE request arrived before a key provider was configured. |
 
 Actions without a declared schema retain their existing params behavior.
@@ -211,6 +211,11 @@ way. The root element stands for the object; child elements become fields;
 repeated names become arrays; attributes become `"@name"` keys. Mica refuses
 DTDs, caps bodies at 1 MiB and nesting at 64 levels, and keeps every read
 inside a work budget.
+
+A body the parser cannot read is answered with 400 "Malformed request body" and
+a request id. The parser's own message goes to the log. To tell the client more,
+raise `Amber::Schema::RequestParseError` with a text for it. An I/O error of the
+parser's own and a database error are answered with 500.
 
 Any parser block receives the raw request body as an `IO` and returns the
 fields the schema validates. If it raises, the request is answered with

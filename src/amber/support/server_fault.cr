@@ -5,7 +5,8 @@ module Amber::Support
   # of the exception is written for the application's developers and can hold
   # SQL, addresses or credentials, so it goes to the log. The client gets one
   # fixed text and a request id, and the log line carries the same id.
-  # Decision record 0080.
+  # Decision record NNNN
+  # (a-server-error-answers-a-fixed-text-and-a-request-id).
   module ServerFault
     # The text every 5xx answer carries outside development.
     PUBLIC_MESSAGE = "The server could not answer this request."

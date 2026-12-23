@@ -65,6 +65,26 @@ private LIST_OF_MALFORMED = {
   "an empty scheme"                   => "://a.example/",
   "a scheme that starts with a digit" => "1a:b",
   "a scheme with an underscore"       => "a_b:c",
+  "a port with letters"               => "https://a.example:port/",
+  "a port with a letter at the end"   => "https://a.example:80x/",
+  "a port with letters, no scheme"    => "//a.example:x/",
+  "two ports"                         => "https://a.example:80:80/",
+  "a bracket that never closes"       => "https://[::1/",
+  "a bracket inside the host"         => "https://a[b/",
+  "a closing bracket alone"           => "https://a]/",
+  "brackets around a name"            => "https://[a.example]/",
+  "empty brackets"                    => "https://[]/",
+  "text after the brackets"           => "https://[::1]a/",
+  "a zone in the brackets"            => "https://[fe80::1%25en0]/",
+  "a percent sign without digits"     => "https://a.example/%zz",
+  "a percent sign with one digit"     => "https://a.example/%4",
+  "a percent sign at the end"         => "https://a.example/%",
+  "a percent sign before a letter"    => "https://a.example/%4g",
+  "a user name and a password"        => "https://user:pw@a.example/",
+  "a user name"                       => "https://user@a.example/",
+  "an empty user name"                => "https://@a.example/",
+  "a user name with another scheme"   => "ftp://user@a.example/",
+  "a brace in the host"               => "https://a{b/",
 }
 
 # Values the standard allows, that lead somewhere `redirect_back` does not go.
@@ -74,6 +94,15 @@ private LIST_OF_WELL_FORMED = {
   "a port and a path"             => "http://a.example:8080/a?b=c",
   "capitals"                      => "HTTPS://A.EXAMPLE/",
   "an IPv6 address"               => "http://[::1]:3000/",
+  "an IPv6 address alone"         => "https://[2001:db8::1]",
+  "an empty port"                 => "https://a.example:/",
+  "a port of one digit"           => "https://a.example:0/",
+  "a port past the largest"       => "https://a.example:65536/",
+  "a percent escape"              => "https://a.example/%C3%a9",
+  "a percent escape at the end"   => "https://a.example/%2F",
+  "an @ after the host"           => "https://a.example/@user",
+  "brackets in a query"           => "https://a.example/?ids[]=1",
+  "an address without a host"     => "file:///a",
   "characters browsers leave raw" => "https://a.example/?q=a|b^c`{d}\\",
   "a page without a URL"          => "about:blank",
   "an Android app"                => "android-app://com.example.search/",
@@ -162,7 +191,7 @@ describe Amber::Controller::Helpers::Redirect do
       ::Log.capture("error", :debug) do |logs|
         answer("/back", "https://a.example/")
         logs.check(:error, /\AError 500 - GET \/back - Request ID: /)
-        logs.entry.exception.not_nil!.message.to_s.should contain("Pass allow_other_host: true")
+        logs.entry.exception.should_not(be_nil).message.to_s.should contain("Pass allow_other_host: true")
       end
     end
 

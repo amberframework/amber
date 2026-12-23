@@ -178,7 +178,7 @@ module Amber::Schema
       if error.is_a?(Amber::Schema::RequestParseError) && Amber::Support::ServerFault.status?(error.http_status)
         # A parser the application registered reports a fault of the server.
         message = Amber::Support::ServerFault.shows_details? ? error.message.to_s : Amber::Support::ServerFault::PUBLIC_MESSAGE
-        return answer_server_fault(error.http_status, message, error.code, error.message.to_s)
+        return answer_server_fault(error.http_status, message, error.code, error.message.to_s, field: error.field, exception: error)
       end
       response.status_code = error.is_a?(Amber::Schema::RequestParseError) ? error.http_status : 422
       response.content_type = "application/json"
@@ -308,13 +308,14 @@ module Amber::Schema
     end
 
     # Answers a fault of the server with *message*, a text Amber wrote, and a
-    # request id. *detail* goes to the log with the same id, its control characters escaped.
-    private def answer_server_fault(status : Int32, message : String, code : String, detail : String) : Nil
+    # request id. *detail*, its control characters escaped, and *exception*
+    # go to the log with the same id.
+    private def answer_server_fault(status : Int32, message : String, code : String, detail : String, *, field : String = "", exception : Exception? = nil) : Nil
       request_id = Amber::Support::ServerFault.new_request_id
-      ::Log.for("error").error { "Error #{status} - #{request.method} #{request.path} - Request ID: #{request_id} - #{message} (#{detail.inspect_unquoted})" }
+      ::Log.for("error").error(exception: exception) { "Error #{status} - #{request.method} #{request.path} - Request ID: #{request_id} - #{message} (#{detail.inspect_unquoted})" }
       response.status_code = status
       response.content_type = "application/json"
-      response.print Amber::Schema::ResponseFormatters::JSONResponse.new.error_response(status, message, code, request_id)
+      response.print Amber::Schema::ResponseFormatters::JSONResponse.new.error_response(status, message, code, request_id, field)
       context.content = ""
     end
 

@@ -36,7 +36,7 @@ module Amber::Schema::CBOR
   rescue ex : IO::Error
     # A failure reading the client's bytes (bad chunked framing, a body
     # that ends early, a dropped connection) is the client's.
-    raise DecodeError.new(ex.message || "malformed document")
+    raise DecodeError.new(Amber::Support::RefusedBody.text_for_client(Amber::Support::RefusedBody::UNREADABLE, ex))
   end
 
   def encode(data : Hash(String, JSON::Any)) : Bytes

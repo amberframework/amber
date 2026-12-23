@@ -1,8 +1,7 @@
 require "../../spec_helper"
 
-# The message a chunked body with a malformed chunk-size line raises, on
-# every supported Crystal (Amber brings the 1.22.3 reader to older ones).
-private BAD_CHUNK_LINE = "Invalid HTTP chunked content: invalid chunk line"
+# What the client is told about such a body.
+private UNREADABLE = "The request body could not be read (request ID "
 
 # A chunked request body whose first chunk-size line is not hexadecimal, so
 # its first read raises a plain `IO::Error`, the client's framing fault.
@@ -64,14 +63,14 @@ describe Amber::Schema::CBOR do
     end
 
     it "answers a body with bad chunked framing with its decode error" do
-      expect_raises(Amber::Schema::CBOR::DecodeError, BAD_CHUNK_LINE) do
+      expect_raises(Amber::Schema::CBOR::DecodeError, UNREADABLE) do
         Amber::Schema::CBOR.decode_object(body_with_bad_chunk_framing)
       end
     end
 
     it "answers a body with bad chunked framing with 400 through a schema parse" do
       request = registered_parser_request("application/cbor", body_with_bad_chunk_framing)
-      error = expect_raises(Amber::Schema::RequestParseError, BAD_CHUNK_LINE) do
+      error = expect_raises(Amber::Schema::RequestParseError, UNREADABLE) do
         Amber::Schema::Parser::ParserRegistry.parse_request(request)
       end
       error.http_status.should eq 400
@@ -103,7 +102,7 @@ describe Amber::Schema::CBOR do
 
   describe "#decode_typed" do
     it "answers a body with bad chunked framing with its decode error" do
-      expect_raises(Amber::Schema::CBOR::DecodeError, BAD_CHUNK_LINE) do
+      expect_raises(Amber::Schema::CBOR::DecodeError, UNREADABLE) do
         Amber::Schema::CBOR.decode_typed(Int32, body_with_bad_chunk_framing)
       end
     end
@@ -341,7 +340,7 @@ describe Amber::Schema::Parser::ParserRegistry do
       parser = ->(body : IO) : Hash(String, JSON::Any) { {"body" => JSON::Any.new(body.gets_to_end)} }
       with_registered_parser("application/x-amber-reading-parser", parser) do
         request = registered_parser_request("application/x-amber-reading-parser", body_with_bad_chunk_framing)
-        error = expect_raises(Amber::Schema::RequestParseError, "Malformed request body: #{BAD_CHUNK_LINE}") do
+        error = expect_raises(Amber::Schema::RequestParseError, "Malformed request body (request ID ") do
           Amber::Schema::Parser::ParserRegistry.parse_request(request)
         end
         error.http_status.should eq 400
@@ -350,7 +349,7 @@ describe Amber::Schema::Parser::ParserRegistry do
 
     it "reports a JSON body with bad chunked framing as a failed parse, not a server fault" do
       request = registered_parser_request("application/json", body_with_bad_chunk_framing)
-      expect_raises(Amber::Schema::SchemaDefinitionError, "Schema definition error: Failed to parse request: #{BAD_CHUNK_LINE}") do
+      expect_raises(Amber::Schema::RequestParseError, UNREADABLE) do
         Amber::Schema::Parser::ParserRegistry.parse_request(request)
       end
     end
@@ -362,7 +361,7 @@ describe Amber::Schema::Parser::ParserRegistry do
       end
       with_registered_parser("application/x-amber-eof-parser", parser) do
         request = registered_parser_request("application/x-amber-eof-parser", "abc")
-        error = expect_raises(Amber::Schema::RequestParseError, "Malformed request body: End of file reached") do
+        error = expect_raises(Amber::Schema::RequestParseError, "Malformed request body (request ID ") do
           Amber::Schema::Parser::ParserRegistry.parse_request(request)
         end
         error.http_status.should eq 400
@@ -398,15 +397,16 @@ describe Amber::Schema::Parser::ParserRegistry do
       end
     end
 
-    it "answers the parser's own parse error with 400 and its message" do
+    it "answers the parser's own parse error with 400 and no word of the parser's" do
       parser = ->(_body : IO) : Hash(String, JSON::Any) { raise Exception.new("unexpected '<' at 1:1") }
       with_registered_parser("application/x-amber-strict-parser", parser) do
         request = registered_parser_request("application/x-amber-strict-parser", "<")
-        error = expect_raises(Amber::Schema::RequestParseError, "Malformed request body: unexpected '<' at 1:1") do
+        error = expect_raises(Amber::Schema::RequestParseError, "Malformed request body (request ID ") do
           Amber::Schema::Parser::ParserRegistry.parse_request(request)
         end
         error.http_status.should eq 400
         error.code.should eq "invalid_request_body"
+        error.message.to_s.should_not contain("unexpected")
       end
     end
   end
@@ -424,9 +424,9 @@ end
 
 describe Amber::Schema::CBOR do
   describe "a typed decode whose after_initialize raises IO::Error" do
-    it "answers an IO::Error from the type's after_initialize with its decode error, like any IO::Error during the decode" do
+    it "raises an IO::Error from the type's after_initialize as it is, because it did not come from the body" do
       bytes = Amber::Schema::CBOR.encode({"name" => JSON::Any.new("Amber")})
-      expect_raises(Amber::Schema::CBOR::DecodeError, "after_initialize read failed") do
+      expect_raises(IO::Error, "after_initialize read failed") do
         Amber::Schema::CBOR.decode_typed(ServerFaultSpecFieldsThatReadAfterDecoding, IO::Memory.new(bytes))
       end
     end

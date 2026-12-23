@@ -38,16 +38,16 @@ module Amber::Schema
       # whatever it leaves unread through the same cap; a longer body is
       # answered with 400 `parameter_limit_exceeded`. A parser that raises
       # `Amber::Schema::RequestParseError` is answered with that error as
-      # raised. `NilAssertionError`, `IndexError`, `KeyError`,
-      # `TypeCastError`, `OverflowError`, `DivisionByZeroError` and
-      # `NotImplementedError` are treated as a defect in the parser and
-      # raised as they are, so the server answers them as its own error; a
-      # parser that finds a field missing or malformed raises its own error
-      # instead. Any other exception, an `IO::Error` from the body included,
-      # is answered with
-      # 400 `invalid_request_body`, and the response includes the
-      # exception's message, so raise messages a client may read (a parse
-      # position, not a file path or a secret). Media types without a
+      # raised, so its message is for the client. `NilAssertionError`,
+      # `IndexError`, `KeyError`, `TypeCastError`, `OverflowError`,
+      # `DivisionByZeroError` and `NotImplementedError` are treated as a
+      # defect in the parser. They are answered as a server error, and so is
+      # an `IO::Error` that does not come from the body and an error of a
+      # database library. A parser that finds a field missing or malformed
+      # raises an error of its own instead. Any other exception, and a body
+      # that cannot be read, is answered with 400 `invalid_request_body` and
+      # "Malformed request body". The exception goes to the log, with the
+      # request id that the answer shows. Media types without a
       # registered parser keep their default answer; XML types are answered
       # with 415.
       def self.register_body_parser(content_type : String, &parser : IO -> Hash(String, JSON::Any)) : Nil
@@ -154,29 +154,40 @@ module Amber::Schema
             {} of String => JSON::Any
           end
         end
-      rescue ex : RequestParseError
-        raise ex
       rescue ex : Amber::Exceptions::BadRequest
         raise bad_request_error(ex)
-      rescue ex : SchemaDefinitionError | HTTP::Server::ClientError
-        # A client error goes through untouched (see `Amber::Pipe::Error#call`).
-        raise ex
-      rescue ex
-        # A server fault is raised as it is, so it is answered and logged as
-        # the server's error (decision record 0047).
-        raise ex if server_fault?(ex)
-        raise SchemaDefinitionError.new("Failed to parse request: #{ex.message}")
+        # Any other exception is the server's fault. It is raised as it is, so
+        # that it is answered and logged as a server error (decision record
+        # 0047). The readers above answer a body they cannot read with 400.
       end
 
-      # Whether *ex* is treated as a fault of the server rather than of the
-      # client's bytes: a COSE key provider that failed, or one of the
-      # stdlib errors Amber treats as a defect in the code that raised it.
-      # An `IO::Error` is not one: reading the client's body raises it for
-      # bad framing and for a dropped connection alike. Decision record 0047.
-      private def self.server_fault?(ex : Exception) : Bool
-        ex.is_a?(COSE::KeyProviderError) || ex.is_a?(NilAssertionError) || ex.is_a?(IndexError) ||
-          ex.is_a?(KeyError) || ex.is_a?(TypeCastError) || ex.is_a?(OverflowError) ||
-          ex.is_a?(DivisionByZeroError) || ex.is_a?(NotImplementedError)
+      # The first part of the class names of the database libraries an
+      # application is likely to use.
+      LIST_OF_DATABASE_NAMESPACES = {"DB", "PQ", "PG", "SQLite3", "MySql", "Grant"}
+
+      # Whether *ex*, raised while a registered parser ran, is a fault of the
+      # server rather than of the client's bytes: I/O the parser did on its
+      # own, a database error, or one of the stdlib errors Amber treats as a
+      # defect in the code that raised it. An error counts by its cause too,
+      # because a library may wrap the first one. A failure to read the
+      # client's body never counts. Decision record 0047.
+      private def self.server_fault?(ex : Exception, body : Amber::Router::Parsers::BoundedIO) : Bool
+        error = ex.as(Exception?)
+        while error
+          return false if body.raised?(error)
+          return true if fault_by_class?(error)
+          error = error.cause
+        end
+        false
+      end
+
+      private def self.fault_by_class?(ex : Exception) : Bool
+        # A body that ends too early raises `IO::EOFError` in the parser.
+        return true if ex.is_a?(IO::Error) && !ex.is_a?(IO::EOFError)
+        return true if ex.is_a?(NilAssertionError) || ex.is_a?(IndexError) || ex.is_a?(KeyError) || ex.is_a?(TypeCastError)
+        return true if ex.is_a?(OverflowError) || ex.is_a?(DivisionByZeroError) || ex.is_a?(NotImplementedError)
+
+        ex.class.name.partition("::").first.in?(LIST_OF_DATABASE_NAMESPACES)
       end
 
       private def self.max_document_body_bytes(request : HTTP::Request) : Int32
@@ -225,9 +236,9 @@ module Amber::Schema
       end
 
       # Runs an application-registered parser, reporting its failure to
-      # parse as a malformed request body. An error treated as a defect in
-      # the parser (a `NilAssertionError`, for example) is raised as it is
-      # and answered as a server error (decision record 0047). The parser reads
+      # parse as a malformed request body. A fault of the server (see
+      # `.server_fault?`) is raised as it is and answered as a server error
+      # (decision record 0047). The parser reads
       # the body through a `BoundedIO` capped at `max_document_body_bytes`,
       # and whatever it leaves unread is drained through the same cap, so a
       # parser that stops early cannot accept a body over the limit.
@@ -237,17 +248,19 @@ module Amber::Schema
 
         max_bytes = max_document_body_bytes(request).to_i64
         bounded_body = Amber::Router::Parsers::BoundedIO.new(request_body, max_bytes, "max_document_body_bytes")
-        fields = request_body_parser.call(bounded_body)
-        bounded_body.skip_to_end
-        fields
-      rescue ex : RequestParseError | HTTP::Server::ClientError
-        # A client error goes through untouched (see `Amber::Pipe::Error#call`).
-        raise ex
-      rescue ex : Amber::Exceptions::BadRequest
-        raise bad_request_error(ex)
-      rescue ex
-        raise ex if server_fault?(ex)
-        raise RequestParseError.new("Malformed request body: #{ex.message}")
+        begin
+          fields = request_body_parser.call(bounded_body)
+          bounded_body.skip_to_end
+          fields
+        rescue ex : RequestParseError | HTTP::Server::ClientError
+          # A client error goes through untouched (see `Amber::Pipe::Error#call`).
+          raise ex
+        rescue ex : Amber::Exceptions::BadRequest
+          raise bad_request_error(ex)
+        rescue ex
+          raise ex if server_fault?(ex, bounded_body)
+          raise RequestParseError.new(Amber::Support::RefusedBody.text_for_client(Amber::Support::RefusedBody::MALFORMED, ex))
+        end
       end
 
       # Amber V2 parses request bodies as JSON and form data. By default XML

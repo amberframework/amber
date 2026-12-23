@@ -122,13 +122,17 @@ module Amber::Router::Parsers
 
       body_copy = ::File.tempfile("amber-multipart-body", dir: Amber::Router::File.upload_directory)
       body_copy_identity = nil
+      # The copy stops one byte past the declared length, so the bound here is
+      # never reached; the wrapper tells a failed read from a failed write.
+      readable_body = BoundedIO.new(body, Int64::MAX, "max_multipart_body_bytes")
       begin
         body_copy_identity = body_copy.info
-        copied_length = ::IO.copy(body, body_copy, declared_length + 1)
+        copied_length = ::IO.copy(readable_body, body_copy, declared_length + 1)
         body_copy.flush
         body_copy.rewind
       rescue ex
         Amber::Router::File.discard(body_copy, body_copy_identity)
+        raise_unreadable_body(ex) if readable_body.raised?(ex)
         raise ex
       end
 
@@ -194,9 +198,24 @@ module Amber::Router::Parsers
         # Malformed framing or part metadata, or a body that ends early
         # (also while the caller reads a part), is the client's error.
         raise Amber::Exceptions::BadRequest.new("The multipart body is malformed: #{ex.message}")
+      rescue ex : IO::Error
+        # A failure to store an upload (a full disk, a missing directory) is
+        # the server's and is raised as it is.
+        raise_unreadable_body(ex) if bounded_body.raised?(ex)
+        raise ex
       end
       bounded_body.end_segment
+      skip_epilogue(bounded_body)
+    end
+
+    private def self.skip_epilogue(bounded_body : BoundedIO) : Nil
       bounded_body.skip_to_end
+    rescue ex : IO::Error
+      raise_unreadable_body(ex)
+    end
+
+    private def self.raise_unreadable_body(ex : Exception) : NoReturn
+      raise Amber::Exceptions::BadRequest.new(Amber::Support::RefusedBody.text_for_client(Amber::Support::RefusedBody::UNREADABLE, ex))
     end
   end
 end
