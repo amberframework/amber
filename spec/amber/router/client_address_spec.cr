@@ -356,32 +356,33 @@ end
 
 describe "A proxy on a UNIX socket" do
   it "is trusted for the scheme and client address when the server listens on that socket" do
-    server_config = Amber.settings.server
-    socket_path = File.tempname("amber-trusted-proxy", ".sock")
-    server = HTTP::Server.new do |context|
-      request = context.request
-      context.cookies.encrypted.set("amber.session", "session-id", http_only: true, secure: true)
-      context.cookies.write(context.response.headers)
-      context.response.print "#{request.scheme} #{request.client_ip.try(&.address)}"
-    end
-    server.bind_unix(socket_path)
-    spawn(name: "unix socket proxy spec server") { server.listen }
+    with_short_socket_directory do |directory|
+      server_config = Amber.settings.server
+      socket_path = File.join(directory, "trusted-proxy.sock")
+      server = HTTP::Server.new do |context|
+        request = context.request
+        context.cookies.encrypted.set("amber.session", "session-id", http_only: true, secure: true)
+        context.cookies.write(context.response.headers)
+        context.response.print "#{request.scheme} #{request.client_ip.try(&.address)}"
+      end
+      server.bind_unix(socket_path)
+      spawn(name: "unix socket proxy spec server") { server.listen }
 
-    begin
-      server_config.unix_socket = socket_path
-      forwarded_headers = HTTP::Headers{"X-Forwarded-Proto" => "https", "X-Forwarded-For" => "1.1.1.1, 198.51.100.7"}
-      response = HTTP::Client.new(UNIXSocket.new(socket_path)).get("/login", headers: forwarded_headers)
-      response.body.should eq "https 198.51.100.7"
-      response.headers["Set-Cookie"].should contain "Secure"
+      begin
+        server_config.unix_socket = socket_path
+        forwarded_headers = HTTP::Headers{"X-Forwarded-Proto" => "https", "X-Forwarded-For" => "1.1.1.1, 198.51.100.7"}
+        response = HTTP::Client.new(UNIXSocket.new(socket_path)).get("/login", headers: forwarded_headers)
+        response.body.should eq "https 198.51.100.7"
+        response.headers["Set-Cookie"].should contain "Secure"
 
-      server_config.unix_socket = nil
-      untrusted = HTTP::Client.new(UNIXSocket.new(socket_path)).get("/login", headers: forwarded_headers)
-      untrusted.body.should eq "http "
-      untrusted.headers.get?("Set-Cookie").should be_nil
-    ensure
-      server_config.unix_socket = nil
-      server.close
-      File.delete?(socket_path)
+        server_config.unix_socket = nil
+        untrusted = HTTP::Client.new(UNIXSocket.new(socket_path)).get("/login", headers: forwarded_headers)
+        untrusted.body.should eq "http "
+        untrusted.headers.get?("Set-Cookie").should be_nil
+      ensure
+        server_config.unix_socket = nil
+        server.close
+      end
     end
   end
 end
