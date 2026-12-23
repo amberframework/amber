@@ -887,3 +887,49 @@ module Amber::Configuration
     end
   end
 end
+
+describe "server.trusted_proxies and the block that holds every IPv4 address" do
+  whole_block_refusal = "server.trusted_proxies entry \"::ffff:0:0/96\" trusts every address, so any client could " \
+                        "choose its own scheme and address; list the proxy's own addresses or network instead"
+  low_half = Socket::IPAddress.new("127.255.255.255", 0)
+  high_half = Socket::IPAddress.new("128.0.0.0", 0)
+
+  context "at the boundary: a prefix length of 97, half of the IPv4 addresses" do
+    it "is accepted from YAML and by assignment" do
+      loaded = Amber::Configuration::ServerConfig.from_yaml(%(trusted_proxies: ["::ffff:0:0/97"]))
+      assigned = Amber::Configuration::ServerConfig.new
+      assigned.trusted_proxies = ["::ffff:0:0/97"]
+
+      {loaded, assigned}.each do |config|
+        config.trusted_proxies.should eq ["::ffff:0:0/97"]
+        config.trusted_proxy_networks.first.includes?(low_half).should be_true
+        config.trusted_proxy_networks.first.includes?(high_half).should be_false
+      end
+    end
+  end
+
+  context "just past the boundary: a prefix length of 96, all of them" do
+    it "is refused from YAML" do
+      error = expect_raises(Amber::Exceptions::ConfigurationError, whole_block_refusal) do
+        Amber::Configuration::ServerConfig.from_yaml(%(trusted_proxies: ["::ffff:0:0/96"]))
+      end
+      error.message.should eq whole_block_refusal
+    end
+
+    it "is refused by assignment, which keeps the earlier list" do
+      config = Amber::Configuration::ServerConfig.new
+      config.trusted_proxies = ["::ffff:0:0/97"]
+      error = expect_raises(Amber::Exceptions::ConfigurationError, whole_block_refusal) { config.trusted_proxies = ["::ffff:0:0/96"] }
+      error.message.should eq whole_block_refusal
+      config.trusted_proxies.should eq ["::ffff:0:0/97"]
+      config.trusted_proxy_networks.first.includes?(high_half).should be_false
+    end
+  end
+
+  it "trusts loopback only when the setting is omitted" do
+    config = Amber::Configuration::ServerConfig.from_yaml("port: 3000")
+    config.trusted_proxies.should eq ["127.0.0.0/8", "::1"]
+    config.trusted_proxy_networks.any?(&.includes?(low_half)).should be_true
+    config.trusted_proxy_networks.any?(&.includes?(high_half)).should be_false
+  end
+end
