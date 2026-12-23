@@ -85,17 +85,6 @@ private def with_scratch_directories(&)
   end
 end
 
-private def with_short_socket_directory(&)
-  base_dir = Dir.tempdir.bytesize > 60 ? "/tmp" : Dir.tempdir
-  scratch = File.join(base_dir, "ac-#{Random::Secure.hex(4)}")
-  Dir.mkdir_p(scratch)
-  begin
-    yield scratch
-  ensure
-    FileUtils.rm_rf(scratch)
-  end
-end
-
 # Reads the fixture directory into *key* the way `register_credentials`
 # does, without its check that settings are not loaded yet.
 private def store_fixture_credentials(key : String) : Nil
