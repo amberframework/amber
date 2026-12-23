@@ -50,9 +50,17 @@ module Amber::HTTP2
     class StreamRefusedError < StreamResetError
     end
 
-    # The connection broke the HTTP/2 protocol: the server sent GOAWAY with
-    # an error code, or the client found a connection error in what the
-    # server sent (it then sends GOAWAY with *error_code* itself).
+    # The client found an HTTP/2 connection error in what the server sent,
+    # such as a frame or a setting RFC 9113 does not allow. It sends GOAWAY
+    # with `error_code`, closes the connection, and raises this error for
+    # each request still open on it.
+    #
+    # A GOAWAY from the server does not raise this error, whatever code it
+    # carries. A request at or below its last stream id may still get its
+    # response; when the connection closes first, it raises
+    # `ConnectionLostError`. A request above that id was refused: the client
+    # sends it again or raises `StreamRefusedError`, unless its response had
+    # begun, which raises `ConnectionLostError`.
     class ProtocolError < Error
       getter error_code : ErrorCode
 
