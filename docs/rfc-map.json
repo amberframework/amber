@@ -4480,16 +4480,17 @@
     "rfc": "RFC 4648",
     "section": "RFC 4648 5 Base 64 Encoding with URL and Filename Safe Alphabet",
     "feature": "Encodes the session and masked CSRF tokens and recovers the session bytes",
-    "status": "partial",
-    "spec": "spec/amber/pipes/csrf_spec.cr:254",
-    "issue": 2346,
+    "status": "yes",
+    "spec": "spec/amber/pipes/csrf_spec.cr:596",
+    "issue": null,
     "evidence": {
+      "spec/amber/pipes/csrf_spec.cr:596": "it \"writes 43 URL-safe characters for the session and 86 followed by == for the client\" do",
+      "spec/amber/pipes/csrf_spec.cr:610": "it \"recovers a session token that contains both URL-safe characters\" do",
       "spec/amber/pipes/csrf_spec.cr:254": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
-      "spec/amber/pipes/csrf_spec.cr:438": "it \"masks token for client\" do",
       "spec/amber/pipes/csrf_spec.cr:462": "it \"properly unmasks masked token\" do"
     },
     "source": "`src/amber/pipes/csrf.cr`",
-    "limits": "Source uses unpadded URL-safe Base64 for the session token and padded URL-safe Base64 for the masked token. The examples unmask to the session bytes. Alphabet and padding assertions remain open.",
+    "limits": "The session token is exactly 43 URL-safe characters without padding. The masked token is exactly 86 URL-safe characters followed by `==`. The examples check both strings before decoding and unmask to the session bytes, including a session token that contains `-` and `_`.",
     "group": "RFC 4648: The Base16, Base32, and Base64 Data Encodings"
   },
   {
@@ -4704,34 +4705,36 @@
     "rfc": "OWASP ASVS 4.0.3 4.2.2 and the OWASP CSRF Prevention Cheat Sheet",
     "section": "OWASP CSRF Cheat Sheet \"Synchronizer Token Pattern\" (tokens should not travel in URLs)",
     "feature": "Reads a CSRF token from route, query or body parameters or the token header",
-    "status": "partial",
-    "spec": "spec/amber/pipes/csrf_spec.cr:349",
-    "issue": 2368,
+    "status": "yes",
+    "spec": "spec/amber/pipes/csrf_spec.cr:544",
+    "issue": null,
     "evidence": {
-      "spec/amber/pipes/csrf_spec.cr:349": "it \"accepts requests params token\" do",
-      "spec/amber/pipes/csrf_spec.cr:362": "it \"accepts requests for header token\" do",
+      "spec/amber/pipes/csrf_spec.cr:544": "it \"accepts one valid token from the route, query, form, multipart form, JSON body or header alone\" do",
+      "spec/amber/pipes/csrf_spec.cr:559": "it \"reads the #{source} parameter before the header, whichever of the two is valid\" do",
+      "spec/amber/pipes/csrf_spec.cr:573": "it \"refuses an empty parameter beside a valid header\" do",
+      "spec/amber/pipes/csrf_spec.cr:408": "it \"accepts its own session's header token and refuses another session's and a missing one\" do",
       "spec/amber/pipes/csrf_spec.cr:377": "it \"is valid across request\" do",
-      "spec/amber/pipes/csrf_spec.cr:334": "it \"requires a token and returns 403 when it is missing\" do",
       "spec/amber/pipes/csrf_spec.cr:394": "it \"raises a forbidden error for params token\" do"
     },
     "source": "`src/amber/pipes/csrf.cr`<br>`src/amber/router/params.cr`",
-    "limits": "The pipe checks `_csrf` in params before X-CSRF-TOKEN. The examples assign params, supply the real header and validate a query token across requests. Route and body extraction and competing inputs remain open. The real header mismatch is tracked by [#2342](https://github.com/amberframework/amber/issues/2342).",
+    "limits": "The pipe checks `_csrf` in params before X-CSRF-TOKEN. One valid token passes from a route parameter, query, form, multipart form, JSON body or header alone, and the action runs once for each. With both present the parameter decides: a mismatched or empty one gives `Forbidden` with 403 and `CSRF check failed.` beside a valid header. A mismatched header and a missing token are refused the same way. The action does not run on a refusal.",
     "group": "OWASP ASVS 4.0.3 4.2.2 and the OWASP CSRF Prevention Cheat Sheet: CSRF tokens"
   },
   {
     "rfc": "OWASP ASVS 4.0.3 4.2.2 and the OWASP CSRF Prevention Cheat Sheet",
     "section": "ASVS 4.2.2; ASVS 3.2.2 (64 bits or more)",
     "feature": "Stores the session CSRF token separately from each masked rendering",
-    "status": "partial",
-    "spec": "spec/amber/pipes/csrf_spec.cr:438",
-    "issue": 2348,
+    "status": "yes",
+    "spec": "spec/amber/pipes/csrf_spec.cr:584",
+    "issue": null,
     "evidence": {
+      "spec/amber/pipes/csrf_spec.cr:584": "it \"stores 32 random bytes under csrf.token and returns the same value on a repeated read\" do",
       "spec/amber/pipes/csrf_spec.cr:438": "it \"masks token for client\" do",
       "spec/amber/pipes/csrf_spec.cr:254": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
       "spec/amber/pipes/csrf_spec.cr:462": "it \"properly unmasks masked token\" do"
     },
     "source": "`src/amber/pipes/csrf.cr`",
-    "limits": "Source stores 32 random bytes under csrf.token in encoded form. The masked value decodes to 64 bytes and recovers the session token. The stored key and decoded size still need a joint assertion.",
+    "limits": "32 random bytes are stored in encoded form under `csrf.token`, and a repeated read returns the same value. The masked value decodes to 64 bytes and recovers the session token.",
     "group": "OWASP ASVS 4.0.3 4.2.2 and the OWASP CSRF Prevention Cheat Sheet: CSRF tokens"
   },
   {
