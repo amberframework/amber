@@ -1,5 +1,12 @@
 require "../../../spec_helper"
 
+# Lets a spec see whether the client keeps an idle HTTP/1.1 session.
+class Amber::HTTP2::Client
+  def spec_has_an_idle_session? : Bool
+    @connection_lock.synchronize { !@list_of_idle_sessions.empty? }
+  end
+end
+
 private MALFORMED_SECTION       = "The HTTP/1.1 response's header section is malformed"
 private UNSUPPORTED_CODING      = "The HTTP/1.1 response's transfer coding is not supported"
 private CLOSED_INSIDE_THE_HEAD  = "The server closed the HTTP/1.1 connection before its response's header section ended"
@@ -243,7 +250,7 @@ describe Amber::HTTP2::Client::HTTP1Session do
             client.get("/") { block_runs += 1_u8 }
           end
           block_runs.should eq 0
-          client.@list_of_idle_sessions.should be_empty
+          client.spec_has_an_idle_session?.should be_false
           client.get("/next").body.should eq "ok"
           server.accepted_count.get.should eq 2
         end
