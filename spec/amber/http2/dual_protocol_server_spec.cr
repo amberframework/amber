@@ -2324,10 +2324,10 @@ end
 private class CountHelloRequests
   include HTTP::Handler
 
-  getter count_of_requests = Atomic(Int32).new(0)
+  getter count_of_requests = Atomic(UInt32).new(0_u32)
 
   def call(context : HTTP::Server::Context) : Nil
-    count_of_requests.add(1)
+    count_of_requests.add(1_u32)
     context.response.print "hello"
   end
 end
