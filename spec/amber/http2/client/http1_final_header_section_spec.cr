@@ -146,6 +146,18 @@ end
 
 describe Amber::HTTP2::Client::HTTP1Session do
   describe "a final response's header section" do
+    context "at the boundary: no field at all" do
+      it "is read" do
+        {in_one_piece("HTTP/1.1 200 OK\r\n\r\nok"), byte_by_byte("HTTP/1.1 200 OK\r\n\r\nok")}.each do |list_of_pieces|
+          with_session_over(list_of_pieces) do |session|
+            response = send_get(session)
+            response.headers.should be_empty
+            response.body_io.gets_to_end.should eq "ok"
+          end
+        end
+      end
+    end
+
     context "at the boundary: 16,384 bytes of fields, line ends included" do
       it "is read, and the next request uses the same connection" do
         head = head_padded_with(padding_for(HEADER_SECTION_LIMIT))
