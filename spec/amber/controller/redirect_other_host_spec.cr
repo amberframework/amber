@@ -121,11 +121,11 @@ describe Amber::Controller::Helpers::Redirect do
 
     context "just past the boundary: no host, or another scheme" do
       it "refuses both" do
-        {"https://", "javascript:alert(1)"}.each do |referer|
-          controller = controller_with_referer(referer)
-          failure = expect_raises(Amber::Exceptions::Controller::Redirect) { controller.redirect_back(allow_other_host: true) }
-          failure.message.should eq "Cannot redirect to this location: #{referer}. Only a path on this host or a well-formed " \
-                                    "http or https URL is accepted, with or without allow_other_host: true."
+        advice = "Only a path on this host or a well-formed http or https URL is accepted, with or without allow_other_host: true."
+        { {"https://", "The Referer header is not a well-formed URL: https://"},
+         {"javascript:alert(1)", "Cannot redirect to this location: javascript:alert(1). #{advice}"} }.each do |referer, message|
+          failure = expect_raises(Amber::Exceptions::Controller::Redirect) { controller_with_referer(referer).redirect_back(allow_other_host: true) }
+          failure.message.should eq message
         end
       end
     end

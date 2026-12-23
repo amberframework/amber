@@ -30,6 +30,11 @@
 - The schema API's own 500 answers (`response_schema_mismatch` and
   `cose_not_configured`) carry `meta.request_id`, and the log says what was
   wrong.
+- `redirect_back` without a `fallback_location` answers 400 for a `Referer`
+  that is no URL, with the new
+  `Amber::Exceptions::Controller::MalformedReferer`, a subclass of `Redirect`.
+  A missing `Referer` and one on another host still answer 500, because the
+  client may send them. Decision record 0081.
 - An app that installs Amber gets 1,827 files (19 MB) instead of 85,283
   (610 MB). Round 28's raw benchmark results left the repository for one
   archive on the `v2.0.0-beta.24` release, with its SHA-256 committed.
@@ -54,6 +59,10 @@
 - `link_back` links to `#` for a visitor who came from another host, a
   subdomain included. Pass `allow_other_host: true` where a link back to other
   sites is wanted. Behind a proxy, pass the public `Host` on to Amber.
+- `redirect_back` without a `fallback_location` answers 400 where it answered
+  500 for a `Referer` that is no URL. A `rescue` of
+  `Amber::Exceptions::Controller::Redirect` still catches it. Give each
+  `redirect_back` a `fallback_location`, so that no visitor sees either.
 
 ## 2.0.0-beta.24 (2026-12-22)
 

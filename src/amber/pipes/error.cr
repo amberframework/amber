@@ -43,7 +43,7 @@ module Amber
           context.response.status_code = 403
           context.response.print(error.forbidden)
           Log.warn(exception: exception) { paint(error_msg(context, 403), :yellow) }
-        elsif exception.is_a?(Amber::Exceptions::BadRequest)
+        elsif exception.is_a?(Amber::Exceptions::BadRequest) || exception.is_a?(Amber::Exceptions::Controller::MalformedReferer)
           context.response.status_code = exception.status_code
           context.response.print(error.bad_request)
           Log.warn { paint(error_msg(context, exception.status_code), :yellow) }
@@ -64,11 +64,12 @@ module Amber
       # refuses, and 500 for everything else.
       private def status_code_for(exception : Exception) : Int32
         case exception
-        when Amber::Exceptions::Forbidden     then 403
-        when Amber::Exceptions::BadRequest    then exception.status_code
-        when Amber::Schema::RequestParseError then exception.http_status
-        when Amber::Exceptions::RouteNotFound then 404
-        else                                       500
+        when Amber::Exceptions::Forbidden                    then 403
+        when Amber::Exceptions::BadRequest                   then exception.status_code
+        when Amber::Schema::RequestParseError                then exception.http_status
+        when Amber::Exceptions::Controller::MalformedReferer then exception.status_code
+        when Amber::Exceptions::RouteNotFound                then 404
+        else                                                      500
         end
       end
 

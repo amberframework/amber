@@ -154,10 +154,31 @@ module Amber
         def initialize(location : String, advice : String? = nil)
           super(String.build do |message|
             message << "Cannot redirect to this location: "
-            location[0, QUOTED_LOCATION_SIZE].inspect_unquoted(message)
-            message << "..." if location.size > QUOTED_LOCATION_SIZE
+            quote(message, location)
             message << ". " << advice if advice
           end)
+        end
+
+        private def quote(message : String::Builder, location : String) : Nil
+          location[0, QUOTED_LOCATION_SIZE].inspect_unquoted(message)
+          message << "..." if location.size > QUOTED_LOCATION_SIZE
+        end
+      end
+
+      # Raised when `redirect_back` has no page to use because the request's
+      # `Referer` header is not a URL. Answered with `400 Bad Request`: the
+      # client broke the syntax of the field (RFC 9110 sections 10.1.3 and
+      # 15.5.1). It is a `Redirect` so that everything that handles a refused
+      # redirect handles this one.
+      class MalformedReferer < Redirect
+        # Builds the message for the client from the header's value.
+        def initialize(referer : String)
+          super(referer)
+          @status_code = 400
+          @message = String.build do |message|
+            message << "The Referer header is not a well-formed URL: "
+            quote(message, referer)
+          end
         end
       end
     end

@@ -1092,10 +1092,11 @@
       "spec/amber/controller/redirect_spec.cr:177": "it \"sets the correct response headers\" do",
       "spec/amber/controller/redirect_location_spec.cr:348": "it \"returns to a Referer on this host\" do",
       "spec/amber/controller/redirect_location_spec.cr:379": "it \"refuses a Referer from another host, port or scheme\" do",
-      "spec/amber/controller/redirect_other_host_spec.cr:108": "it \"returns to a Referer on another host\" do"
+      "spec/amber/controller/redirect_other_host_spec.cr:108": "it \"returns to a Referer on another host\" do",
+      "spec/amber/controller/malformed_referer_spec.cr:122": "it \"answers 400 for a Referer with #{description}: #{referer.inspect}\" do"
     },
     "source": "`src/amber/controller/helpers/redirect.cr`",
-    "limits": "A relative Referer or one on the request's own host sets Location. Missing or empty raises `Redirect`, and so does another host without `allow_other_host: true`.",
+    "limits": "A relative Referer or one on the request's own host sets Location. Missing or empty raises `Redirect`, and so does another host without `allow_other_host: true`; both answer 500. A refused value that is no URI raises `MalformedReferer`, answered 400 (15.5.1).",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
