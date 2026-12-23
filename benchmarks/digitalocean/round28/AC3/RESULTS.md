@@ -1,6 +1,6 @@
 # Round 28, card AC3: HTTP/2 over TLS 1.3 on the $4 droplet, with post-quantum key exchange
 
-Plan: vault `agent_resources/plans/amber-capacity-2026-12-03/PLAN.md`, section 7, "AC3", and the card `plans/week-relay-2026-11-28/chunks/AC3.md` with both addenda (2026-12-04). Run on 2026-12-04 on DigitalOcean nyc1, target `s-1vcpu-512mb-10gb` ($4 a month). Every session ran the harness and workload server at commit `da981acfecf320dbb026579f99ade1a922479328`.
+Plan: vault `agent_resources/plans/amber-capacity-2026-12-03/PLAN.md`, section 7, "AC3", and the card `plans/week-relay-2026-11-28/chunks/AC3.md` with both addenda (2026-12-04). Run on 2026-12-04 on DigitalOcean nyc1, target `s-1vcpu-512mb-10gb` ($4 a month). Every session ran the harness and workload server at commit `da981acfecf320dbb026579f99ade1a922479328`. The raw files this page names (`summary.json`, `session.json`, every run folder) are in a release archive: `/usr/bin/ruby ../harness/fetch_raw_results.rb` puts them back ([where the results live](../harness/README.md#where-the-results-live)).
 
 ## Result
 

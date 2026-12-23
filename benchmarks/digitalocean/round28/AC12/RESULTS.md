@@ -1,6 +1,6 @@
 # AC12: request slots on the $4 droplet, before and after
 
-Card AC12 of the Amber capacity program (vault `plans/week-relay-2026-11-28/chunks/AC12.md`, `plans/amber-capacity-2026-12-03/PLAN.md`; design `DESIGN.md` in this folder). Measured 2026-12-05 on DigitalOcean nyc1, target `s-1vcpu-512mb-10gb`.
+Card AC12 of the Amber capacity program (vault `plans/week-relay-2026-11-28/chunks/AC12.md`, `plans/amber-capacity-2026-12-03/PLAN.md`; design `DESIGN.md` in this folder). Measured 2026-12-05 on DigitalOcean nyc1, target `s-1vcpu-512mb-10gb`. The raw files this page names (`summary.json`, `session.json`, every run folder) are in a release archive: `/usr/bin/ruby ../harness/fetch_raw_results.rb` puts them back ([where the results live](../harness/README.md#where-the-results-live)).
 
 ## Summary
 

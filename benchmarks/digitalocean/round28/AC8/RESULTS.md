@@ -1,7 +1,7 @@
 # AC8: Crystal JSON at native-like speed in WebAssembly
 
 Card: week relay AC8 (vault plans/week-relay-2026-11-28/chunks/AC8.md). Method: METHOD.md. Every path below is relative to this folder. Every number is wasm32 time per message divided by
-native arm64 time per message on m4-mini-02 (Apple M4), same program, same run.
+native arm64 time per message on m4-mini-02 (Apple M4), same program, same run. The raw files this page names (`summary.json`, `session.json`, every run folder) are in a release archive: `/usr/bin/ruby ../harness/fetch_raw_results.rb` puts them back ([where the results live](../harness/README.md#where-the-results-live)).
 
 ## The cause, in one paragraph
 

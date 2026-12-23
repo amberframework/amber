@@ -1,6 +1,6 @@
 # AC5 results: co-op players per $4 droplet (game kit relay, WebSockets on TLS 1.3)
 
-Card AC5 of the Amber capacity program (vault `plans/amber-capacity-2026-12-03/PLAN.md`, section 7 "AC5", paper trail per section 10). Session f117bd34, 2026-12-03/04 (UTC).
+Card AC5 of the Amber capacity program (vault `plans/amber-capacity-2026-12-03/PLAN.md`, section 7 "AC5", paper trail per section 10). Session f117bd34, 2026-12-03/04 (UTC). The raw files this page names (`summary.json`, `session.json`, every run folder) are in a release archive: `/usr/bin/ruby ../harness/fetch_raw_results.rb` puts them back ([where the results live](../harness/README.md#where-the-results-live)).
 
 ## Answer
 

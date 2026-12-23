@@ -11,6 +11,43 @@ doctl auth init                       # an account that may create droplets and 
 /usr/bin/ruby analyze.rb ../AC0/<session id> --compare-round27 ../../../results/schema_contract_r27_cloud_raw
 ```
 
+## Where the results live
+
+Git holds what a person reads or runs. One archive on a GitHub release holds the raw output.
+
+| Path in `round28/` | Where |
+|---|---|
+| `harness/`, `frameworks/` | Git, every file |
+| `AC<n>/` and `attempts/`: files ending in `.md`, `.rb`, `.sh` or `.cr` | Git |
+| `AC<n>/` and `attempts/`: every other file | the release archive |
+
+`../.gitignore` states the same rule, so fetched results and a new session's output stay out of commits.
+
+The analysis scripts read the raw files, so fetch them first (a 142 MB download, 594 MB in 83,467 files):
+
+```sh
+/usr/bin/ruby fetch_raw_results.rb
+```
+
+It downloads `round28-raw-results.tar.gz` from the release
+[`benchmark-data-round28`](https://github.com/amberframework/amber/releases/tag/benchmark-data-round28), checks
+it against the SHA-256 in `raw_results.lock.json`, checks every file against `raw_results.sha256.gz`, and only then
+writes the files to the paths the scripts read. `--from FILE_OR_URL` takes the archive from somewhere else, with the
+same checks. To check the files in place later:
+
+```sh
+cd .. && gzip -dc harness/raw_results.sha256.gz | shasum -a 256 -c --quiet
+```
+
+`pack_raw_results.rb COMMIT OUT_DIR` made the archive from tag `v2.0.0-beta.24` (commit f8f542f4), the last
+release whose tree holds these files; the same commit gives the same archive again. You can also
+[read them there on GitHub](https://github.com/amberframework/amber/tree/v2.0.0-beta.24/benchmarks/digitalocean/round28).
+
+The scripts changed after some tables were published, so running them again gives those tables other columns and, in
+AC6, leaves out the rows that `analyze_ac6.rb` lists as superseded. `git log` on a table names the commit that wrote it.
+
+## What each card adds
+
 AC1 (encryption on, both dependency chains) runs six sessions (P0-P3, memory, idle-soak), up to three at once; each later
 one names the sessions still running so preflight and cleanup leave them alone:
 

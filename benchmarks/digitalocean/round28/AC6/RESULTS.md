@@ -1,6 +1,6 @@
 # Round 28, card AC6: Amber against the average of five frameworks, TLS 1.3 on the smallest droplet
 
-Plan: vault `agent_resources/plans/amber-capacity-2026-12-03/PLAN.md`, section 7 "AC6", section 8 ("average") and section 10 (paper trail). Run on 2026-12-04 on DigitalOcean nyc1, sessions `ac6-202612040626` through `ac6-202612040925`. Review round 1 (3 MAJOR, 8 MINOR) is answered in this version.
+Plan: vault `agent_resources/plans/amber-capacity-2026-12-03/PLAN.md`, section 7 "AC6", section 8 ("average") and section 10 (paper trail). Run on 2026-12-04 on DigitalOcean nyc1, sessions `ac6-202612040626` through `ac6-202612040925`. Review round 1 (3 MAJOR, 8 MINOR) is answered in this version. The raw files this page names (`summary.json`, `session.json`, every run folder) are in a release archive: `/usr/bin/ruby ../harness/fetch_raw_results.rb` puts them back ([where the results live](../harness/README.md#where-the-results-live)).
 
 Every figure below comes from `AC6/combined.json` and `AC6/cross_framework_table.md`, which `harness/analyze_ac6.rb` writes from the seven measured sessions after `harness/analyze.rb` has read each one. Paths are relative to `benchmarks/digitalocean/round28/`.
 
