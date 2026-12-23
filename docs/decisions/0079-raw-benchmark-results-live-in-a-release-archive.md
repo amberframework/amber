@@ -28,6 +28,8 @@ Measured on 2026-12-23 at commit d9b10b76 and on this change:
 
 ## Rejected
 
+- A release of its own for the data: the project's release list names versions, and the website and other readers take
+  every entry for one. The last version whose checkout holds the same results carries the archive instead.
 - Git LFS: a checkout without LFS gets pointer files, one for each result, so the file count stays.
 - A second repository: one more place to maintain, and its history would hold the same objects.
 - A split by folder ("every session folder is raw"): it would move the per-session tables that people read, and
