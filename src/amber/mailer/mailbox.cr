@@ -31,10 +31,12 @@ module Amber::Mailer
     LOCAL_PART_MAX_BYTES =  64
     DOMAIN_MAX_BYTES     = 255
     ADDRESS_MAX_BYTES    = 254
+    # RFC 1035, section 2.3.4.
+    DOMAIN_LABEL_MAX_BYTES = 63
 
     private ATOM_TEXT    = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~\\-]+"
     private LOCAL_PART   = /\A#{ATOM_TEXT}(?:\.#{ATOM_TEXT})*\z/
-    private DOMAIN_LABEL = "[A-Za-z0-9](?:[A-Za-z0-9\\-]*[A-Za-z0-9])?"
+    private DOMAIN_LABEL = "[A-Za-z0-9](?:[A-Za-z0-9\\-]{0,61}[A-Za-z0-9])?"
     private DOMAIN       = /\A(?:#{DOMAIN_LABEL}(?:\.#{DOMAIN_LABEL})*|\[[A-Za-z0-9:.\-]+\])\z/
     # A display name that can be written without quotes: atoms and spaces.
     private PLAIN_PHRASE = /\A[A-Za-z0-9!#$%&'*+\/=?^_`{|}~\- ]+\z/
@@ -93,10 +95,25 @@ module Amber::Mailer
       local_part = text[0, separator]
       domain = text[(separator + 1)..]
 
+      # The sizes are checked first, each with its own message, so an address
+      # that is only too long is not called malformed. A 254-byte address
+      # leaves at most 252 bytes for the domain, so DOMAIN_MAX_BYTES never
+      # decides here; HeaderField checks it for a HELO name.
+      if text.bytesize > ADDRESS_MAX_BYTES
+        raise InvalidEmailError.new("#{described_as} is #{text.bytesize} bytes; an address is at most #{ADDRESS_MAX_BYTES} bytes (RFC 5321 section 4.5.3.1.3)")
+      end
+      if local_part.bytesize > LOCAL_PART_MAX_BYTES
+        raise InvalidEmailError.new("#{described_as} has a #{local_part.bytesize}-byte local part; a local part is at most #{LOCAL_PART_MAX_BYTES} bytes (RFC 5321 section 4.5.3.1.1)")
+      end
+      unless domain.starts_with?('[')
+        domain.split('.') do |label|
+          if label.bytesize > DOMAIN_LABEL_MAX_BYTES
+            raise InvalidEmailError.new("#{described_as} has a #{label.bytesize}-byte domain label; a label is at most #{DOMAIN_LABEL_MAX_BYTES} bytes (RFC 1035 section 2.3.4)")
+          end
+        end
+      end
+
       is_well_formed = text.ascii_only? &&
-                       text.bytesize <= ADDRESS_MAX_BYTES &&
-                       local_part.bytesize <= LOCAL_PART_MAX_BYTES &&
-                       domain.bytesize <= DOMAIN_MAX_BYTES &&
                        LOCAL_PART.matches?(local_part) &&
                        DOMAIN.matches?(domain)
       unless is_well_formed

@@ -13,9 +13,12 @@ module Amber::Adapters
   #   def initialize(@message_broker : MyMessageBroker)
   #   end
   #
-  #   def publish(topic : String, sender_id : String, message : JSON::Any) : Nil
-  #     @message_broker.send_message(topic, {sender: sender_id, msg: message}.to_json)
+  #   def publish(topic : String, sender_id : String, message : Amber::WebSockets::Message) : Nil
+  #     @message_broker.send_message(topic, sender_id, message.to_json)
   #   end
+  #
+  #   # A backend that carries text parses it back with
+  #   # `Amber::WebSockets::Message.parse(text)`.
   #
   #   # ... implement other abstract methods
   # end
@@ -27,8 +30,8 @@ module Amber::Adapters
     #
     # - `topic`: The topic/channel to publish to
     # - `sender_id`: Unique identifier of the message sender (usually client socket ID)
-    # - `message`: The message content to publish
-    abstract def publish(topic : String, sender_id : String, message : JSON::Any) : Nil
+    # - `message`: The message to publish
+    abstract def publish(topic : String, sender_id : String, message : Amber::WebSockets::Message) : Nil
 
     # Subscribes to messages on the specified topic.
     # The provided block will be called for each received message.
@@ -37,16 +40,22 @@ module Amber::Adapters
     # - `block`: Callback that receives (sender_id, message) for each published message
     #
     # Note: The sender_id allows subscribers to filter out their own messages if needed.
-    abstract def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+    abstract def subscribe(topic : String, &block : (String, Amber::WebSockets::Message) -> Nil) : Nil
 
     # Unsubscribes from the specified topic.
     # After calling this, the subscriber should no longer receive messages for this topic.
     #
     # - `topic`: The topic/channel to unsubscribe from
+    #
+    # This removes backend listeners only. To remove a WebSocket channel's
+    # listeners so its next join installs a fresh one, call
+    # `#remove_channel_listeners`, which calls this method.
     abstract def unsubscribe(topic : String) : Nil
 
     # Unsubscribes from all topics and cleans up any resources.
     # This should be called when shutting down the adapter.
+    # `#remove_all_channel_listeners` calls this and also retires every
+    # WebSocket channel registration.
     abstract def unsubscribe_all : Nil
 
     # Lifecycle and health operations
@@ -65,8 +74,8 @@ module Amber::Adapters
 
     # Returns the number of active subscribers across all topics.
     # This is useful for monitoring and debugging. Override if your backend can provide this efficiently.
-    def subscriber_count : Int32
-      0
+    def subscriber_count : UInt32
+      0_u32
     end
 
     # Returns a list of all active topics that have subscribers.

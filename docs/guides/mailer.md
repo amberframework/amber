@@ -150,7 +150,8 @@ end
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `adapter` | `:memory` | Delivery backend (`:memory` or `:smtp`) |
+| `adapter` | `:memory` | Delivery backend: `:memory`, `:smtp`, `:custom`, or a registered adapter symbol |
+| `custom_adapter` | `nil` | Custom `DeliveryAdapter` instance; assigning a non-nil adapter selects `:custom` |
 | `smtp_host` | `"localhost"` | SMTP server hostname |
 | `smtp_port` | `587` | SMTP server port |
 | `smtp_username` | `nil` | SMTP AUTH LOGIN username |
@@ -163,7 +164,13 @@ end
 
 ### YAML Configuration
 
-Mailer settings can be placed in your environment YAML files:
+Mailer settings can be placed in your environment YAML files. On first read,
+`Amber::Mailer::Configuration.instance` initializes lazily from
+`Amber.settings.mailer` including any `AMBER_MAILER_*` overrides, so calling
+`Amber::Mailer::Configuration.configure` in an initializer takes precedence
+over YAML. Assigning `settings.app_config = config` copies and applies `mailer:`
+when present without applying `AMBER_MAILER_*` variables, and leaves an
+existing configuration untouched when `mailer:` is absent.
 
 ```yaml
 mailer:
@@ -178,6 +185,10 @@ mailer:
     use_implicit_tls: false
     ca_certificates_file: null
     helo_domain: "myapp.com"
+    connect_timeout: 30
+    read_timeout: 300
+    write_timeout: 300
+    data_termination_timeout: 600
 ```
 
 ### Environment Variable Overrides
@@ -193,6 +204,10 @@ AMBER_MAILER_SMTP_USE_TLS=true
 AMBER_MAILER_SMTP_USE_IMPLICIT_TLS=false
 AMBER_MAILER_SMTP_CA_CERTIFICATES_FILE=/etc/ssl/private-ca.pem
 AMBER_MAILER_SMTP_HELO_DOMAIN=myapp.com
+AMBER_MAILER_SMTP_CONNECT_TIMEOUT=30
+AMBER_MAILER_SMTP_READ_TIMEOUT=300
+AMBER_MAILER_SMTP_WRITE_TIMEOUT=300
+AMBER_MAILER_SMTP_DATA_TERMINATION_TIMEOUT=600
 ```
 
 ## Delivery Adapters
@@ -245,11 +260,16 @@ The SMTP protocol flow is:
 9. Send QUIT
 
 Every reply from the server is read as RFC 5321 defines it, including replies
-of several lines and a reply that is three digits alone. The adapter waits
-`connect_timeout` (30 seconds) for the connection and `read_timeout` and
-`write_timeout` (5 minutes each) for each read and write; pass other values
-to `SMTPAdapter.new`. A server that stops answering fails the delivery when
-the timeout passes. Once the server has accepted the message, the delivery
+of several lines and a reply that is three digits alone. The connection has 30 seconds to open.
+Each ordinary read and each write has 5 minutes. After sending the final
+dot of DATA, Amber waits up to 10 minutes for the server to accept the
+message (RFC 5321 section 4.5.3.2.6). QUIT uses the ordinary read timeout.
+
+Set the four `mailer.smtp` timeouts above in seconds, from 0.001 through
+86400 inclusive. For example, `data_termination_timeout: 2` gives the final
+reply two seconds. Use `Time::Span` values for the same four names in
+`Amber::Mailer::Configuration.configure` or `SMTPAdapter.new`.
+A timeout before acceptance returns a failed delivery. Once the server has accepted the message, the delivery
 counts as successful whatever the server answers to QUIT.
 
 ### What an email may hold
@@ -313,7 +333,7 @@ class SendGridAdapter < Amber::Mailer::DeliveryAdapter
   def initialize(@api_key : String)
   end
 
-  def deliver(email : Email) : DeliveryResult
+  def deliver(email : Amber::Mailer::Email) : Amber::Mailer::DeliveryResult
     # Implement your delivery logic
     response = HTTP::Client.post(
       "https://api.sendgrid.com/v3/mail/send",
@@ -322,11 +342,32 @@ class SendGridAdapter < Amber::Mailer::DeliveryAdapter
     )
 
     if response.status_code == 202
-      DeliveryResult.new(is_successful: true)
+      Amber::Mailer::DeliveryResult.new(is_successful: true)
     else
-      DeliveryResult.new(is_successful: false, error: response.body)
+      Amber::Mailer::DeliveryResult.new(is_successful: false, error: response.body)
     end
   end
+end
+```
+
+Wire a custom adapter instance directly in an initializer:
+
+```crystal
+Amber::Mailer::Configuration.configure do |config|
+  config.custom_adapter = SendGridAdapter.new(ENV["SENDGRID_API_KEY"])
+end
+```
+
+Or register a named factory before the first `Amber::Mailer::Configuration.instance`
+read so YAML `mailer.adapter` or `AMBER_MAILER_ADAPTER` can select it:
+
+```crystal
+Amber::Mailer::Configuration.register_adapter(:sendgrid) do |_config|
+  SendGridAdapter.new(ENV["SENDGRID_API_KEY"])
+end
+
+Amber::Mailer::Configuration.configure do |config|
+  config.adapter = :sendgrid
 end
 ```
 

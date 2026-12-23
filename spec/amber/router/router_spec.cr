@@ -26,6 +26,31 @@ module Amber
     end
 
     describe Router do
+      describe "#recognizes_method?" do
+        it "knows built-in methods before routes are drawn" do
+          Router.new.recognizes_method?("GET").should be_true
+        end
+
+        context "at the boundary: one uppercase letter" do
+          it "recognizes a registered method only after its route is added" do
+            router = Router.new
+            router.recognizes_method?("Z").should be_false
+            router.add(Amber::Route.new("z", "/extension", ->(_context : HTTP::Server::Context) { }))
+            router.recognizes_method?("Z").should be_true
+            Router.new.recognizes_method?("Z").should be_false
+          end
+        end
+
+        context "just past the boundary: absent or unknown methods" do
+          it "rejects empty, unregistered and differently cased verbs" do
+            router = Router.new
+            ["", "Z", "get", "["].each do |method|
+              router.recognizes_method?(method).should be_false
+            end
+          end
+        end
+      end
+
       describe "#resources" do
         it "defines all resources" do
           router = Router.new
@@ -53,6 +78,81 @@ module Amber
           router.match("POST", "/hello").path.should eq "post/hello"
           router.match(:GET, "/hello").path.should eq "get/hello"
           router.match(:get, "/hello").path.should eq "get/hello"
+        end
+
+        context "with a block of routes (#1321)" do
+          it "draws the block's routes under the resource's path inside a scoped routes block" do
+            router = Router.new
+            router.draw :web, "/admin" do
+              resources "/users", HelloController, except: [:index, :new, :create, :edit, :destroy] do
+                post "/login", HelloController, :world
+                post "/sign-up", HelloController, :create
+              end
+            end
+
+            router.match("POST", "/admin/users/login").found?.should be_true
+            router.match("POST", "/admin/users/login").path.should eq "post/admin/users/login"
+            router.match("POST", "/admin/users/sign-up").path.should eq "post/admin/users/sign-up"
+            router.match("GET", "/admin/users/5").found?.should be_true
+            router.match("POST", "/admin/login").found?.should be_false
+            router.match("POST", "/admin/sign-up").found?.should be_false
+          end
+
+          context "at the boundary: a GET in the block on a path :show would take" do
+            it "answers the block's route, drawn before the resource's own routes" do
+              router = Router.new
+              router.draw :web do
+                resources "users", HelloController do
+                  get "/profile", HelloController, :say_hello
+                end
+              end
+
+              router.match("GET", "/users/profile").path.should eq "get/users/profile"
+              router.match("HEAD", "/users/profile").path.should eq "head/users/profile"
+              router.match("GET", "/users/7").path.should eq "get/users/:id"
+              router.match("GET", "/users/new").path.should eq "get/users/new"
+              router.match("GET", "/users").path.should eq "get/users"
+            end
+          end
+
+          context "just past the boundary: an empty block, and routes after the block" do
+            it "draws only the resource's routes and leaves later routes unscoped" do
+              router = Router.new
+              router.draw :web, "/admin" do
+                resources "users", HelloController, only: [:index, :show] do
+                end
+                get "/after", HelloController, :world
+              end
+
+              router.match("GET", "/admin/users").path.should eq "get/admin/users"
+              router.match("GET", "/admin/users/3").path.should eq "get/admin/users/:id"
+              router.match("GET", "/admin/after").path.should eq "get/admin/after"
+              router.match("GET", "/admin/users/after").path.should eq "get/admin/users/:id"
+              router.match("POST", "/admin/users").found?.should be_false
+            end
+          end
+
+          it "reaches a namespace's POST routes on the resource's path whichever is drawn first" do
+            [true, false].each do |namespace_first|
+              router = Router.new
+              router.draw :web, "/admin" do
+                if namespace_first
+                  namespace "/users" do
+                    post "/logout", HelloController, :world
+                  end
+                end
+                resources "/users", HelloController
+                unless namespace_first
+                  namespace "/users" do
+                    post "/logout", HelloController, :world
+                  end
+                end
+              end
+
+              router.match("POST", "/admin/users/logout").path.should eq("post/admin/users/logout"), "namespace first: #{namespace_first}"
+              router.match("POST", "/admin/users").found?.should be_true
+            end
+          end
         end
 
         context "when specifying constraints" do
@@ -363,6 +463,37 @@ module Amber
           router.match_by_controller_action(:fakecontroller, :another).should eq route_d
         end
       end
+    end
+  end
+end
+
+describe "RFC 3986 dot segments in the routing pipeline" do
+  context "at the boundary: dots inside a segment" do
+    it "routes embedded dots and answers 404 for every whole dot segment" do
+      Amber::Server.router.draw :web do
+        get "/admin", HelloController, :index
+        get "/v1.2/notes", HelloController, :show
+        get "/..notes", HelloController, :show
+      end
+      pipeline = Amber::Pipe::Pipeline.new
+      pipeline.build :web { }
+      pipeline.prepare_pipelines
+
+      first = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/admin"))
+      first.status_code.should eq 200_u16
+      first.body.should eq "Index"
+      {"/./admin", "/a/../admin", "/%2e/admin", "/%2E%2E/admin", "/.%2e/admin", "/admin/.", "/admin/.."}.each do |path|
+        response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", path))
+        response.status_code.should eq(404_u16), path
+      end
+      {"/v1.2/notes", "/..notes"}.each do |path|
+        response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", path))
+        response.status_code.should eq(200_u16), path
+        response.body.should eq "Show"
+      end
+      last = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/admin"))
+      last.status_code.should eq 200_u16
+      last.body.should eq "Index"
     end
   end
 end

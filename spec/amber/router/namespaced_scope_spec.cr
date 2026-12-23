@@ -184,6 +184,19 @@ module Amber::Router
       end
     end
 
+    it "draws a resources block under the resource's path in DSL::SchemaRouter too (#1321)" do
+      router = Router.new
+      draw_with_schema_router(router, :web) do
+        resources "/users", HelloController, only: [:show] do
+          get "/profile", HelloController, :say_hello
+        end
+      end
+
+      router.match("GET", "/users/profile").path.should eq "get/users/profile"
+      router.match("GET", "/users/9").found?.should be_true
+      router.match("GET", "/profile").found?.should be_false
+    end
+
     describe "#draw" do
       it "draws routes under a namespace and retains the prefixed scope" do
         router = Router.new
@@ -218,7 +231,7 @@ module Amber::Router
       context "just past the boundary: block raises inside draw or namespace" do
         it "restores router.scope via ensure so subsequent routes stay unprefixed" do
           router = Router.new
-          expect_raises(Amber::Router::ParamConstraints::UnknownPresetError) do
+          expect_raises(Amber::Router::ParamConstraints::UnknownPresetError, "Unknown route parameter constraint :no_such_preset. Known presets: :numeric, :uuid, :slug, :alpha, :alnum, :hex") do
             router.draw :web do
               namespace "/broken" do
                 get "/items/:id", ScopeSnapshotPetsController, :show, {"id" => :no_such_preset}
@@ -228,7 +241,7 @@ module Amber::Router
 
           router.scope.to_s.should eq("")
 
-          expect_raises(Amber::Router::ParamConstraints::UnknownPresetError) do
+          expect_raises(Amber::Router::ParamConstraints::UnknownPresetError, "Unknown route parameter constraint :no_such_preset. Known presets: :numeric, :uuid, :slug, :alpha, :alnum, :hex") do
             router.draw :web, "/broken_draw" do
               get "/items/:id", ScopeSnapshotPetsController, :show, {"id" => :no_such_preset}
             end

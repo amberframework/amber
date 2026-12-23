@@ -2,6 +2,7 @@ require "./engine"
 require "./scope"
 require "./route_info"
 require "./drawn_route"
+require "./answer_options_from_routes"
 
 module Amber
   module Router
@@ -11,13 +12,17 @@ module Amber
       # one per `Content::TYPE` key. No key is a dotted suffix of another, so
       # at most one of them ends any path.
       PATH_EXTENSIONS = Controller::Helpers::Responders::Content::TYPE.keys.map { |key| ".#{key}" }
+      # The order `#allowed_methods_at` lists these methods in; a method
+      # drawn outside the list follows them, in the order it was first drawn.
+      LIST_OF_METHODS_IN_ALLOW_ORDER = %w[GET HEAD POST PUT PATCH DELETE OPTIONS TRACE CONNECT]
       property :routes, :routes_hash, :socket_routes, :scope
 
       def initialize
         @routes = RouteSet(Route).new
         @routes_hash = {} of String => Route
         @list_of_drawn_routes = [] of DrawnRoute
-        @list_of_first_priorities = [] of Int32
+        @list_of_first_priorities = [] of UInt32
+        @list_of_drawn_methods = [] of String
         @named_routes = {} of Symbol => Route
         @extension_routes_drawn = false
         @socket_routes = Array(NamedTuple(path: String, handler: WebSockets::Server::Handler)).new
@@ -57,16 +62,23 @@ module Amber
 
       # Adds *route* to the table. The routing DSL also passes where it drew
       # the route and whether a verb line drew it on its own (a HEAD or
-      # OPTIONS companion); `RouteAudit` reports with them.
-      def add(route : Route, declared_in_file : String = "", declared_on_line : Int32 = 0, drawn_as_companion : Bool = false)
+      # OPTIONS companion); `RouteAudit` reports with them. Companion routes
+      # do not overwrite primary route metadata in `@routes_hash` or
+      # `@named_routes`.
+      def add(route : Route, declared_in_file : String = "", declared_on_line : Int32 = 0, drawn_as_companion : Bool = false) : Nil
         build_node(route.verb, route.resource)
-        @list_of_first_priorities << @routes.insert_count
+        first_priority = @routes.insert_count.to_u32
+        resource = "#{route.scope}#{route.resource}"
+        @routes.add_under_verb(normalize_http_verb(route.verb), resource, route, route.constraints)
+        @list_of_first_priorities << first_priority
         @list_of_drawn_routes << DrawnRoute.new(route, declared_in_file, declared_on_line, drawn_as_companion)
-        @extension_routes_drawn ||= spells_extension?(route.trail)
-        @routes.add(route.trail, route, route.constraints)
-        @routes_hash["#{route.controller.downcase}##{route.action.to_s.downcase}"] = route
-        if route_name = route.name
-          @named_routes[route_name] = route
+        note_drawn_method(route.verb.upcase)
+        @extension_routes_drawn ||= spells_extension?(resource)
+        unless drawn_as_companion
+          @routes_hash["#{route.controller.downcase}##{route.action.to_s.downcase}"] = route
+          if route_name = route.name
+            @named_routes[route_name] = route
+          end
         end
       end
 
@@ -119,7 +131,9 @@ module Amber
       # uppercase ASCII letters. Any other character in a request's method
       # (a lowercase letter, or a letter outside ASCII that a case conversion
       # would turn into one) names a different method.
-      private def names_a_routable_method?(request_method : String) : Bool
+      # :nodoc:
+      # collar: none, match_by_request checks the spelling before looking up a route.
+      def names_a_routable_method?(request_method : String) : Bool
         return false if request_method.empty?
         # Runs on every request: the block form allocates no iterator.
         request_method.each_byte do |byte|
@@ -165,9 +179,22 @@ module Amber
       # route (`get "/notes(.md)"` also matches `/notes`). A different route
       # that matches the path without the extension still answers; when none
       # does, the path is not found.
-      def match(http_verb, resource, request : HTTP::Request? = nil) : RoutedResult(Route)
+      #
+      # A path with an empty segment (`//admin`, `/admin//`) or a dot segment
+      # (`/./admin`, `/admin/..`, percent-encoded or not) matches no route;
+      # it is never matched as the path without that segment. One trailing
+      # `/` (`/admin/`) still matches as before. Step 2 applies the same
+      # rule to the path without its extension, and is skipped when the
+      # extension is the whole last segment (`/admin/.json`).
+      def match(http_verb : Symbol | String, resource : String, request : HTTP::Request? = nil) : RoutedResult(Route)
+        return RoutedResult(Route).new(nil) if has_an_empty_or_dot_segment?(resource)
+
+        resource = RoutePath.for_match(resource) || return RoutedResult(Route).new(nil)
         extension = content_ext(resource)
         return find_route(http_verb, resource) unless extension
+
+        stripped_resource = resource.byte_slice(0, resource.bytesize - extension.bytesize)
+        return find_route(http_verb, resource) unless strippable_to?(stripped_resource)
 
         rejected_route : Route? = nil
         if @extension_routes_drawn
@@ -181,14 +208,40 @@ module Amber
           end
         end
 
-        stripped = find_route(http_verb, resource.byte_slice(0, resource.bytesize - extension.bytesize))
-        if rejected_route
-          return stripped if stripped.found? && !same_registration?(stripped.payload?, rejected_route)
-          return RoutedResult(Route).new(nil)
-        end
+        stripped = find_route(http_verb, stripped_resource)
+        return fallback_after_rejection(stripped, rejected_route) if rejected_route
         return stripped if stripped.found?
 
         literal || find_route(http_verb, resource)
+      end
+
+      # A rejected extension must never select the same route again.
+      private def fallback_after_rejection(stripped : RoutedResult(Route), rejected : Route) : RoutedResult(Route)
+        return stripped if stripped.found? && !same_registration?(stripped.payload?, rejected)
+        RoutedResult(Route).new(nil)
+      end
+
+      # Returns whether this server recognizes *method* on any resource.
+      # collar: none, Pipeline#call checks built-in and drawn methods before sending 405.
+      def recognizes_method?(method : String) : Bool
+        LIST_OF_METHODS_IN_ALLOW_ORDER.includes?(method) || @list_of_drawn_methods.includes?(method)
+      end
+
+      # The methods a request to *path* can use: each method some route on
+      # *path* was drawn for, in `LIST_OF_METHODS_IN_ALLOW_ORDER`, as an
+      # `Allow` header lists them (RFC 9110, section 10.2.1).
+      # The HEAD and OPTIONS routes a verb line draws beside its own count.
+      #
+      # Given *request*, a method counts only when one of its routes on
+      # *path* would take that request: a route drawn in a `constraint`
+      # block (host, subdomain, header, `api_version`) whose constraint
+      # rejects *request* is left out, as the pipeline would answer it 404.
+      # Asking records nothing on *request*. Without *request*, every drawn
+      # route counts.
+      #
+      # Returns an empty array when no route is drawn for *path*.
+      def allowed_methods_at(path : String, request : HTTP::Request? = nil) : Array(String)
+        @list_of_drawn_methods.select { |drawn_method| method_takes_request_at?(drawn_method, path, request) }
       end
 
       # Every route added to this router, in the order it was drawn, companions
@@ -257,6 +310,52 @@ module Amber
             io << "\n"
           end
         end
+      end
+
+      # Whether *stripped_path*, a path with its extension cut off, may be
+      # matched in place of the path as sent: it neither ends in `/` (the
+      # extension was the whole last segment) nor has an empty or dot segment.
+      private def strippable_to?(stripped_path : String) : Bool
+        !stripped_path.ends_with?('/') && !has_an_empty_or_dot_segment?(stripped_path)
+      end
+
+      # Whether *path* has an empty segment before its last byte (`//`), or a
+      # segment that is `.` or `..`, each dot written as `.` or as `%2E`
+      # (the dot segments of RFC 3986, section 3.3, and of the WHATWG URL
+      # Standard's path parser). Scans bytes in place and allocates nothing.
+      private def has_an_empty_or_dot_segment?(path : String) : Bool
+        bytes = path.to_slice
+        segment_start = 0
+        index = 0
+        while index <= bytes.size
+          if index == bytes.size || bytes[index] == '/'.ord
+            segment = bytes[segment_start, index - segment_start]
+            return true if dot_segment?(segment)
+            return true if segment.empty? && segment_start > 0 && index < bytes.size
+            segment_start = index + 1
+          end
+          index += 1
+        end
+        false
+      end
+
+      # Whether *segment* is `.` or `..`, each dot written as `.`, `%2E` or `%2e`.
+      private def dot_segment?(segment : Bytes) : Bool
+        dots = 0
+        index = 0
+        while index < segment.size
+          if segment[index] == '.'.ord
+            index += 1
+          elsif segment[index] == '%'.ord && index + 2 < segment.size &&
+                segment[index + 1] == '2'.ord && (segment[index + 2] | 0x20) == 'e'.ord
+            index += 3
+          else
+            return false
+          end
+          dots += 1
+          return false if dots > 2
+        end
+        dots > 0
       end
 
       private def build_node(http_verb : Symbol | String, resource : String)
@@ -355,13 +454,70 @@ module Amber
         accepted
       end
 
+      # Whether a route drawn for *drawn_method* on *path* would take
+      # *request*. The lookup is the one a request with that method makes
+      # (`#match` with the request, so a path ending in a response extension
+      # falls back as it does there); then the route it finds, or one drawn
+      # after it on the same path, has no request constraint or one that
+      # accepts *request*.
+      private def method_takes_request_at?(drawn_method : String, path : String, request : HTTP::Request?) : Bool
+        return match(drawn_method, path).found? unless request
+
+        # While serving an OPTIONS companion, the selected registration
+        # already established that this method is allowed on this exact path.
+        if drawn_method == "OPTIONS" && request.method == drawn_method && path == request.path
+          return true if request.request_constraint_accepted?(request.matched_route)
+        end
+
+        request.keeping_constraint_check do
+          route_takes_request?(match(drawn_method, path, request), request)
+        end
+      end
+
+      # Whether *result*'s route, or a route drawn after it on the same path,
+      # would take *request*, as `HTTP::Request#matched_route` decides.
+      private def route_takes_request?(result : RoutedResult(Route), request : HTTP::Request) : Bool
+        return false unless result.found?
+        return true if constraint_would_accept?(result, request)
+        return false unless @routes.has_a_later_route_at_same_path?(result)
+
+        @routes.each_later_result_at_same_path(result) do |later_result|
+          return true if constraint_would_accept?(later_result, request)
+        end
+        false
+      end
+
+      # Asks the request constraint of *result*'s route about *request*
+      # without recording the answer on *request*, which already holds the
+      # check for the route that is answering it.
+      private def constraint_would_accept?(result : RoutedResult(Route), request : HTTP::Request) : Bool
+        return true if request.request_constraint_accepted?(result)
+        return false if request.request_constraint_rejected?(result)
+        constraint = result.payload?.try(&.request_constraint)
+        return true unless constraint
+        request.matching_candidate(result) { constraint.matches?(request) }
+      end
+
+      # Adds *drawn_method* to the methods `#allowed_methods_at` asks about,
+      # keeping them in `LIST_OF_METHODS_IN_ALLOW_ORDER`.
+      private def note_drawn_method(drawn_method : String) : Nil
+        return if @list_of_drawn_methods.includes?(drawn_method)
+
+        list_of_known_methods = LIST_OF_METHODS_IN_ALLOW_ORDER.select { |known_method| known_method == drawn_method || @list_of_drawn_methods.includes?(known_method) }
+        list_of_other_methods = @list_of_drawn_methods.reject { |other_method| LIST_OF_METHODS_IN_ALLOW_ORDER.includes?(other_method) }
+        list_of_other_methods << drawn_method unless LIST_OF_METHODS_IN_ALLOW_ORDER.includes?(drawn_method)
+        @list_of_drawn_methods = list_of_known_methods + list_of_other_methods
+      end
+
       # A conservative test made once per drawn route: whether any fixed
       # segment of its path, optional parentheses removed, ends in a known
       # extension. It is true for every route that can spell an extension at
       # its end, and for some that cannot (`/notes.md/:id`), which only costs
       # those apps the extra full-path lookup.
       private def spells_extension?(trail : String) : Bool
-        trail.delete("()").split('/').any? do |segment|
+        stripped = trail.delete("()")
+        normalized = RoutePath.for_match(stripped) || stripped
+        normalized.split('/').any? do |segment|
           next false if segment.starts_with?(':') || segment.starts_with?('*')
           PATH_EXTENSIONS.any? { |extension| segment.ends_with?(extension) }
         end

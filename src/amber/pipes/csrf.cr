@@ -10,7 +10,11 @@ module Amber
       # The only methods that pass without a token. HTTP method names are
       # case-sensitive (RFC 9110, section 9.1), so the match is exact and
       # every other method, known or not, must carry a valid token.
-      UNCHECKED_METHODS = %w(GET HEAD OPTIONS TRACE CONNECT)
+      # An OPTIONS request runs no action of another method: the OPTIONS
+      # route a `post` or `delete` line draws beside its own answers from
+      # the route table (`Amber::Router::AnswerOptionsFromRoutes`), and only
+      # a route drawn with `options` runs an action, its own.
+      UNCHECKED_METHODS = %w(GET HEAD OPTIONS TRACE)
       HEADER_KEY        = "X-CSRF-TOKEN"
       PARAM_KEY         = "_csrf"
       CSRF_KEY          = "csrf.token"
@@ -18,12 +22,36 @@ module Amber
 
       class_property token_strategy : PersistentToken | RefreshableToken = PersistentToken
 
-      def call(context : HTTP::Server::Context)
-        if valid_http_method?(context) || self.class.token_strategy.valid_token?(context)
-          call_next(context)
-        else
+      # Passes safe request-line methods directly. For every other method,
+      # check the browser's origin before reading or spending the token.
+      def call(context : HTTP::Server::Context) : Nil
+        return call_next(context) if valid_http_method?(context)
+
+        unless allowed_origin?(context.request) && self.class.token_strategy.valid_token?(context)
           raise Amber::Exceptions::Forbidden.new("CSRF check failed.")
         end
+        call_next(context)
+      end
+
+      # A same-site page can belong to a sibling host. Only an explicitly
+      # trusted origin may override a cross-site or same-site signal.
+      private def allowed_origin?(request : HTTP::Request) : Bool
+        headers = request.headers
+        site = headers["Sec-Fetch-Site"]?
+        return true if site == "same-origin" || site == "none"
+
+        value = headers["Origin"]?
+        return site.nil? unless value
+        origin = Amber::Configuration::CSRFOrigin.parse(value)
+        return false unless origin
+        return true if Amber.settings.csrf.trusts?(origin)
+        return false if site
+
+        # Request#scheme already applies Amber's proxy trust and header
+        # family settings. A proxy must preserve the public Host.
+        host = headers["Host"]?
+        return false unless host
+        origin == Amber::Configuration::CSRFOrigin.from_authority(request.scheme, host)
       end
 
       # Decides by the method on the request line. A `_method` parameter or

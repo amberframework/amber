@@ -1,6 +1,6 @@
 # AC9: Amber's request path back to Round 27's cost, with every parameter limit kept
 
-Card AC9 of the Amber capacity program (vault `plans/amber-capacity-2026-12-03/PLAN.md`; issue #1496). Written 2026-12-04.
+Card AC9 of the Amber capacity program (vault `plans/amber-capacity-2026-12-03/PLAN.md`; issue #1496). Written 2026-12-04. The raw files this page names (`summary.json`, `session.json`, every run folder) are in a release archive: `/usr/bin/ruby ../harness/fetch_raw_results.rb` puts them back ([where the results live](../harness/README.md#where-the-results-live)).
 
 ## Summary
 

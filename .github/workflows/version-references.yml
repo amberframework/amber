@@ -1,0 +1,30 @@
+name: Version references
+
+# Every place that shows the current version agrees with the one source named
+# in scripts/version_references.yml.
+on:
+  push:
+    branches: [v2-dev]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 }}
+
+permissions:
+  contents: read
+
+jobs:
+  version-references:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check the version references
+        run: ruby scripts/version_references.rb check
+      - name: Test the check
+        run: ruby scripts/version_references_test.rb
+      - name: Test the check for private security fixes
+        run: ruby scripts/check_private_fixes_test.rb

@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../../src/amber/testing"
 
 class EnforcedCreateSchema < Amber::Schema::Definition
   content_type "application/json", "application/cbor", "application/cose"
@@ -330,5 +331,121 @@ describe "enforced controller schemas" do
     context.response.status_code.should eq(422)
     context.response.close
     output.to_s.should contain("required_field_missing")
+  end
+end
+
+class QueryOnlyGetSchema1562 < Amber::Schema::Definition
+  field :include_visits, Bool, default: false, source: Amber::Schema::ParamSource::Query
+end
+
+class QueryOnlyGetController1562 < Amber::Controller::Base
+  schema :show, QueryOnlyGetSchema1562
+
+  def show
+    "ok"
+  end
+end
+
+describe Amber::Schema::ControllerIntegration do
+  describe "#validate_request" do
+    it "accepts query-only GET requests from ContextBuilder without returning 415" do
+      context = Amber::Testing::ContextBuilder.new.method("GET").path("/pets/42?include_visits=true").build
+      controller = QueryOnlyGetController1562.new(context)
+      controller.run_before_filter(:show)
+
+      context.response.status_code.should_not eq(415)
+      controller.validated_as(QueryOnlyGetSchema1562).include_visits.should be_true
+    end
+
+    context "at the boundary: GET request with Content-Length 0 and no Content-Type" do
+      it "applies query defaults without rejecting as 415" do
+        request = HTTP::Request.new("GET", "/pets/42", HTTP::Headers{"Content-Length" => "0"}, IO::Memory.new(""))
+        context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
+        controller = QueryOnlyGetController1562.new(context)
+        controller.run_before_filter(:show)
+
+        context.response.status_code.should_not eq(415)
+        controller.validated_as(QueryOnlyGetSchema1562).include_visits.should be_false
+      end
+    end
+
+    context "just past the boundary: non-empty body with missing Content-Type" do
+      it "still rejects requests that send a non-empty body without Content-Type as 415" do
+        request = HTTP::Request.new("POST", "/users", HTTP::Headers.new, %({"email":"a@b.com","age":21}))
+        context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
+        EnforcedSchemaController.new(context).run_before_filter(:create)
+
+        context.response.status_code.should eq(415)
+        context.content.should_not be_nil
+      end
+    end
+  end
+end
+
+describe Amber::Schema::Parser::ParserRegistry do
+  describe ".parse_request" do
+    it "parses a JSON request body and returns an empty hash for a bodyless GET" do
+      post_request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/json"}, %({"name":"Ada"}))
+      Amber::Schema::Parser::ParserRegistry.parse_request(post_request, QueryOnlyGetSchema1562)["name"].as_s.should eq("Ada")
+
+      get_request = HTTP::Request.new("GET", "/")
+      Amber::Schema::Parser::ParserRegistry.parse_request(get_request, QueryOnlyGetSchema1562).should be_empty
+    end
+
+    context "at the boundary: zero-length GET body with no Content-Type and a bound schema" do
+      it "returns an empty hash instead of raising UnsupportedMediaTypeError" do
+        empty_get = Amber::Testing::ContextBuilder.new.method("GET").path("/pets").build.request
+        Amber::Schema::Parser::ParserRegistry.parse_request(empty_get, QueryOnlyGetSchema1562).should be_empty
+      end
+    end
+
+    context "just past the boundary: non-empty body with missing Content-Type and a bound schema" do
+      it "raises UnsupportedMediaTypeError" do
+        missing_ct = HTTP::Request.new("POST", "/", HTTP::Headers.new, %({"name":"Ada"}))
+        expect_raises(Amber::Schema::UnsupportedMediaTypeError, /missing/) do
+          Amber::Schema::Parser::ParserRegistry.parse_request(missing_ct, QueryOnlyGetSchema1562)
+        end
+      end
+    end
+  end
+
+  describe ".request_has_body?" do
+    it "returns true for requests with a non-empty body or explicit Content-Type" do
+      with_body = HTTP::Request.new("POST", "/", HTTP::Headers.new, "payload")
+      Amber::Schema::Parser::ParserRegistry.request_has_body?(with_body).should be_true
+
+      with_header = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/json"}, "")
+      Amber::Schema::Parser::ParserRegistry.request_has_body?(with_header).should be_true
+    end
+
+    context "at the boundary: nil body or zero-length body without Content-Type" do
+      it "returns false for bodyless GET and ContextBuilder GET requests" do
+        nil_body = HTTP::Request.new("GET", "/")
+        Amber::Schema::Parser::ParserRegistry.request_has_body?(nil_body).should be_false
+
+        empty_get = Amber::Testing::ContextBuilder.new.method("GET").path("/pets").build.request
+        Amber::Schema::Parser::ParserRegistry.request_has_body?(empty_get).should be_false
+      end
+    end
+
+    context "just past the boundary: unknown-length streaming body, mismatched Content-Length, or malformed Content-Length" do
+      it "fails closed by returning true when body length cannot be trusted as empty" do
+        mismatched = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Length" => "0"}, IO::Memory.new("payload"))
+        Amber::Schema::Parser::ParserRegistry.request_has_body?(mismatched).should be_true
+
+        malformed = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Length" => "not-a-number"}, IO::Memory.new(""))
+        Amber::Schema::Parser::ParserRegistry.request_has_body?(malformed).should be_true
+
+        reader, writer = IO.pipe
+        begin
+          streaming = HTTP::Request.new("POST", "/", HTTP::Headers.new, reader)
+          Amber::Schema::Parser::ParserRegistry.request_has_body?(streaming).should be_true
+          Amber::Schema::Parser::ParserRegistry.request_has_body?(streaming).should_not be_false
+        ensure
+          reader.close
+          writer.close
+        end
+      end
+    end
   end
 end

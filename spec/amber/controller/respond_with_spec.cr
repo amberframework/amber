@@ -16,6 +16,19 @@ end
 
 module Amber::Controller
   describe Helpers::Responders::Content do
+    it "selects the single declaration when Accept is missing" do
+      content = Helpers::Responders::Content.new(nil)
+      content.html("x")
+      content.type.should eq "text/html"
+      content.body.should eq "x"
+    end
+
+    it "rejects a response with zero formats" do
+      empty = Helpers::Responders::Content.new(nil)
+      failure = expect_raises(Exception, "You must define at least one response_type.") { empty.body }
+      failure.message.should eq "You must define at least one response_type."
+    end
+
     it "preserves first declaration order when a response type is overwritten" do
       content = Helpers::Responders::Content.new("*/*")
       content.json("first")
@@ -103,7 +116,81 @@ module Amber::Controller
     end
   end
 
+  describe "#respond_with" do
+    it "preserves existing Vary names when selecting by Accept (RFC 9110 section 12.5.5)" do
+      request = HTTP::Request.new("GET", "/response/1", HTTP::Headers{"Accept" => "application/json"})
+      context = create_context(request)
+      context.response.headers["Vary"] = "Origin"
+      ResponsesController.new(context).show
+      context.response.headers["Vary"]?.should eq "Origin, Accept"
+    end
+
+    it "preserves an existing Accept or wildcard Vary" do
+      ["Origin, aCcEpT", "*"].each do |vary|
+        request = HTTP::Request.new("GET", "/response/1", HTTP::Headers{"Accept" => "text/html"})
+        context = create_context(request)
+        context.response.headers["Vary"] = vary
+        ResponsesController.new(context).show
+        context.response.headers["Vary"].should eq vary
+      end
+    end
+
+    context "at the boundary: the first representation choice" do
+      it "returns the sole HTML representation through the controller without Accept" do
+        context = create_context(HTTP::Request.new("GET", "/response/1"))
+        body = ResponsesController.new(context).html_only
+        context.response.status_code.should eq 200
+        context.response.headers["Content-Type"]?.should eq "text/html"
+        body.should eq "<h1>Amber</h1>"
+      end
+
+      it "adds Vary when Accept is absent" do
+        context = create_context(HTTP::Request.new("GET", "/response/1"))
+        ResponsesController.new(context).show
+        context.response.headers["Vary"]?.should eq "Accept"
+        context.response.status_code.should eq 200
+      end
+    end
+
+    context "just past the boundary: no acceptable representation" do
+      it "marks even the 406 as dependent on Accept" do
+        request = HTTP::Request.new("GET", "/response/1", HTTP::Headers{"Accept" => "*/*;q=0"})
+        context = create_context(request)
+        body = ResponsesController.new(context).show
+        context.response.status_code.should eq 406
+        context.response.headers["Vary"]?.should eq "Accept"
+        context.response.headers["Location"]?.should be_nil
+        body.should eq "Response Not Acceptable."
+      end
+    end
+  end
+
   describe "#respond_with Accept negotiation (RFC 9110)" do
+    it "uses header order for a capped weight and respects the maximum (RFC 9110 section 12.4.2)" do
+      ["application/json;q=1, text/html;q=0.999", "application/json;q=1.001, text/html"].each do |accept|
+        status, content_type, _ = negotiate("show", accept)
+        status.should eq 200
+        content_type.should eq "application/json; charset=utf-8"
+      end
+    end
+
+    it "keeps the first format when a later weight exceeds one" do
+      status, content_type, _ = negotiate("show", "text/html, application/json;q=1.001")
+      status.should eq 200
+      content_type.should eq "text/html"
+    end
+
+    it "keeps quoted separators and escaped quotes inside one media range" do
+      [%q(text/html;profile="a,b"), %q(text/html;profile="a;b"), %q(text/html;profile="a\";q=0,b")].each do |entry|
+        status, _, _ = negotiate("html_only", "#{entry};q=0")
+        status.should eq 406
+        status, content_type, body = negotiate("html_only", "#{entry};q=1")
+        status.should eq 200
+        content_type.should eq "text/html"
+        body.should eq "<h1>Amber</h1>"
+      end
+    end
+
     it "answers 406 when the only listed type is not offered" do
       status, _, body = negotiate("html_only", "application/xml")
       status.should eq 406
@@ -207,6 +294,29 @@ module Amber::Controller
       status, content_type, _ = negotiate("html_only", "text/html;level=1;q=0, text/html")
       status.should eq 200
       content_type.should eq "text/html"
+    end
+
+    context "at the boundary: Dart requests JSON and refuses the wildcard (RFC 9110 section 12.5.1)" do
+      it "returns the JSON body even when the action offers HTML first" do
+        negotiate("show", "application/json; charset=utf-8, text/javascript, */*; q=0.0")
+          .should eq({200, "application/json; charset=utf-8", %({"type":"json","name":"Amberator"})})
+      end
+
+      it "accepts the smallest positive JSON weight when the wildcard is refused" do
+        negotiate("show", "application/json; charset=utf-8; q=0.001, text/javascript, */*; q=0.0")
+          .should eq({200, "application/json; charset=utf-8", %({"type":"json","name":"Amberator"})})
+      end
+    end
+
+    context "just past the boundary: the client accepts neither representation" do
+      it "returns 406 when JSON has zero weight or is missing" do
+        ["application/json; charset=utf-8; q=0, text/javascript, */*; q=0.0",
+         "text/javascript, */*; q=0.0"].each do |accept|
+          status, _, body = negotiate("show", accept)
+          status.should eq 406
+          body.should eq "Response Not Acceptable."
+        end
+      end
     end
 
     it "still matches a parameterized range when no bare range names the type" do
@@ -432,7 +542,7 @@ module Amber::Controller
           context.response.status_code.should eq 403
         end
 
-        # Regression for RFC 7231 Accept parsing: split on "," first, then strip ";<params>".
+        # Regression for RFC 9110 §12.5.1 Accept parsing: split on "," first, then strip ";<params>".
         # Before the fix, "application/json; charset=utf-8" was silently dropped because
         # the code split on ";" first, leaving only the text before the first param.
         it "responds with html when text/html is first in a complex Accept header" do

@@ -235,20 +235,141 @@ module Amber::Configuration
         config.validate!
       end
 
-      it "rejects a negative max_connections" do
-        config = ServerConfig.new
-        config.max_connections = -1
-        expect_raises(Amber::Exceptions::ConfigurationError, /max_connections must be 0/) do
-          config.validate!
+      describe "server.max_connections" do
+        it "is a UInt32 whose largest value is Int32::MAX" do
+          ServerConfig.new.max_connections.should be_a UInt32
+          ServerConfig::LARGEST_MAX_CONNECTIONS.should eq 2_147_483_647_u32
+        end
+
+        {0_u32, 1_u32, 2_147_483_647_u32}.each do |max_connections|
+          context "at the boundary: #{max_connections}" do
+            it "reads it from YAML and validates" do
+              config = ServerConfig.from_yaml("max_connections: #{max_connections}")
+              config.validate!
+              config.max_connections.should eq max_connections
+            end
+
+            it "validates it set in code" do
+              config = ServerConfig.new
+              config.max_connections = max_connections
+              config.validate!
+              config.max_connections.should eq max_connections
+            end
+          end
+        end
+
+        {"-1", "2147483648"}.each do |max_connections|
+          context "just past the boundary: #{max_connections} in YAML" do
+            it "raises with the whole message" do
+              error = expect_raises(Amber::Exceptions::ConfigurationError) do
+                ServerConfig.from_yaml("max_connections: #{max_connections}")
+              end
+              error.message.should eq "server.max_connections must be between 0 (no limit) and 2147483647, got #{max_connections}"
+            end
+          end
+        end
+
+        context "just past the boundary: 2147483648 set in code" do
+          it "raises with the whole message" do
+            config = ServerConfig.new
+            config.max_connections = 2_147_483_648_u32
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+            error.message.should eq "server.max_connections must be between 0 (no limit) and 2147483647, got 2147483648"
+          end
+        end
+
+        context "missing from YAML" do
+          it "is 0, no limit" do
+            ServerConfig.from_yaml("listen_backlog: 1024").max_connections.should eq 0_u32
+          end
+        end
+
+        it "writes the value back as YAML" do
+          config = ServerConfig.from_yaml("max_connections: 3000")
+          ServerConfig.from_yaml(config.to_yaml).max_connections.should eq 3_000_u32
         end
       end
 
-      it "rejects a listen_backlog outside 1 to 65535" do
-        {0, 65_536}.each do |listen_backlog|
-          config = ServerConfig.new
-          config.listen_backlog = listen_backlog
-          expect_raises(Amber::Exceptions::ConfigurationError, /listen_backlog must be between 1 and 65535/) do
-            config.validate!
+      describe "server.port" do
+        it "is 3000 by default and writes back as YAML" do
+          ServerConfig.new.port.should eq 3_000
+          ServerConfig.from_yaml(ServerConfig.from_yaml("port: 8080").to_yaml).port.should eq 8_080
+        end
+
+        {1, 65_535}.each do |port|
+          context "at the boundary: #{port} in YAML" do
+            it "reads it and validates" do
+              config = ServerConfig.from_yaml("port: #{port}")
+              config.validate!
+              config.port.should eq port
+            end
+          end
+        end
+
+        {"0", "-1", "65536"}.each do |port|
+          context "just past the boundary: #{port} in YAML" do
+            it "raises with the whole message" do
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.from_yaml("port: #{port}") }
+              error.message.should eq "server.port must be between 1 and 65535, got #{port}"
+            end
+          end
+        end
+
+        context "just past the boundary: 0, -1 and 65536 set in code" do
+          it "raises with the whole message from validate! and check_connection_settings!" do
+            {0, -1, 65_536}.each do |port|
+              config = ServerConfig.new
+              config.port = port
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+              error.message.should eq "server.port must be between 1 and 65535, got #{port}"
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { config.check_connection_settings! }
+              error.message.should eq "server.port must be between 1 and 65535, got #{port}"
+              error.should_not be_a OverflowError
+            end
+          end
+        end
+      end
+
+      describe "server.listen_backlog" do
+        it "is a UInt16, 4,096 by default" do
+          ServerConfig.new.listen_backlog.should be_a UInt16
+          ServerConfig.new.listen_backlog.should eq 4_096_u16
+        end
+
+        {1_u16, 65_535_u16}.each do |listen_backlog|
+          context "at the boundary: #{listen_backlog}" do
+            it "reads it from YAML and validates" do
+              config = ServerConfig.from_yaml("listen_backlog: #{listen_backlog}")
+              config.validate!
+              config.listen_backlog.should eq listen_backlog
+            end
+
+            it "validates it set in code" do
+              config = ServerConfig.new
+              config.listen_backlog = listen_backlog
+              config.validate!
+              config.listen_backlog.should eq listen_backlog
+            end
+          end
+        end
+
+        {"0", "-1", "65536"}.each do |listen_backlog|
+          context "just past the boundary: #{listen_backlog} in YAML" do
+            it "raises with the whole message" do
+              error = expect_raises(Amber::Exceptions::ConfigurationError) do
+                ServerConfig.from_yaml("listen_backlog: #{listen_backlog}")
+              end
+              error.message.should eq "server.listen_backlog must be between 1 and 65535, got #{listen_backlog}"
+            end
+          end
+        end
+
+        context "just past the boundary: 0 set in code" do
+          it "raises with the whole message" do
+            config = ServerConfig.new
+            config.listen_backlog = 0
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+            error.message.should eq "server.listen_backlog must be between 1 and 65535, got 0"
           end
         end
       end
@@ -314,13 +435,43 @@ module Amber::Configuration
         end
       end
 
+      {% for setting in %w[keep_alive_timeout_seconds request_head_timeout_seconds request_body_timeout_seconds write_timeout_seconds] %}
+        describe "server.{{setting.id}}" do
+          context "at the boundary: 0 (none), the smallest setting" do
+            it "validates" do
+              config = ServerConfig.new
+              config.{{setting.id}} = 0
+              config.validate!
+              config.{{setting.id}}.should eq 0
+            end
+          end
+
+          context "at the boundary: Int32::MAX, the largest setting" do
+            it "validates" do
+              config = ServerConfig.new
+              config.{{setting.id}} = Int32::MAX
+              config.validate!
+              config.{{setting.id}}.should eq Int32::MAX
+            end
+          end
+
+          context "just past the boundary: -1" do
+            it "raises with the whole message" do
+              config = ServerConfig.new
+              config.{{setting.id}} = -1
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+              error.message.should eq "server.{{setting.id}} must be 0 (none) or more, got -1"
+            end
+          end
+        end
+      {% end %}
+
       it "checks connection settings changed after loading, through check_connection_settings!" do
         config = ServerConfig.new
         config.validate!
-        config.max_connections = -3
-        expect_raises(Amber::Exceptions::ConfigurationError, /max_connections must be 0/) do
-          config.check_connection_settings!
-        end
+        config.max_connections = 2_147_483_648_u32
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.check_connection_settings! }
+        error.message.should eq "server.max_connections must be between 0 (no limit) and 2147483647, got 2147483648"
       end
 
       it "reads gc_max_heap_mib, gc_incremental and gc_pause_target_ms from YAML" do
@@ -427,6 +578,20 @@ module Amber::Configuration
         end
       end
 
+      it "raises on a secret_key_base of 32 spaces in production" do
+        # `Env.new` writes `AMBER_ENV`.
+        earlier_environment = ENV["AMBER_ENV"]?
+        config = ServerConfig.new
+        config.secret_key_base = " " * 32
+        begin
+          expect_raises(Amber::Exceptions::ConfigurationError, "server.secret_key_base must be set in production") do
+            config.validate!(Amber::Environment::Env.new("production"))
+          end
+        ensure
+          ENV["AMBER_ENV"] = earlier_environment
+        end
+      end
+
       it "passes validation with valid config" do
         config = ServerConfig.new
         config.port = 3000
@@ -447,12 +612,185 @@ module Amber::Configuration
 
       context "just past the boundary: server.request_slots one byte outside its buffer range" do
         it "raises ConfigurationError naming server.request_slots.buffer_bytesize" do
-          {4_095, 1_048_577}.each do |buffer_bytesize|
+          {4_095_u32, 1_048_577_u32}.each do |buffer_bytesize|
             config = ServerConfig.new
             config.request_slots.buffer_bytesize = buffer_bytesize
             expect_raises(Amber::Exceptions::ConfigurationError, /server\.request_slots\.buffer_bytesize/) do
               config.validate!
             end
+          end
+        end
+      end
+    end
+
+    describe ".port_within_range" do
+      it "returns 3000 as an Int32" do
+        ServerConfig.port_within_range(3_000_i64).should eq 3_000
+      end
+
+      context "at the boundary: 1 and 65535" do
+        it "returns each" do
+          ServerConfig.port_within_range(1_i64).should eq 1
+          ServerConfig.port_within_range(65_535_i64).should eq 65_535
+        end
+      end
+
+      context "just past the boundary: 0, -1 and 65536" do
+        it "raises with the whole message" do
+          {0_i64, -1_i64, 65_536_i64}.each do |port|
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.port_within_range(port) }
+            error.message.should eq "server.port must be between 1 and 65535, got #{port}"
+            error.should_not be_a OverflowError
+          end
+        end
+      end
+    end
+
+    describe ".listen_backlog_within_range" do
+      it "returns 4,096 as a UInt16" do
+        ServerConfig.listen_backlog_within_range(4_096_i64).should eq 4_096_u16
+      end
+
+      context "at the boundary: 1 and 65535" do
+        it "returns each" do
+          ServerConfig.listen_backlog_within_range(1_i64).should eq 1_u16
+          ServerConfig.listen_backlog_within_range(65_535_i64).should eq 65_535_u16
+        end
+      end
+
+      context "just past the boundary: 0" do
+        it "raises with the whole message" do
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.listen_backlog_within_range(0_i64) }
+          error.message.should eq "server.listen_backlog must be between 1 and 65535, got 0"
+        end
+      end
+
+      context "just past the boundary: 65536" do
+        it "raises with the whole message" do
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.listen_backlog_within_range(65_536_i64) }
+          error.message.should eq "server.listen_backlog must be between 1 and 65535, got 65536"
+        end
+      end
+    end
+
+    describe ServerConfig::ListenBacklogConverter do
+      describe ".to_yaml" do
+        it "writes the backlog as a plain YAML integer" do
+          config = ServerConfig.new
+          config.listen_backlog = 1_024_u16
+          config.to_yaml.should contain "\nlisten_backlog: 1024\n"
+        end
+
+        context "at the boundary: 1 and 65535" do
+          it "reads back what it wrote" do
+            {1_u16, 65_535_u16}.each do |listen_backlog|
+              config = ServerConfig.new
+              config.listen_backlog = listen_backlog
+              ServerConfig.from_yaml(config.to_yaml).listen_backlog.should eq listen_backlog
+            end
+          end
+        end
+
+        context "just past the boundary: 0 set in code" do
+          it "writes it, and reading it back raises with the whole message" do
+            config = ServerConfig.new
+            config.listen_backlog = 0_u16
+            yaml = config.to_yaml
+            yaml.should contain "listen_backlog: 0"
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.from_yaml(yaml) }
+            error.message.should eq "server.listen_backlog must be between 1 and 65535, got 0"
+          end
+        end
+      end
+    end
+
+    describe ".max_connections_within_range" do
+      it "returns 3,000 as a UInt32" do
+        ServerConfig.max_connections_within_range(3_000_i64).should eq 3_000_u32
+      end
+
+      context "at the boundary: 0 and 2147483647" do
+        it "returns each" do
+          ServerConfig.max_connections_within_range(0_i64).should eq 0_u32
+          ServerConfig.max_connections_within_range(2_147_483_647_i64).should eq 2_147_483_647_u32
+        end
+      end
+
+      context "just past the boundary: -1" do
+        it "raises with the whole message" do
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.max_connections_within_range(-1_i64) }
+          error.message.should eq "server.max_connections must be between 0 (no limit) and 2147483647, got -1"
+        end
+      end
+
+      context "just past the boundary: 2147483648" do
+        it "raises with the whole message" do
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.max_connections_within_range(2_147_483_648_i64) }
+          error.message.should eq "server.max_connections must be between 0 (no limit) and 2147483647, got 2147483648"
+        end
+      end
+    end
+
+    describe ServerConfig::MaxConnectionsConverter do
+      describe ".to_yaml" do
+        it "writes the limit as a plain YAML integer" do
+          config = ServerConfig.new
+          config.max_connections = 3_000_u32
+          config.to_yaml.should contain "\nmax_connections: 3000\n"
+        end
+
+        context "at the boundary: 0 and 2147483647" do
+          it "reads back what it wrote" do
+            {0_u32, 2_147_483_647_u32}.each do |max_connections|
+              config = ServerConfig.new
+              config.max_connections = max_connections
+              ServerConfig.from_yaml(config.to_yaml).max_connections.should eq max_connections
+            end
+          end
+        end
+
+        context "just past the boundary: 2147483648 set in code" do
+          it "writes it, and reading it back raises with the whole message" do
+            config = ServerConfig.new
+            config.max_connections = 2_147_483_648_u32
+            yaml = config.to_yaml
+            yaml.should contain "max_connections: 2147483648"
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { ServerConfig.from_yaml(yaml) }
+            error.message.should eq "server.max_connections must be between 0 (no limit) and 2147483647, got 2147483648"
+          end
+        end
+      end
+    end
+
+    describe "#check_connection_settings!" do
+      it "passes for default connection, TLS, and request slot settings" do
+        ServerConfig.new.check_connection_settings!.should be_nil
+      end
+
+      context "at the boundary: request_slots buffer_bytesize 4,096 and 1,048,576" do
+        it "accepts both buffer bounds" do
+          {RequestSlotsConfig::MIN_BUFFER_BYTESIZE, RequestSlotsConfig::MAX_BUFFER_BYTESIZE}.each do |buffer_bytesize|
+            config = ServerConfig.new
+            config.request_slots.buffer_bytesize = buffer_bytesize
+            config.check_connection_settings!.should be_nil
+          end
+        end
+      end
+
+      context "just past the boundary: invalid request_slots buffer_bytesize or count" do
+        it "raises ConfigurationError for buffer_bytesize 0 or 4,095 and count 0" do
+          {0_u32, RequestSlotsConfig::MIN_BUFFER_BYTESIZE - 1}.each do |buffer_bytesize|
+            config = ServerConfig.new
+            config.request_slots.buffer_bytesize = buffer_bytesize
+            expect_raises(Amber::Exceptions::ConfigurationError, /server\.request_slots\.buffer_bytesize/) do
+              config.check_connection_settings!
+            end
+          end
+
+          bad_count = ServerConfig.new
+          bad_count.request_slots.count = 0
+          expect_raises(Amber::Exceptions::ConfigurationError, /server\.request_slots\.count/) do
+            bad_count.check_connection_settings!
           end
         end
       end

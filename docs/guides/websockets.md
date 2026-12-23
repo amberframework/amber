@@ -90,21 +90,63 @@ class RoomChannel < Amber::WebSockets::Channel
 end
 ```
 
+### Messages
+
+`handle_joined` and `handle_message` receive an `Amber::WebSockets::Message`:
+its `event` and `topic` are strings, and its `payload` is the application's
+own data, which Amber passes on without reading. Read the payload as your
+channel's type with `payload_as`; a payload that does not fit raises
+`JSON::SerializableError`, which reaches the channel's `on_error`. Fields
+other than `event`, `topic` and `payload` (a `"ref"` a client library adds)
+are kept in `message.json_unmapped` and sent on unchanged.
+
+```crystal
+struct ChatPayload
+  include JSON::Serializable
+  getter text : String
+end
+
+class ChatChannel < Amber::WebSockets::Channel
+  def handle_message(client_socket, message)
+    chat = message.payload_as(ChatPayload)
+    rebroadcast!(message) unless chat.text.blank?
+  end
+end
+```
+
 ### Broadcasting
 
 Send messages to all subscribers of a channel topic:
 
 ```crystal
+struct ChatNotice
+  include JSON::Serializable
+  getter text : String
+
+  def initialize(@text : String)
+  end
+end
+
 class ChatChannel < Amber::WebSockets::Channel
   def handle_message(client_socket, message)
-    # Broadcast to all subscribers of this channel's topic
+    # Send the message, as it is, to every subscriber of its topic
     rebroadcast!(message)
+
+    # Send a typed payload as a "message" event to the topic the sender joined
+    rebroadcast!(ChatNotice.new("delivered"))
 
     # broadcast! is an alias for rebroadcast!
     broadcast!(message)
   end
 end
 ```
+
+`rebroadcast!(message)` takes a `Message` and sends it as it is to its topic,
+which for the received message is the topic the sender joined. Any other
+value is a payload: `rebroadcast!(payload)` sends it as the `payload` of a
+`"message"` event to the topic the sender joined, and
+`rebroadcast!(message.payload, "chat:archive")` sends the received payload to
+`chat:archive`.
 
 ### Broadcasting from Outside a Channel
 
@@ -199,6 +241,21 @@ When `on_connect` returns `false` (or raises), the connection is closed with clo
 
 A channel authorizes a join in `handle_joined` by raising `Amber::WebSockets::JoinRefused` (any other error raised there refuses the join too; the value the method returns decides nothing). The socket is then not subscribed to the topic, the client is sent `{"event":"join_refused","topic":"..."}` with no reason in it, and the error goes to the channel's `on_error` and the socket's `handle_error` (with the context `"channel_join"`).
 
+### Join limits
+
+Each socket joins at most `websockets.max_channels_per_socket` channel topics (100 by default), and each topic holds at most `websockets.max_subscribers_per_channel` sockets in a server process (10,000 by default). A join past either limit is refused before the channel hears of it: the channel's `handle_joined` does not run, the socket keeps the channels it has and stays open, and the client is sent a reply that names the limit:
+
+```json
+{"event":"join_refused","topic":"chat:42","reason":"too_many_channels"}
+{"event":"join_refused","topic":"chat:lobby","reason":"channel_full"}
+```
+
+A client that gets `too_many_channels` leaves a channel before it joins another; `channel_full` frees up when another socket leaves the topic or disconnects.
+
+### Close codes
+
+A client's close frame carries no code, or one of the codes RFC 6455 section 7.4 lets a peer send: 1000 to 1003, 1007 to 1014, and 3000 to 4999. Any other code, or a close body of one byte, is a protocol error: the server ends the connection with close code 1002, and the socket's disconnect cleanup (`on_disconnect`, leaving every channel) runs at once, as it does for any close.
+
 ## Message Protocol
 
 Amber WebSockets use a JSON message protocol by default. Messages have this structure:
@@ -226,7 +283,7 @@ Decoders handle the serialization and deserialization of WebSocket messages. The
 ### Built-in Decoders
 
 - **JsonDecoder** (default) -- Encodes/decodes messages as JSON
-- **TextDecoder** -- Passes raw text through
+- **TextDecoder** -- Decodes JSON text as JsonDecoder does; wraps any other text as the payload of a `"message"` event
 - **BinaryDecoder** -- Handles binary WebSocket frames
 
 ### Overriding the Decoder
@@ -243,18 +300,23 @@ end
 
 ### Custom Decoder
 
+A decoder turns one raw socket message into an `Amber::WebSockets::Message`
+and raises `Amber::WebSockets::Decoders::DecoderError` when the message
+cannot be decoded or has no string `event` or `topic`; the socket's
+`handle_error` then hears of it with the context `"message_decoding"`.
+
 ```crystal
 class MsgPackDecoder < Amber::WebSockets::Decoders::Decoder
-  def decode(raw : String) : JSON::Any
-    # Decode MessagePack to JSON::Any
+  def decode(raw : String) : Amber::WebSockets::Message
+    # Decode MessagePack into a Message
   end
 
   def encode(payload : Hash) : String
     # Encode Hash to MessagePack string
   end
 
-  def encode(payload : JSON::Any) : String
-    # Encode JSON::Any to MessagePack string
+  def encode(message : Amber::WebSockets::Message) : String
+    # Encode a Message to MessagePack string
   end
 
   def content_type : String
@@ -290,7 +352,7 @@ process (the relay's own code, without TLS or the network) it allocated
 
 ## Presence Tracking
 
-Amber automatically tracks which sockets are present in each channel topic. When a socket joins or leaves, a `presence_diff` event is broadcast to all subscribers.
+Amber automatically tracks which sockets are present in each channel, across all of its topics. When a socket joins or leaves a topic, a `presence_diff` event is sent to the subscribers of that topic.
 
 ### Accessing Presence Data
 
@@ -308,13 +370,13 @@ class ChatChannel < Amber::WebSockets::Channel
   end
 end
 
-# Class-level access
-ChatChannel.presence_list("chat:lobby")
+# Class-level access, by the channel's path: every socket in any "chat:*" topic
+ChatChannel.presence_list("chat")
 ```
 
 ### Presence Diff Events
 
-When a socket joins or leaves a channel, a `presence_diff` event is automatically broadcast:
+When a socket joins or leaves a topic, a `presence_diff` event is sent to the subscribers of that topic (`chat:lobby`):
 
 ```json
 {
@@ -408,6 +470,8 @@ websockets:
 | `allowed_origins` | `[]` | Whole origins, as a browser sends them, that may connect besides the application's own. `"*"` allows every origin; use it only for sockets that trust no cookie |
 | `origin_required` | `false` | Refuse a handshake that has no `Origin` |
 | `heartbeat_interval_seconds` | `30` | Seconds between heartbeats (1 to 30). At each one the server pings the client and checks that the connection's session still exists |
+| `max_channels_per_socket` | `100` | The most channel topics one socket may be joined to at once (1 to 10,000). See "Join limits" |
+| `max_subscribers_per_channel` | `10000` | The most sockets one channel topic may hold at once in a server process (1 to 1,000,000). See "Join limits" |
 
 A handshake with no `Origin` is accepted by default. Every browser sends `Origin` on a WebSocket handshake, so a handshake without one comes from a program (a native application, another server, a command-line tool) that carries no visitor's cookies for another site to borrow. Set `origin_required: true` when browsers are your only clients.
 
@@ -501,6 +565,82 @@ function leaveChannel() {
   }));
 }
 ```
+
+## WebSockets Over HTTP/2 (RFC 8441)
+
+```crystal
+require "amber"
+
+struct ChatSocket < Amber::WebSockets::ClientSocket
+  channel "chat:*", ChatChannel
+end
+
+class ChatChannel < Amber::WebSockets::Channel
+  def handle_joined(client_socket, message)
+  end
+
+  def handle_message(client_socket, msg)
+  end
+
+  def handle_leave(client_socket)
+  end
+end
+
+Amber::Server.configure do |settings|
+  settings.server.http2.enabled = true
+  settings.server.http2.allows_extended_connect = true
+
+  routes :web do
+    websocket "/chat", ChatSocket
+  end
+end
+
+Amber::Server.start
+```
+
+Amber supports bootstrapping WebSockets over HTTP/2 using RFC 8441 extended `CONNECT`. Each WebSocket runs as one stream on the visitor's existing HTTP/2 connection instead of opening a separate HTTP/1.1 connection, and routes through the same `websocket` routes, channels, and `Origin` checks.
+
+### Enabling or Disabling Extended CONNECT
+
+Extended `CONNECT` is on by default (`server.http2.extended_connect: true`, `spec/amber/configuration/http2_config_spec.cr:19`). You can toggle it in `config/environments/<env>.yml` or with `AMBER_SERVER_HTTP2_EXTENDED_CONNECT` (`spec/amber/configuration/http2_config_spec.cr:297`):
+
+```yaml
+server:
+  http2:
+    enabled: true
+    extended_connect: true
+```
+
+When `extended_connect` is `true`, Amber advertises `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1` in its initial `SETTINGS` frame (`spec/amber/http2/websocket_over_http2_spec.cr:1112`).
+
+When `extended_connect` is `false`, Amber does not advertise the setting, and any incoming extended `CONNECT` stream is reset with `RST_STREAM PROTOCOL_ERROR` (`spec/amber/http2/websocket_over_http2_spec.cr:1112`, `spec/amber/http2/websocket_over_http2_spec.cr:1146`). Browsers then fall back to an HTTP/1.1 `Upgrade` handshake.
+
+### What the Client Must Send
+
+```crystal
+require "amber"
+
+client = Amber::HTTP2::Client.new("127.0.0.1", 3000, h2c: true)
+begin
+  session = client.open_websocket("/chat")
+  session.send("hello")
+  reply = session.receive
+  _ = reply
+  session.close
+ensure
+  client.close
+end
+```
+
+`Amber::HTTP2::Client#open_websocket` implements the client side of RFC 8441 over both `h2` (TLS ALPN, `spec/amber/http2/client/tls_websocket_spec.cr:58`) and `h2c` (`spec/amber/http2/websocket_over_http2_spec.cr:1129`).
+
+Any RFC 8441 client connecting to Amber must follow these rules:
+
+- **Wait for `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1`:** Do not send an extended `CONNECT` before the server advertises the setting (`spec/amber/http2/websocket_over_http2_spec.cr:1112`). `Amber::HTTP2::Client#open_websocket` raises `Amber::HTTP2::Client::ExtendedConnectUnavailableError` if the server did not advertise it (`spec/amber/http2/websocket_over_http2_spec.cr:1146`).
+- **Required pseudo-headers and headers:** Send `:method CONNECT`, `:protocol websocket` (matched case-insensitively), `:scheme`, `:authority`, `:path`, and `sec-websocket-version: 13`, without `sec-websocket-key` (`spec/amber/http2/websocket_over_http2_spec.cr:980`, `spec/amber/http2/websocket_over_http2_spec.cr:1129`).
+- **Protocol errors:** Sending `:protocol` on a method other than `CONNECT`, sending duplicate `:protocol` fields, or omitting `:path` resets only that stream with `PROTOCOL_ERROR` (`spec/amber/http2/websocket_over_http2_spec.cr:1001`, `spec/amber/http2/websocket_over_http2_spec.cr:1165`).
+- **Handshake status codes:** An accepted handshake answers `200` (not `101`, and with no `Sec-WebSocket-Accept` header) (`spec/amber/http2/websocket_over_http2_spec.cr:1129`). An unsupported `sec-websocket-version` answers `426` with `Sec-WebSocket-Version: 13` (`spec/amber/http2/websocket_over_http2_spec.cr:1023`), a disallowed cross-site `Origin` answers `403` (`spec/amber/http2/websocket_over_http2_spec.cr:1040`), and a path with no socket route answers `404` (`spec/amber/http2/websocket_over_http2_spec.cr:1376`).
+- **Framing, flow control, and shutdown:** Once accepted, WebSocket frames travel inside HTTP/2 `DATA` frames under stream and connection flow control (`spec/amber/http2/websocket_over_http2_spec.cr:1386`). A server send that stalls past `server.http2.ping_timeout_seconds` resets the stream (`spec/amber/http2/websocket_over_http2_spec.cr:1604`), and during graceful shutdown Amber sends a `1001` close frame before closing each open stream (`spec/amber/http2/websocket_over_http2_spec.cr:1769`).
 
 ## Testing WebSockets
 

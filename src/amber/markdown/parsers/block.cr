@@ -23,7 +23,7 @@ module Amber::Markdown::Parser
     property offset, column
 
     getter line, current_line, blank, inline_lexer,
-      indent, indented, next_nonspace, refmap
+      indent, indented, next_nonspace, refmap, options
 
     def initialize(@options : Options)
       @inline_lexer = Inline.new(@options)
@@ -56,7 +56,7 @@ module Amber::Markdown::Parser
         parse_blocks(source)
       end
 
-      process_task_lists
+      process_task_lists if @options.gfm
       process_footnote_definitions
 
       Utils.timer("inline parsing", @options.time) do
@@ -239,11 +239,14 @@ module Amber::Markdown::Parser
     FOOTNOTE_DEF_PATTERN = /^\[\^([^\s\]]+)\]:\s+(.*)/
 
     private def process_footnote_definitions
+      list_of_paragraphs = [] of Node
       walker = @document.walker
       while (event = walker.next)
         node, entering = event
-        next unless entering && node.type.paragraph?
+        list_of_paragraphs << node if entering && node.type.paragraph?
+      end
 
+      list_of_paragraphs.each do |node|
         text = node.text
         # Check each line of the paragraph for footnote definitions
         remaining_lines = [] of String
@@ -395,9 +398,10 @@ module Amber::Markdown::Parser
       nil
     end
 
-    def advance_next_nonspace
+    # Advances offset and column to the next non-whitespace character on the current line.
+    def advance_next_nonspace : Nil
       @offset = @next_nonspace
-      @column - @next_nonspace_column
+      @column = @next_nonspace_column
       @partially_consumed_tab = false
 
       nil

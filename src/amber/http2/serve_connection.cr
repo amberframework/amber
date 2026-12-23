@@ -204,6 +204,12 @@ module Amber::HTTP2
     # Which reader fiber holds the right to read the socket: each hand-off
     # (`#hand_off_reading`) starts a new reader with the next number.
     @reader_generation = 0
+    # IO dispatch can reach both the reader and the tunnel's receive path
+    # from logging alone. Both paths serve a stream through this proc, bound
+    # to `#serve_stream` when the connection is built (it reads `@handler`,
+    # which `initialize` sets once), so neither path compiles every handler
+    # for a log-only caller (#1613).
+    @serve_stream : Proc(Stream, Nil)
     # Signaled when the last reader stops, for `#perform`, whose own reader
     # may have handed reading off.
     @reading_ended = Channel(Nil).new(1)
@@ -278,6 +284,7 @@ module Amber::HTTP2
       # buffering off stops the copies but does not free it. Bytes it already
       # buffered are still read first.
       socket.read_buffering = false if socket.is_a?(IO::Buffered)
+      @serve_stream = ->serve_stream(Stream)
     end
 
     # Returns the peer address of *socket*, or nil when it has none (or lost
@@ -478,8 +485,8 @@ module Amber::HTTP2
           # request bytes for an acknowledgment, and past
           # `CLOSED_STREAMS_KEPT` (1,024) such streams it credits the
           # oldest one's bytes back (`credit_connection`), which queues a
-          # connection WINDOW_UPDATE once half a window is pending. (Streams
-          # stay unacknowledged through amberframework/amber#1581.) The
+          # connection WINDOW_UPDATE once half a window is pending. Until
+          # the handler finishes, its credit can still be evicted. The
           # direct sender writes it as it gives the right up, so a client
           # waiting on the connection window is not held until this
           # stream's handler returns.
@@ -956,11 +963,11 @@ module Amber::HTTP2
     # the tunnel's next DATA frame into its body's view and starts the
     # handler's work clock (`#take_inline_tunnel_view`). Another stream that
     # opens meanwhile gets a handler fiber; reading moves to a reader fiber
-    # once the tunnel's handler goes back to its work. The end of the
-    # socket ends the connection as it ends a reader fiber, and so does any
-    # other error the read or the core raises (it then reaches the
-    # handler): either way the handler leaves its socket read, so reading
-    # can be handed off again, and the teardown starts.
+    # once the tunnel's handler goes back to its work. DATA that arrives
+    # hands reading off again. The end of the socket marks the connection
+    # read to the end, as it does for a reader fiber, and any other error
+    # the read or the core raises reaches the handler: either way the read
+    # completes there, with no reader handed off, and the teardown starts.
     private def read_socket_for_inline_tunnel : Nil
       has_read_bytes = false
       begin
@@ -981,20 +988,22 @@ module Amber::HTTP2
 
     # Ends a read of the inline tunnel's handler that brought nothing to
     # the core: the socket ended, or the read or the core raised.
+    # collar: none, the protected #read_request_body path starts outside this type. The #perform examples in reading_beside_inline_tunnel_spec.cr drive EOF and DATA over a real socket.
     private def end_inline_tunnel_socket_read : Nil
-      @lock.synchronize do
+      orphaned = @lock.synchronize do
         @is_tunnel_reading_socket = false
-        resume_reading_after_tunnel_serve_ended
-        # The handler goes back to its own work (it raises, or reads to
-        # the body's end).
-        start_inline_tunnel_clock(Time.instant)
-        # The reader in this fiber stops reading once the tunnel's handler
-        # returns (see `#run_reader`).
         @has_read_to_end = true
+        # If the upgrade block already returned, its reader relinquished
+        # its generation in serve_inline. This read is the last reader.
+        serve_ended = @inline_tunnel.nil? && !@stream_served_inline.nil?
+        @stream_served_inline = nil if serve_ended
+        start_inline_tunnel_clock(Time.instant) unless serve_ended
         abort_streams
         begin_closing("reading ended")
+        serve_ended
       end
       wake_writer
+      signal_reading_ended if orphaned
     end
 
     # Reads the socket once and yields the bytes that arrived; returns their
@@ -1119,9 +1128,13 @@ module Amber::HTTP2
         if body = stream.request_body
           unread_bytesize = body.discard
           still_sending = body.accepts_data?
-          unless @is_over || stream.was_reset?
+          unless @is_over
+            # A handler can raise after END_STREAM. Mica retains credit for
+            # that normal close, even if Amber then marks the stream reset.
+            # For an actual reset Mica already returned the credit and this
+            # acknowledgment does nothing (RFC 9113 §6.9.1).
             @core.acknowledge_received_data(stream.id, unread_bytesize) if unread_bytesize > 0
-            @discarded_bytesize_by_stream_id[stream.id] = 0_i64 if still_sending
+            @discarded_bytesize_by_stream_id[stream.id] = 0_i64 if still_sending && !stream.was_reset?
           end
           body.mark_aborted
         end
@@ -1209,14 +1222,20 @@ module Amber::HTTP2
       end
       if is_last_reader
         wake_writer
-        select
-        when @reader_stopped.send(nil)
-        else
-        end
-        select
-        when @reading_ended.send(nil)
-        else
-        end
+        signal_reading_ended
+      end
+    end
+
+    # The writer may be lingering and perform may be waiting for the
+    # reader that took over. Each has its own buffered notification.
+    private def signal_reading_ended : Nil
+      select
+      when @reader_stopped.send(nil)
+      else
+      end
+      select
+      when @reading_ended.send(nil)
+      else
       end
     end
 
@@ -1323,14 +1342,18 @@ module Amber::HTTP2
       true
     end
 
+    private def serve_stream(stream : Stream) : Nil
+      stream.serve(@handler)
+    end
+
     # Starts a handler fiber for each stream the last read opened, except
     # *stream_to_serve_inline* and those reset in the same read, and empties
     # the list. Runs under the lock of that read (see `#receive`).
+    # collar: none, requires a live connection's locked read. reading_beside_inline_tunnel_spec.cr checks that a stream opened during a tunnel read starts exactly once.
     private def start_handlers_of_new_streams(stream_to_serve_inline : Stream?) : Nil
-      handler = @handler
       @list_of_new_streams.each do |stream|
         next if stream.was_reset? || stream.same?(stream_to_serve_inline)
-        spawn(name: "amber.http2.stream") { stream.serve(handler) }
+        spawn(name: "amber.http2.stream") { @serve_stream.call(stream) }
       end
       @list_of_new_streams.clear
     end
@@ -1475,9 +1498,10 @@ module Amber::HTTP2
     # case no reader's number is current, so this fiber takes its own back.
     # Returns `false` while a fiber the tunnel's upgrade block started is
     # still in its own read of the socket: that read keeps the right.
+    # collar: none, requires the live socket's reader. inline_tunnel_read_spec.cr checks handoff and the next message after the reader takes ownership back.
     private def serve_inline(stream : Stream, generation : Int32) : Bool
       begin
-        stream.serve(@handler)
+        @serve_stream.call(stream)
       rescue error
         # Reported as a handler fiber's crash would be, without ending the
         # reader.
@@ -1495,8 +1519,8 @@ module Amber::HTTP2
         elsif @is_tunnel_reading_socket
           # A fiber the upgrade block started still reads the socket for
           # the tunnel's body: the right to read stays with that read, which
-          # starts a reader when it ends (`#resume_reading_after_tunnel_serve_ended`),
-          # and no reader's number is current until then.
+          # starts a reader after applying bytes or signals completion
+          # itself at EOF. No reader's number is current until then.
           @reader_generation += 1
           false
         else

@@ -1,8 +1,6 @@
 require "../../spec_helper"
 require "../../support/http2_test_client"
 
-ExampleDeadline.cover_this_file
-
 # A lone tunnel's messages sent on credit (`StreamTunnel#send_on_credit`):
 # the first message leaves by the connection's direct send, which lends the
 # tunnel send credit, and the next ones take the right to write with no

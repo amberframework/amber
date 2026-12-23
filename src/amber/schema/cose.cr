@@ -22,6 +22,12 @@ module Amber::Schema::COSE
     end
   end
 
+  # Raised when a `KeyProvider` fails to look up a key, for example because
+  # the key service it asks is down. It is the server's fault, never the
+  # client's, so the schema parser raises it as it is (decision record 0047).
+  class KeyProviderError < Exception
+  end
+
   # A process-wide provider contains immutable key material and supports an old
   # key grace window during rotation. A fresh nonce and cipher context are still
   # created for every message.
@@ -216,6 +222,8 @@ module Amber::Schema::COSE
     # Amber writes the shortest encoding, compared as bytes; any other
     # valid encoding of `{1: 24}` is checked by structure, as before, and
     # authenticated exactly as received.
+    # Headers of up to 16 bytes stay on the stack; a 17-to-27-byte legal
+    # encoding is read into its own buffer by `read_bytes_into`.
     protected_storage = StaticArray(UInt8, 16).new(0_u8)
     protected_bytes = reader.read_bytes_into(protected_storage.to_slice)
     validate_protected_header(protected_bytes) unless protected_bytes == PROTECTED_HEADER.to_slice
@@ -246,7 +254,7 @@ module Amber::Schema::COSE
     resolved_nonce = nonce || raise Error.new
     raise Error.new unless resolved_nonce.size == NONCE_SIZE
     raise Error.new if ciphertext.size < TAG_SIZE
-    key = provider.resolve(resolved_key_id) || raise Error.new
+    key = resolve_key(provider, resolved_key_id) || raise Error.new
 
     message_size = ciphertext.size - TAG_SIZE
     plaintext = message_size <= storage.size ? storage[0, message_size] : Bytes.new(message_size)
@@ -255,11 +263,22 @@ module Amber::Schema::COSE
     end
     raise Error.new unless is_authentic
     plaintext
-  rescue ex : Error | Amber::Exceptions::ParameterLimitExceeded | HTTP::Server::ClientError
-    # A client error goes through untouched (see `Amber::Pipe::Error#call`).
-    raise ex
-  rescue
+  rescue CBOR::DecodeError | IO::Error
+    # A fault in the client's bytes, or a failure reading them (bad
+    # chunked framing, a dropped connection), fails authentication. The key
+    # provider's own failure is a `KeyProviderError` and goes through as the
+    # server's error; a client error goes through untouched (see
+    # `Amber::Pipe::Error#call`).
     raise Error.new
+  end
+
+  # Looks up the key for *key_id*. Whatever the provider raises (a key
+  # service that is down) is the server's fault, so it is raised as a
+  # `KeyProviderError` that keeps the provider's error as its cause.
+  private def resolve_key(provider : KeyProvider, key_id : Bytes) : Bytes?
+    provider.resolve(key_id)
+  rescue ex
+    raise KeyProviderError.new("COSE key provider failed: #{ex.message}", cause: ex)
   end
 
   # Checks a protected header that is not Amber's own shortest encoding:
@@ -270,7 +289,7 @@ module Amber::Schema::COSE
     raise Error.new unless reader.read_int == HEADER_ALGORITHM
     raise Error.new unless reader.read_int == ALG_CHACHA20_POLY1305
     reader.finish!
-  rescue
+  rescue CBOR::DecodeError
     raise Error.new
   end
 

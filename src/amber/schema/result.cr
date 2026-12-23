@@ -170,7 +170,7 @@ module Amber::Schema
   abstract class ValidatedRequest
     # Override in subclasses to provide the schema class
     macro inherited
-      def self.schema_class : Definition.class
+      def self.schema_class : ::Amber::Schema::Definition.class
         raise "Must override schema_class in #{self}"
       end
     end

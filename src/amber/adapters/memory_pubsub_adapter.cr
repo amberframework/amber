@@ -1,5 +1,6 @@
 require "./pubsub_adapter"
 require "json"
+require "../websockets/message"
 
 module Amber::Adapters
   # In-memory implementation of PubSubAdapter.
@@ -20,7 +21,7 @@ module Amber::Adapters
   # ```
   class MemoryPubSubAdapter < PubSubAdapter
     # Internal structure to store topic subscriptions
-    private record Subscription, topic : String, listener : (String, JSON::Any) -> Nil
+    private record Subscription, topic : String, listener : (String, Amber::WebSockets::Message) -> Nil
 
     # Thread-safe subscription storage
     @subscriptions : Hash(String, Array(Subscription))
@@ -38,8 +39,8 @@ module Amber::Adapters
     #
     # @param topic The topic to publish to
     # @param sender_id Unique identifier of the message sender
-    # @param message The message payload as JSON::Any
-    def publish(topic : String, sender_id : String, message : JSON::Any) : Nil
+    # @param message The message to deliver
+    def publish(topic : String, sender_id : String, message : Amber::WebSockets::Message) : Nil
       subscribers = get_subscribers(topic)
       return if subscribers.empty?
 
@@ -64,11 +65,34 @@ module Amber::Adapters
     #
     # @param topic The topic to subscribe to
     # @param block Callback block that receives sender_id and message
-    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+    def subscribe(topic : String, &block : (String, Amber::WebSockets::Message) -> Nil) : Nil
       @mutex.synchronize do
         @subscriptions[topic] ||= Array(Subscription).new
         @subscriptions[topic] << Subscription.new(topic, block)
       end
+    end
+
+    # Rolls back just this callback if a subclass fails after subscribing.
+    # The binding lock still excludes another installer for the same path.
+    # :nodoc:
+    # collar: none, Channel#adapter installs through this callback (reliability_spec.cr, partial install and retry)
+    def install_channel_listener(path : String, registration : Amber::WebSockets::ChannelBindings::Registration, &listener : String, Amber::WebSockets::Message -> Nil) : Nil
+      # A publisher can take a snapshot while a custom subscribe is still
+      # running. Its copy must stay inert if installation eventually fails.
+      candidate = Proc(String, Amber::WebSockets::Message, Nil).new do |sender_id, message|
+        listener.call(sender_id, message) if registration.active?
+        nil
+      end
+      registration.on_rollback do
+        @mutex.synchronize do
+          if entries = @subscriptions[path]?
+            entries.reject! { |entry| entry.listener == candidate }
+            @subscriptions.delete(path) if entries.empty?
+          end
+        end
+        nil
+      end
+      subscribe(path, &candidate)
     end
 
     # Unsubscribes from a topic.
@@ -96,9 +120,9 @@ module Amber::Adapters
     #
     # @param topic The topic to check
     # @return Number of active subscribers for the topic
-    def subscriber_count(topic : String) : Int32
+    def subscriber_count(topic : String) : UInt32
       @mutex.synchronize do
-        @subscriptions[topic]?.try(&.size) || 0
+        @subscriptions[topic]?.try(&.size.to_u32) || 0_u32
       end
     end
 
@@ -117,16 +141,18 @@ module Amber::Adapters
       end
     end
 
-    # Closes the adapter and cleans up any resources.
+    # Closes the adapter, removing every listener and retiring Amber's
+    # channel registrations.
     def close : Nil
-      unsubscribe_all
+      remove_all_channel_listeners
     end
 
     # Clears all subscriptions.
     #
     # This is mainly useful for testing or when shutting down the adapter.
+    # Amber's channel registrations are retired with the listeners.
     def clear_all_subscriptions : Nil
-      unsubscribe_all
+      remove_all_channel_listeners
     end
 
     # Returns statistics about the current state of the adapter.

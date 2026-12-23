@@ -22,27 +22,27 @@ end
 # would be logged for an answer nobody receives.
 describe "Schema body parsers and a body cut at its deadline" do
   it "lets the client error through CBOR's map decoder" do
-    expect_raises(HTTP::Server::ClientError) do
+    expect_raises(HTTP::Server::ClientError, "Request body cut short at the connection's deadline") do
       Amber::Schema::CBOR.decode_object(BodyCutAtItsDeadline.new)
     end
   end
 
   it "lets the client error through CBOR's typed decoder" do
-    expect_raises(HTTP::Server::ClientError) do
+    expect_raises(HTTP::Server::ClientError, "Request body cut short at the connection's deadline") do
       Amber::Schema::CBOR.decode_typed(Int32, BodyCutAtItsDeadline.new)
     end
   end
 
   it "lets the client error through COSE decryption" do
     provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "spec-key")
-    expect_raises(HTTP::Server::ClientError) do
+    expect_raises(HTTP::Server::ClientError, "Request body cut short at the connection's deadline") do
       Amber::Schema::COSE.decrypt_object(BodyCutAtItsDeadline.new, provider)
     end
   end
 
   it "lets the client error through a CBOR schema parse, recording no body rejection" do
     request = request_with_a_cut_body("application/cbor")
-    expect_raises(HTTP::Server::ClientError) do
+    expect_raises(HTTP::Server::ClientError, "Request body cut short at the connection's deadline") do
       Amber::Schema::Parser::ParserRegistry.parse_request(request)
     end
     # No body rejection is remembered: a later read finds none to raise.
@@ -55,7 +55,7 @@ describe "Schema body parsers and a body cut at its deadline" do
       {} of String => JSON::Any
     end
     request = request_with_a_cut_body("application/x-amber-cut-body")
-    expect_raises(HTTP::Server::ClientError) do
+    expect_raises(HTTP::Server::ClientError, "Request body cut short at the connection's deadline") do
       Amber::Schema::Parser::ParserRegistry.parse_request(request)
     end
     # No body rejection is remembered: a later read finds none to raise.
@@ -66,7 +66,7 @@ describe "Schema body parsers and a body cut at its deadline" do
 
   it "lets the client error through the standalone fallback parser" do
     request = request_with_a_cut_body("text/plain")
-    expect_raises(HTTP::Server::ClientError) do
+    expect_raises(HTTP::Server::ClientError, "Request body cut short at the connection's deadline") do
       Amber::Schema::Parser::ParserRegistry.parse_request(request)
     end
   end

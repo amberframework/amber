@@ -4,6 +4,7 @@ require "./route"
 require "./request_scheme"
 require "./client_address"
 require "../http2/request_line_method"
+require "../server/request_server_body"
 
 class HTTP::Request
   METHOD          = "_method"
@@ -14,13 +15,24 @@ class HTTP::Request
   @matched_route : Amber::Router::RoutedResult(Amber::Route)?
   @request_constraint_checked_match : Amber::Router::RoutedResult(Amber::Route)?
   @request_constraint_check_passed = false
+
+  # Records whether an Accept constraint participated in route selection,
+  # even when it failed and the next route handled this request.
+  getter? negotiated_by_accept : Bool = false
+
+  # Marks this request as varying by Accept before examining the field.
+  # collar: none, Accept#matches? calls this for each candidate. Pipeline#call exercises nested and fallback routes.
+  def note_accept_negotiation : Nil
+    @negotiated_by_accept = true
+  end
+
   @requested_method : String?
   @effective_method : String?
-  @holds_form_body_to_limit = false
   @params : Amber::Router::Params?
   @param_budget : Amber::Router::Parsers::ParamBudget?
+  @document_body : String?
   @body_rejection : (Amber::Exceptions::BadRequest | Amber::Schema::RequestParseError)?
-  @schema_request_data : Hash(String, JSON::Any)?
+  @schema_request_data : Hash(String, JSON::Any)? # JSON::Any: Amber::Schema's raw input map
 
   # The method this request is routed by: a POST's `_method` parameter, then
   # its `X-HTTP-Method-Override` header, then the method on the request line.
@@ -75,20 +87,34 @@ class HTTP::Request
     @param_budget = budget
   end
 
-  # Checks the raw query string pair by pair against `param_budget` before
-  # Crystal parses it. A rejected query raises on every access, so a caught
-  # error never exposes an unchecked parse. A request with no query string
-  # has no pairs to check, so it skips the scan and allocates nothing for it.
+  # Parses the query string pair by pair through `param_budget`, which
+  # checks each pair against the parameter limits as it is read. Pairs are
+  # split on `&` only, as the WHATWG URL Standard's
+  # `application/x-www-form-urlencoded` parser does (section 5.1), so
+  # `a=1;b=2` is one pair, `a` = `1;b=2`. A rejected query raises on every access, so a
+  # caught error never exposes an unchecked parse. A request with no query
+  # string has no pairs to check, so it skips the scan and allocates nothing
+  # for it.
   def query_params : URI::Params
     if parsed = @query_params
       return parsed
     end
 
     raw_query = raw_query_bytes
+    return previous_def if raw_query.empty?
+
+    parsed = URI::Params.new
     # Read-only, passed positionally: Crystal 1.20 names the parameter
     # `writeable` and 1.21 `writable`.
-    param_budget.each_form_pair(IO::Memory.new(raw_query, false)) { } unless raw_query.empty?
-    previous_def
+    param_budget.each_form_pair(IO::Memory.new(raw_query, false)) { |key, value| parsed.add(key, value) }
+    @query_params = parsed
+  end
+
+  # Crystal re-parses the query with `URI::Params.parse` (which also splits
+  # on `;`) after `query=`; forgetting the parse instead lets
+  # the next `#query_params` read it again the WHATWG way.
+  private def update_query_params
+    @query_params = nil
   end
 
   # Runs one read or parse of the request body. A body rejected with
@@ -115,8 +141,9 @@ class HTTP::Request
   # Returns a copy of this request's schema data, computing it with the
   # block only once. Each schema parse of one request then sees the same
   # data, and charges the request's `param_budget` (counts and array
-  # padding) only once.
-  def schema_request_data(& : -> Hash(String, JSON::Any)) : Hash(String, JSON::Any)
+  # padding) only once. `Amber::Schema::Parser` is its only caller.
+  # :nodoc:
+  def schema_request_data(& : -> Hash(String, JSON::Any)) : Hash(String, JSON::Any) # JSON::Any: Amber::Schema's raw input map, read only by the Schema
     data = @schema_request_data ||= yield
     data.clone
   end
@@ -131,9 +158,11 @@ class HTTP::Request
   end
 
   # Reads a JSON or other document body through `guard_body_read`,
-  # bounded by `max_document_body_bytes`.
+  # bounded by `max_document_body_bytes`. Shares the original bytes between
+  # typed and string field readers. A later rejection still wins over the
+  # cache because every read enters the same guard.
   def read_document_body : String
-    guard_body_read { param_budget.read_document(body) }
+    guard_body_read { @document_body ||= param_budget.read_document(body) }
   end
 
   # :nodoc:
@@ -189,7 +218,6 @@ class HTTP::Request
       return
     end
 
-    @holds_form_body_to_limit = true
     current_body = body
     guard_body_read do
       if body_length = known_body_length
@@ -200,28 +228,15 @@ class HTTP::Request
     end
   end
 
-  # :nodoc:
-  # Puts back the body the server gave the request, when a POST form's body
-  # is still the stream it arrived as. The HTTP server of Crystal before
-  # 1.21.1 looks at `request.body` after the handler to see whether the
-  # connection can serve another request, and knows only its own body types.
-  def hand_back_form_body : Nil
-    return unless @holds_form_body_to_limit
-
-    current_body = body
-    current_body = current_body.wrapped_io if current_body.is_a?(Amber::Router::Parsers::BoundedIO)
-    current_body = current_body.body if current_body.is_a?(Amber::Server::RequestBodyWithDeadline)
-    self.body = current_body
-  end
-
   # Returns the URL-encoded form fields of the body, for any request
   # method, or nil when the body is not `application/x-www-form-urlencoded`
   # or there is no body.
   #
   # Unlike Crystal's version, which reads the whole body into memory, this
   # reuses Amber's bounded parse (`Amber::Router::Params#form_params`), so
-  # the body is read once, every pair is checked against `param_budget`,
-  # and a middleware read and the action's `params` share one result.
+  # the body is read once and every pair is checked against `param_budget`.
+  # The result is this request's own copy: a middleware that changes it
+  # leaves the action's `params` on what the client sent.
   def form_params? : HTTP::Params?
     raise_body_rejection!
     if parsed = @form_params
@@ -376,6 +391,21 @@ class HTTP::Request
       yield
     ensure
       @matched_route = previous_match
+    end
+  end
+
+  # Runs the block, then restores the request-constraint check recorded on
+  # this request before it, so a lookup made for another purpose (such as
+  # `Amber::Router::Router#allowed_methods_at`) leaves the check that
+  # belongs to the route answering this request as it was.
+  def keeping_constraint_check(& : -> T) : T forall T
+    previous_checked_match = @request_constraint_checked_match
+    previous_check_passed = @request_constraint_check_passed
+    begin
+      yield
+    ensure
+      @request_constraint_checked_match = previous_checked_match
+      @request_constraint_check_passed = previous_check_passed
     end
   end
 

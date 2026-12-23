@@ -113,6 +113,74 @@ module Amber::Support
       hour_of_day?(hour) && minute_or_second?(minute) && minute_or_second?(second)
     end
 
+    # Strict `YYYY-MM-DD` ASCII date shape with no trailing characters.
+    def self.iso_date?(text : String) : Bool
+      bytes = text.to_slice
+      return false unless bytes.size == 10
+
+      iso_date_prefix?(bytes)
+    end
+
+    # Strict RFC 3339 / ISO 8601 date-time shape (`YYYY-MM-DDTHH:MM:SS`,
+    # optional fractional seconds, required `Z`/`z` or `[+-]HH:?MM` offset)
+    # with valid time-of-day (`00..23`:`00..59`:`00..59`), valid offset bounds
+    # (`00..23`:`00..59`), and no trailing characters. Set
+    # *allow_space_separator* to `true` to accept the RFC 3339 space separator
+    # between date and time. Pair with `Time.parse_rfc3339` or
+    # `Time.parse_iso8601` for calendar-date validation.
+    def self.iso8601_datetime?(text : String, allow_space_separator : Bool = false) : Bool
+      bytes = text.to_slice
+      return false if bytes.size < 20
+      return false unless iso_date_prefix?(bytes)
+
+      separator = bytes[10]
+      valid_separator = separator === 'T' || separator === 't' || (allow_space_separator && separator === ' ')
+      return false unless valid_separator
+
+      return false unless two_digit_range?(bytes, 11, 23) && bytes[13] === ':' &&
+                          two_digit_range?(bytes, 14, 59) && bytes[16] === ':' &&
+                          two_digit_range?(bytes, 17, 59)
+
+      index = 19
+      if index < bytes.size && (bytes[index] === '.' || bytes[index] === ',')
+        index += 1
+        fraction_start = index
+        while index < bytes.size && digit?(bytes[index])
+          index += 1
+        end
+        return false if index == fraction_start
+      end
+
+      return false if index >= bytes.size
+
+      zone = bytes[index]
+      if zone === 'Z' || zone === 'z'
+        return index + 1 == bytes.size
+      end
+
+      return false unless zone === '+' || zone === '-'
+      index += 1
+      return false unless index + 2 <= bytes.size && two_digit_range?(bytes, index, 23)
+      index += 2
+      index += 1 if index < bytes.size && bytes[index] === ':'
+      index + 2 == bytes.size && two_digit_range?(bytes, index, 59)
+    end
+
+    private def self.iso_date_prefix?(bytes : Bytes) : Bool
+      digit?(bytes[0]) && digit?(bytes[1]) && digit?(bytes[2]) && digit?(bytes[3]) &&
+        bytes[4] === '-' &&
+        digit?(bytes[5]) && digit?(bytes[6]) &&
+        bytes[7] === '-' &&
+        digit?(bytes[8]) && digit?(bytes[9])
+    end
+
+    private def self.two_digit_range?(bytes : Bytes, offset : Int32, max_value : Int32) : Bool
+      tens = bytes[offset]
+      ones = bytes[offset + 1]
+      return false unless digit?(tens) && digit?(ones)
+      (tens - '0'.ord) * 10 + (ones - '0'.ord) <= max_value
+    end
+
     private def self.without_web_scheme(text : String) : String
       if text.starts_with?("https://")
         text.byte_slice(8)

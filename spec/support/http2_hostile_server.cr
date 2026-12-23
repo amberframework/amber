@@ -120,6 +120,14 @@ class HTTP2HostileServer
       nil
     end
 
+    # The header block of a request whose stream is still open, such as an
+    # extended CONNECT, once `take_request` has read it; nil otherwise.
+    def open_request_headers(stream_id : Int32) : Array(HPACK::Header)?
+      if pending = @list_of_pending_requests[stream_id]?
+        pending[0]
+      end
+    end
+
     # Sends a response: a header block with *status* and *list_of_fields*,
     # *body* as DATA, then *list_of_trailers* as a trailer block if given.
     def respond(stream_id : Int32, status : Int32 = 200, body : String = "",

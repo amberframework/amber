@@ -118,4 +118,85 @@ describe Amber::Support::TextFormats do
     elapsed = Time.measure { text_formats.web_address?(hostile_text).should be_false }
     elapsed.should be < 1.second
   end
+
+  describe ".iso_date?" do
+    it "accepts strict YYYY-MM-DD shapes" do
+      text_formats.iso_date?("2026-01-15").should be_true
+    end
+
+    context "at the boundary: exact 10-byte YYYY-MM-DD limits" do
+      it "accepts boundary digit shapes before calendar validation" do
+        text_formats.iso_date?("0000-01-01").should be_true
+        text_formats.iso_date?("9999-12-31").should be_true
+      end
+    end
+
+    context "just past the boundary: trailing garbage or wrong separator" do
+      it "rejects trailing suffixes and non-hyphen separators" do
+        text_formats.iso_date?("2026-01-15garbage").should be_false
+        text_formats.iso_date?("2026-01-15T00:00:00Z").should be_false
+        text_formats.iso_date?("2026/01/15").should be_false
+        text_formats.iso_date?("2026-1-5").should be_false
+      end
+    end
+  end
+
+  describe ".iso8601_datetime?" do
+    it "accepts RFC 3339 and ISO 8601 timestamps with fractional seconds and offsets" do
+      text_formats.iso8601_datetime?("2026-01-15T10:30:00Z").should be_true
+      text_formats.iso8601_datetime?("2026-01-15T10:30:00.123456Z").should be_true
+      text_formats.iso8601_datetime?("2026-01-15T10:30:00+02:00").should be_true
+      text_formats.iso8601_datetime?("2026-01-15T10:30:00+0200").should be_true
+    end
+
+    context "at the boundary: optional space separator and lowercase RFC 3339 markers" do
+      it "accepts space only when allow_space_separator is true" do
+        text_formats.iso8601_datetime?("2026-01-15 10:30:00Z").should be_false
+        text_formats.iso8601_datetime?("2026-01-15 10:30:00Z", allow_space_separator: true).should be_true
+        text_formats.iso8601_datetime?("2026-01-15t10:30:00.5z").should be_true
+      end
+    end
+
+    context "just past the boundary: trailing garbage, out-of-range times/offsets, or missing timezone" do
+      it "rejects trailing suffixes, empty fractions, out-of-range hours/offsets, and malformed offsets" do
+        text_formats.iso8601_datetime?("2026-01-15T10:30:00Zgarbage").should be_false
+        text_formats.iso8601_datetime?("2026-01-15T10:30:00.Z").should be_false
+        text_formats.iso8601_datetime?("2026-01-15T10:30:00").should be_false
+        text_formats.iso8601_datetime?("2026-01-15garbage").should be_false
+        text_formats.iso8601_datetime?("2026-01-15T24:00:00Z").should be_false
+        text_formats.iso8601_datetime?("2026-01-15T10:30:00+24:00").should be_false
+        text_formats.iso8601_datetime?("2026-01-15T10:30:00+02:60").should be_false
+        text_formats.iso8601_datetime?("2026-01-15T10:30:00+99:99").should be_false
+      end
+    end
+
+    context "at the boundary: RFC 3339 section 5.6 clock and offset fields at their edges" do
+      it "accepts hour, minute and second 00 and 23:59:59, and offsets through 23:59 in both forms" do
+        {
+          "2026-01-15T00:00:00Z", "2026-01-15T23:59:59Z",
+          "2026-01-15T23:59:59+00:00", "2026-01-15T23:59:59-00:00",
+          "2026-01-15T23:59:59+23:59", "2026-01-15T23:59:59-23:59",
+          "2026-01-15T23:59:59+2359", "2026-01-15T23:59:59-2359",
+        }.each do |text|
+          text_formats.iso8601_datetime?(text).should be_true
+        end
+        text_formats.iso8601_datetime?("2026-01-15 23:59:59-23:59", allow_space_separator: true).should be_true
+      end
+    end
+
+    context "just past the boundary: one step past each RFC 3339 clock and offset field, or missing text" do
+      it "refuses hour 24, minute or second 60, offset hour 24 or offset minute 60, and empty or truncated text" do
+        {
+          "", "2026-01-15T", "2026-01-15T23:59:Z", "2026-01-15T23:59:59+", "2026-01-15T23:59:59+23:5",
+          "2026-01-15T24:00:00Z", "2026-01-15T23:60:00Z", "2026-01-15T23:59:60Z",
+          "2026-01-15T23:59:59+24:00", "2026-01-15T23:59:59-24:00", "2026-01-15T23:59:59+23:60", "2026-01-15T23:59:59-23:60",
+          "2026-01-15T23:59:59+2400", "2026-01-15T23:59:59-2400",
+          "2026-01-15T23:59:59+2360", "2026-01-15T23:59:59-2360",
+        }.each do |text|
+          text_formats.iso8601_datetime?(text, allow_space_separator: true).should be_false
+        end
+        text_formats.iso8601_datetime?("2026-01-15 24:00:00Z", allow_space_separator: true).should be_false
+      end
+    end
+  end
 end

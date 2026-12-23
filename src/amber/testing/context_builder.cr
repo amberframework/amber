@@ -38,7 +38,7 @@ module Amber::Testing
 
     # Add a single header to the request.
     def header(key : String, value : String) : self
-      @headers[key] = value
+      @headers.add(key, value)
       self
     end
 

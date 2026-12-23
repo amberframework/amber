@@ -1,11 +1,12 @@
 require "http/server"
 require "./parsers/*"
 require "./file"
+require "./uploaded_files"
 
 module Amber::Router
   module Types
     alias Key = String | Symbol
-    alias Files = Hash(String, Amber::Router::File)
+    alias Files = Amber::Router::UploadedFiles
     alias Params = Hash(String, String)
   end
 
@@ -16,6 +17,7 @@ module Amber::Router
 
     @files : Types::Files?
     @multipart : Types::Params?
+    @multipart_entries : HTTP::Params?
     @json : Types::Params?
     @form : HTTP::Params?
     # The tempfile copy of a multipart body that `request.body` was rewound
@@ -47,13 +49,12 @@ module Amber::Router
     # removed and the request's own error, if any, is kept.
     def delete_uploaded_files : Nil
       if uploaded_files = @files
-        uploaded_files.each_value do |uploaded_file|
+        uploaded_files.release_files do |uploaded_file|
           uploaded_file.delete_tempfile
         rescue ex : IO::Error
           Amber::Router::File::Log.warn(exception: ex) { "Could not delete the upload tempfile #{uploaded_file.path}; retrying later" }
           uploaded_file.defer_deletion
         end
-        uploaded_files.clear
       end
 
       if body_copy = @body_copy
@@ -62,10 +63,12 @@ module Amber::Router
       end
     end
 
-    # Returns parsed URL-encoded form parameters, reusing the cached body parse.
-    # Schema request parsing uses this after routing has inspected `_method`.
+    # Returns a copy of the parsed URL-encoded form fields, reusing the
+    # cached body parse. Schema request parsing uses this after routing has
+    # inspected `_method`. Like `#multipart_form_params`, a change to the
+    # copy leaves `#[]` and `#fetch_all` on what the client sent.
     def form_params : HTTP::Params
-      form
+      form.clone
     end
 
     # Whether the request body is URL-encoded form data.
@@ -73,9 +76,19 @@ module Amber::Router
       !!content_type?(URL_ENCODED_FORM)
     end
 
-    # Returns parsed multipart fields, reusing the cached body parse.
+    # Returns a copy of the parsed multipart fields, reusing the cached body
+    # parse. A change to the copy reaches neither `#[]` nor `#fetch_all`, so
+    # for a multipart field both answer what the client sent.
     def multipart_params : Types::Params
-      multipart
+      multipart.dup
+    end
+
+    # Returns a copy of every parsed multipart field, including repeated
+    # keys such as `tags[]`, reusing the cached body parse. Like
+    # `#multipart_params`, a change to the copy leaves `#[]` and
+    # `#fetch_all` unchanged.
+    def multipart_form_params : HTTP::Params
+      multipart_entries.clone
     end
 
     def []=(key : Types::Key, value)
@@ -86,19 +99,221 @@ module Amber::Router
       !!self.[key.to_s]?
     end
 
-    def fetch_all(key : Types::Key) : Array
+    # Returns every value sent for *key*. A route parameter comes first and
+    # alone, as `#[]` reads it first; otherwise the query values, else the
+    # multipart or URL-encoded form values. A JSON body is not read.
+    def fetch_all(key : Types::Key) : Array(String)
       _key = key.to_s
-      if query.has_key?(_key)
+      if route_value = route[_key]?
+        [route_value]
+      elsif query.has_key?(_key)
         query.fetch_all(_key)
+      elsif content_type?(MULTIPART_FORM)
+        multipart_entries.fetch_all(_key)
       else
         form.fetch_all(_key)
       end
     end
 
-    def json(key : Types::Key)
-      JSON.parse(self[key]?.to_s)
-    rescue JSON::ParseException
-      raise "Value of params.json(#{key.inspect}) is not JSON!"
+    # Decodes the entire application/json body as a `JSON::Serializable`
+    # type, keeping arrays and nested objects intact (RFC 8259 sections 4
+    # and 5). Uses the same bounded body and nesting limit
+    # (`JSONRequestObject.pull_parser`) as string field reads.
+    # A rejected document raises BadRequest again on subsequent body and
+    # JSON field reads, including reads of previously cached fields.
+    #
+    # ```
+    # document = request.params.json_as(OrderDocument)
+    # ```
+    def json_as(type : T.class) : T forall T
+      {% unless T <= ::JSON::Serializable %}
+        {% raise "The document type must include JSON::Serializable" %}
+      {% end %}
+      unless content_type?(APPLICATION_JSON)
+        raise Amber::Exceptions::BadRequest.new("Expected an application/json request body.")
+      end
+
+      @request.guard_body_read do
+        body = @request.read_document_body
+        raise Amber::Exceptions::BadRequest.new("The JSON request body is empty.") if body.empty?
+
+        self.class.decode_document(type, body, "Invalid JSON request document.")
+      end
+    end
+
+    # :nodoc:
+    # Decodes *body*, one JSON document, into *type* for `#json_as` and
+    # `.parse_json_value`, raising `Amber::Exceptions::BadRequest` with
+    # *refusal* for invalid UTF-8, malformed or wrong-shaped JSON, a `Time` or
+    # `UUID` value that does not convert, or content after the document. The
+    # standard typed reader can finish at a comma; only EOF completes the
+    # document, even after a valid first object.
+    def self.decode_document(type : T.class, body : String, refusal : String) : T forall T
+      raise Amber::Exceptions::BadRequest.new(refusal) unless body.valid_encoding?
+      reader = JSONRequestObject.pull_parser(body)
+      begin
+        document = type.new(reader)
+      rescue error : ArgumentError | ::Time::Format::Error
+        raise error unless failed_standard_conversion?(type, body, reader)
+        raise Amber::Exceptions::BadRequest.new(refusal)
+      end
+      raise Amber::Exceptions::BadRequest.new(refusal) unless reader.kind.eof?
+      document
+    rescue error : ::JSON::ParseException
+      # Only a JSON::Serializable type runs application callbacks; every
+      # other reader's ParseException (NamedTuple, Hash, Array, scalars)
+      # is the client's input.
+      {% if T <= ::JSON::Serializable %}
+        if reader && reader.kind.eof? && callback_parse_failure?(type, body, error)
+          raise error
+        end
+      {% end %}
+      raise Amber::Exceptions::BadRequest.new(refusal)
+    end
+
+    # The standard decoder reports a missing attribute after the closing
+    # brace. A callback can also fail here while reading a separate input.
+    # Preserve the latter only after verifying the complete wire object.
+    # collar: none, decode_document calls it; request_spec.cr "#json_as" covers the callback re-raise and params_spec.cr "#json" the refusals
+    private def self.callback_parse_failure?(type : T.class, body : String, error : ::JSON::ParseException) : Bool forall T
+      return false if error.is_a?(::JSON::SerializableError) && error.klass == type.to_s
+      replay = JSONRequestObject.pull_parser(body)
+      return false unless replay.kind.begin_object?
+      replay.skip
+      replay.kind.eof?
+    rescue ::JSON::ParseException
+      false
+    end
+
+    # Time.new and UUID.new consume the string before checking its value.
+    # Replay only these standard conversions and match the position
+    # immediately after that string. A callback that stopped earlier owns its
+    # original exception.
+    private def self.failed_standard_conversion?(type : T.class, body : String, failed_reader : ::JSON::PullParser) : Bool forall T
+      replay = JSONRequestObject.pull_parser(body)
+      invalid_standard_field?(type, replay) && replay.location == failed_reader.location
+    rescue ::JSON::ParseException
+      # The callback stopped before the malformed remainder was read.
+      false
+    end
+
+    # Each successful step consumes one value. On failure, leave the reader
+    # at the same token as the typed decoder, including inside arrays and dictionaries.
+    private def self.invalid_standard_field?(type : T.class, reader : ::JSON::PullParser) : Bool forall T
+      {% if T == ::Time %}
+        if reader.kind.string?
+          begin
+            ::Time.new(reader)
+          rescue ArgumentError | ::Time::Format::Error
+            return true
+          end
+          return false
+        end
+      {% elsif T == ::UUID %}
+        if reader.kind.string?
+          begin
+            ::UUID.new(reader)
+          rescue ArgumentError
+            return true
+          end
+          return false
+        end
+      {% elsif T < Array %}
+        if reader.kind.begin_array?
+          element_type = typeof(type.new(reader).first || raise ArgumentError.new)
+          reader.read_array do
+            return true if invalid_standard_field?(element_type, reader)
+          end
+          return false
+        end
+      {% elsif T < ::Tuple %}
+        if reader.kind.begin_array?
+          reader.read_begin_array
+          {% for index in 0...T.type_vars.size %}
+            return true if invalid_standard_field?(type[{{ index }}], reader)
+          {% end %}
+          reader.read_end_array
+          return false
+        end
+      {% elsif T < ::Hash %}
+        if reader.kind.begin_object?
+          value_type = typeof(type.new(reader).first_value || raise ArgumentError.new)
+          reader.read_object do
+            return true if invalid_standard_field?(value_type, reader)
+          end
+          return false
+        end
+      {% elsif T < ::JSON::Serializable %}
+        if reader.kind.begin_object?
+          reader.read_object do |key|
+            {% for field in T.instance_vars %}
+              {% settings = field.annotation(::JSON::Field) %}
+              {% unless settings && (settings[:ignore] || settings[:ignore_deserialize] || settings[:converter]) %}
+                {% wire_key = (settings && settings[:key]) || field.name.stringify %}
+                {% for item_type in field.type.union_types %}
+                  {% if item_type == Time || item_type == ::UUID || item_type < Array || item_type < ::Tuple || item_type < ::Hash || item_type < ::JSON::Serializable %}
+                    if key == {{ wire_key }}
+                      # Resolve file-private types through their owner without
+                      # constructing the object or running application code.
+                      nested_type = typeof(type.new(reader).@{{ field.name }} || raise ArgumentError.new)
+                      {% root = settings && settings[:root] %}
+                      {% if root %}
+                        {% roots = root.is_a?(ArrayLiteral) || root.is_a?(TupleLiteral) ? root : [root] %}
+                        {% for wire_name in roots %}
+                          reader.on_key!({{ wire_name }}) do
+                        {% end %}
+                      {% end %}
+                      return true if invalid_standard_field?(nested_type, reader)
+                      {% if root %}
+                        {% for wire_name in roots %}
+                          end
+                        {% end %}
+                      {% end %}
+                      next
+                    end
+                  {% end %}
+                {% end %}
+              {% end %}
+            {% end %}
+            reader.skip
+          end
+          return false
+        end
+      {% end %}
+      reader.skip
+      false
+    end
+
+    # Parses the value of *key*, a JSON document sent in one parameter (a
+    # form field, a query parameter, or a field of a JSON body), into
+    # *type*, usually a `JSON::Serializable` struct.
+    #
+    # Raises `Amber::Exceptions::BadRequest` (answered with 400) when the
+    # parameter is missing or empty, is not valid UTF-8, is not one JSON
+    # document (malformed, or followed by more content), nests deeper than
+    # a JSON request body may, lacks a field *type* requires, carries one of
+    # the wrong type, or holds a `Time` or `UUID` value that does not
+    # convert. It decodes as `#json_as` does.
+    #
+    # ```
+    # struct Address
+    #   include JSON::Serializable
+    #   getter city : String
+    # end
+    #
+    # params.json("address", Address).city # => "New York"
+    # ```
+    def json(key : Types::Key, type : T.class) : T forall T
+      self.class.parse_json_value(key, self[key]?, type)
+    end
+
+    # Parses *value*, the text of parameter *key*, into *type*, as `#json`
+    # describes; `Amber::Controller::SchemaParamsWrapper#json` shares it.
+    def self.parse_json_value(key : Types::Key, value : String?, type : T.class) : T forall T
+      if value.nil? || value.empty?
+        raise Amber::Exceptions::BadRequest.new("Parameter #{key.to_s.inspect} has no JSON value")
+      end
+      decode_document(type, value, "Parameter #{key.to_s.inspect} is not JSON of the expected shape")
     end
 
     def override_method?(key : Types::Key)
@@ -114,6 +329,7 @@ module Amber::Router
     # Returns nil, reading nothing, when the body's length is unknown or past
     # what Amber copies. Also returns nil for a body the parse rejects; the
     # request remembers the rejection, and routing and `params` raise it.
+    # collar: none, HTTP::Request#method calls this internal entry point across types. See the #override_in_form_body? cases in request_budget_spec.cr; request_spec.cr checks JSON preservation and refusal.
     def override_in_form_body?(key : String) : String?
       is_multipart = content_type?(MULTIPART_FORM)
       return unless is_multipart || url_encoded_form?
@@ -127,17 +343,24 @@ module Amber::Router
       return unless body_length && body_length <= longest_copy
 
       copy_streaming_body(is_multipart, body_length)
-      body = @request.body
-      # Longer than it declared: the copy and the rest stay unread.
-      return if body && !HTTP::Request.rewindable_body?(body)
+      read_form_key_in_place(key, is_multipart)
+    end
 
-      body_start = body.pos if body
+    # Keep a cached multipart read and the next request reader at the same position.
+    # collar: none, The internal #override_in_form_body? entry exercises this helper. See its budget and rewind cases in request_budget_spec.cr.
+    private def read_form_key_in_place(key : String, is_multipart : Bool) : String?
+      body = @request.body
+      body_start = body.try do |stream|
+        # Longer than it declared: the copy and the rest stay unread.
+        return unless HTTP::Request.rewindable_body?(stream)
+        stream.pos
+      end
       begin
         is_multipart ? parse_multipart_in_place[key]? : parse_form_in_place[key]?
       rescue Amber::Exceptions::BadRequest | Amber::Schema::RequestParseError
         nil
       ensure
-        body.pos = body_start if body && body_start
+        body.try(&.pos=(body_start)) if body_start
       end
     end
 
@@ -193,7 +416,8 @@ module Amber::Router
     end
 
     private def parse_multipart_in_place : Types::Params
-      fields, @files = parse_body { Parsers::Multipart.parse_parts(@request, @request.param_budget) }
+      fields, entries, @files = parse_body { Parsers::Multipart.parse_parts_with_entries(@request, @request.param_budget) }
+      @multipart_entries = entries
       @multipart = fields
     end
 
@@ -210,9 +434,15 @@ module Amber::Router
       return Types::Params.new unless content_type?(MULTIPART_FORM)
 
       earlier_copy = @body_copy
-      fields, @files, @body_copy = parse_body { Parsers::Multipart.parse(@request) }
+      fields, entries, @files, @body_copy = parse_body { Parsers::Multipart.parse_with_entries(@request) }
       Amber::Router::File.discard(earlier_copy) if earlier_copy
+      @multipart_entries = entries
       @multipart = fields
+    end
+
+    private def multipart_entries : HTTP::Params
+      multipart
+      @multipart_entries || HTTP::Params.new
     end
 
     private def multipart_value?(key : String) : String?
@@ -257,12 +487,6 @@ module Amber::Router
 
     private def content_type?(header_type : String) : Bool
       content_type = @request.headers["Content-Type"]?
-      if header_type == APPLICATION_JSON
-        # JSON keeps its prefix match, as before this change.
-        return false unless content_type
-        return content_type.starts_with?(header_type)
-      end
-
       self.class.media_type?(content_type, header_type)
     end
   end

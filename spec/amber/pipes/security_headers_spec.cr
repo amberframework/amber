@@ -12,11 +12,11 @@ private DEFAULT_HEADER_VALUES = {
 # response's status line and headers as the client reads them. *upgrade*
 # is the `Upgrade` header's value; *sends_key* leaves `Sec-WebSocket-Key`
 # out when `false`.
-private def handshake_response_head(port : Int32, path : String, version : String, upgrade : String = "websocket", sends_key : Bool = true, extra_header : String? = nil) : String
+private def handshake_response_head(port : Int32, path : String, version : String, upgrade : String = "websocket", sends_key : Bool = true, extra_header : String? = nil, key : String = "dGhlIHNhbXBsZSBub25jZQ==", http_version : String = "HTTP/1.1", host : String = "127.0.0.1") : String
   socket = TCPSocket.new("127.0.0.1", port)
-  socket << "GET #{path} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: #{upgrade}\r\nConnection: Upgrade\r\n"
+  socket << "GET #{path} #{http_version}\r\nHost: #{host}\r\nUpgrade: #{upgrade}\r\nConnection: Upgrade\r\n"
   socket << extra_header << "\r\n" if extra_header
-  socket << "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" if sends_key
+  socket << "Sec-WebSocket-Key: #{key}\r\n" if sends_key
   socket << "Sec-WebSocket-Version: #{version}\r\n\r\n"
   socket.flush
   head = String.build do |builder|
@@ -163,6 +163,33 @@ module Amber
         end
 
         context "Strict-Transport-Security" do
+          it "emits the last accepted HSTS policy on each HTTPS response" do
+            config = Amber::Configuration::SecurityHeadersConfig.new
+            pipe = SecurityHeaders.new(config)
+            config.strict_transport_security = ""
+            headers_after(pipe, https_request).has_key?("Strict-Transport-Security").should be_false
+            missing_age = expect_raises(Amber::Exceptions::ConfigurationError) do
+              config.strict_transport_security = "includeSubDomains"
+            end
+            missing_age.message.should eq "security_headers.strict_transport_security must be empty or contain valid HSTS directives with one nonnegative max-age"
+            config.strict_transport_security.should eq ""
+            config.sends_strict_transport_security?.should be_false
+            headers_after(pipe, https_request).has_key?("Strict-Transport-Security").should be_false
+
+            config.strict_transport_security = "max-age=0"
+            headers_after(pipe, https_request)["Strict-Transport-Security"].should eq "max-age=0"
+            failure = expect_raises(Amber::Exceptions::ConfigurationError) do
+              config.strict_transport_security = "max-age=-1"
+            end
+            failure.message.should eq "security_headers.strict_transport_security must be empty or contain valid HSTS directives with one nonnegative max-age"
+            headers_after(pipe, https_request)["Strict-Transport-Security"].should eq "max-age=0"
+
+            config.strict_transport_security = "max-age=1; includeSubDomains"
+            headers_after(pipe, https_request)["Strict-Transport-Security"].should eq "max-age=1; includeSubDomains"
+            config.strict_transport_security = ""
+            headers_after(pipe, https_request).has_key?("Strict-Transport-Security").should be_false
+          end
+
           it "is sent on an HTTPS request" do
             headers = headers_after(SecurityHeaders.new, https_request)
             headers["Strict-Transport-Security"].should eq "max-age=63072000"
@@ -376,6 +403,27 @@ module Amber
           end
         end
 
+        it "keeps configured headers when an opening field is invalid" do
+          path = "/securityheaders-invalid-websocket"
+          Amber::WebSockets::Server.create_endpoint(path, UserSocket)
+          pipeline = Pipeline.new
+          pipeline.build :web do
+            plug SecurityHeaders.new
+          end
+          pipeline.prepare_pipelines
+          serving(pipeline) do |port|
+            {
+              {"HTTP/1.1", handshake_response_head(port, path, "13", key: "invalid")},
+              {"HTTP/1.0", handshake_response_head(port, path, "13", http_version: "HTTP/1.0")},
+              {"HTTP/1.1", handshake_response_head(port, path, "13", host: "")},
+            }.each do |response_version, refused|
+              refused.should start_with "#{response_version} 400 Bad Request\r\n"
+              refused.should contain "X-Frame-Options: DENY"
+              refused.should contain "X-Content-Type-Options: nosniff"
+            end
+          end
+        end
+
         it "keeps the headers on the 400 for a handshake without a Sec-WebSocket-Key" do
           Amber::WebSockets::Server.create_endpoint("/securityheaders-socket-keyless", UserSocket)
           pipeline = Pipeline.new
@@ -536,7 +584,7 @@ module Amber
           response = HTTP::Server::Response.new(io)
           context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/securityheaders-streaming"), response)
 
-          expect_raises(Amber::Exceptions::Forbidden) { pipeline.call(context) }
+          expect_raises(Amber::Exceptions::Forbidden, "stopped after the response started") { pipeline.call(context) }
           io.to_s.scan("HTTP/1.1 ").size.should eq 1
           io.to_s.should start_with "HTTP/1.1 200"
         end
@@ -557,7 +605,7 @@ module Amber
           response = HTTP::Server::Response.new(io)
           context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/securityheaders-streaming-error"), response)
 
-          expect_raises(Amber::Exceptions::Forbidden) { pipeline.call(context) }
+          expect_raises(Amber::Exceptions::Forbidden, "stopped after the response started") { pipeline.call(context) }
           io.to_s.scan("HTTP/1.1 ").size.should eq 1
         end
       end

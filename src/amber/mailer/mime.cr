@@ -21,7 +21,7 @@ module Amber::Mailer
     # Builds a complete MIME message string from an Email struct.
     #
     # The generated message includes all required headers (From, To, Subject,
-    # MIME-Version, Date) plus any custom headers, followed by the message body
+    # MIME-Version, Date, Message-ID) and custom headers, then the message body
     # in the appropriate MIME structure.
     #
     # Text and HTML bodies are written as quoted-printable, with every line
@@ -29,10 +29,16 @@ module Amber::Mailer
     # encoded words.
     #
     # Raises `InvalidEmailError` when an address is not exactly one mailbox,
-    # when the subject, a custom header, or an attachment's file name or
-    # media type holds a carriage return, a line feed or a NUL character, or
-    # when a custom header's name is not a header name an application may
-    # add.
+    # when an address header line would exceed 998 characters, when the
+    # subject, a custom header, or an attachment's file name or media type
+    # holds a carriage return, a line feed or a NUL character, when an
+    # attachment's file name is empty, when an attachment's Content-Type or
+    # Content-Disposition line, file name included, would exceed 998
+    # characters, when the subject or a custom header value holds any other
+    # control character than HTAB, when a custom header's name is not a
+    # header name an application may add, or when the email holds a second
+    # or blank Message-ID, or a Message-ID that is not one RFC 5322 section
+    # 3.6.4 msg-id on one line.
     def self.build(email : Email) : String
       String.build do |io|
         # The Content-Type and Content-Transfer-Encoding headers the body
@@ -52,7 +58,22 @@ module Amber::Mailer
     private def self.write_headers(io : IO, email : Email) : Nil
       io << "MIME-Version: 1.0" << CRLF
       io << "Date: " << Time.utc.to_rfc2822 << CRLF
-      io << HeaderField.address_line("From", [email.sender_mailbox])
+      sender = email.sender_mailbox
+      has_message_id = false
+      email.headers.each do |name, value|
+        if name.downcase == "message-id"
+          raise InvalidEmailError.new("An email can hold only one Message-ID") if has_message_id
+          raise InvalidEmailError.new("Message-ID must not be blank") if value.blank?
+          HeaderField.require_message_id(name, value)
+          has_message_id = true
+        end
+      end
+      # RFC 5322 section 3.6.4 gives each generated message its own ID.
+      unless has_message_id
+        domain = sender.address.split('@').last
+        io << "Message-ID: <" << Random::Secure.hex(16_u8) << '@' << domain << '>' << CRLF
+      end
+      io << HeaderField.address_line("From", [sender])
       io << HeaderField.address_line("To", email.list_of_to_mailboxes)
       io << HeaderField.text_line("Subject", email.subject, "The subject")
 
@@ -75,7 +96,7 @@ module Amber::Mailer
     def self.check_headers(email : Email) : Nil
       write_headers(IO::Memory.new, email)
       email.attachments.each do |attachment|
-        HeaderField.require_media_type(attachment.mime_type)
+        attachment_content_type(attachment)
         HeaderField.file_name_parameter("filename", attachment.filename)
       end
     end
@@ -179,11 +200,21 @@ module Amber::Mailer
       io << CRLF
     end
 
+    # Preflight and serialization use the same escaped name and media type.
+    # RFC 5322 section 2.1.1 counts the entire field up to the CRLF.
+    private def self.attachment_content_type(attachment : Attachment) : String
+      media_type = HeaderField.require_media_type(attachment.mime_type)
+      parameter = HeaderField.file_name_parameter("name", attachment.filename)
+      if media_type.bytesize > HeaderField::LINE_MAX_LENGTH - "Content-Type: ; ".bytesize - parameter.bytesize
+        raise InvalidEmailError.new("Attachment media type and name exceed the 998-character Content-Type line limit")
+      end
+      "Content-Type: #{media_type}; #{parameter}"
+    end
+
     # Writes a base64-encoded attachment MIME part within a multipart boundary.
     private def self.write_attachment_part(io : IO, boundary : String, attachment : Attachment) : Nil
       io << "--" << boundary << CRLF
-      io << "Content-Type: " << HeaderField.require_media_type(attachment.mime_type) << "; "
-      io << HeaderField.file_name_parameter("name", attachment.filename) << CRLF
+      io << attachment_content_type(attachment) << CRLF
       io << "Content-Transfer-Encoding: base64" << CRLF
       io << "Content-Disposition: attachment; "
       io << HeaderField.file_name_parameter("filename", attachment.filename) << CRLF

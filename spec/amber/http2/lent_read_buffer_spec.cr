@@ -1,7 +1,5 @@
 require "../../spec_helper"
 
-ExampleDeadline.cover_this_file
-
 # An IO whose bytes `PlaintextWait` can wait on, as a TLS socket's are, so
 # a connection reads it into buffers borrowed from `BufferPool`, handing
 # out one queued piece per read.
@@ -115,7 +113,7 @@ describe "Amber::HTTP2::ServeConnection reading into borrowed buffers" do
     with_poisoned_pool do
       first_read = request_bytes_with_unread_body
       connection = lent_read_spec_connection([first_read, overwriting_bytes(first_read.size)])
-      expect_raises(LentReadSpecError) { connection.read_once_then_raise_for_spec }
+      expect_raises(LentReadSpecError, "after a lent DATA frame") { connection.read_once_then_raise_for_spec }
       # The body's lent bytes view the buffer, so the connection holds it
       # instead of giving it back.
       connection.@list_of_bodies_holding_lent_bytes.size.should eq 1

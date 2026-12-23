@@ -108,7 +108,7 @@ module Amber
         def call(context) : Nil
           request = context.request
           is_over_http2 = request.opens_websocket_over_http2?
-          return call_next(context) unless is_over_http2 || websocket_upgrade_request?(request)
+          return call_next(context) unless is_over_http2 || Amber::Support::ConnectionHeader.upgrades_to_websocket?(request.headers)
 
           response = context.response
           # Before anything is switched: a page of another site may not open
@@ -127,9 +127,34 @@ module Amber
           end
 
           key = request.headers["Sec-WebSocket-Key"]?
-          unless key || is_over_http2
-            response.respond_with_status(:bad_request)
+          unless is_over_http2 || valid_handshake_key?(key)
+            refuse_handshake(response)
             return
+          end
+
+          # RFC 6455 section 4.2.1: the opening handshake is a GET that carries
+          # no body. Over HTTP/1.1 both matter at the upgrade decision. A
+          # non-GET method means the request is not an opening handshake, so it
+          # is refused rather than upgraded. A declared body would stay on the
+          # connection after the headers, and `response.upgrade` would then read
+          # those leftover bytes as WebSocket frames, so a handshake that
+          # declares one is refused too. Each is judged by the headers the
+          # request declares, before switching protocols, rather than by reading
+          # the body. (Over HTTP/2 the pseudo-method is CONNECT — RFC 8441
+          # extended CONNECT — and the body travels in DATA frames, so no bytes
+          # are left on the connection to misread; neither check applies there.)
+          unless is_over_http2
+            host = request.headers["Host"]?
+            if request.method != "GET" || !supports_upgrade?(request.version) || !host || host.strip.empty?
+              refuse_handshake(response)
+              return
+            end
+
+            declared_body_length = request.content_length
+            if request.headers.has_key?("Transfer-Encoding") || (declared_body_length && declared_body_length > 0)
+              refuse_handshake(response)
+              return
+            end
           end
 
           # Check the query before switching protocols, so an oversized query
@@ -169,6 +194,31 @@ module Amber
             @proc.call(ws_session, context)
             ws_session.run
           end
+        end
+
+        # HTTP/1.x has a single minor digit. The stock parser currently
+        # supports 1.0 and 1.1. Other request sources can pass a later 1.x.
+        # HTTP/2 uses extended CONNECT instead of this Upgrade check.
+        private def supports_upgrade?(version : String) : Bool
+          version.bytesize == 8_u8 && version.starts_with?("HTTP/1.") && 49_u8 <= version.byte_at(7) <= 57_u8
+        end
+
+        # Preserve the headers already installed by the application pipeline.
+        private def refuse_handshake(response : HTTP::Server::Response) : Nil
+          response.status = :bad_request
+          response.content_type = "text/plain"
+          response.print "400 Bad Request\n"
+        end
+
+        # RFC 6455 section 4.2.1 requires a Base64 nonce of exactly 16
+        # bytes. Check the encoded size before allocating the decoded bytes.
+        private def valid_handshake_key?(key : String?) : Bool
+          return false unless key && key.bytesize == 24 && key.ends_with?("==")
+
+          nonce = Base64.decode(key)
+          nonce.size == 16 && Base64.strict_encode(nonce) == key
+        rescue Base64::Error
+          false
         end
       end
     end

@@ -1,3 +1,6 @@
+require "../support/field_list"
+require "../server/request_server_body"
+
 module Amber::HTTP2
   # One request on an HTTP/2 connection: it turns the request's header
   # fields into an `HTTP::Request`, runs the app's handler on it in its own
@@ -17,7 +20,8 @@ module Amber::HTTP2
   class Stream
     # The connection-specific header fields RFC 9113 section 8.2.2 forbids
     # in HTTP/2; a response drops them.
-    LIST_OF_HOP_BY_HOP_HEADER_NAMES = {"connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade"}
+    # RFC 9113 §8.2.2 permits TE: trailers only on requests.
+    LIST_OF_HOP_BY_HOP_HEADER_NAMES = {"connection", "keep-alive", "proxy-connection", "te", "transfer-encoding", "upgrade"}
 
     # The `:status` field values of codes 100-599, made once, so a
     # response does not build its status as a new String.
@@ -42,6 +46,9 @@ module Amber::HTTP2
     getter? was_reset = false
     getter? has_sent_headers = false
     getter? has_ended_response = false
+    # Whether the request's `:method` is HEAD: its response carries no
+    # content (RFC 9110 section 9.3.2), so its output drops every body byte.
+    getter? answers_head = false
     # The byte stream an extended CONNECT opened, once its handler accepted
     # it; the connection tells it when it starts draining.
     getter tunnel : StreamTunnel? = nil
@@ -167,7 +174,7 @@ module Amber::HTTP2
     # it: the stream is reset with INTERNAL_ERROR, so the client learns the
     # response failed instead of reading a short body as complete, and
     # that fiber's call fails when it next sends.
-    # collar: none, called only by #serve; the two-waiter finish and reset cases of request_slot_http2_fuzz_spec.cr drive it
+    # collar: none, called only by #serve; the two-waiter finish and reset cases of request_slot_http2_fuzz_spec.cr drive it, and response_body_limits_spec.cr's "server's own close carries byte n + 1" case drives the refusal it logs
     private def finish_response(response : StreamResponse) : Nil
       return if was_reset?
       return if response.close_unless_busy
@@ -200,17 +207,23 @@ module Amber::HTTP2
 
     # Records the response status and headers as HPACK fields in
     # *list_of_fields*, which it clears first: names in lowercase,
-    # connection-specific fields left out, cookies set with
+    # connection-specific fields (the fixed list and every field named in
+    # `Connection`) left out, cookies set with
     # `response.cookies` already among *headers*. The list belongs to the
     # response's output, which reuses it only once the core has encoded
     # these fields (see `StreamResponse::PooledStreamOutput#stage_headers`).
+    # collar: none, called by the response output when it stages headers; dual_protocol_server_spec.cr drives it through h2c responses (the §8.2.2 rows)
     def stage_response_headers(status : ::HTTP::Status, headers : ::HTTP::Headers,
                                list_of_fields : Array(::Mica::HPACK::Header) = [] of ::Mica::HPACK::Header) : Nil
       list_of_fields.clear
       list_of_fields << ::Mica::HPACK::Header.new(":status", self.class.status_value(status.code))
+      # RFC 9110 §7.6.1: a field the handler named in `Connection` is
+      # connection-specific too, so HTTP/2 leaves it out (RFC 9113 §8.2.2).
+      connection = headers["Connection"]?
       headers.each do |name, list_of_values|
         field_name = self.class.lowercase_name(name)
         next if LIST_OF_HOP_BY_HOP_HEADER_NAMES.includes?(field_name)
+        next if connection && Amber::Support::FieldList.lists?(connection, field_name)
         list_of_values.each do |value|
           list_of_fields << ::Mica::HPACK::Header.new(field_name, value)
         end
@@ -443,7 +456,9 @@ module Amber::HTTP2
     # Builds the request from the header fields the core validated, or
     # returns nil when one is still unusable (a method or path stdlib
     # refuses). Cookie fields, which HTTP/2 may split, are joined with "; "
-    # (RFC 9113 section 8.2.3), and `:authority` becomes `Host`.
+    # (RFC 9113 section 8.2.3), and `:authority` becomes `Host`. Records
+    # whether the method is HEAD (`#answers_head?`).
+    # collar: none, private, called only by #serve in a live connection; every HTTP/2 request spec drives it, the HEAD and GET cases of response_body_limits_spec.cr its `answers_head` flag
     private def build_request : ::HTTP::Request?
       method = nil
       path = nil
@@ -470,10 +485,16 @@ module Amber::HTTP2
         end
       end
       return nil unless method
+      @answers_head = method == "HEAD"
 
       # Stdlib knows HTTP/1.0 and HTTP/1.1 only; the request carries the
       # semantics of HTTP/1.1, which HTTP/2 shares (RFC 9110).
-      request = ::HTTP::Request.new(method, path || authority || "/", nil, @request_body, "HTTP/1.1")
+      resource = path || authority || "/"
+      # Crystal 1.22's `HTTP::Request.new` refuses a method that is not a
+      # token or a target with a byte outside 0x21 to 0x7E; this brings the
+      # same refusal to Crystal 1.20 and 1.21 (#2034).
+      ::HTTP::Request.check_request_line_bytes(method, resource)
+      request = ::HTTP::Request.new(method, resource, nil, @request_body, "HTTP/1.1")
       headers = request.headers
       # Crystal 1.20 sets `Content-Length: 0` on a bodiless POST or PUT here;
       # the request carries only the fields the client sent.

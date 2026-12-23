@@ -1,6 +1,6 @@
 # Round 28, card AC7: CBOR with one copy per value, and typed CBOR
 
-Plan: vault `agent_resources/plans/amber-capacity-2026-12-03/PLAN.md` (sections 2-4 and 10) and card `plans/week-relay-2026-11-28/chunks/AC7.md`. AC4's follow-ups F1 (CBOR allocation) and F2 (typed CBOR decode). Run on 2026-12-04: the server side on DigitalOcean nyc1 (session `ac7-202612040429`), the client side on m4-mini-02 (Mac mini M4), both at amber commit `274b5c3c`.
+Plan: vault `agent_resources/plans/amber-capacity-2026-12-03/PLAN.md` (sections 2-4 and 10) and card `plans/week-relay-2026-11-28/chunks/AC7.md`. AC4's follow-ups F1 (CBOR allocation) and F2 (typed CBOR decode). Run on 2026-12-04: the server side on DigitalOcean nyc1 (session `ac7-202612040429`), the client side on m4-mini-02 (Mac mini M4), both at amber commit `274b5c3c`. The raw files this page names (`summary.json`, `session.json`, every run folder) are in a release archive: `/usr/bin/ruby ../harness/fetch_raw_results.rb` puts them back ([where the results live](../harness/README.md#where-the-results-live)).
 
 ## Result
 
@@ -105,8 +105,9 @@ cd benchmarks/digitalocean/round28/harness
 /usr/bin/ruby round28.rb session cells/AC7.json
 /usr/bin/ruby analyze.rb ../AC7/<session id>
 
-# Re-analyzing the committed session (<vault> is the remote_sync_vault folder): first restore its packet samples from the vault
+# Re-analyzing the measured session (<vault> is the remote_sync_vault folder): fetch the raw results, then restore its packet samples from the vault
 # (analyze.rb excludes a run whose sample is missing), then check them against the manifest.
+/usr/bin/ruby fetch_raw_results.rb
 cd ../AC7
 for f in $(cd <vault>/agent_resources/reports/amber-capacity-2026-12-03/AC7/pcaps && find ac7-202612040429 -name '*.gz'); do
   gunzip -c <vault>/agent_resources/reports/amber-capacity-2026-12-03/AC7/pcaps/$f > ${f%.gz}

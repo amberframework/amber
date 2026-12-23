@@ -230,7 +230,7 @@ describe Amber::Server do
             # The waiting start has not touched the stale socket while the
             # lock is held: without the lock it would have replaced it already.
             File.info(socket_path, follow_symlinks: false).type.socket?.should be_true
-            expect_raises(Socket::ConnectError) { UNIXSocket.new(socket_path) }
+            expect_raises(Socket::ConnectError, "connect: Connection refused") { UNIXSocket.new(socket_path) }
 
             # Another start wins the race under the lock.
             File.delete(socket_path)
@@ -241,8 +241,8 @@ describe Amber::Server do
         end
 
         error = outcome.receive
-        error.should be_a(Socket::BindError)
-        error.try(&.message).to_s.should contain "in use by another running server"
+        bind_error = error.should be_a(Socket::BindError)
+        bind_error.message.should eq "server.unix_socket #{socket_path} is in use by another running server"
         HTTP::Client.new(UNIXSocket.new(socket_path)).get("/").body.should eq "winner"
       ensure
         winning_server.close
@@ -302,6 +302,38 @@ describe Amber::Server do
     it "accepts several processes on TCP" do
       with_listener_settings(unix_socket: nil, process_count: 4) do
         Amber::Server.instance.check_listener_settings!
+      end
+    end
+
+    it "rejects programmatic settings.server.process_count > 1 and settings.server.ssl with unix_socket" do
+      settings = Amber.settings
+      original_unix_socket = settings.server.unix_socket
+      original_process_count = settings.server.process_count
+      original_key_file = settings.server.ssl.key_file
+      original_cert_file = settings.server.ssl.cert_file
+      original_port = settings.server.port
+      begin
+        settings.server.port = 8080
+        settings.port.should eq 8080
+        settings.server.unix_socket = "/run/app.sock"
+        settings.server.process_count = 4
+        expect_raises(Amber::Exceptions::ConfigurationError, /process_count/) do
+          Amber::Server.instance.check_listener_settings!
+        end
+
+        settings.server.process_count = 1
+        settings.server.ssl.key_file = __FILE__
+        settings.server.ssl.cert_file = __FILE__
+        Amber::Server.instance.ssl_enabled?.should be_truthy
+        expect_raises(Amber::Exceptions::ConfigurationError, /server\.ssl/) do
+          Amber::Server.instance.check_listener_settings!
+        end
+      ensure
+        settings.server.unix_socket = original_unix_socket
+        settings.server.process_count = original_process_count
+        settings.server.ssl.key_file = original_key_file
+        settings.server.ssl.cert_file = original_cert_file
+        settings.server.port = original_port
       end
     end
   end

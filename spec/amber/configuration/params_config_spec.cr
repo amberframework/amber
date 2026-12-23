@@ -14,6 +14,8 @@ module Amber::Configuration
         config.max_key_bytes.should eq 1_024
         config.max_value_bytes.should eq 1_048_576
         config.max_form_body_bytes.should eq 8_388_608
+        config.max_multipart_body_bytes.should eq 134_217_728_i64
+        config.max_file_bytes.should eq 67_108_864_i64
         config.max_document_body_bytes.should eq 8_388_608
         config.max_multipart_restore_bytes.should eq 8_388_608_i64
       end
@@ -51,8 +53,12 @@ module Amber::Configuration
           config.validate!
         end
         error.list_of_errors.size.should eq 3
-        error.message.to_s.should contain("params.max_file_bytes must be between 1 and 1073741824")
-        error.message.to_s.should contain("params.max_array_index_gap must be between 0 and 1000000")
+        error.message.should eq <<-MESSAGE.chomp
+          Configuration errors:
+            - params.max_array_index must be between 0 and 1000000, got -1
+            - params.max_array_index_gap must be between 0 and 1000000, got 2147483647
+            - params.max_file_bytes must be between 1 and 1073741824, got 9223372036854775807
+          MESSAGE
       end
 
       it "accepts 0 for max_multipart_restore_bytes, which turns the body copy off" do

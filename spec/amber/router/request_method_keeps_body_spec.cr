@@ -240,6 +240,32 @@ describe HTTP::Request do
       end
     end
 
+    context "at the boundary: a configured 2000-byte override budget" do
+      it "reads the entire form at the limit and leaves the next byte over the limit unsearched" do
+        limits = Amber::Configuration::ParamsConfig.new
+        limits.max_form_body_bytes = 2_000
+        {2_000_u16, 2_001_u16}.each do |size|
+          content = "_method=PUT&x=" + "a" * (size - 14_u16)
+          request, stream = streaming_request(FORM_TYPE, content)
+          request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+          request.headers["Content-Length"]?.should eq size.to_s
+          stream.bytes_read.should eq 0
+          if size == 2_000_u16
+            request.method.should eq "PUT"
+            stream.bytes_read.should eq 2_000
+            request.enforce_form_body_limit
+          else
+            request.method.should eq "POST"
+            stream.bytes_read.should eq 0
+            failure = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { request.enforce_form_body_limit }
+            failure.status_code.should eq 400
+            failure.message.should eq "Request parameters exceed the max_form_body_bytes limit of 2000."
+            stream.bytes_read.should eq 0
+          end
+        end
+      end
+    end
+
     context "with a body that streams" do
       {FORM_TYPE, MULTIPART_TYPE}.each do |content_type|
         {EIGHT_MIB => "PUT", EIGHT_MIB + 1 => "POST"}.each do |bytesize, method|
@@ -287,7 +313,12 @@ describe HTTP::Request do
           request.method.should eq "POST"
 
           has_every_byte?(request, content).should be_true
-          expect_raises(Amber::Exceptions::BadRequest) { request.params.override_method?("a") }
+          message = if content_type == FORM_TYPE
+                      "Request parameters exceed the max_value_bytes limit of 1048576."
+                    else
+                      "The multipart body is malformed: Failed to parse multipart message: EOF reading delimiter"
+                    end
+          expect_raises(Amber::Exceptions::BadRequest, message) { request.params.override_method?("a") }
           request.delete_uploaded_files
         end
       end
@@ -362,7 +393,7 @@ describe HTTP::Request do
 
     it "routes small forms by `_method`" do
       serving(method_body_pipeline) do |port|
-        %w(PUT PATCH DELETE).each do |method|
+        %w[PUT PATCH DELETE].each do |method|
           post(port, "/method_body/fields", FORM_TYPE, "_method=#{method}&note=hello").body.should start_with "#{method} note=hello"
           post(port, "/method_body/fields", MULTIPART_TYPE, multipart_of(2_048, method.downcase)).body.should start_with "#{method} note=hello"
         end
@@ -387,7 +418,7 @@ describe HTTP::Request do
       pipeline = method_body_pipeline(with_csrf: true)
       {1_024, EIGHT_MIB, EIGHT_MIB + 1}.each do |bytesize|
         {true, false}.each do |declares_length|
-          %w(GET DELETE).each do |override|
+          %w[GET DELETE].each do |override|
             request, _body = streaming_request(MULTIPART_TYPE, multipart_of(bytesize, override), declares_length, "/method_body/fields")
             context = create_context(request)
 

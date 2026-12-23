@@ -1,6 +1,56 @@
 require "../../spec_helper"
 
 describe Amber::Adapters::MemorySessionAdapter do
+  context "at the boundary: one session" do
+    it "evicts the first session on the second insertion and preserves the new value" do
+      adapter = Amber::Adapters::MemorySessionAdapter.new(max_sessions: 1)
+      adapter.size.should eq 0
+      adapter.set("first", "key", "one")
+      adapter.size.should eq 1
+      adapter.get("first", "key").should eq "one"
+      adapter.set("first", "key", "updated")
+      adapter.get("first", "key").should eq "updated"
+      adapter.set("second", "key", "two")
+      adapter.size.should eq 1
+      adapter.get("first", "key").should be_nil
+      adapter.get("second", "key").should eq "two"
+    end
+  end
+
+  context "just past the boundary: zero sessions" do
+    it "reports the exact capacity error" do
+      failure = expect_raises(ArgumentError) { Amber::Adapters::MemorySessionAdapter.new(max_sessions: 0) }
+      failure.message.should eq "max_sessions must be at least 1, got 0"
+    end
+  end
+
+  describe "#size" do
+    it "counts sessions as a UInt32, 0 when empty" do
+      adapter = Amber::Adapters::MemorySessionAdapter.new
+      typeof(adapter.size).should eq UInt32
+      adapter.size.should eq 0_u32
+      adapter.set("only", "key", "value")
+      adapter.size.should eq 1_u32
+    end
+
+    context "at the boundary: as many sessions as max_sessions" do
+      it "counts every one" do
+        adapter = Amber::Adapters::MemorySessionAdapter.new(max_sessions: 3)
+        {"a", "b", "c"}.each { |session_id| adapter.set(session_id, "key", session_id) }
+        adapter.size.should eq 3_u32
+      end
+    end
+
+    context "just past the boundary: one session more than max_sessions" do
+      it "stays at max_sessions, since the oldest is evicted" do
+        adapter = Amber::Adapters::MemorySessionAdapter.new(max_sessions: 3)
+        {"a", "b", "c", "d"}.each { |session_id| adapter.set(session_id, "key", session_id) }
+        adapter.size.should_not eq 4_u32
+        adapter.size.should eq 3_u32
+      end
+    end
+  end
+
   describe "#get and #set" do
     it "stores and retrieves values" do
       adapter = Amber::Adapters::MemorySessionAdapter.new
@@ -205,6 +255,23 @@ describe Amber::Adapters::MemorySessionAdapter do
       # Should be expired now
       adapter.get(session_id, "key1").should be_nil
       adapter.exists?(session_id, "key1").should be_false
+    end
+
+    it "does not revive a session that has already expired when its TTL is reset" do
+      adapter = Amber::Adapters::MemorySessionAdapter.new
+      session_id = "expired_session"
+
+      adapter.set(session_id, "user_id", "42")
+      adapter.expire(session_id, 1) # 1 second TTL
+
+      sleep(1.1.seconds) # the session is now expired but not yet cleaned up
+
+      # `touch` resets the TTL through `expire`, with no read that would have
+      # evicted the expired entry first. The session must stay gone.
+      adapter.expire(session_id, 120)
+
+      adapter.empty?(session_id).should be_true
+      adapter.get(session_id, "user_id").should be_nil
     end
 
     it "handles expiration of non-existent sessions gracefully" do

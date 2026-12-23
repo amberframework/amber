@@ -130,8 +130,8 @@ describe "Amber::HTTP2 response reuse on one connection" do
       client.response(client.send_request("GET", "/keep")).body_text.should eq "kept"
       kept = handler.kept_response.should_not be_nil
       kept.closed?.should be_true
-      expect_raises(IO::Error) { kept.print "written after the request ended" }
-      expect_raises(Amber::HTTP2::StreamClosedError) { kept.as(Amber::HTTP2::StreamResponse).stream }
+      expect_raises(IO::Error, /\AClosed stream\z/) { kept.print "written after the request ended" }
+      expect_raises(Amber::HTTP2::StreamClosedError, "This HTTP/2 response is finished") { kept.as(Amber::HTTP2::StreamResponse).stream }
       # The next request still starts clean.
       client.response(client.send_request("GET", "/clean")).body_text.should eq "clean"
     end
@@ -285,7 +285,7 @@ module Amber::HTTP2
         connection.spare_output.should be_nil
         pool.idle_count.should eq 1
         tunneled.closed?.should be_true
-        expect_raises(IO::Error) { tunneled.print "written after the hand-off" }
+        expect_raises(IO::Error, /\AClosed stream\z/) { tunneled.print "written after the hand-off" }
 
         # The connection's next stream takes that output from the pool.
         connection.take_response(new_spare_spec_stream(connection, 3)).@original_output.should be(output)

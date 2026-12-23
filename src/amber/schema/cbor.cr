@@ -23,16 +23,19 @@ module Amber::Schema::CBOR
   # Decodes a CBOR map from *io*. With *max_document_body_bytes*, a body
   # longer than that raises `Amber::Exceptions::ParameterLimitExceeded`,
   # checked before any declared length is allocated.
-  # `HTTP::Server::ClientError` goes through untouched (see
+  # Every fault in the client's bytes, and an `IO::Error` while reading
+  # them, raises `DecodeError`; any other error is raised as it is, so it
+  # is answered as a server error rather than a 400.
+  # `HTTP::Server::ClientError` goes through untouched too (see
   # `Amber::Pipe::Error#call`).
   def decode_object(io : IO, max_document_body_bytes : Int32? = nil) : Hash(String, JSON::Any)
     reader = Reader.new(io, document_limit: max_document_body_bytes)
     value = reader.read_json
     reader.finish!
     value.as_h? || raise DecodeError.new("request body must be a map")
-  rescue ex : DecodeError | Amber::Exceptions::ParameterLimitExceeded | HTTP::Server::ClientError
-    raise ex
-  rescue ex
+  rescue ex : IO::Error
+    # A failure reading the client's bytes (bad chunked framing, a body
+    # that ends early, a dropped connection) is the client's.
     raise DecodeError.new(ex.message || "malformed document")
   end
 
@@ -140,7 +143,7 @@ module Amber::Schema::CBOR
     when Int64
       head_size(raw >= 0 ? raw.to_u64 : (-1_i128 - raw.to_i128).to_u64)
     when Float64
-      float_size(raw)
+      float_size(raw).to_i32
     when String
       text_size(raw)
     when Array(JSON::Any)
@@ -154,12 +157,42 @@ module Amber::Schema::CBOR
     end
   end
 
-  # :nodoc:
-  # Nine bytes for a float, checked here so that a NaN or infinity raises
-  # while the output is sized, before any byte is written to a response.
-  def float_size(value : Float) : Int32
+  # Returns the shortest exact wire size for a finite number (RFC 8949,
+  # sections 4.1 and 4.2.1). Sizing rejects a non-finite value before any
+  # part of a response is written.
+  def float_size(value : Float32 | Float64) : UInt8
     raise ArgumentError.new("CBOR cannot encode non-finite JSON numbers") unless value.finite?
-    9
+    return 9_u8 if value.abs > Float32::MAX
+    single = value.to_f32
+    return 9_u8 unless single.to_f64 == value
+    half_bits(single) ? 3_u8 : 5_u8
+  end
+
+  # Returns the binary16 bits only when no significand bit is lost.
+  # The sign is copied even for zero. Binary32 exponents 113 through
+  # 142 rebase to the normal binary16 range of 1 through 30.
+  private def half_bits(value : Float32) : UInt16?
+    bits = value.unsafe_as(UInt32)
+    sign = (bits >> 16) & 0x8000_u32
+    return sign.to_u16 if bits & 0x7fff_ffff_u32 == 0
+
+    exponent = (bits >> 23) & 0xff_u32
+    fraction = bits & 0x007f_ffff_u32
+    case exponent
+    when 113_u32..142_u32
+      return nil unless fraction & 0x1fff_u32 == 0
+      (sign | ((exponent - 112_u32) << 10) | (fraction >> 13)).to_u16
+    when 103_u32..112_u32
+      # Subnormals store the leading bit explicitly in units of 2^-24.
+      significand = 0x0080_0000_u32 | fraction
+      shift = 126_u32 - exponent
+      reduced = significand >> shift
+      return nil unless (reduced << shift) == significand
+      (sign | reduced).to_u16
+    else
+      # Below 103 the value underflows binary16; above 142 it overflows.
+      nil
+    end
   end
 
   # :nodoc:
@@ -183,8 +216,8 @@ module Amber::Schema::CBOR
   end
 
   # Yields the keys of *map* in the deterministic order every encoder here
-  # uses: shorter keys first, then bytewise (RFC 8949's length-first core
-  # order, suitable for signed and encrypted protocols). A map already in
+  # uses: shorter keys first, then bytewise (RFC 8949 section 4.2.3,
+  # length-first deterministic order). A map already in
   # that order is walked as it is; up to 32 keys are sorted on the stack.
   def each_key_in_canonical_order(map : Hash(String, V), & : String ->) forall V
     if keys_in_canonical_order?(map)
@@ -223,9 +256,24 @@ module Amber::Schema::CBOR
     true
   end
 
-  # :nodoc:
-  def write_float(io : IO, value : Float) : Nil
+  # Writes *value* in the shortest binary format that preserves its value
+  # and sign. Rejects infinity and NaN before writing the initial byte.
+  def write_float(io : IO, value : Float32 | Float64) : Nil
     raise ArgumentError.new("CBOR cannot encode non-finite JSON numbers") unless value.finite?
+    # A narrowing conversion outside the Float32 range raises on Crystal.
+    if value.abs <= Float32::MAX
+      single = value.to_f32
+      if single.to_f64 == value
+        if half = half_bits(single)
+          io.write_byte(0xf9_u8)
+          io.write_bytes(half, IO::ByteFormat::BigEndian)
+        else
+          io.write_byte(0xfa_u8)
+          io.write_bytes(single, IO::ByteFormat::BigEndian)
+        end
+        return
+      end
+    end
     io.write_byte(0xfb_u8)
     io.write_bytes(value.to_f64, IO::ByteFormat::BigEndian)
   end
@@ -406,6 +454,8 @@ module Amber::Schema::CBOR
     # `JSON::Serializable` accepts an integer for a Float64 field.
     def read_float_after(initial : UInt8) : Float64
       case initial
+      when 0xf9_u8
+        value = read_float16
       when 0xfa_u8
         value = read_float32.to_f64
       when 0xfb_u8
@@ -574,17 +624,28 @@ module Amber::Schema::CBOR
       when 20 then JSON::Any.new(false)
       when 21 then JSON::Any.new(true)
       when 22 then JSON::Any.new(nil)
-      when 26
-        value = read_float32.to_f64
-        raise DecodeError.new("non-finite float") unless value.finite?
-        JSON::Any.new(value)
-      when 27
-        value = read_float64
-        raise DecodeError.new("non-finite float") unless value.finite?
-        JSON::Any.new(value)
+      when 25, 26, 27
+        JSON::Any.new(read_float_after(0xe0_u8 | additional))
       else
         raise DecodeError.new("unsupported simple or floating-point value")
       end
+    end
+
+    # RFC 8949 appendix D. Normal values have a bias of 15, compared
+    # with 127 for binary32. Subnormals and both signed zeros are exact
+    # multiples of 2^-24. The all-ones exponent is outside the JSON profile.
+    private def read_float16 : Float64
+      bits = IO::ByteFormat::BigEndian.decode(UInt16, read_fixed(2)).to_u32
+      exponent = (bits >> 10) & 0x1f_u32
+      fraction = bits & 0x03ff_u32
+      raise DecodeError.new("non-finite float") if exponent == 31
+      if exponent == 0
+        magnitude = fraction.to_f64 / 16_777_216.0
+        return bits & 0x8000_u32 == 0 ? magnitude : -magnitude
+      end
+      sign = (bits & 0x8000_u32) << 16
+      single = sign | ((exponent + 112_u32) << 23) | (fraction << 13)
+      single.unsafe_as(Float32).to_f64
     end
 
     private def read_float32 : Float32

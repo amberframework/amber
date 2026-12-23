@@ -1,4 +1,5 @@
 require "colorize"
+require "../validators/error"
 
 module Amber
   module Exceptions
@@ -12,16 +13,32 @@ module Amber
       end
     end
 
+    # Raised by `Amber::Environment::Loader` when neither the plain nor the
+    # encrypted environment file exists. *yml_path* and *enc_path* are the
+    # absolute paths it looked for.
     class Environment < Exception
-      def initialize(path, environment)
-        super("Environment file not found for #{path}#{environment}")
+      getter yml_path : String
+      getter enc_path : String
+
+      # Builds the error for *environment* from the two paths looked for.
+      def initialize(@yml_path : String, @enc_path : String, environment : String)
+        super("Environment file not found for #{environment}: looked for #{@yml_path} and #{@enc_path}")
       end
     end
 
     # NOTE: Any exceptions which aren't part of and http request cycle shouldn't inherit from Base.
     class EncryptionKeyMissing < Exception
-      def initialize(file_path, encrypt_env)
-        super(%(Encryption key not found. Please set it via '#{file_path}' or 'ENV[#{encrypt_env}]'.\n\n))
+      # Builds the error naming the one key file *file_path* and the variable
+      # *encrypt_env*.
+      def initialize(file_path : String, encrypt_env : String)
+        initialize([file_path], encrypt_env)
+      end
+
+      # Builds the error naming every key file in *list_of_file_paths*, in the
+      # order they were tried, and the variable *encrypt_env*.
+      def initialize(list_of_file_paths : Array(String), encrypt_env : String)
+        list_of_sources = list_of_file_paths.map { |path| "'#{path}'" }
+        super(%(Encryption key not found. Please set it via #{list_of_sources.join(" or ")} or 'ENV[#{encrypt_env}]'.\n\n))
       end
     end
 
@@ -54,7 +71,17 @@ module Amber
     class RouteNotFound < Base
       def initialize(request)
         @status_code = 404
-        super("The request was not found. #{request.method} - #{request.path}")
+        super("The request was not found. #{RouteNotFound.method_shown_for(request)} - #{request.path}")
+      end
+
+      # The method the page names: GET for a request whose request line says
+      # HEAD, which is answered as its GET without the body (RFC 9110 section
+      # 9.3.2), so the page, and the Content-Length sent for it, are the same
+      # as GET's (RFC 9110 section 8.6); the request's routed method otherwise,
+      # HEAD included when a POST's override names it, since that page is sent.
+      def self.method_shown_for(request : HTTP::Request) : String
+        return "GET" if request.request_line_method == "HEAD"
+        request.method
       end
     end
 
@@ -103,19 +130,44 @@ module Amber
     end
 
     module Controller
+      # Raised when `redirect_to` or `redirect_back` refuses a location. The
+      # location often comes from a request, so the message quotes at most
+      # `QUOTED_LOCATION_SIZE` characters of it, with control characters
+      # escaped.
       class Redirect < Base
-        def initialize(location)
-          super("Cannot redirect to this location: #{location}")
+        # The most characters of the location the message quotes.
+        QUOTED_LOCATION_SIZE = 100_u8
+
+        # Builds the message from the refused *location*. *advice* follows it
+        # and states what the application can do about the refusal.
+        def initialize(location : String, advice : String? = nil)
+          super(String.build do |message|
+            message << "Cannot redirect to this location: "
+            location[0, QUOTED_LOCATION_SIZE].inspect_unquoted(message)
+            message << "..." if location.size > QUOTED_LOCATION_SIZE
+            message << ". " << advice if advice
+          end)
         end
       end
     end
 
     module Validator
-      class ValidationFailed < Base
-        getter errors
+      # Reports a failed parameter rule as a client error (RFC 9110 section
+      # 15.5.1). The message includes field names and rule messages verbatim.
+      # It omits the value field. Development pages can show request parameters
+      # independently of the exception message.
+      class ValidationFailed < BadRequest
+        # Returns the original validation errors for application handlers.
+        getter errors : Array(Amber::Validators::Error)
 
+        # Builds the public message from the failed rules in declaration order.
         def initialize(@errors : Array(Amber::Validators::Error))
-          super("Validation failed. #{@errors}")
+          if @errors.empty?
+            super("Validation failed.")
+          else
+            details = @errors.join(", ") { |error| "#{error.param}: #{error.message}" }
+            super("Validation failed. #{details}")
+          end
         end
       end
 

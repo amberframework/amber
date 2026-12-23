@@ -56,13 +56,23 @@ class HTTP::Server::Context
 
   # Regenerates the session ID to prevent session fixation attacks.
   # This should be called after successful authentication or privilege escalation.
-  # The session keeps its data under the new id. A WebSocket connection
-  # opened under the old id is closed with code 1008 and can no longer be
-  # recovered.
-  def regenerate_session!
+  # The session keeps its data under the new id, apart from the CSRF token
+  # (`Amber::Pipe::CSRF::CSRF_KEY`): it is dropped, so the next request that
+  # asks for a token gets a fresh one and a token handed out before sign-in
+  # is refused. A WebSocket connection opened under the old id is closed with
+  # code 1008 and can no longer be recovered. Returns what the store's
+  # `regenerate_id` returns: the session's new id for the cookie stores, the
+  # key the session is kept under (`<cookie name>:<new id>`) for the adapter
+  # store.
+  def regenerate_session! : String
     # Reads the session, so a sign-in action that calls this before it has
     # touched the session still gets a new id.
-    session.regenerate_id
+    store = session
+    new_id = store.regenerate_id
+    # The built-in stores drop the token in `regenerate_id`; this covers a
+    # store defined outside Amber that keeps it.
+    store.delete(Amber::Pipe::CSRF::CSRF_KEY)
+    new_id
   end
 
   def flash
@@ -76,18 +86,13 @@ class HTTP::Server::Context
   end
 
   # Whether this is a WebSocket handshake: an HTTP/2 extended CONNECT with
-  # `:protocol websocket` (RFC 8441), or an HTTP/1.1 upgrade tested the way
-  # `HTTP::WebSocketHandler` tests it: `Upgrade: websocket` in any letter
-  # case, and `Upgrade` among the `Connection` header's words.
+  # `:protocol websocket` (RFC 8441), or an HTTP/1.1 upgrade: `Upgrade:
+  # websocket` in any letter case, and `Upgrade` among the `Connection`
+  # header's comma-separated options.
   def websocket? : Bool
     return true if request.opens_websocket_over_http2?
 
-    headers = request.headers
-    upgrade = headers["Upgrade"]?
-    return false unless upgrade
-    return false unless upgrade.compare("websocket", case_insensitive: true) == 0
-
-    headers.includes_word?("Connection", "Upgrade")
+    Amber::Support::ConnectionHeader.upgrades_to_websocket?(request.headers)
   end
 
   # TODO rename this method to something move descriptive
@@ -153,6 +158,7 @@ class HTTP::Server::Context
     cookie_jar.write(response.headers) if cookie_jar.has_cookies_to_write?
   end
 
+  # collar: none, protected, called by Amber::Pipe::Pipeline#call for each routed request; head_response_spec.cr drives its HEAD branch through the pipeline
   protected def finalize_response!
     {% if flag?(:amber_bench_legacy_keep_alive_headers) %}
       response.headers["Connection"] = "Keep-Alive"
@@ -162,6 +168,9 @@ class HTTP::Server::Context
       response.headers[CONTENT_TYPE] = Amber::Support::MimeTypes.mime_type(format, "text/html")
     end
     write_cookies_still_waiting
-    response.print(@content) unless request.method == "HEAD"
+    # A response that drops its own body still takes the content, so a HEAD
+    # reports the Content-Length a GET would. The request line's method
+    # decides, as in the request loop: a POST overridden to HEAD gets its body.
+    response.print(@content) unless request.request_line_method == "HEAD" && !response.discards_its_body?
   end
 end

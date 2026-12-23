@@ -47,18 +47,6 @@ private def get_status_on(socket : TCPSocket) : Int32
   HTTP::Client::Response.from_io(socket).status_code
 end
 
-# Whether the server still answers a GET on *socket*. A socket the server
-# closed fails the write (`IO::Error`) or ends before a response, which
-# stdlib reports with a plain `Exception` ("Unexpected end of http request").
-private def still_answers?(socket : TCPSocket) : Bool
-  get_status_on(socket) == 200
-rescue IO::Error
-  false
-rescue error : Exception
-  raise error unless error.message.to_s.includes?("Unexpected end of http")
-  false
-end
-
 # Whether the server closed *socket* within *within*: a read sees the end.
 private def closed_by_server?(socket : TCPSocket, within : Time::Span) : Bool
   socket.read_timeout = within
@@ -108,8 +96,19 @@ describe Amber::Server::BuildHTTPServer do
 
   it "checks the connection settings before it builds" do
     server_settings = settings_for_build
-    server_settings.max_connections = -1
+    server_settings.max_connections = 2_147_483_648_u32
     expect_raises(Amber::Exceptions::ConfigurationError, /max_connections/) do
+      Amber::Server::BuildHTTPServer.new(AnsweringOkForBuild.new, server_settings).perform
+    end
+  end
+
+  it "checks request_slots settings before it builds" do
+    server_settings = settings_for_build
+    {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+      server_settings.request_slots.enabled = true
+    {% end %}
+    server_settings.request_slots.buffer_bytesize = 0
+    expect_raises(Amber::Exceptions::ConfigurationError, /server\.request_slots\.buffer_bytesize/) do
       Amber::Server::BuildHTTPServer.new(AnsweringOkForBuild.new, server_settings).perform
     end
   end
@@ -137,10 +136,16 @@ describe Amber::Server::BuildHTTPServer do
       client.get("/").status_code.should eq 200
       server.http2_connection_count.should eq 1
 
-      sleep 3.seconds
-
-      server.http2_connection_count.should eq 0
-      list_of_idle_sockets.count { |socket| still_answers?(socket) }.should eq 0
+      # Wait for the closes themselves, up to 10 times the 1 s timeouts.
+      deadline = Time.instant + 10.seconds
+      until server.http2_connection_count == 0
+        fail "the idle HTTP/2 connection was still open 10 s after its 1 s idle timeout" if Time.instant > deadline
+        sleep 10.milliseconds
+      end
+      list_of_open_sockets = list_of_idle_sockets.reject do |socket|
+        closed_by_server?(socket, {deadline - Time.instant, 1.millisecond}.max)
+      end
+      list_of_open_sockets.size.should eq 0
     ensure
       list_of_idle_sockets.each(&.close)
       http2_client.try &.close
@@ -195,7 +200,7 @@ describe Amber::Server::BuildHTTPServer do
       socket << "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
       socket.flush
       socket.read_timeout = 500.milliseconds
-      expect_raises(IO::TimeoutError) { socket.read_byte }
+      expect_raises(IO::TimeoutError, "Read timed out") { socket.read_byte }
 
       holding_socket.close
       socket.read_timeout = 5.seconds
@@ -333,7 +338,9 @@ describe "listeners sharing one connection limit" do
     refused_listener = TCPServer.new("127.0.0.1", 0)
     begin
       error = expect_raises(Amber::Exceptions::ConfigurationError) { server.bind(refused_listener) }
-      error.message.to_s.should contain "server.max_connections (1) must be at least the number of listeners"
+      error.message.should eq "server.max_connections (1) must be at least the number of listeners bound to one server " \
+                              "(2 with this one): each listener holds one connection slot while it waits to accept, " \
+                              "so the idle listeners would hold every slot and the busy one could not accept"
       refused_listener.closed?.should be_true
     ensure
       refused_listener.close unless refused_listener.closed?

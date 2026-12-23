@@ -565,6 +565,48 @@ module Amber::Schema::Validator
           result.success.should be_true
         end
       end
+
+      context "at the boundary: leap-day date and microsecond ISO8601 datetime" do
+        it "accepts exact leap-day dates and microsecond timestamps" do
+          date_data = {"day" => JSON::Any.new("2024-02-29")}
+          date_result = LegacyResult.new(true, date_data)
+          Format.new("day", Format::FormatType::Date).validate(Context.new(date_data, date_result, TestSchema.new(date_data)))
+          date_result.success.should be_true
+
+          dt_data = {"ts" => JSON::Any.new("2026-01-15T10:30:00.123456Z")}
+          dt_result = LegacyResult.new(true, dt_data)
+          Format.new("ts", Format::FormatType::DateTime).validate(Context.new(dt_data, dt_result, TestSchema.new(dt_data)))
+          dt_result.success.should be_true
+        end
+      end
+
+      it "accepts valid ISO dates and RFC 3339 timestamps" do
+        date_data = {"day" => JSON::Any.new("2026-01-15")}
+        date_result = LegacyResult.new(true, date_data)
+        Format.new("day", Format::FormatType::Date).validate(Context.new(date_data, date_result, TestSchema.new(date_data)))
+        date_result.success.should be_true
+
+        dt_data = {"ts" => JSON::Any.new("2026-01-15T10:30:00Z")}
+        dt_result = LegacyResult.new(true, dt_data)
+        Format.new("ts", Format::FormatType::DateTime).validate(Context.new(dt_data, dt_result, TestSchema.new(dt_data)))
+        dt_result.success.should be_true
+      end
+
+      context "just past the boundary: trailing garbage and invalid timezone offsets on date and datetime formats" do
+        it "rejects date and datetime strings with trailing characters or out-of-range offsets without raising" do
+          date_data = {"day" => JSON::Any.new("2026-01-15garbage")}
+          date_result = LegacyResult.new(true, date_data)
+          Format.new("day", Format::FormatType::Date).validate(Context.new(date_data, date_result, TestSchema.new(date_data)))
+          date_result.success.should be_false
+
+          ["2026-01-15T10:30:00Zgarbage", "2026-01-15T10:30:00+99:99", "2026-01-15T24:00:00Z", "2026-01-15T10:30:00+02:60"].each do |bad_dt|
+            dt_data = {"ts" => JSON::Any.new(bad_dt)}
+            dt_result = LegacyResult.new(true, dt_data)
+            Format.new("ts", Format::FormatType::DateTime).validate(Context.new(dt_data, dt_result, TestSchema.new(dt_data)))
+            dt_result.success.should be_false
+          end
+        end
+      end
     end
   end
 end

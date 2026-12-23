@@ -17,7 +17,8 @@ module Amber::Schema
       field {{name}}, Bool, required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
     end
 
-    macro array(name, of type = JSON::Any, required = false, **options)
+    # Declares an array field, defaulting to `Array(::JSON::Any)` elements.
+    macro array(name, of type = ::JSON::Any, required = false, **options)
       field {{name}}, Array({{type}}), required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
     end
 
@@ -68,7 +69,28 @@ module Amber::Schema
       ] of JSON::Any)
     end
 
+    # Adds a custom validator. With *field*, the block receives the field's
+    # value (when present) and a `false` result adds a `CustomValidationError`;
+    # without it, the block receives the `Validator::Context`, named by the
+    # block's argument or, when the block takes none, available as `context`.
+    # The block takes zero or one argument; a missing block or a second
+    # argument is a compile-time error.
     macro validates(field = nil, &block)
+      {% if field %}
+        {% call_text = "validates #{field}" %}
+        {% argument_text = "the field's value" %}
+        {% example = "validates #{field} do |value| ... end" %}
+      {% else %}
+        {% call_text = "validates" %}
+        {% argument_text = "the validation context" %}
+        {% example = "validates do |context| ... end" %}
+      {% end %}
+      {% unless block %}
+        {% raise "#{call_text.id} needs a block, such as #{example.id}" %}
+      {% end %}
+      {% if block.args.size > 1 %}
+        {% raise "#{call_text.id} passes one argument to its block, #{argument_text.id}; this block takes #{block.args.size} (#{block.args.join(", ").id})" %}
+      {% end %}
       {% block_argument = block.args.empty? ? nil : block.args.first %}
       {% if field %}
         @@validators << ::Amber::Schema::Validator::Custom.new do |%context|
@@ -103,14 +125,14 @@ module Amber::Schema
       field {{name}}, Array(Hash(String, JSON::Any)), required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
       @@nested_array_schemas[{{field_name}}] = {{schema_class}}
 
-      @@validators << Validator::Custom.new do |context|
+      @@validators << ::Amber::Schema::Validator::Custom.new do |context|
         if array_data = context.field_value({{field_name}})
           if array = array_data.as_a?
             array.each_with_index do |item, index|
               if hash = item.as_h?
                 result = {{schema_class}}.new(hash).validate
                 result.errors.each do |error|
-                  context.add_error(Error.new(
+                  context.add_error(::Amber::Schema::Error.new(
                     {{field_name}} + "[#{index}].#{error.field}",
                     error.message || "Validation failed",
                     error.code,

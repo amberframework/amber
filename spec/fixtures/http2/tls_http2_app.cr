@@ -1,12 +1,20 @@
 # Compiled and run by spec/amber/http2/tls_http2_spec.cr. It serves a
 # handler with `Amber::HTTP2::DualProtocolServer` on Amber's TLS 1.3
-# listener (Beryl), offering `h2` and `http/1.1` in ALPN, then reaches it as
-# three clients: one that picks h2 and sends a GET and a POST as HTTP/2
-# frames, one that offers only http/1.1, and one that offers no ALPN.
-# A fourth picks h2, asks for a large body and stops reading; the time the
-# server takes to close that connection is printed. A fifth reads a 1 MiB
+# listener (Beryl), offering `h2` and `http/1.1` in ALPN, then tests ALPN
+# selection with several clients: one that offers `h2, http/1.1` and sends a
+# GET and a POST as HTTP/2 frames, one that offers `http/1.1, h2` (the
+# reversed order), one that offers only `h3` and must receive alert 120,
+# then, after that refusal, one that offers only http/1.1 and one that
+# offers no ALPN.
+# Another picks h2, asks for a large body and stops reading; the time the
+# server takes to close that connection is printed. One reads a 1 MiB
 # body slowly during a drain while it keeps sending PINGs; what it received
 # is printed.
+# Last, it binds three HTTP/1.1-only TLS listeners: a plain `HTTP::Server`,
+# a `DualProtocolServer` with HTTP/2 disabled, and one whose ALPN list is
+# restricted to http/1.1. On each it prints the bytes binding allocated, the
+# alert an h2-only offer receives, and the ALPN result and response for a
+# request with no ALPN and for a mixed `h2, http/1.1` offer.
 #
 # Only the files these need are required, so the build stays small. Each
 # result is printed as `key=value`.
@@ -16,6 +24,7 @@ require "../../../src/amber/http2"
 require "../../../src/amber/server/ssl"
 require "../../../src/amber/tls"
 require "../../support/http2_test_client"
+require "../../support/fixture_cleanup"
 require "http/client/response"
 
 private alias BerylTLS = ::Beryl::TLS
@@ -127,9 +136,71 @@ end
 STDOUT.puts "h2_late_body=#{client.response(late_stream_id).body_text}"
 client.close
 
+# The allocation of one ALPN handshake (decision 0067): `GC.stats.total_bytes`
+# around connecting, the handshake on both sides (client and server run in
+# this process), closing, and a 20 ms pause in which the server fiber
+# finishes with the connection. Nothing else is connected to `server` while
+# it runs: the HTTP/2 client above has closed and the server has dropped
+# its connection. The collector's count covers the whole process and noise
+# only adds bytes, so each handshake is sampled `HANDSHAKE_SAMPLES` times
+# and the smallest sample is reported, with every sample for a failure
+# report.
+HANDSHAKE_SAMPLES = 5_u8
+
+def handshake_bytes(&) : UInt64
+  before = GC.stats.total_bytes
+  yield
+  sleep 20.milliseconds
+  GC.stats.total_bytes - before
+end
+
+handshake_deadline = Time.instant + 5.seconds
+until server.http2_connection_count == 0 || Time.instant > handshake_deadline
+  sleep 5.milliseconds
+end
+# Printed so a sample taken with the earlier connection still open fails the
+# allocation example instead of passing as an isolated reading.
+STDOUT.puts "handshake_connections_at_start=#{server.http2_connection_count}"
+
+# RFC 7301 §3.2. Only opposite preference orders distinguish which
+# endpoint chooses. The first client above exercises the agreed order.
+list_of_reversed_alpn = [] of String
+list_of_reversed_bytes = Array(UInt64).new(HANDSHAKE_SAMPLES) do
+  handshake_bytes do
+    reversed_socket = tls_client(address.port, ca_file, ["http/1.1", "h2"])
+    list_of_reversed_alpn << (reversed_socket.alpn_protocol || "none")
+    reversed_socket.close
+  end
+end
+STDOUT.puts "reversed_alpn=#{list_of_reversed_alpn.uniq.join(',')}"
+STDOUT.puts "reversed_handshake_bytes=#{list_of_reversed_bytes.min}"
+STDOUT.puts "reversed_handshake_samples=#{list_of_reversed_bytes.join(',')}"
+
+# Read the alert received by the client. An unrelated handshake failure
+# must fail the fixture, as must a successful handshake followed by EOF.
+list_of_unsupported_alerts = [] of String
+list_of_unsupported_messages = [] of String
+list_of_unsupported_bytes = Array(UInt64).new(HANDSHAKE_SAMPLES) do
+  handshake_bytes do
+    unsupported_socket = tls_client(address.port, ca_file, ["h3"])
+    STDOUT.puts "unsupported_alpn=#{unsupported_socket.alpn_protocol}"
+    unsupported_socket.close
+  rescue h3_alert : BerylTLS::PeerAlert
+    list_of_unsupported_alerts << h3_alert.alert_description.value.to_s
+    list_of_unsupported_messages << h3_alert.message.to_s
+  end
+end
+h3_was_refused = list_of_unsupported_alerts.size == HANDSHAKE_SAMPLES
+STDOUT.puts "unsupported_alert=#{list_of_unsupported_alerts.uniq.join(',')}"
+STDOUT.puts "unsupported_message=#{list_of_unsupported_messages.uniq.join(',')}"
+STDOUT.puts "unsupported_handshake_bytes=#{list_of_unsupported_bytes.min}"
+STDOUT.puts "unsupported_handshake_samples=#{list_of_unsupported_bytes.join(',')}"
+
 # HTTP/1.1 on the same listener, chosen through ALPN, then with no ALPN.
+# Both connect after the h3 refusal, so they show the listener still serves.
 {"http1" => ["http/1.1"], "no_alpn" => [] of String}.each do |label, list_of_protocols|
   socket = tls_client(address.port, ca_file, list_of_protocols)
+  STDOUT.puts "#{label}_after_h3_refusal=#{h3_was_refused}"
   STDOUT.puts "#{label}_alpn=#{socket.alpn_protocol || "none"}"
   socket << "GET /plain HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
   socket.flush
@@ -138,6 +209,46 @@ client.close
   STDOUT.puts "#{label}_version=#{response.version}"
   STDOUT.puts "#{label}_status=#{response.status_code}"
   STDOUT.puts "#{label}_body=#{response.body}"
+end
+
+# RFC 7301 §3.2. Exercise each HTTP/1.1-only listener after a rejected
+# handshake, first without ALPN and then with a mixed offer.
+disabled_config = Amber::Configuration::HTTP2Config.new
+disabled_config.enabled = false
+plain_server = HTTP::Server.new(TLSSpecHandler.new)
+disabled_server = Amber::HTTP2::DualProtocolServer.new(TLSSpecHandler.new, disabled_config)
+restricted_server = Amber::HTTP2::DualProtocolServer.new(TLSSpecHandler.new, Amber::Configuration::HTTP2Config.new)
+
+{"plain" => plain_server, "disabled" => disabled_server, "restricted" => restricted_server}.each do |label, listener|
+  before_binding = GC.stats.total_bytes
+  endpoint = if listener.same?(restricted_server)
+               Amber::TLS::Backend.bind_listener(listener, "127.0.0.1", 0, key_file, chain_file, false,
+                 list_of_alpn_protocols: ["http/1.1"])
+             else
+               Amber::TLS::Backend.bind_listener(listener, "127.0.0.1", 0, key_file, chain_file, false)
+             end
+  binding_bytes = GC.stats.total_bytes - before_binding
+  STDOUT.puts "#{label}_binding_bytes=#{binding_bytes}"
+  spawn(name: "tls #{label} server") { listener.listen }
+  begin
+    h2_only = tls_client(endpoint.port, ca_file, ["h2"])
+    STDOUT.puts "#{label}_unexpected_alpn=#{h2_only.alpn_protocol}"
+    h2_only.close
+  rescue error : BerylTLS::PeerAlert
+    STDOUT.puts "#{label}_alert=#{error.alert_description.value}"
+    STDOUT.puts "#{label}_message=#{error.message}"
+  end
+
+  {"omitted" => [] of String, "listener" => ["h2", "http/1.1"]}.each do |offer, protocols|
+    socket = tls_client(endpoint.port, ca_file, protocols)
+    STDOUT.puts "#{label}_#{offer}_alpn=#{socket.alpn_protocol || "none"}"
+    socket << "GET /listener HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    socket.flush
+    response = HTTP::Client::Response.from_io(socket)
+    STDOUT.puts "#{label}_#{offer}_response=#{response.version} #{response.status_code} #{response.body}"
+    socket.close
+  end
+  listener.close
 end
 
 # A client that picks h2, opens its windows to the maximum, asks for 64 MiB
@@ -171,7 +282,7 @@ end
 STDOUT.puts "stalled_connection_count=#{stalled_server.http2_connection_count}"
 STDOUT.puts "stalled_closed_after_ms=#{(Time.instant - stalled_since).total_milliseconds.to_i}"
 stalled_server.close
-stalled_socket.close rescue IO::Error
+FixtureCleanup.close(stalled_socket)
 
 # A client that reads a 1 MiB body at about 320 KB/s while the server
 # drains, sending a PING every 20 ms as browsers send WINDOW_UPDATEs: the
@@ -270,8 +381,8 @@ when drain_reader_done.receive
 when timeout(30.seconds)
   drain_read_error = "the client did not see the connection end within 30 s"
 end
-drain_pinger_stop.send(nil) rescue Channel::ClosedError
-drain_socket.close rescue IO::Error
+FixtureCleanup.signal_stop(drain_pinger_stop)
+FixtureCleanup.close(drain_socket)
 STDOUT.puts "tls_drain_received=#{drain_received_bytesize}"
 STDOUT.puts "tls_drain_ended=#{drain_has_ended}"
 STDOUT.puts "tls_drain_read_error=#{drain_read_error}"

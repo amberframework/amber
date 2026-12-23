@@ -190,10 +190,11 @@ end
 | `adapter` | `:memory` | Queue storage backend |
 | `list_of_queues` / `queues` | `["default"]` | Queue names in priority order |
 | `number_of_workers` / `workers` | `1` | Number of worker fibers |
-| `polling_interval` | `1.second` | How often workers check for jobs |
-| `scheduler_interval` | `5.seconds` | How often the scheduler promotes delayed jobs |
+| `polling_interval` | `1.second` | How often workers check for jobs (above zero, at most one day) |
+| `scheduler_interval` | `5.seconds` | How often the scheduler promotes delayed jobs (above zero, at most one day) |
 | `is_work_stealing_enabled` / `work_stealing_enabled` | `false` | Enable idle-server job processing |
 | `is_auto_start_enabled` | `false` | Auto-start workers when Amber server starts |
+| `max_retained_jobs` | `1000` | The most completed jobs, and separately the most dead and the most failed jobs, the memory adapter keeps (1 to 10000; the oldest are forgotten) |
 
 ### YAML Configuration
 
@@ -202,8 +203,14 @@ YAML file; changes made in code afterward (`Amber::Jobs.configure` or
 `Amber::Server.configure`) take precedence. The two intervals take whole or
 decimal seconds. The settings are checked when the
 configuration is built: fewer than one worker, a polling or scheduler interval
-that is not a positive, finite number, or an `adapter` other than `memory` raises
-`Amber::Exceptions::ConfigurationError`. A custom adapter is set in code with
+that is not above 0 and at most 86400 seconds (one day), or an `adapter` other
+than `memory` raises `Amber::Exceptions::ConfigurationError`. Setting an
+interval of zero or less, or longer than one day, in code raises it too, as
+does building an `Amber::Jobs::Worker` or `Amber::Jobs::Scheduler` with one.
+`Amber::Jobs.stop` ends a
+worker or scheduler waiting between polls at once, however long the interval. A
+`max_retained_jobs` below 1 or above 10000 raises it as the YAML loads, and so
+does its setter. A custom adapter is set in code with
 `Amber::Jobs.adapter = ...`, and `adapter` stays out of the YAML:
 
 ```yaml
@@ -214,6 +221,7 @@ jobs:
   polling_interval_seconds: 1.0
   scheduler_interval_seconds: 5.0
   work_stealing: false
+  max_retained_jobs: 1000
 ```
 
 All jobs configuration values can be overridden with environment variables:
@@ -224,6 +232,7 @@ AMBER_JOBS_WORKERS=4
 AMBER_JOBS_AUTO_START=true
 AMBER_JOBS_POLLING_INTERVAL_SECONDS=0.5
 AMBER_JOBS_WORK_STEALING=true
+AMBER_JOBS_MAX_RETAINED_JOBS=500
 ```
 
 These variables apply to a settings file as it loads. They do not apply to a
@@ -292,8 +301,18 @@ Suitable for: development, testing, and single-instance applications.
 
 Limitations: job data is lost when the application restarts.
 
-The memory adapter is process-local and unbounded: Amber does not impose queue,
-payload, completed-history, or dead-history memory caps. It cannot share work
+The memory adapter is process-local. It keeps at most `jobs.max_retained_jobs`
+(default 1000, at most 10000) completed jobs and, separately, at most that many
+dead jobs and that many failed jobs: when one more of a kind is recorded, the
+oldest of that kind is forgotten, so `dead_jobs` and `all_jobs` list the newest.
+It holds at most `max_pending_jobs` jobs waiting to run, queued and scheduled
+together (default 100000, 1 to 1000000, set with
+`Amber::Jobs::MemoryQueueAdapter.new(max_pending_jobs: 20_000_u32)`). Past
+that, `enqueue`, `schedule` and `retry_failed` raise
+`Amber::Jobs::PendingJobsLimitError` for a job; a worker's retry of a job it took from the adapter is still accepted
+once, if that job is among the newest `max_pending_jobs` jobs taken and not yet
+reported on. When a retry is refused, the worker records the job dead with its
+error and the refusal, so it appears in `dead_jobs`. Amber imposes no cap on payload size. It cannot share work
 between application processes. Use it for development, tests, and deliberately
 small single-process deployments where lost jobs and application-memory growth
 are acceptable. A durable adapter must define its own payload-size, queue-size,
@@ -305,34 +324,158 @@ Inherit from `Amber::Jobs::QueueAdapter` and implement all abstract methods.
 `enqueue(delay:)` and the worker's retries reach the adapter through
 `schedule`, so `promote_due_jobs` must move due scheduled jobs into their
 queues; the Scheduler calls it on each tick. An adapter whose `dequeue`
-already returns due scheduled jobs implements it as an empty method.
+already returns due scheduled jobs implements it as an empty method. When
+`schedule` raises for a worker's retry (a lost connection, for example), the
+worker records the job dead through `record_dead_job` with the reason
+"<job error>; its retry was refused: <adapter error>" (the adapter error's
+class name when its message is blank) and goes on to the next job. If
+`record_dead_job` raises as well, `process_next_job` raises
+`Amber::Jobs::JobLostError` naming the job and both errors; the worker's loop
+logs that message as an error and goes on.
+
+A dead job never runs. So `schedule` raises only when nothing was stored,
+where the adapter can tell, and `record_dead_job` and `mark_dead` (or
+`mark_failed`, when `mark_dead` is inherited) delete any copy of the job still
+stored in a queue or the scheduled set, by id, in the same write that records
+it dead where the store allows. That covers a retry stored just before a lost
+reply. Check an adapter against this rule in its own spec
+([decision 0063](../decisions/0063-a-dead-job-leaves-no-stored-copy.md)):
 
 ```crystal
+require "amber/testing"
+
+it "meets Amber's dead-job rule" do
+  Amber::Testing::QueueAdapterContract.check_dead_jobs_never_run { RedisQueueAdapter.new(test_redis) }
+end
+```
+
+```crystal
+# Written for the jgaskins/redis shard (`redis`, 0.16.0). Its `Redis::Client`
+# runs each command on a connection from its pool, so a method that reads and
+# then writes does both inside `watching(...) do |connection|`, on the one
+# connection that holds the WATCH; `watching` sends UNWATCH when the block
+# ends, so a block that raises hands no WATCH back to the pool. That shard
+# reconnects in place when a command meets `IO::Error`, and a reconnect
+# between WATCH and EXEC drops the WATCH without a signal this class could
+# read, so such a transaction commits unguarded.
+#
+# Queue lists and the scheduled sorted set hold job ids only; each job's
+# JSON lives in the "jobs" hash under its id, so a dead job's id can be
+# removed from every list and the set by value (LREM, ZREM). A job waits
+# at most once: storing it again removes its id first, from the queue it
+# was stored under (kept in "job_queue:<id>") as well as the one it goes
+# to. Each method that reads before it writes WATCHes a key that every
+# conflicting write also writes, so a concurrent write aborts the MULTI and
+# the method reads again, in at most MAX_TRANSACTION_ATTEMPTS attempts.
+# Nothing here deletes a job's record ("jobs") or its "job_queue:<id>" key;
+# an app that keeps Redis small adds its own retention for both.
 class RedisQueueAdapter < Amber::Jobs::QueueAdapter
+  # How many attempts (the first one included) a method makes at its MULTI
+  # while a watched key keeps changing before EXEC, before it raises
+  # `TransactionConflictError`.
+  MAX_TRANSACTION_ATTEMPTS = 5_u8
+
+  # Raised when other clients kept changing a watched key on every attempt.
+  class TransactionConflictError < Exception
+  end
+
   def initialize(@redis : Redis::Client)
   end
 
-  def enqueue(envelope : JobEnvelope) : Nil
-    @redis.lpush("queue:#{envelope.queue}", envelope.to_json)
-  end
-
-  def dequeue(queue : String) : JobEnvelope?
-    if data = @redis.rpop("queue:#{queue}")
-      JobEnvelope.from_json(data)
+  def enqueue(envelope : Amber::Jobs::JobEnvelope) : Nil
+    commit_watched("enqueue of job #{envelope.id}") do
+      watching("job_queue:#{envelope.id}") do |connection|
+        earlier_queue = stored_queue(connection, envelope.id)
+        connection.multi do |transaction|
+          transaction.hset("jobs", envelope.id, envelope.to_json)
+          transaction.set("job_queue:#{envelope.id}", envelope.queue)
+          transaction.hdel("dead", envelope.id)
+          transaction.zrem("scheduled", envelope.id)
+          transaction.lrem("queue:#{earlier_queue}", 0, envelope.id) if earlier_queue && earlier_queue != envelope.queue
+          transaction.lrem("queue:#{envelope.queue}", 0, envelope.id)
+          transaction.lpush("queue:#{envelope.queue}", envelope.id)
+        end
+      end
     end
   end
 
-  def schedule(envelope : JobEnvelope, at : Time) : Nil
-    envelope.scheduled_at = at
-    @redis.zadd("scheduled", at.to_unix.to_f, envelope.to_json)
+  # Skips an id recorded dead, so a dead job never runs even if its id
+  # reaches a queue by some path this example does not foresee.
+  def dequeue(queue : String) : Amber::Jobs::JobEnvelope?
+    while id = @redis.rpop("queue:#{queue}")
+      next if @redis.hget("dead", id)
+      if data = @redis.hget("jobs", id)
+        return Amber::Jobs::JobEnvelope.from_json(data)
+      end
+    end
+    nil
   end
 
+  def schedule(envelope : Amber::Jobs::JobEnvelope, at : Time) : Nil
+    envelope.scheduled_at = at
+    commit_watched("schedule of job #{envelope.id}") do
+      watching("job_queue:#{envelope.id}") do |connection|
+        earlier_queue = stored_queue(connection, envelope.id)
+        connection.multi do |transaction|
+          transaction.hset("jobs", envelope.id, envelope.to_json)
+          transaction.set("job_queue:#{envelope.id}", envelope.queue)
+          transaction.hdel("dead", envelope.id)
+          transaction.lrem("queue:#{earlier_queue}", 0, envelope.id) if earlier_queue && earlier_queue != envelope.queue
+          transaction.lrem("queue:#{envelope.queue}", 0, envelope.id)
+          transaction.zadd("scheduled", at.to_unix_f, envelope.id)
+        end
+      end
+    end
+  end
+
+  # Moves the due ids in one transaction: ZREM and LPUSH run together or
+  # not at all. It watches the scheduled set and each due job's
+  # "job_queue:<id>", so a dead record, a requeue (even one that keeps the
+  # score) or another instance promoting between the reads and EXEC aborts
+  # the transaction, and the set is read again.
   def promote_due_jobs : Nil
-    @redis.zrangebyscore("scheduled", "-inf", Time.utc.to_unix.to_f.to_s).each do |data|
-      # ZREM returns 1 for the one instance that claims the job.
-      next unless @redis.zrem("scheduled", data) == 1
-      envelope = JobEnvelope.from_json(data)
-      @redis.lpush("queue:#{envelope.queue}", data)
+    commit_watched("promote_due_jobs") do
+      watching("scheduled") do |connection|
+        list_of_due_ids = connection.zrange("scheduled", "-inf", Time.utc.to_unix_f.to_s, by: :score).map(&.as(String))
+        next [] of Redis::Value if list_of_due_ids.empty?
+        list_of_due_ids.each { |id| connection.watch("job_queue:#{id}") }
+        list_of_moves = list_of_due_ids.compact_map { |id| stored_queue(connection, id).try { |queue| {id, queue} } }
+        connection.multi do |transaction|
+          list_of_due_ids.each { |id| transaction.zrem("scheduled", id) }
+          list_of_moves.each { |id, queue| transaction.lpush("queue:#{queue}", id) }
+        end
+      end
+    end
+  end
+
+  # A dead job never runs: its id leaves its queue and the scheduled set in
+  # the same transaction that records it dead.
+  def record_dead_job(envelope : Amber::Jobs::JobEnvelope, error : String) : Nil
+    envelope.mark_as_dead(error)
+    commit_watched("dead record of job #{envelope.id}") do
+      watching("job_queue:#{envelope.id}") do |connection|
+        earlier_queue = stored_queue(connection, envelope.id)
+        connection.multi do |transaction|
+          transaction.lrem("queue:#{earlier_queue}", 0, envelope.id) if earlier_queue && earlier_queue != envelope.queue
+          transaction.lrem("queue:#{envelope.queue}", 0, envelope.id)
+          transaction.zrem("scheduled", envelope.id)
+          transaction.hset("jobs", envelope.id, envelope.to_json)
+          transaction.hset("dead", envelope.id, error)
+        end
+      end
+    end
+  end
+
+  def mark_dead(id : String, error : String) : Nil
+    commit_watched("dead mark of job #{id}") do
+      watching("job_queue:#{id}") do |connection|
+        earlier_queue = stored_queue(connection, id)
+        connection.multi do |transaction|
+          transaction.lrem("queue:#{earlier_queue}", 0, id) if earlier_queue
+          transaction.zrem("scheduled", id)
+          transaction.hset("dead", id, error)
+        end
+      end
     end
   end
 
@@ -353,17 +496,71 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   end
 
   def retry_failed(id : String) : Nil
-    if data = @redis.hdel("failed", id)
-      # Re-enqueue logic
+    if @redis.hdel("failed", id) == 1
+      if data = @redis.hget("jobs", id)
+        enqueue(Amber::Jobs::JobEnvelope.from_json(data))
+      end
     end
   end
 
-  def dead_jobs : Array(JobEnvelope)
-    [] of JobEnvelope
+  # HGETALL answers field, value, field, value.
+  def dead_jobs : Array(Amber::Jobs::JobEnvelope)
+    @redis.hgetall("dead").each_slice(2).compact_map do |(id, _error)|
+      @redis.hget("jobs", id.as(String)).try { |data| Amber::Jobs::JobEnvelope.from_json(data) }
+    end.to_a
   end
 
-  def all_jobs : Array(JobEnvelope)
-    [] of JobEnvelope
+  def all_jobs : Array(Amber::Jobs::JobEnvelope)
+    @redis.hgetall("jobs").each_slice(2).map { |(_id, data)| Amber::Jobs::JobEnvelope.from_json(data.as(String)) }.to_a
+  end
+
+  # The queue job *id* was last stored under: its "job_queue:<id>" key, or,
+  # for a job stored before that key existed, the queue in its JSON. Read on
+  # the watching connection.
+  private def stored_queue(connection : Redis::Connection, id : String) : String?
+    connection.get("job_queue:#{id}") || connection.hget("jobs", id).try { |data| Amber::Jobs::JobEnvelope.from_json(data).queue }
+  end
+
+  # Yields a pooled connection that WATCHes *keys*, and sends UNWATCH on
+  # it however the block ends; after EXEC or DISCARD that UNWATCH finds
+  # nothing left to clear. The client's pool runs this whole block again,
+  # on a new connection, when it loses one (`DB::PoolResourceLost`, for
+  # example from that UNWATCH on a dead socket). Once the block has
+  # returned, a rerun only sends UNWATCH and returns the first result, so
+  # a transaction that committed is not run a second time. A block that
+  # raised before it returned runs again in full and reads its keys again.
+  # That includes a block whose EXEC reply was lost after the server
+  # committed, which no client can tell from an EXEC that never ran. Each
+  # block here computes its writes from what it reads, so that rerun leaves
+  # the same state only when no other client changed those keys in between:
+  # if a worker dequeued the job in that window, the rerun of `enqueue`
+  # queues it again and the job runs a second time.
+  private def watching(*keys : String, & : Redis::Connection -> Array(Redis::Value)?) : Array(Redis::Value)?
+    has_returned = false
+    result = nil
+    @redis.watch(*keys) do |connection|
+      begin
+        unless has_returned
+          result = yield connection
+          has_returned = true
+        end
+        result
+      ensure
+        connection.unwatch
+      end
+    end
+  end
+
+  # Runs the block (a WATCH block whose last expression is its MULTI) until
+  # it returns a list rather than nil: EXEC's replies, or an empty list when
+  # there was nothing to write. At most MAX_TRANSACTION_ATTEMPTS attempts.
+  private def commit_watched(operation : String, & : -> Array(Redis::Value)?) : Nil
+    MAX_TRANSACTION_ATTEMPTS.times do
+      return if yield
+    end
+    raise TransactionConflictError.new(
+      "#{operation} gave up after #{MAX_TRANSACTION_ATTEMPTS} attempts: a watched key changed before EXEC each time"
+    )
   end
 end
 

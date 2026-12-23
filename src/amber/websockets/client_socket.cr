@@ -127,16 +127,14 @@ module Amber
       # UserSocket.broadcast("message", "chats_room:1", "msg:new", {"message" => "test"})
       # ```
       def self.broadcast(event : String, topic : String, subject : String, payload : Hash)
-        if channel_class = get_topic_channel(WebSockets.topic_path(topic))
-          # Create a temporary instance for broadcasting
-          channel = channel_class.class.new(WebSockets.topic_path(topic))
-          channel.rebroadcast!({
-            "event"   => event,
-            "topic"   => topic,
-            "subject" => subject,
-            "payload" => payload,
-          })
+        if get_topic_channel(WebSockets.topic_path(topic))
+          Channel.send_to_subscribers(topic, SubjectMessage.new(event, topic, subject, payload).to_json)
         end
+      end
+
+      # A broadcast with a subject, as it is sent.
+      private record SubjectMessage(T), event : String, topic : String, subject : String, payload : T do
+        include JSON::Serializable
       end
 
       def initialize(@socket, @context)
@@ -305,7 +303,6 @@ module Amber
         {% begin %}
           {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | ::Beryl::TLS::Error".id : "IO::Error".id %}
           begin
-            @socket.send("ping")
             @socket.ping
             @pings.push(Time.utc)
             @pings.delete_at(0) if @pings.size > 3
@@ -322,7 +319,15 @@ module Amber
       end
 
       protected def subscribed_to_topic?(topic)
-        @subscription_manager.subscriptions.keys.includes?(topic.to_s)
+        @subscription_manager.subscriptions.has_key?(topic.to_s)
+      end
+
+      # Rechecks membership when the adapter delivers a queued message.
+      # collar: none, Channel#joined_by? checks leave and shared paths in reliability_spec.cr
+      protected def joined_binding?(topic : String, binding : Channel.class) : Bool
+        channel = @subscription_manager.subscriptions[topic]?
+        return false unless channel
+        !disconnecting? && channel.class == binding
       end
 
       # Closes the socket, then runs the disconnect cleanup. `close` marks the
@@ -421,8 +426,9 @@ module Amber
         handle_error(ex, "message_handling")
       end
 
-      protected def decode_message(message)
-        self.class.decoder.decode(message)
+      # Decodes routing fields before the subscription manager sees a message.
+      protected def decode_message(message : String) : ChannelDelivery
+        ChannelDelivery.new(self.class.decoder, message)
       end
 
       private def check_alive!

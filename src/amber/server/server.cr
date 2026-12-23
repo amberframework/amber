@@ -129,6 +129,35 @@ module Amber
       end
     end
 
+    # :nodoc:
+    #
+    # Logs a warning when this process signs cookies with a random secret.
+    def self.warn_about_a_random_secret_key_base : Nil
+      return if Amber.settings.has_a_configured_secret_key_base?
+
+      Log.warn do
+        "No secret_key_base is set, so this process signs cookies with a random one. " \
+        "Sessions end when it stops and other processes refuse them; set AMBER_SERVER_SECRET_KEY_BASE or server.secret_key_base."
+      end
+    end
+
+    # :nodoc:
+    #
+    # Logs a warning when a sign-out reaches only the process that handled
+    # it: more than one process, sessions in the cookie, and the revoked
+    # session list in each process's own `memory` adapter.
+    def self.warn_about_per_process_sign_outs : Nil
+      settings = Amber.settings
+      return unless settings.process_count > 1
+      return unless {:signed_cookie, :encrypted_cookie}.includes?(settings.session[:store])
+      return unless settings.session[:adapter] == "memory"
+
+      Log.warn do
+        "This app runs #{settings.process_count} processes with cookie sessions and session.adapter memory, " \
+        "so a sign-out revokes the session only in the process that handled it; set session.adapter to a shared adapter such as Redis."
+      end
+    end
+
     def version
       "Amber #{Amber::VERSION}"
     end
@@ -143,7 +172,7 @@ module Amber
     end
 
     # See `.build_request_slot_pool`.
-    def build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : Int32) : RequestSlotPool?
+    def build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : UInt32) : RequestSlotPool?
       self.class.build_request_slot_pool(request_slots, max_connections)
     end
 
@@ -151,7 +180,8 @@ module Amber
     # on, sized from *max_connections* unless `count` is set, and starts its
     # trim fiber. Returns `nil` with request slots off. Each process (every
     # cluster worker included) maps its own.
-    def self.build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : Int32) : RequestSlotPool?
+    # collar: none, the instance `#build_request_slot_pool` passes through to it; request_slot_pool_spec.cr "#build_request_slot_pool" drives it, and ".count_for" holds the sizing edges
+    def self.build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : UInt32) : RequestSlotPool?
       unless request_slots.enabled?
         Log.info { describe_request_slots(request_slots, nil) }
         return nil
@@ -176,7 +206,7 @@ module Amber
     end
 
     # See `.effective_max_connections`.
-    def effective_max_connections(max_connections : Int32) : Int32
+    def effective_max_connections(max_connections : UInt32) : UInt32
       self.class.effective_max_connections(max_connections)
     end
 
@@ -184,11 +214,18 @@ module Amber
     # limit the server keeps. When the hard limit is too low to raise it far
     # enough, the limit shrinks to the files available, with one warning, so
     # accepts never fail with "Too many open files".
-    def self.effective_max_connections(max_connections : Int32) : Int32
-      return 0 unless max_connections > 0
+    # collar: none, reads and raises this process's real open file limit; the lowering and its warning are `.fit_connections_to`'s, collared in connection_limit_spec.cr ".fit_connections_to"
+    def self.effective_max_connections(max_connections : UInt32) : UInt32
+      return 0_u32 if max_connections == 0
 
       files_besides = RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS
       open_file_limit = RaiseOpenFileLimit.new(max_connections.to_i64 + files_besides).perform
+      fit_connections_to(max_connections, open_file_limit)
+    end
+
+    # `.connections_fitting`, logging one warning when it lowers
+    # *max_connections* to fit *open_file_limit*.
+    def self.fit_connections_to(max_connections : UInt32, open_file_limit : Int64) : UInt32
       fitting_connections = connections_fitting(max_connections, open_file_limit)
       if fitting_connections < max_connections
         Log.warn { "server.max_connections lowered from #{max_connections} to #{fitting_connections} to fit the open file limit of #{open_file_limit}; raise LimitNOFILE to allow more" }
@@ -201,18 +238,18 @@ module Amber
     # a smaller limit) for the rest of the server, so a low limit still
     # leaves most of its files to connections instead of collapsing to one.
     # A negative *open_file_limit* means the platform has no such limit.
-    def self.connections_fitting(max_connections : Int32, open_file_limit : Int64) : Int32
+    def self.connections_fitting(max_connections : UInt32, open_file_limit : Int64) : UInt32
       return max_connections if open_file_limit < 0
 
       files_besides = {RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS.to_i64, open_file_limit // 4}.min
       room = {open_file_limit - files_besides, 1_i64}.max
-      {max_connections.to_i64, room}.min.to_i32
+      {max_connections.to_i64, room}.min.to_u32
     end
 
     # The line the server logs at start for its connection limit, listen
     # backlog and HTTP/1.1 deadlines.
-    def self.describe_connection_settings(max_connections : Int32, listen_backlog : Int32, timeouts : ConnectionTimeouts) : String
-      limit = max_connections > 0 ? max_connections.to_s : "none"
+    def self.describe_connection_settings(max_connections : UInt32, listen_backlog : UInt16, timeouts : ConnectionTimeouts) : String
+      limit = max_connections == 0 ? "none" : max_connections.to_s
       keep_alive = describe_timeout(timeouts.keep_alive)
       request_head = describe_timeout(timeouts.request_head)
       request_body = describe_timeout(timeouts.request_body)
@@ -248,6 +285,11 @@ module Amber
     # than one process. The settings are read as they stand at start, after
     # the environment file, `AMBER_*` variables and `config/settings.cr`.
     #
+    # In production it raises the same error when no `secret_key_base` is
+    # configured, or only a blank one. In every environment it raises it for
+    # a secret or a session lifetime `Settings#check_session_and_secrets!`
+    # refuses.
+    #
     # It also raises `Amber::Exceptions::TLSNotCompiledIn` when the settings
     # ask for TLS (`server.ssl`, or the `smtp` mailer with `use_tls` or
     # `use_implicit_tls`) and the
@@ -256,6 +298,8 @@ module Amber
     def check_listener_settings! : Nil
       # Settings changed in config/settings.cr after they loaded are checked here.
       settings.server.check_connection_settings!
+      self.class.check_secret_key_base!
+      settings.check_session_and_secrets!
       if unix_socket_path
         Amber::Configuration::ServerConfig.check_unix_socket!(settings.server_terminates_tls?, settings.process_count)
       end
@@ -266,6 +310,22 @@ module Amber
       if mailer.adapter_symbol == :smtp && (mailer.smtp.use_tls || mailer.smtp.use_implicit_tls)
         raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::STARTTLS)
       end
+    end
+
+    # :nodoc:
+    #
+    # Raises `Amber::Exceptions::ConfigurationError` in production when no
+    # `secret_key_base` is configured, or only a blank one. `run` and `start`
+    # check it before they fork or bind, and `BuildHTTPServer` checks it for a
+    # program that binds its own listeners.
+    def self.check_secret_key_base! : Nil
+      return if Amber.settings.has_a_configured_secret_key_base?
+      return unless Amber.env.production?
+
+      raise Amber::Exceptions::ConfigurationError.new(
+        "server.secret_key_base is not set. Amber signs login cookies with it, so the server does not start in production without one. " \
+        "Run `openssl rand -hex 32` once and set the result as AMBER_SERVER_SECRET_KEY_BASE, the same value for every process and host of this app."
+      )
     end
 
     # Binds the HTTPS listener from `server.ssl`. Without `require "amber/tls"`
@@ -293,10 +353,14 @@ module Amber
     # Binds *server* to *host*:*port* over plain HTTP on a `TCPListener`, which
     # sets `TCP_NODELAY` on each accepted connection when *tcp_nodelay* is true,
     # with a listen backlog of *listen_backlog*. Returns the address it listens
-    # on.
+    # on. *port* runs from 0 (any free port) to 65535; anything else raises
+    # `ArgumentError` before anything binds.
     def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool,
-                               listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
-      listener = TCPListener.new(host, port, backlog: listen_backlog, reuse_port: reuse_port)
+                               listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
+      unless port.in?(0..UInt16::MAX.to_i32)
+        raise ArgumentError.new("server.port must be between 0 and 65535 to bind, got #{port}")
+      end
+      listener = TCPListener.new(host, port.to_u16, backlog: listen_backlog, reuse_port: reuse_port)
       listener.tcp_nodelay = tcp_nodelay
       begin
         server.bind(listener)
@@ -327,7 +391,7 @@ module Amber
     # created with `UNIX_SOCKET_MODE`, so no connection is accepted under a
     # wider mode first, with a listen backlog of *listen_backlog*.
     def self.bind_unix_socket(server : HTTP::Server, socket_path : String, lock_timeout : Time::Span = UNIX_SOCKET_LOCK_TIMEOUT,
-                              listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::UNIXAddress
+                              listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::UNIXAddress
       {% if flag?(:win32) %}
         raise Socket::BindError.new("server.unix_socket is not supported on Windows")
       {% else %}
@@ -423,10 +487,11 @@ module Amber
     # Binds with a process umask that leaves the socket file at
     # `UNIX_SOCKET_MODE`, then restores the umask. The umask is
     # process-wide; this runs once, at start, before requests are served.
-    private def self.bind_unix_socket_with_mode(server : HTTP::Server, socket_path : String, listen_backlog : Int32) : Socket::UNIXAddress
+    # collar: none, private; the backlog's range is `ServerConfig.listen_backlog_within_range`'s, and unix_socket_listener_spec.cr ".bind_unix_socket" drives it
+    private def self.bind_unix_socket_with_mode(server : HTTP::Server, socket_path : String, listen_backlog : UInt16) : Socket::UNIXAddress
       previous_umask = LibC.umask(0o777 & ~UNIX_SOCKET_MODE)
       begin
-        unix_server = UNIXServer.new(socket_path, backlog: listen_backlog)
+        unix_server = UNIXServer.new(socket_path, backlog: listen_backlog.to_i32)
         begin
           server.bind(unix_server)
         rescue error

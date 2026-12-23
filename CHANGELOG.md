@@ -1,20 +1,877 @@
 # Changelog
 
-## Unreleased
+## 2.0.0-beta.25 (unreleased)
 
-- **A WebSocket over HTTP/2 touches less memory per message.** On a
+### Changed
+
+- An app that installs Amber gets 1,827 files (19 MB) instead of 85,283
+  (610 MB). Round 28's raw benchmark results left the repository for one
+  archive on the `v2.0.0-beta.24` release, with its SHA-256 committed.
+  `benchmarks/digitalocean/round28/harness/fetch_raw_results.rb` puts them
+  back. Decision record 0079 (#2329).
+- CI fails when the repository tracks 5,000 files or more, or when the files a
+  pull request adds total 20 MB or more.
+- A WebSocket over HTTP/2 touches less memory per message (#1616). On a
   connection whose only stream is the WebSocket, a message that arrives in
-  one DATA frame goes straight from the read into the handler's view, with
-  no event. The messages sent after a first one leave on send credit that
-  message reserved, without the connection's lock, until something else
-  needs the connection: another stream, any other frame from the client, a
-  larger message, a drain or a close. Flow control, frame order, timeouts
-  and errors are unchanged. Needs the Mica release after 0.10.2
-  (`receive_lone_data_frame`, `reserve_send_credit`).
+  one DATA frame goes straight from the read into the handler's view, with no
+  event. The messages sent after a first one leave on send credit that message
+  reserved, without the connection's lock, until something else needs the
+  connection: another stream, any other frame from the client, a larger
+  message, a drain or a close. Flow control, frame order, timeouts and errors
+  are unchanged.
+
+## 2.0.0-beta.24 (2026-12-22)
+
+A security release on top of beta.23, with the same dependency pins. An app on
+beta.23 changes one line in `shard.yml` and adds `allow_other_host: true` to
+each redirect to another site; see
+[the release notes](RELEASE_NOTES_V2_BETA24.md).
+
+### Security
+
+- `redirect_to` and `redirect_back` keep the browser on the request's own
+  host unless the call passes `allow_other_host: true`, so a location from the
+  request can't send a visitor to another site (GHSA-2rf3-3xfm-hcvj, reported
+  by @sivaprasathl57-ctrl).
+- `regenerate_session!` drops the session's CSRF token, so a token handed out
+  before sign-in is refused after it (GHSA-9hq8-6927-x3x7, reported by
+  @zohuyhieuzo03).
+- The `Logger` pipe writes control characters in request values as visible
+  escapes, so a request can't add false lines to the log
+  (GHSA-r6gj-4whp-vmwx).
+
+### Added
+
+- `redirect_back(fallback_location: "/pets")` names the page to use when the
+  `Referer` header is missing, empty or refused.
+
+### Changed
+
+- `redirect_to` and `redirect_back` keep the browser on the request's own
+  host by default: a path, a relative reference such as `?page=2`, or an
+  `http` or `https` URL with the request's host and port. A redirect to
+  another host needs `allow_other_host: true`. Decision record 0078.
+- Both refuse an empty location, a scheme other than `http` and `https`, a
+  control character and a malformed URL, with the option too. A refusal
+  raises `Amber::Exceptions::Controller::Redirect`.
+- The release checklist asks for security fixes that are still private and
+  stops a release while one of them is waiting for it
+  (`scripts/check_private_fixes.rb`).
+- The installation, first-app and migration guides no longer speak of beta.23
+  as a coming release, and they pin Grant 0.32.2.
+
+### Upgrade notes
+
+- Redirects to another host need `allow_other_host: true`, for example to a
+  login provider or a payment page:
+  `redirect_to "https://login.example/authorize", allow_other_host: true`.
+  Leave the option out where the location comes from the request, such as
+  `params["next"]`. A redirect from `https` to `http` on the same host needs
+  it as well.
+- A subdomain counts as another host. A redirect from `example.com` to
+  `app.example.com` needs `allow_other_host: true`.
+- A refusal that the application does not rescue answers `500`. In a sign-in
+  action it also leaves the visitor signed out, and with the adapter session
+  store the old session's data is lost. Rescue
+  `Amber::Exceptions::Controller::Redirect` where the location comes from the
+  request, and redirect to a page of your own.
+- `redirect_back` refuses a `Referer` from another host. Give it a
+  `fallback_location`.
+- A location with a line break or another control character raises
+  `Amber::Exceptions::Controller::Redirect`. A line break raised
+  `ArgumentError` before, so change a `rescue ArgumentError` around
+  `redirect_to`.
+- Behind a proxy, pass the public `Host` on to Amber. An absolute URL to
+  your own site is compared with it. List a proxy that ends TLS on another
+  machine in `server.trusted_proxies`, or Amber cannot refuse a redirect from
+  `https` to `http`.
+- A page that signs in with a script and stays open needs a fresh CSRF token
+  before its next post, because `regenerate_session!` drops the old one.
+- A tool that reads the `Logger` pipe's debug lines finds a tab or a line break
+  in a value as `\t` or `\n`.
+
+## 2.0.0-beta.23 (2026-12-20)
+
+Upgrading from beta.22? Start with [the migration tables and linked specs](RELEASE_NOTES_V2_BETA23.md#upgrade-notes).
+Check your compiler, Mica pins and deployed environment files before changing application code.
+
+### Added
+
+- Read a nested JSON request as a serializable type with `params.json_as(Order)`.
+  Fetch repeated uploads with `params.files.get_all("photo")` (#1897, #1901).
+- The guides cover HTTP/1.1 (#2293), cookies and sessions (#2321), WebSockets
+  over HTTP/2 (#2297), the HTTP/2 server (#2294) and client (#2295), file
+  uploads (#2296) and security headers, CORS and CSRF (#2380).
+
+### Changed
+
+- Crystal 1.22.0 is the minimum. Amber pins Mica 0.10.6 and retains Beryl
+  0.2.10 (#2300, #2301).
+- JSON helpers take a type. Channel and pub/sub callbacks receive
+  `Amber::WebSockets::Message`. Server capacities and byte counts use unsigned
+  types (#2170, #2176, #2133, #2134, #2138).
+- Job workers drain ready work immediately. The memory adapter bounds pending
+  work and retained results. SMTP has separate timeouts for connecting,
+  reading, writing and accepting DATA (#2241, #2122, #2165, #2303).
+- Amber distinguishes 404, 405 and 501, negotiates formats by weight, and
+  varies data and error responses by Accept (#1904, #2041, #2299, #2312).
+
+### Fixed
+
+- Nested resource routes retain their parent path, parameter validation
+  returns 400 and UUID and timestamp coercion follow their declared formats
+  (#2244, #1893, #2234, #2313).
+- HTTP responses respect committed lengths. Stream resets return HTTP/2
+  credit and shutdown ends pending protocol reads (#1973, #2033, #2080,
+  #2086, #1934, #2245).
+- Plain and permanent cookies round-trip encoded values. A dead job leaves
+  no runnable copy. Mail headers and attachments are isolated for each
+  message (#2304, #2210, #2227, #2110).
+
+### Security
+
+- Cookie limits count name and encoded value together. HSTS, framing policy
+  and trusted proxy prefixes are validated. CONNECT requires a CSRF token
+  (#2236, #1894, #1891, #1917, #1904).
+- On unsafe requests, the CSRF pipe checks the browser origin before the
+  token. A failed origin check returns 403 even with a valid token.
+  List trusted exceptions in `csrf.trusted_origins`, which defaults to
+  an empty list (#2291).
+- HTTP/1 rejects ambiguous request framing and HTTP/2 checks outbound fields
+  before transmission (#2131, #2290, #2301).
+
+### Upgrade notes
+
+- After tagging, replace old selectors in `shard.yml` with Amber 2.0.0-beta.23,
+  Grant 0.32.1 and asset_pipeline 0.44.2. All three pin Mica 0.10.6 (#2301, #2331).
+  Grant requires crystal-db 0.15.0. [MySQL apps using Grant](RELEASE_NOTES_V2_BETA23.md#mysql-apps)
+  must also move to crystal-mysql 0.22.0 and include `mysql` in the update.
+  Run `minecart update amber grant asset_pipeline`, omitting unused shards.
+  Check the [versions and checksums](RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline),
+  commit `shard.lock` and use `minecart install --frozen` thereafter.
+- Deploy an environment file outside development and test. When setting
+  `AMBER_ROOT`, use a directory the process can read and enter (#2228, #2231).
+- See the [known open items](RELEASE_NOTES_V2_BETA23.md#known-open-items)
+  for gaps in the [RFC map](docs/rfc-map.md) (#2318). Omit default ports
+  in `websockets.allowed_origins` to match browser origins (#2327).
+
+## 2.0.0-beta.22 (2026-12-13)
+
+Amber 2.0.0-beta.22 binds signed and encrypted cookies to their names, adds
+a session lifetime and sign-out that ends every copy of a session, and adds
+boundary contracts. HTTP handling follows RFC 9110 more closely: HEAD
+responses carry no body, header names that differ by `_` and `-` stay
+separate fields, the HTTP/1.1 client reads past interim 1xx responses, a
+failed request body stays failed and closes its connection, and a WebSocket
+handshake must be a bodyless GET. Paths with empty or dot segments match no
+route, and form bodies split pairs only on `&`. Existing sessions end at
+the upgrade (see "Upgrade notes"). It moves to Mica 0.10.4, Grant 0.31.3
+and asset_pipeline 0.44.1; Beryl 0.2.10 and crystal-mysql 0.21.1 stay as
+they were in beta.21. Notes: `RELEASE_NOTES_V2_BETA22.md`.
+
+### Added
+
+- Boundary contracts. A parameter's range or size is stated once, as an
+  annotation (`Amber::Contract::Range`, `Amber::Contract::Size`,
+  `Amber::Contract::Unbounded`) on a method in a type that includes
+  `Amber::Contract::Enforced`; the method refuses an argument outside its
+  bound with `Amber::Contract::BoundaryError`, an `ArgumentError`.
+  `require "amber/contract/spec"` gives `Amber::Contract.describe_boundaries`,
+  which writes a type's boundary specs from its contracts, and
+  `Amber::Contract.describe_schema_boundaries`, which writes an endpoint
+  request schema's boundary specs from its field bounds. Decision record
+  0013.
+
+### Session handling
+
+- Signed and encrypted cookie values are bound to their cookie name: what is
+  signed (or authenticated, for encrypted values) includes the name, so a
+  value set under one name is refused under any other. Decision record 0010.
+- Sessions expire after the configured lifetime, `session.max_age_seconds`,
+  default 1,209,600 (two weeks), counted from the session's first write or
+  from sign-in (`regenerate_session!`). It is checked when the session is
+  read, for cookie and adapter stores alike, and an adapter session's time to
+  live on the server never runs past it, also with `session.expires: 0`.
+  `AMBER_SESSION_MAX_AGE_SECONDS` sets it too. Decision record 0009.
+- A session whose issue time is more than 300 seconds ahead of the server's
+  clock (`SessionConfig::CLOCK_SKEW_SECONDS`, the clock difference allowed
+  between servers) is read as empty, in every store.
+- Sign-out ends a signed-in cookie session for every copy of its cookie:
+  `session.destroy` lists the session id as revoked until the session would
+  have expired, when the session was signed in with
+  `regenerate_session!` (call it at sign-in; it also prevents session
+  fixation). A session that never signed in, such as one holding only a
+  CSRF token, is not listed, in either cookie form. With a shared adapter
+  the entry also covers the 300 seconds of clock difference allowed between
+  servers, on both sides of the signing-out server's clock; an adapter that
+  reports its store's clock through the new `SessionAdapter#current_time`
+  (default `nil`; for example Redis `TIME`) can make the entry longer by up
+  to 300 more seconds, never shorter, and a store clock more than 300
+  seconds off is logged as a warning. With `session.adapter: memory` (the default) the list lives
+  in each process, apart from the sessions, and holds up to
+  `session.max_memory_sessions` (10,000) ids. When a sign-out finds it full
+  of entries that have not ended, it refuses every cookie session issued up
+  to that moment: those visitors sign in again, and no signed-out copy is
+  ever read again, and the server logs a warning. An app that runs more than one process uses a shared
+  adapter (such as Redis), which must keep each entry for its time to live,
+  for sign-outs to reach every process; the server logs a warning at startup
+  otherwise.
+- `server.secret_key_base` and every entry of `previous_secrets` must be at
+  least 32 bytes (counted in bytes, not characters), and `session.expires`
+  and `session.max_age_seconds` must be within 0 (1 for `max_age_seconds`)
+  to 34,560,000 seconds. The server refuses to start otherwise, with a
+  message naming the setting. `AMBER_ENCRYPTION_KEY` (or `.encryption_key`)
+  must be at least 32 bytes; a shorter key is refused when an encrypted
+  file is read or written.
+
+### Changed
+
+- `Amber::Pipe::Compression.new` takes `level : Int8` and
+  `brotli_quality : UInt8?`, and `TextHelpers#word_wrap` takes
+  `line_width : UInt16` (at most 65,535), the smallest types that hold their
+  ranges. A bound crossed raises `Amber::Contract::BoundaryError`, whose
+  message reads `Amber::Pipe::Compression.new: level must be in -1..9, got
+  10`. Upgrade note: a literal argument keeps compiling; a variable typed
+  `Int32` is converted first (`level: setting.to_i8`).
+  A subclass of `Compression`, or a type that includes `TextHelpers` (every
+  controller does), that defines its own `initialize` or `word_wrap` now
+  states a contract (`Range`, `Size` or `Unbounded`) on each of that
+  method's parameters, or it does not compile; the error names the method.
+- Each WebSocket joins at most `websockets.max_channels_per_socket` channel topics (default 100, range 1 to 10,000), and each topic holds at most `websockets.max_subscribers_per_channel` sockets per server process (default 10,000, range 1 to 1,000,000). A join past either limit is refused with `{"event":"join_refused","topic":"...","reason":"too_many_channels"}` or `"reason":"channel_full"`, and the socket stays open with the channels it has. Upgrade note: an app whose sockets join more than 100 topics each, or whose topics hold more than 10,000 sockets in one process, raises the setting.
+- A join now costs the same whatever the number of channels the socket already holds; checking whether a socket is subscribed to a topic no longer copies its list of topics.
+
+### Fixed
+
+- A response to HEAD carries no body, error pages included, and reports the
+  Content-Length its GET reports (RFC 9110 section 9.3.2). The 404 page and
+  the development exception page name a HEAD request as GET, so they equal
+  GET's (#1844).
+- Header names compare by ASCII letter case only (RFC 9110 section 5.1):
+  `X_Forwarded_For` and `X-Forwarded-For` stay separate fields, and
+  `Content_Length` or `Transfer_Encoding` no longer frames a request body.
+  This holds for every `HTTP::Headers` in an app that requires Amber.
+  Upgrade note: code that read a header by its `_` spelling while the
+  client sent `-` (or the reverse) uses the spelling sent (#1843).
+- A request body whose read failed stays failed: every later read raises the
+  first error again, and the server closes the connection after that
+  request; an upgrade handler never runs after a failed body. The
+  HTTP/1.1 client body follows the same rule (#1635).
+- `Amber::HTTP2::Client` over HTTP/1.1 reads past interim 1xx responses
+  (other than 101) to the final response (RFC 9110 section 15.2), and
+  raises `InvalidResponseError` after more than
+  `HTTP1Session::MAX_INTERIM_RESPONSES` (5) of them (#1845).
+- A WebSocket handshake over HTTP/1.1 that is not a GET, or that declares a
+  request body, is answered `400 Bad Request` and never upgraded (RFC 6455
+  section 4.2.1) (#1633).
+- `Amber::Pipe::Static` answers `400 Bad Request` with
+  `Cache-Control: no-store` to a GET or HEAD whose percent-decoded path holds
+  a NUL byte or is not valid UTF-8 (`/app.js%00`, `/%C0%80`), in place of any
+  policy an earlier handler set. Before this change `%00` raised
+  `ArgumentError` from the pipe and the app answered 500, and `%C0%80` was
+  redirected. `/app.js%2500` is still looked up as the file `app.js%00`
+  (#1878).
+- A WebSocket close frame whose code a peer may not send (RFC 6455 section 7.4: anything outside 1000 to 1003, 1007 to 1014 and 3000 to 4999), or whose body is one byte, ends the connection with close code 1002, and the socket's disconnect cleanup runs at once. A code of 5000 or more used to raise out of the connection, so the socket stayed registered and joined until the next heartbeat.
+- A WebSocket frame that breaks the protocol (a fragmented ping, pong or close, or a data frame inside another message) now runs the socket's disconnect cleanup when the server closes the connection with 1002, rather than at the next heartbeat.
+- An `OPTIONS` request now answers from the router and never runs another
+  method's action. The `OPTIONS` route that a `get`, `post`, `put`, `patch`
+  or `delete` line draws beside its own answers `204 No Content` with an
+  `Allow` header listing every method drawn for the path; a CORS pipe in the
+  pipeline adds its headers as before. Before this change it ran the action
+  the line named, with that action's filters. A route drawn with `options`
+  still runs its own action. `Allow` leaves out a method whose routes on the
+  path sit in a `constraint` block that rejects the request. Upgrade note: an
+  app that answered `OPTIONS` through a `post` (or other verb) line, for
+  example CORS headers added in a controller `before_action`, now plugs
+  `Amber::Pipe::CORS` into the valve, or draws an `options` route for the
+  path before that line.
+
+### Changes
+
+- **Mica 0.10.4, Grant 0.31.3 and asset_pipeline 0.44.1.** Mica 0.10.4 lets
+  `crystal docs` build again for every program that requires `mica/hpack`
+  and adds two HTTP/2 core methods for WebSocket servers. Grant 0.31.3 and
+  asset_pipeline 0.44.1 change only their Mica pin. Upgrade note: an app
+  that lists `mica` moves it to 0.10.4, an app that lists `grant` moves it
+  to 0.31.3, and an app on asset_pipeline moves it to 0.44.1.
+- Specs hold the router, the multipart parser and a whole request through
+  the pipeline to ceilings of bytes allocated per call (#1695), and
+  `docs/rfc-map.md` maps each HTTP feature to the RFC sections it
+  implements and the specs that check it (#1851).
+
+- **A path with an empty or dot segment no longer matches a route without
+  one.** `//admin`, `/admin//`, `/./admin`, `/admin/x/..` and their
+  `%2E` spellings used to reach the `/admin` routes, and a glob captured
+  `a//b` as `a/b`. They now answer 404. A path ending in a response
+  extension gets the same rule once the extension is cut off, and
+  `/admin/.json` no longer answers as `/admin`. One trailing slash
+  (`/admin/`) still matches as before. Upgrade note:
+  a link or client that sends doubled slashes gets 404; fix the link, or
+  redirect those paths in a pipe placed before the router. Decision record:
+  `docs/decisions/0012-paths-with-empty-or-dot-segments-match-no-route.md`.
+
+- **Form bodies and query strings split pairs only on `&`** (WHATWG URL
+  Standard, `application/x-www-form-urlencoded`, section 5.1). `;` used to
+  separate pairs too, so `a=1;b=2` read as two parameters. It is now one pair,
+  `a` = `1;b=2`; an empty pair (`a=1&&b=2`) is still skipped. Upgrade note:
+  a client or link that separates parameters with `;` must use `&`; until
+  it does, read the combined value and split it in the action. Browsers
+  and `HTTP::Params.encode` already use `&`.
+
+### Upgrade notes
+
+- Existing sessions end at the upgrade, and users sign in again. Signed
+  and encrypted cookie values written by 2.0.0-beta.21 and earlier carry no
+  cookie name, and they are no longer read: such a session cookie reads as
+  no session (it adds nothing to the revoked session list), and any other
+  signed or encrypted cookie the app set before upgrading reads as missing
+  until the app sets it again. An app with `session.store: adapter` on a
+  persistent store (Redis) may clear its existing session keys at the
+  upgrade: no cookie reaches them anymore, and under beta.21 an entry
+  written with `session.expires: 0` had no time to live.
+- A `previous_secrets` entry shorter than 32 bytes stops the server: remove
+  it, or replace it with the full secret it stood for.
+- Encrypted files written with a key shorter than 32 bytes cannot be read
+  after the upgrade: before upgrading, decrypt them with the old key and
+  write them again with a key of 32 bytes or more (`openssl rand -hex 32`).
+
+## 2.0.0-beta.21 (2026-12-08)
+
+Amber 2.0.0-beta.21 fixes two security issues, described under "Security",
+and carries ten pull requests from @renich: schema, router, Markdown,
+OpenAPI, mailer, configuration, testing and documentation fixes, some with
+upgrade notes. It moves to Mica 0.10.3 and Grant 0.31.2; Beryl 0.2.10 and
+crystal-mysql 0.21.1 stay as they were in beta.20. Amber CLI 2.0.22
+still pins 2.0.0-beta.19. Notes: `RELEASE_NOTES_V2_BETA21.md`.
+
+### Security
+
+This release fixes two security issues in the Amber V2 betas. We recommend every
+V2 app update.
+
+#### Cookies could be signed with an empty key
+
+**Affected:** apps on 2.0.0-beta.1 to 2.0.0-beta.20 whose `secret_key_base` is missing or
+blank, or whose `previous_secrets` holds a blank entry. An app made with `amber new` is
+affected in production unless `AMBER_SERVER_SECRET_KEY_BASE` or `server.secret_key_base`
+was set. With a nested (V2) settings file, a variable that is set but blank also counts,
+even when the file has a secret.
+
+Amber signed and encrypted cookies with the empty key. Anyone who could reach the app,
+with no account, could forge a session cookie and act as any user, including an
+administrator, when the app keeps its login in the session cookie (the default). They
+could also read an encrypted cookie they had obtained.
+
+In beta.21 an empty key is never used. In production the server does not start without a
+`secret_key_base`; in other environments each process uses a random one and logs a warning.
+
+**What to do:**
+
+1. If the secret is missing or blank, run `openssl rand -hex 32` once and set the result as
+   `AMBER_SERVER_SECRET_KEY_BASE`, the same value for every process and host of the app.
+   - Before this update, an app with a flat (V1) settings file (one with no `server:`
+     section), or with no settings file, ignores that variable: set `secret_key_base` in
+     the file, or `settings.secret_key_base` in code.
+   - A secret assigned in code wins over the file and the variable. If your code assigns
+     `settings.secret_key_base`, make sure the value is not blank, or remove the line.
+     Before this update, cookies ignored `settings.server.secret_key_base` assigned in
+     code: assign `settings.secret_key_base` instead.
+   - If the file has a good secret and only the variable is blank, remove the variable.
+   - A value copied from Amber's guides is public: treat it as missing, and replace it
+     where it is set.
+   - An app whose cookies already use a good secret keeps it.
+2. Remove any blank entry, and any value copied from Amber's guides, from
+   `previous_secrets`.
+3. Update to beta.21. If you cannot update yet, do steps 1 and 2 now and restart every
+   process.
+4. Everyone signs in again once when the key changes. Then review recent account and
+   administrator activity.
+
+Read the `secret_key_base` upgrade notes under "Changes" first if the app signs links or
+stores encrypted values.
+
+#### A chunked request body could be read as two requests (request smuggling)
+
+**Affected:** apps on every 2.0.0 beta before this one, with default settings, built with
+Crystal before 1.22.3, when an action or a pipe such as CSRF reads a chunked body.
+
+Crystal before 1.22.3 accepts a line in a chunked body's framing that ends in a line feed
+alone. Behind a proxy that shares one connection between visitors and forwards such a body
+unchanged, part of one visitor's body could run as a separate request. beta.21 brings
+Crystal 1.22.3's strict reader to apps built with any earlier Crystal that Amber supports,
+1.22.0 to 1.22.2 included: the read fails and the connection closes.
+
+**What to do:** update to beta.21 and rebuild the app. Your Crystal version can stay as it is.
+If you cannot update Amber yet, building with Crystal 1.22.3 refuses these lines too.
+
+**Behavior change on Crystal before 1.22.3:** chunk sizes, chunk extensions and line endings
+are checked strictly. `HTTP::Client` uses the same reader, so it raises `IO::Error` for a
+chunked response that breaks these rules.
+
+### Changes
+
+- **Mica 0.10.3 and Grant 0.31.2.** With Mica 0.10.2, a program that uses
+  `Mica::Deflate::CRC32` built its CRC-32 tables with the CRC-32
+  instructions at startup, so it stopped with SIGILL on an ARMv8.0 arm64
+  processor without the optional CRC extension. Mica 0.10.3 builds the same
+  tables without those instructions; output and speed are unchanged. Grant
+  0.31.2 moves to the same Mica and changes nothing else. Upgrade note: an
+  app that lists `mica` moves it to 0.10.3, and an app on asset_pipeline
+  0.42.0 moves to asset_pipeline 0.42.1, which uses Mica 0.10.3.
+
+- **`secret_key_base`: settings and upgrade notes for the cookie key fix.**
+  - A custom server built with `Amber::Server::BuildHTTPServer` gets the same
+    start check and warning.
+  - "Remember me" cookies, carts and flash messages kept in cookies are lost
+    when the key changes, and a form opened before the update fails its CSRF
+    check once. In a rolling deploy, the old processes accept forged cookies
+    until the last one stops.
+  - `AMBER_SERVER_SECRET_KEY_BASE` also fills a missing secret for a flat
+    settings file or no file, and a blank variable no longer clears the
+    secret in the file.
+  - A blank entry in `previous_secrets` is ignored.
+  - Upgrade notes:
+    - `MessageVerifier.new` and `MessageEncryptor.new` raise `ArgumentError`
+      for a blank secret. Read the secret from `settings.secret_key_base`;
+      `settings.server.secret_key_base` can be blank.
+    - A blank `AMBER_ENCRYPTION_KEY` counts as not set, so the key comes from
+      `.encryption_key`; with no key there either, Amber raises
+      `EncryptionKeyMissing`, which names both. Before you update, open a
+      settings file written with an empty key with
+      `Amber::Support::FileEncryptor.read` on the old Amber version, then
+      encrypt it again with a real key. `amber encrypt` cannot open it: it
+      refuses keys under 32 bytes.
+    - Links, tokens and stored values the app signed or encrypted with the
+      empty key no longer verify or decrypt. Re-encrypt stored values with
+      the new secret before you update.
+    - `server.validate!` refuses a production secret made only of spaces.
+
+- **`Amber::Testing` helpers and the testing guide work as documented
+  (#1570).** `ContextBuilder#header` keeps earlier values for the same
+  header name with `@headers.add` instead of overwriting them, so
+  `json_body` followed by `header("Content-Type", ...)` sends two values.
+  `TestWebSocket` and `create_test_socket` route registered socket paths
+  through `Amber::Server.handler` so route constraints and the handshake
+  checks run as in production, leave `Amber::Server.router.socket_routes`
+  unchanged, accept an explicit `socket_class`, forward the full path and
+  query string, and synchronize `list_of_received_messages` so it returns
+  a copy. `build_controller` accepts both `(Controller, :action, method,
+  path)` and `(Controller, method, path)`. `require "amber/testing"` now
+  loads Amber and `http/web_socket` itself, and `docs/guides/testing.md`
+  includes helper modules at the top level with a runnable WebSocket
+  channel example.
+  Thanks to @renich (#1592).
+
+- **OpenAPI documents emit unique `operationId`s, body `source_name`
+  wire keys, and merged `dependentRequired` lists (#1564).**
+  `Amber::Schema::OpenAPI.generate` now prefixes each `operationId` with
+  its lowercase HTTP verb such as `get_PetController_index` and
+  `head_PetController_index`, and appends a numeric suffix such as `_2`
+  when multiple paths share the same verb, controller, and action.
+  Request-body component `properties`, `required`, `dependentRequired`,
+  and `allOf` references now use each body field's non-empty
+  `source_name` wire key to match runtime parsing. Multiple
+  `requires_together` groups sharing a field now merge and deduplicate
+  into `dependentRequired` instead of overwriting earlier groups, and
+  single-field groups omit empty dependency lists.
+  - Upgrade note: generated OpenAPI `operationId` values now include the
+    lowercase HTTP verb prefix, such as `get_UsersController_index`
+    instead of `UsersController_index`. Update generated clients or
+    snapshots that pin exact `operationId` strings.
+  Thanks to @renich (#1615).
+
+- **Documentation and migration guide compile and runtime fixes (#1572).**
+  Updated `docs/migration-guide.md` to keep the block parameter on
+  `Amber::Server.configure` for settings mutations, implement all abstract
+  `Amber::Adapters::SessionAdapter` methods and `store: "adapter"` in the
+  `RedisSessionAdapter` example, and fix ECR form syntax; updated
+  `docs/guides/configuration.md` and `RetirableRequestBody` docs to unwrap
+  `RequestBodyWithDeadline` before `RetirableRequestBody`; replaced broken ECR
+  `form_for` syntax in `docs/guides/action-helpers.md`; and synced the pinned
+  `mica` version in `docs/guides/performance.md` and `docs/guides/schema-api.md`
+  with `shard.yml`.
+  Thanks to @renich (#1620).
+
+- **Router introspection, namespaced WebSockets, and parameter
+  substitution work consistently (#1556).** Auto-registered companion
+  `HEAD` and `OPTIONS` routes no longer overwrite primary route metadata
+  in `Router#all_routes` or `Router#match_by_controller_action`.
+  `websocket` declarations inside `namespace`, scoped `routes`, and
+  URL-based `api_version` blocks now prepend the enclosing scope in both
+  `Amber::DSL::Router` and `Amber::DSL::SchemaRouter`.
+  `Route#substitute_keys_in_path` now scans parameter placeholders in a
+  single pass on full identifier boundaries so `:id` does not corrupt
+  `:id_type` or re-scan substituted values. `docs/guides/routing.md` now
+  documents `all_routes`, `route_table`, and `RoutePrinter.print_routes`
+  instead of the nonexistent `route_list`.
+  - Route parameter names may hold any character the router accepts:
+    `redirect_to` fills `/posts/:post-id`, `/:2fa`, `/:año` and both
+    placeholders of `/:year-:month`.
+  - Upgrade note: socket URLs move. `websocket "/chat", ChatSocket` inside
+    `namespace "/admin"` was served at `/chat` and is now served at
+    `/admin/chat`; inside `api_version "v1"` it moves from `/chat` to
+    `/v1/chat`. Update the URL your clients connect to, or move the
+    `websocket` line out of the block to keep the old one. A path that
+    repeats the prefix (`websocket "/admin/chat"` inside
+    `namespace "/admin"`) should drop it.
+
+  Thanks to @renich (#1621).
+
+- **`Amber::Markdown` collects multiple footnotes, fixes TOC anchors and
+  empty headings, honors `gfm: false`, aligns table header columns, and
+  fixes `advance_next_nonspace` (#1569).** Footnote definitions are now
+  collected after walking paragraph nodes so unlinking the first
+  definition no longer aborts traversal. Heading anchors and TOC entries
+  now extract full plain text across formatted and inline-code children,
+  handle empty headings without raising `NilAssertionError`, and
+  `to_html_with_toc` enables heading anchors automatically without
+  mutating the caller's `Options`. `Options#gfm` now defaults to `true`
+  to match existing rendering behavior and disables tables,
+  strikethrough, task lists, and bare URL autolinks when set to `false`.
+  Table header rows truncate extra columns to match the separator row,
+  `Parser::Block#advance_next_nonspace` assigns `@column =
+  @next_nonspace_column`, and `docs/guides/markdown.md` documents the
+  `render_markdown` controller helper.
+  - Upgrade note: `Amber::Markdown.to_html_with_toc` now emits heading
+    anchor elements inside headings in `:html` so `:toc` links resolve
+    by default. `Amber::Markdown::Options#gfm` now defaults to `true`
+    and actively gates GFM extensions when set to `false`.
+  - Link definitions on the lines right after a footnote definition resolve,
+    after one-word and longer footnotes.
+  - Upgrade note: a table header row with more cells than its separator row
+    rendered every cell and now renders as many as the separator row has.
+    Text after a tab-indented `>` had extra leading spaces and no longer
+    does.
+
+  Thanks to @renich (#1622).
+
+- **Schema form and multipart parsers preserve nested arrays, repeated
+  multipart fields, and compile `JSONParser.parse_multipart` (#1563).**
+  `QueryParser` and `JSONParser` now nest bracketed array keys such as
+  `user[tags][]`, `items[0][name]`, and `items[0][tags][]` cleanly while
+  enforcing `max_nesting_depth` including the trailing `[]` array level.
+  `Amber::Router::Params` caches multi-value multipart entries via
+  `multipart_form_params` and `fetch_all` so repeated fields such as
+  `tags[]=ruby` and `tags[]=crystal` are preserved through
+  `ParserRegistry.parse_request` and `MultipartParser.parse_router_params`.
+  `JSONParser.parse_multipart` now reads `HTTP::FormData::Part` bodies
+  through `ParamBudget#read_file` instead of calling non-existent
+  `IO#size`, and adds an `HTTP::Request` overload delegating to
+  `MultipartParser.parse_multipart_request`.
+  - A repeated multipart field keeps an earlier empty value: `tags[]=` then
+    `tags[]=ruby` gives `["", "ruby"]`.
+  - Upgrade note: in schema form data, `items[0][name]=alice` gave the object
+    `{"items": {"0": {"name": "alice"}}}` and now gives the array
+    `{"items": [{"name": "alice"}]}`; `user[tags][]=ruby` gave the flat key
+    `user[tags]` and now nests `tags` under `user`. `Params#fetch_all` on a
+    multipart request returned `[]` for a body field and now returns its
+    values.
+  - Upgrade note: a form keyed by record id, such as `items[1234][name]=x`,
+    gave an object and now answers 400, because the number is read as an array
+    index. An index above `max_array_index` (100) is refused, and so is one
+    more than `max_array_index_gap` (32) past the end of the array, so a first
+    index above 32 fails.
+
+  Thanks to @renich (#1623).
+
+- **Schema time coercion, Int64 validators, null presence groups, GET media-type checks, response negotiation, and file `min_size` enforce their contracts (#1562).**
+  `TypeCoercion.coerce` for `Time` now parses RFC 3339 and ISO 8601 timestamps
+  with subsecond precision instead of truncating to midnight, and `TypeCoercion`,
+  `Validator::Format`, and `Definition` reject invalid times and trailing text on
+  `date`, `time`, and `iso8601`/`datetime` values via single-pass checks in
+  `Amber::Support::TextFormats`; `Validator::Range`, `Min`, `Max`, and `Enum`
+  use `as_i64` without `OverflowError` outside `Int32`; `requires_together` and
+  `requires_one_of` treat JSON `null` as absent; bodyless requests with empty
+  `IO::Memory` or `Content-Length: 0` and no `Content-Type` header no longer
+  fail with HTTP `415`; `respond_with` returns `406` when `Accept` rejects all
+  declared response schema types including `q=0` and defaults to the declared
+  media type such as `application/cbor` when `Accept` is omitted or blank; and
+  file fields declaring only `min_size:` now run `FileUploadValidator`.
+  - A `Time` field still accepts dates without leading zeros (`1/5/2026`).
+  - Upgrade notes:
+    - `format: "date"` accepted `2026-1-5`, which is now a validation error;
+      send `2026-01-05`.
+    - A `Time` field given a date and time with a `T` and no zone
+      (`2026-01-15T10:30:00`, or `2026-01-15T10:30` from a browser's
+      `datetime-local` field) kept only the date, at midnight. It now keeps
+      the time, read as UTC.
+    - A `Time` field read `2026-01-15 10:30:00 +0200` as 10:30 UTC and now
+      reads it as 08:30 UTC.
+    - `respond_with` answered 200 with JSON when `Accept` named no type the
+      response schema offers, and now answers 406.
+
+  Thanks to @renich (#1625).
+
+- **Schema DSL, typed collection getters, conditional branches, and response
+  helpers compile and enforce their contracts (#1561).** Typed `Hash(String, T)`
+  and `Array(T)` field getters now decode `Int32`, `UUID`, `Time`, `JSON::Any`,
+  and nested collection elements consistently; `DSL#array` defaults to
+  `Array(::JSON::Any)` with matching `TypeCoercion` support; `field` accepts
+  array, tuple, hash, and named-tuple `default:` literals; `when_field` and
+  `when_present` allow fields without named arguments, accept `null` on
+  inactive branches, and reject `null` on active required branches; `validate`
+  block form and `from_query`/`from_path`/`from_body`/`from_header` blocks
+  expand cleanly without shadowing `field`; `uses_*_params?` inspects direct
+  field `source:` declarations as well as source blocks; and
+  `ControllerIntegration#validation_failed?`, top-level `ValidatedRequest`
+  subclasses, `ResponseBuilder#http_status`, `JSONResponse#format_result`, and
+  `ErrorFormatter.summarize`/`.to_html` all compile and behave as documented.
+  - `ResponseBuilder#http_status` gives a request parse error's own status:
+    415 for an unsupported media type, where it gave 400.
+  - Upgrade note: `ResponseBuilder#http_status` gave 400 for a missing
+    required field and other validation errors and now gives 422. A missing
+    field declared with `default: nil` was a validation error and now passes.
+    `uses_body_params?` was true only for a schema with a `from_body` block
+    and is now true for any schema with a body field.
+
+  Thanks to @renich (#1624).
+
+- **YAML `mailer:` settings and `AMBER_MAILER_*` overrides reach `Amber::Mailer::Configuration`, and custom `DeliveryAdapter`s can be wired (#1566).**
+  `Amber::Mailer::Configuration.instance` now initializes lazily from
+  `Amber.settings.mailer` via `Configuration.from_settings`, and
+  `Amber::Environment::Settings#app_config=` atomically rebuilds it whenever
+  `AppConfig#has_mailer_settings?` is true without disturbing code-configured
+  instances when no `mailer:` section is present. Applications can wire custom
+  `DeliveryAdapter` backends via `config.custom_adapter = adapter` or by
+  registering named factories with `Amber::Mailer::Configuration.register_adapter`.
+  - `AMBER_MAILER_SMTP_USE_TLS` and `AMBER_MAILER_SMTP_USE_IMPLICIT_TLS` take
+    `true`, `1`, `yes`, `false`, `0` or `no` in any letter case. A blank value
+    keeps the earlier setting, and any other text stops the boot; both were
+    read as `false` before.
+  - `mailer.adapter: custom` in YAML works with `config.custom_adapter = ...`
+    in an initializer.
+  - Upgrade note: the `mailer:` section and the `AMBER_MAILER_*` variables
+    were ignored when mail was sent and now take effect, so check them before
+    you update. A `mailer:` section with the `smtp` adapter and an empty host
+    or an invalid port now stops the boot, and an adapter name that is not
+    registered raises when the mailer configuration is first used.
+  - Upgrade note: code in `Configuration.configure` wins only for the fields
+    it sets. An app that sets the host and password in code and leaves
+    `use_tls` alone had the code default, `true`, and now takes
+    `use_tls: false` from its YAML when the file says so.
+  - Settings files in the flat V1 format still ignore the `mailer:` section
+    and the `AMBER_MAILER_*` variables.
+
+  Thanks to @renich (#1626).
+
+- **Configuration loader, settings sync, `EnvOverride`, `CredentialsDirectory`, and `BuildHTTPServer` fixes (#1568).**
+  `Amber::Environment::Loader#detect_format` now treats empty, comment-only, and
+  non-mapping YAML as V1 instead of crashing on `Nil`; `Amber::Environment::Settings`
+  keeps flat server properties synchronized with `settings.server` and preserves
+  `logging.colorize: false` in V1-to-V2 conversion; `SectionField.write_every_field`
+  serializes nilable collection element types such as `Hash(String, String?)` so
+  `EnvOverride` reaches absent custom sections; `CredentialsDirectory` classifies
+  UNIX domain sockets as `CredentialNotARegularFile` or
+  `CredentialsDirectoryNotFound`; and `ServerConfig#check_connection_settings!`
+  validates `request_slots` so `BuildHTTPServer` rejects invalid slot settings.
+  - Upgrade notes:
+    - Values assigned in code to `settings.server` (`host`, `port`,
+      `port_reuse`, `process_count`, `ssl.key_file`, `ssl.cert_file`,
+      `secret_key_base`) were ignored by the server and now take effect. An
+      app that set the secret this way signs cookies with the new value, so
+      its users sign in again once.
+    - A config assigned with `settings.app_config = config` now also supplies
+      the host, port, process count and TLS files the server uses. When it
+      has no `secret_key_base`, the secret configured before stays in use.
+    - Invalid `server.request_slots` values in YAML or
+      `AMBER_SERVER_REQUEST_SLOTS_*` were accepted and now stop the server at
+      start, as does `enabled: true` on Crystal before 1.22.
+    - A UNIX socket in place of a credential file raised
+      `CredentialUnreadable` and now raises `CredentialNotARegularFile`; in
+      place of the directory it raised `CredentialsDirectoryUnreadable` and
+      now raises `CredentialsDirectoryNotFound`. `CredentialsError` covers
+      all four.
+    - `logging.colorize: false` in a flat file was ignored by
+      `settings.logging_v2` and now applies.
+
+  Thanks to @renich (#1628).
+
+- **A contributor process for Amber V2.** `.github/CONTRIBUTING.md` now
+  covers reading an issue's thread before starting, claiming work (a `/claim`
+  comment), sizing, and how review works. New with it: a pull request
+  template, `SECURITY.md` (report through GitHub private vulnerability
+  reporting), `MAINTAINERS.md` (a change to a path `SECURITY.md` lists merges
+  only with a listed maintainer's recorded approval), `AGENTS.md`, a root
+  `CONTRIBUTING.md`, `docs/decisions/`, and the review rules as data in
+  `docs/contributing/review_rules.yml`. Six optional skills under
+  `.claude/skills/` cover each step, from opening an issue to re-review.
+- **Issues open from three forms: bug, feature or change, and task.** The
+  forms keep an issue short, require what is wrong and what done looks like
+  (checks a contributor can run), and fold the depth into a companion for
+  agents. Blank issues are off, and security reports go to private
+  vulnerability reporting. The `file-issue` skill walks through it.
+- **Applications receive one new line in `CLAUDE.md`.** Amber's root
+  `CLAUDE.md` ships into applications, and it gains one line of links to
+  `AGENTS.md` and the contribution skills, for people and agents who open an
+  issue on Amber or change Amber itself. `shard.yml`'s `ai_docs.exclude`
+  keeps the contributor skills and `AGENTS.md` out of what Minecart installs.
+
+- **Claims are automated, and pull requests show what is missing.** A `/claim`
+  comment assigns the issue and adds the `claimed` label, `/release` gives it
+  back, and a daily workflow asks quiet holders after 7 days and releases the
+  claim 7 days after an unanswered question. Five statuses on every pull
+  request to `v2-dev`
+  (`contributor-process/description`, `issue-linked`, `issue-claimed`,
+  `author-gate`, `maintainer-review`) tell a contributor what is still
+  missing. They are information: reviews and a maintainer's approval decide a
+  merge. A maintainer's own agent may post the maintainer's `Approved:` comment
+  after a fresh independent review finds no MAJOR, and the comment says so.
+  New issues and first-time contributors' pull requests get one comment naming
+  the next step. Nothing in this entry ships into applications.
+
+Thank you to Renich Bon Ciric (@renich) for the ten pull requests in this
+release: #1592, #1615, #1620, #1621, #1622, #1623, #1624, #1625, #1626 and
+#1628.
+
+## 2.0.0-beta.20 (2026-12-08)
+
+Amber 2.0.0-beta.20 moves to Beryl 0.2.10 and Mica 0.10.2. Grant 0.31.1 is
+the Grant release that pairs with this beta, and crystal-mysql 0.21.1 the
+MySQL driver release. It also carries the routing, controller, flash,
+`Accept` and jobs fixes below, some with upgrade notes, and the
+security fixes under "Security". Amber CLI 2.0.22 still
+pins 2.0.0-beta.19. Notes: `RELEASE_NOTES_V2_BETA20.md`.
+
+### Security
+
+This release fixes security issues in the Amber V2 betas. We recommend every
+V2 app update. If you cannot update at once, the notes below give a stopgap
+where there is one.
+
+#### A request could be read as two (request smuggling)
+
+**Affected:** apps built with Crystal 1.20.x (1.20.0, 1.20.1, 1.20.2, 1.20.3) or
+1.21.0 - on 2.0.0-beta.19 by default, and on 2.0.0-beta.18 when the app sets a
+connection timeout.
+On 2.0.0-beta.11 and earlier, the same Crystal versions also read an unread gzip or
+deflate body as the next request, with default settings; update to beta.20.
+Apps built with crystal-alpha 1.22.3 do not have this unread-body problem.
+
+When an action did not read a request's body, the standard library's HTTP/1.1 loop on
+Crystal 1.20.0 to 1.20.3 and 1.21.0 kept the connection open and read that body as the
+next request. Behind a proxy that shares one connection between visitors, one visitor's
+request could be attributed to another. In beta.20 the connection is closed instead
+(#1619).
+
+On Crystal 1.20.x and 1.21.0 that loop checks the body only after the handler. beta.19
+turned connection deadlines on by default, which is what exposed this; beta.18 reaches the same
+code only when an app sets a connection timeout (they default to off there).
+
+**What to do:** update to beta.20, and build with Crystal 1.22.3 or later, which carries
+further HTTP fixes. If you cannot update yet, set `keep_alive_timeout_seconds: 0` (and the
+other connection timeouts, if your app sets any) in your server config. That stopgap gives
+up idle-connection reaping, and it does not cover an app that turns on
+`params.accepts_encoded_request_bodies` or that replaces `request.body` itself.
+
+**A refused WebSocket upgrade:** on the same Crystal versions, and in the same two betas
+(beta.19 by default, beta.18 when the app sets a connection timeout), a WebSocket upgrade
+request that carried a gzip or deflate body was refused with a 400, but the connection
+stayed open and the standard library's loop read that body as the next request. In beta.20
+the 400 says `Connection: close` and the connection is closed. The stopgap above covers
+this case too, with the same limits.
+
+**Headers Crystal misread:** Crystal before 1.22 builds a request body only when
+`Transfer-Encoding` is exactly `chunked`, and keeps a header name with a space before its
+colon (`Content-Length :`) as a different header. The body's bytes could then stay on the
+connection and be read as the next request. This affects every 2.0.0 beta before this one,
+with default settings, on Crystal before 1.22, including 1.21.1. beta.20 answers such a
+request with a 501 or a 400 and closes the connection; building with Crystal 1.22.3 or
+later covers this too. A chunked body whose trailer holds a control character had the same
+effect; beta.20 treats it as a failed read, as Crystal 1.22.3 does. The stopgap above does
+not cover these cases.
+
+**Behavior changes on Crystal before 1.22:** a request with a header name that is not a
+token gets a 400, folded header lines and lines without a colon included, and
+`HTTP::Client` raises `IO::Error` when a chunked response has an invalid trailer. Crystal
+1.22.3 also refuses both.
+
+**One narrower case:** an app that turns on `params.accepts_encoded_request_bodies` and,
+on the same Crystal versions, leaves a gzip or deflate body unread is not covered by the
+stopgap above, because the standard library replaces such a body with a decompressing
+reader the loop does not recognize. beta.20 closes that connection too, whatever answers
+the request, including an answer that resets the response's headers such as
+`respond_with_status` (#1629). Apps that cannot take the release should set
+`response.headers["Connection"] = "close"` when they answer such requests, as Amber's
+default 415 response does, and set it after any call to `respond_with_status`, which
+clears the headers set before it.
+
+#### Signing out did not clear a server-side session
+
+**Affected:** apps using a server-side session store (`adapter`, e.g. Redis or a
+database) that sign a visitor out by setting the session key to `nil`
+(`session[:user_id] = nil`). The default signed-cookie session store is not affected.
+
+Setting a key to `nil` stored an empty value instead of removing it, so a check such as
+`if session["user_id"]?` still treated the visitor as signed in. `session.destroy`
+always signed out correctly.
+
+**What to do:** update to beta.20. On a persistent store, clear sessions that already
+hold an empty value once on upgrade (delete the empty `user_id` field, or end all
+sessions).
+
+#### A small request could make the server do outsized work
+
+**Affected:** `Range` requests and `Connection` parsing — every 2.0.0 beta before this one.
+Cookie parsing — beta.10 to beta.19. `Accept` versioning — beta.19.
+
+Certain request headers were parsed in a way where a short, crafted header cost the
+server disproportionate CPU, and a crafted `Range` header could make it send far more
+data than the file holds. All four now parse in time proportional to their length, and
+one `Range` request is bounded.
+
+**Behavior changes:** a `Connection` header must now spell `upgrade` as a valid option
+(malformed forms no longer trigger a WebSocket upgrade); a `Range` header asking for
+more than 100 ranges, or for several ranges that together cover more bytes than the file
+holds, now returns the whole file once.
+
+#### A channel could send a message to the wrong room
+
+**Affected:** apps whose WebSocket channels rebroadcast a client's message.
+
+A client's payload could name a topic it had not joined, so a message could reach a room
+the sender was not in. A passed topic, or the sender's own room, now decides delivery;
+the payload cannot.
+
+**Also:** a WebSocket handshake runs no pipes, so a login pipe does not protect a socket
+route — authenticate in the socket's `on_connect`. The guides now say this, with an
+example.
+
+### Changes
+
+- **Mica 0.10.2 and Beryl 0.2.10.** Beryl 0.2.10: see its
+  [release notes](https://github.com/amberframework/beryl/releases/tag/v0.2.10)
+  and security advisory
+  [GHSA-wj64-4q29-w3qj](https://github.com/amberframework/beryl/security/advisories/GHSA-wj64-4q29-w3qj).
+  Mica 0.10.2: a small HTTP/2 response takes 4 fewer locks, and a received
+  DATA frame on the stream used last skips the stream table. Grant 0.31.1
+  pins the same two releases, and crystal-mysql 0.21.1 the same Beryl.
+
+- **Header parsing is bounded so a small request cannot make the server do
+  outsized work.** `Accept` versioning, and `Connection`, cookie and `Range`
+  parsing, now take time proportional to the header's length, and a single
+  `Range` request is bounded.
+  - **Behavior change:** a `Connection` header must spell `upgrade` as a whole
+    option to trigger a WebSocket upgrade; a malformed form no longer does.
+  - **Behavior change:** a `Range` header asking for more than 100 ranges, or
+    for several ranges that together cover more bytes than the file holds, now
+    returns the whole file once (RFC 9110, section 14.2).
+
+- **Signing out clears a server-side session.** On a server-side session
+  store (`adapter`, e.g. Redis or a database), setting a session key to `nil`
+  (`session[:user_id] = nil`) now removes the key instead of storing an empty
+  value, so a check such as `if session["user_id"]?` no longer treats a
+  signed-out visitor as signed in. The signed-cookie store was not affected,
+  and `session.destroy` always signed out correctly.
+  - The in-memory session adapter no longer revives an already-expired session
+    when its TTL is reset.
+  - **Upgrade note:** on a persistent store, clear sessions that already hold
+    an empty value once on upgrade: delete the empty `user_id` field, or end
+    all sessions.
+
 - **Routing allocates 80 bytes less per request (#1608).** The check that a
   request's method is uppercase ASCII letters, added in 2.0.0-beta.19, reads
   the bytes in place instead of building an iterator. Every method gets the
   same answer as before.
+
 - **Reading `HTTP::Request#method` leaves the request body as it was
   (#1597).** Amber's `method` looks for a `_method` form field, and used to
   replace or drain the body to do it: a form body could not be rewound, and
@@ -75,6 +932,65 @@
   too (the prefix item of #1564). An error raised while drawing a namespace
   no longer leaves its prefix on the routes drawn after it. Contributed by
   Renich Bon Ciric (@renich).
+
+- **Flash accessors treat String and Symbol keys the same way (#1559).**
+  `flash.notice`, `flash.alert` and `flash["key"]` mark the message as read
+  and return `nil` when it is unset. `keep` carries every message, or the
+  one named; `now(:key, value)` compiles; a value written after the old one
+  was read is carried to the next request.
+  - Upgrade note: `flash.notice`, `flash.alert` and `flash[String]` return
+    `String?` (they returned `String` and raised `KeyError` when unset).
+    Code such as `flash.notice.upcase` handles `nil` first. ECR output such
+    as `<%= flash.notice %>` is unaffected.
+  - `merge!` without a block returns the flash store, not the underlying
+    Hash.
+
+- **Every `api_version` answers on a path that ends in a response extension
+  (#1557).** Header and media-type versions drawn on a path such as
+  `/export.json` are tried in drawn order, and the route audit no longer
+  reports the later ones as `Duplicate`. A constraint that rejects a request
+  is asked once.
+
+- **Schema responses read `Accept` as `respond_with` does, and
+  `context.format` always has an answer (#1560).**
+  `MimeTypes.get_request_format` still goes by the first media range. It
+  answers `"html"` when that is `*/*` or a type with no known extension (it
+  returned `nil`), and its return type is `String`. In a schema response, a
+  range with a parameter the format is not sent with counts only when no
+  other range matches, and plain decimal weights are read to three places. A
+  weight above 0 always accepts the type there. `respond_with` with a block
+  strips all whitespace around ranges.
+  - Upgrade note: code that tested `context.format` for `nil` tests for
+    `"html"`. A schema response to
+    `Accept: application/cbor;level=1, */*;q=0.5` is now JSON (it was CBOR).
+
+- **`Settings#app_config=` reaches `Amber::Jobs` (#1565).** It rebuilds
+  `Amber::Jobs.configuration` from the `jobs:` section it is given, and
+  raises `ConfigurationError`, with nothing changed, for a section that
+  cannot run. Workers already running keep the configuration they started
+  with. `Settings#jobs` returns `Amber::Jobs.configuration`.
+  `polling_interval_seconds` and `scheduler_interval_seconds` accept whole
+  numbers, and an infinite or oversized interval raises
+  `ConfigurationError`. The HTTP/2 and request slots settings in seconds
+  also accept a YAML alias (`*interval`) and digit separators (`1_000.5`).
+  - Upgrade note: assigning `app_config` replaces jobs settings made earlier
+    in code, so call `Amber::Jobs.configure` after it. A config with no
+    `jobs:` section and default `jobs` values leaves the jobs configuration
+    as it is.
+
+- **Channel messages and `presence_diff` events reach the sockets in the
+  room (#1570, #1492).** A message goes to the topic the channel names, or
+  to the topic the sender joined; a payload cannot choose the room. A
+  channel that called `rebroadcast!` with the message `handle_message`
+  received, as the `Channel` doc comment shows, sent it to the channel's
+  path (`"chat"`), which no socket joins, and `presence_diff` events went
+  there too; both now reach the room. `broadcast!(message, topic)` passes
+  *topic* on; it used to drop it. A send that fails on one subscriber's TLS
+  connection no longer keeps the message from the others.
+
+  Upgrade note: clients now receive `presence_diff` events on every join
+  and leave, including a socket's own `leave`; a client that does not use
+  them should ignore that event.
 
 ## 2.0.0-beta.19 (2026-12-07)
 

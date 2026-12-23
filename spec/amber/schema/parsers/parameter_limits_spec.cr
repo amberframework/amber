@@ -6,9 +6,9 @@ private def parse_nested(query : String, config = Amber::Configuration::ParamsCo
   Amber::Schema::Parser::QueryParser.parse_params_to_nested(HTTP::Params.parse(query), config)
 end
 
-private def expect_rejected(query : String, limit_name : String, config = Amber::Configuration::ParamsConfig.new) : Nil
+private def expect_rejected(query : String, limit_name : String, message : String, config = Amber::Configuration::ParamsConfig.new) : Nil
   allocated = bytes_allocated_by do
-    error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+    error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, message) do
       parse_nested(query, config)
     end
     error.status_code.should eq 400
@@ -25,30 +25,30 @@ describe Amber::Schema::Parser::QueryParser do
     end
 
     it "rejects items[999999999] with a 400 and bounded memory" do
-      expect_rejected("items[999999999]=x", "max_array_index")
+      expect_rejected("items[999999999]=x", "max_array_index", "Request parameter array indices must be whole numbers from 0 to 100 (max_array_index).")
     end
 
     it "rejects an index that overflows Int64 with a 400" do
-      expect_rejected("items[9999999999999999999999]=x", "max_array_index")
+      expect_rejected("items[9999999999999999999999]=x", "max_array_index", "Request parameter array indices must be whole numbers from 0 to 100 (max_array_index).")
     end
 
     it "rejects a negative index with a 400" do
-      expect_rejected("items[-1]=x", "max_array_index")
+      expect_rejected("items[-1]=x", "max_array_index", "Request parameter array indices must be whole numbers from 0 to 100 (max_array_index).")
     end
 
     it "rejects a key nested deeper than max_nesting_depth" do
       key = "a" + "[b]" * 40
-      expect_rejected("#{key}=x", "max_nesting_depth")
+      expect_rejected("#{key}=x", "max_nesting_depth", "Request parameters exceed the max_nesting_depth limit of 32.")
     end
 
     it "rejects more parameters than max_params" do
       query = (0..1_000).map { |i| "f#{i}=x" }.join("&")
-      expect_rejected(query, "max_params")
+      expect_rejected(query, "max_params", "Request parameters exceed the max_params limit of 1000.")
     end
 
     it "bounds total array padding across one request" do
       query = (0..40).map { |i| "list#{i}[32]=x" }.join("&")
-      expect_rejected(query, "max_array_padding")
+      expect_rejected(query, "max_array_padding", "Request parameters exceed the max_array_padding limit of 1000.")
     end
   end
 
@@ -56,7 +56,7 @@ describe Amber::Schema::Parser::QueryParser do
     it "turns a limit violation into a 400 request parse error" do
       request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}, "items[999999999]=x")
 
-      error = expect_raises(Amber::Schema::RequestParseError) do
+      error = expect_raises(Amber::Schema::RequestParseError, "Request parameter array indices must be whole numbers from 0 to 100 (max_array_index).") do
         Amber::Schema::Parser::ParserRegistry.parse_request(request)
       end
       error.http_status.should eq 400
@@ -77,7 +77,7 @@ describe Amber::Schema::Parser::JSONParser do
     end
 
     it "rejects a nested index that overflows Int32" do
-      expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+      expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameter array indices must be whole numbers from 0 to 100 (max_array_index).") do
         Amber::Schema::Parser::JSONParser.parse_params(HTTP::Params.parse("user[tags][9999999999]=x"))
       end
     end
@@ -114,7 +114,7 @@ describe "schema parsers sharing one budget per request" do
     request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, body)
     fields, files = Amber::Router::Parsers::Multipart.parse(request)
 
-    error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+    error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_array_padding limit of 1000.") do
       Amber::Schema::Parser::MultipartParser.parse_router_params(fields, files)
     end
     error.limit_name.should eq "max_array_padding"
@@ -225,10 +225,10 @@ end
 describe "schema body rejections" do
   it "keeps a CBOR decoding rejection for later parses" do
     request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/cbor"}, Bytes[0xFF, 0x00])
-    first = expect_raises(Amber::Schema::RequestParseError) do
+    first = expect_raises(Amber::Schema::RequestParseError, "Invalid CBOR: unsupported simple or floating-point value") do
       Amber::Schema::Parser::ParserRegistry.parse_request(request)
     end
-    second = expect_raises(Amber::Schema::RequestParseError) do
+    second = expect_raises(Amber::Schema::RequestParseError, "Invalid CBOR: unsupported simple or floating-point value") do
       Amber::Schema::Parser::ParserRegistry.parse_request(request)
     end
     second.should be(first)
@@ -252,13 +252,13 @@ describe "an application-registered body parser" do
       over_limit = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => media_type}, "x" * (16 * 1024 * 1024))
       over_limit.param_budget = Amber::Router::Parsers::ParamBudget.new(config)
       allocated = bytes_allocated_by do
-        first = expect_raises(Amber::Schema::RequestParseError) do
+        first = expect_raises(Amber::Schema::RequestParseError, "Request parameters exceed the max_document_body_bytes limit of 16.") do
           Amber::Schema::Parser::ParserRegistry.parse_request(over_limit)
         end
         first.http_status.should eq 400
         first.code.should eq "parameter_limit_exceeded"
 
-        second = expect_raises(Amber::Schema::RequestParseError) do
+        second = expect_raises(Amber::Schema::RequestParseError, "Request parameters exceed the max_document_body_bytes limit of 16.") do
           Amber::Schema::Parser::ParserRegistry.parse_request(over_limit)
         end
         second.should be(first)
@@ -280,7 +280,7 @@ describe "an application-registered body parser" do
       request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => media_type}, "x" * 17)
       request.param_budget = Amber::Router::Parsers::ParamBudget.new(config)
 
-      error = expect_raises(Amber::Schema::RequestParseError) do
+      error = expect_raises(Amber::Schema::RequestParseError, "Request parameters exceed the max_document_body_bytes limit of 16.") do
         Amber::Schema::Parser::ParserRegistry.parse_request(request)
       end
       error.code.should eq "parameter_limit_exceeded"

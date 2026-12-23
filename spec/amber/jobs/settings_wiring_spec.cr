@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/captured_log_messages"
 
 private def jobs_settings_from_yaml(jobs_yaml : String) : Amber::Configuration::JobsConfig
   Amber::Configuration::AppConfig.from_yaml("jobs:\n#{jobs_yaml}").jobs
@@ -212,7 +213,7 @@ end
 # starts the jobs system, so an example listens on nothing.
 private class ServerThatStopsBeforeListening < Amber::Server
   def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool,
-                             listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
+                             listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
     raise ListenerStepReached.new("start reached its listener step")
   end
 end
@@ -222,7 +223,7 @@ describe "Amber::Server#start and the jobs system" do
     app_config = Amber::Configuration::AppConfig.from_yaml("jobs:\n  auto_start: true\n  workers: 2\n  polling_interval_seconds: 0.05\n")
 
     with_jobs_settings(app_config) do
-      expect_raises(ListenerStepReached) do
+      expect_raises(ListenerStepReached, "start reached its listener step") do
         ServerThatStopsBeforeListening.new.start
       end
 
@@ -235,7 +236,7 @@ describe "Amber::Server#start and the jobs system" do
     app_config = Amber::Configuration::AppConfig.from_yaml("jobs:\n  auto_start: false\n")
 
     with_jobs_settings(app_config) do
-      expect_raises(ListenerStepReached) do
+      expect_raises(ListenerStepReached, "start reached its listener step") do
         ServerThatStopsBeforeListening.new.start
       end
 
@@ -298,7 +299,7 @@ describe "Amber::Jobs.start with a configuration that cannot run" do
       failing_configuration.polling_interval = 50.milliseconds
       Amber::Jobs.configuration = failing_configuration
 
-      expect_raises(FailureAfterWorkersStarted) do
+      expect_raises(FailureAfterWorkersStarted, "failed after the workers started") do
         Amber::Jobs.start
       end
 
@@ -360,9 +361,12 @@ describe "Amber::Jobs::Configuration.from_settings validation" do
   end
 
   it "rejects an adapter name it cannot build, instead of using memory" do
-    expect_raises(Amber::Exceptions::ConfigurationError, /jobs.adapter "redis" is unknown/) do
-      Amber::Jobs::Configuration.from_settings(jobs_settings_from_yaml("  adapter: redis\n"))
+    message = %(jobs.adapter "durable" is unknown; available: memory. Set a custom adapter in code ) +
+              %(with `Amber::Jobs.adapter = ...` and leave jobs.adapter out of the settings.)
+    error = expect_raises(Amber::Exceptions::ConfigurationError, message) do
+      Amber::Jobs::Configuration.from_settings(jobs_settings_from_yaml("  adapter: durable\n"))
     end
+    error.message.should eq message
   end
 end
 
@@ -379,6 +383,87 @@ describe "Amber::Jobs.stop" do
       Amber::Jobs.start
       Amber::Jobs.running?.should be_true
       Amber::Jobs.number_of_running_workers.should eq(1)
+    end
+  end
+end
+
+describe Amber::Jobs do
+  describe ".build_adapter" do
+    it "builds a memory adapter that keeps jobs.max_retained_jobs finished jobs" do
+      configuration = Amber::Jobs::Configuration.from_settings(jobs_settings_from_yaml("  max_retained_jobs: 5\n"))
+      adapter = Amber::Jobs.build_adapter(configuration)
+      adapter.should be_a(Amber::Jobs::MemoryQueueAdapter)
+      if adapter.is_a?(Amber::Jobs::MemoryQueueAdapter)
+        adapter.max_retained_jobs.should eq 5_u16
+      end
+    end
+
+    context "at the boundary: jobs.max_retained_jobs 10000" do
+      it "builds an adapter that keeps 10000" do
+        configuration = Amber::Jobs::Configuration.from_settings(jobs_settings_from_yaml("  max_retained_jobs: 10000\n"))
+        adapter = Amber::Jobs.build_adapter(configuration)
+        adapter.as?(Amber::Jobs::MemoryQueueAdapter).try(&.max_retained_jobs).should eq 10_000_u16
+      end
+    end
+
+    context "just past the boundary: jobs.max_retained_jobs 10001" do
+      it "refuses the settings before any adapter is built" do
+        expect_raises(Amber::Exceptions::ConfigurationError, "jobs.max_retained_jobs must be between 1 and 10000, got 10001") do
+          jobs_settings_from_yaml("  max_retained_jobs: 10001\n")
+        end
+      end
+    end
+
+    it "raises ArgumentError for an adapter name it cannot build" do
+      configuration = Amber::Jobs::Configuration.new
+      configuration.adapter = :redis
+      expect_raises(ArgumentError, "Unknown jobs queue adapter: redis. Available: :memory. Register custom adapters by setting Amber::Jobs.adapter directly.") do
+        Amber::Jobs.build_adapter(configuration)
+      end
+    end
+  end
+end
+
+# Records that it ran, for the one-day interval spec.
+class DayIntervalTestJob < Amber::Jobs::Job
+  include JSON::Serializable
+
+  @@run_signal = Channel(Nil).new(1)
+
+  def initialize
+  end
+
+  def perform
+    @@run_signal.send(nil)
+  end
+
+  def self.run_signal : Channel(Nil)
+    @@run_signal
+  end
+end
+
+Amber::Jobs.register(DayIntervalTestJob)
+
+describe "Amber::Jobs with one-day intervals, the longest accepted" do
+  it "runs a job and stops the worker and the scheduler at once" do
+    app_config = Amber::Configuration::AppConfig.from_yaml("jobs:\n  queues: [one_day_queue]\n  polling_interval_seconds: 86400\n  scheduler_interval_seconds: 86400\n")
+    CapturedLogMessages.capture("amber.jobs.*", :info) do |messages|
+      with_jobs_settings(app_config) do
+        Amber::Jobs.configuration.polling_interval.should eq 1.day
+        Amber::Jobs.configuration.scheduler_interval.should eq 1.day
+        DayIntervalTestJob.new.enqueue(queue: "one_day_queue")
+        Amber::Jobs.start
+
+        select
+        when DayIntervalTestJob.run_signal.receive
+        when timeout(5.seconds)
+          fail "the job did not run within 5 seconds"
+        end
+
+        Amber::Jobs.stop
+        messages.logged_within?("Job worker stopped (queues: one_day_queue)", 5.seconds).should be_true
+        messages.logged_within?("Job scheduler stopped (interval 1.00:00:00)", 5.seconds).should be_true
+      end
     end
   end
 end

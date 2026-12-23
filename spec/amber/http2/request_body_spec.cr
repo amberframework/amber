@@ -167,3 +167,25 @@ module Amber::HTTP2
     end
   end
 end
+
+module Amber::HTTP2
+  describe "RFC 9113 §6.9.1 buffered body credit" do
+    it "returns exactly the first 16,384 consumed bytes once and retains the next byte" do
+      body = request_body_for_spec
+      body.append(Bytes.new(16_384, 0x61_u8))
+      body.append(Bytes[0x62])
+      body.take_acknowledgement.should eq 0
+      body.take_into(Bytes.new(16_383)).should eq 16_383
+      body.take_acknowledgement.should eq 0
+      trigger = Bytes.new(1)
+      body.take_into(trigger).should eq 1
+      trigger[0].should eq 0x61_u8
+      body.take_acknowledgement.should eq 16_384
+      body.take_acknowledgement.should eq 0
+      body.take_into(trigger).should eq 1
+      trigger[0].should eq 0x62_u8
+      body.take_acknowledgement.should eq 1
+      body.take_acknowledgement.should eq 0
+    end
+  end
+end

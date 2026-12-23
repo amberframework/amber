@@ -123,6 +123,34 @@ describe Amber::Testing::ContextBuilder do
     end
   end
 
+  describe "#header" do
+    it "adds a header to the request" do
+      context = Amber::Testing::ContextBuilder.new
+        .header("X-Custom", "value")
+        .build
+      context.request.headers["X-Custom"].should eq("value")
+    end
+
+    context "at the boundary: repeated header names" do
+      it "preserves all values added for the same header name" do
+        context = Amber::Testing::ContextBuilder.new
+          .header("X-Tag", "first")
+          .header("X-Tag", "second")
+          .build
+        context.request.headers.get("X-Tag").should eq(["first", "second"])
+      end
+    end
+
+    context "just past the boundary: absent header lookup" do
+      it "returns nil for headers that were not added" do
+        context = Amber::Testing::ContextBuilder.new
+          .header("X-Tag", "first")
+          .build
+        context.request.headers["X-Missing"]?.should be_nil
+      end
+    end
+  end
+
   describe "chaining" do
     it "supports full builder chain" do
       context = Amber::Testing::ContextBuilder.new

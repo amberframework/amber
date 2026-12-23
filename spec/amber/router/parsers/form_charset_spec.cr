@@ -45,7 +45,7 @@ private WHATWG_LABEL_TABLE = <<-TABLE
   x-user-defined: x-user-defined
   TABLE
 
-private LIST_OF_ENCODINGS_WITHOUT_A_DECODER = ["replacement", "x-user-defined", "windows-1255", "windows-1258"]
+private LIST_OF_EXCLUDED_ENCODINGS = ["replacement", "x-user-defined", "windows-1255", "windows-1258"]
 
 private def whatwg_labels_by_name : Hash(String, Array(String))
   WHATWG_LABEL_TABLE.lines.to_h do |line|
@@ -54,29 +54,18 @@ private def whatwg_labels_by_name : Hash(String, Array(String))
   end
 end
 
-# Records every converter the program opens, as a spy on the encoding engine
-# the compiler built in: Mica on crystal-alpha (`Crystal::MicaEncoding`, defined
-# only when Mica is the engine), iconv on upstream Crystal. Both record the name
-# Amber passed to `IO#set_encoding`.
+# Records the canonical codec selected when Amber opens a form decoder.
 module FormCharsetSpy
   class_getter list_of_opened_converters = [] of String
 end
 
-{% if Crystal.has_constant?(:MicaEncoding) %}
-  module Crystal::MicaEncoding
-    def self.codec(name : String, from : String, to : String) : Codec
-      FormCharsetSpy.list_of_opened_converters << name
-      previous_def
-    end
+enum Mica::Encoding::Codec
+  # Records a form decoder before delegating to the real codec.
+  def decoder(error_mode : Mica::Encoding::ErrorMode = Mica::Encoding::ErrorMode::Replacement, strip_bom : Bool = false) : Mica::Encoding::Decoder
+    FormCharsetSpy.list_of_opened_converters << name
+    previous_def
   end
-{% else %}
-  struct Crystal::Iconv
-    def initialize(from : String, to : String, invalid : Symbol? = nil)
-      FormCharsetSpy.list_of_opened_converters << from
-      previous_def
-    end
-  end
-{% end %}
+end
 
 class FormCharsetController < Amber::Controller::Base
   class_property action_calls = 0
@@ -96,9 +85,9 @@ end
 
 private LIST_OF_REFUSED_CHARSETS = {
   "UTF-7"                    => "UTF-7",
-  "an iconv-only name"       => "ISO-2022-CN-EXT",
-  "an odd-cased iconv name"  => "iSo-2022-cN-eXt",
-  "another iconv-only name"  => "IBM1047",
+  "a replacement alias"      => "ISO-2022-CN-EXT",
+  "a mixed-case alias"       => "iSo-2022-cN-eXt",
+  "an iconv-only name"       => "IBM1047",
   "an iconv option suffix"   => "UTF-16//TRANSLIT",
   "the replacement encoding" => "iso-2022-kr",
   "x-user-defined"           => "x-user-defined",
@@ -113,13 +102,26 @@ private LIST_OF_REFUSED_CHARSETS = {
 }
 
 describe Amber::Router::Parsers::EncodingLabel do
-  it "resolves every label of the standard to its encoding" do
+  context "at the boundary: WHATWG Encoding §4.2 label bytes" do
+    it "resolves the short alias and counts padding before trimming" do
+      short = Amber::Router::Parsers::EncodingLabel.resolve?("l1")
+      padded = Amber::Router::Parsers::EncodingLabel.resolve?("utf-8" + " " * 59_u8)
+      short.should_not be_nil
+      padded.should_not be_nil
+      short.name.should eq "windows-1252" if short
+      padded.name.should eq "UTF-8" if padded
+      Amber::Router::Parsers::EncodingLabel.resolve?("").should be_nil
+      Amber::Router::Parsers::EncodingLabel.resolve?("utf-8" + " " * 60_u8).should be_nil
+    end
+  end
+
+  it "resolves every supported WHATWG label to its encoding" do
     labels_by_name = whatwg_labels_by_name
     labels_by_name.size.should eq 40
     labels_by_name.values.sum(&.size).should eq 228
 
     labels_by_name.each do |name, list_of_labels|
-      next if LIST_OF_ENCODINGS_WITHOUT_A_DECODER.includes?(name)
+      next if LIST_OF_EXCLUDED_ENCODINGS.includes?(name)
       list_of_labels.each do |label|
         encoding = Amber::Router::Parsers::EncodingLabel.resolve?(label)
         encoding.should_not be_nil, "#{label} did not resolve"
@@ -136,9 +138,9 @@ describe Amber::Router::Parsers::EncodingLabel do
     Amber::Router::Parsers::EncodingLabel.resolve?("ISO-8859-1").try(&.name).should eq "windows-1252"
   end
 
-  it "resolves no label of an encoding without a decoder" do
+  it "refuses every label of the four encodings Amber excludes" do
     labels_by_name = whatwg_labels_by_name
-    LIST_OF_ENCODINGS_WITHOUT_A_DECODER.each do |name|
+    LIST_OF_EXCLUDED_ENCODINGS.each do |name|
       labels_by_name[name].each do |label|
         Amber::Router::Parsers::EncodingLabel.resolve?(label).should be_nil
       end
@@ -151,9 +153,9 @@ describe Amber::Router::Parsers::EncodingLabel do
     end
   end
 
-  it "decodes ASCII with every decoder on this platform" do
+  it "decodes ASCII with one label for each supported encoding" do
     whatwg_labels_by_name.each do |name, list_of_labels|
-      next if LIST_OF_ENCODINGS_WITHOUT_A_DECODER.includes?(name)
+      next if LIST_OF_EXCLUDED_ENCODINGS.includes?(name)
       body = name.starts_with?("UTF-16") ? "title=ok".encode(name) : "title=ok"
       request = form_request(list_of_labels.first, body)
       Amber::Router::Parsers::FormData.parse(request)["title"]?.should eq("ok"), "#{name} did not decode"
@@ -176,9 +178,41 @@ describe "a form's declared charset" do
     pipeline.prepare_pipelines
   end
 
+  context "at the boundary: the longest WHATWG label" do
+    it "decodes a form with the 19-byte EUC-JP alias" do
+      label = "cseucpkdfmtjapanese"
+      whatwg_labels_by_name.values.flatten.max_of(&.bytesize).should eq(label.bytesize)
+      label.bytesize.should eq(19_u8)
+      response = create_request_and_return_io(pipeline, form_request(label))
+      response.status_code.should eq(200_u16)
+      response.body.should eq("x")
+      FormCharsetController.action_calls.should eq(1_u8)
+    end
+  end
+
+  context "just past the boundary: declared charset length" do
+    it "returns 415 for empty, unknown and overlong labels, then accepts 64 padded bytes" do
+      ["", "x", "x" * 64_u8, "x" * 65_u8, "utf-8" + " " * 60_u8].each do |label|
+        error = expect_raises(Amber::Exceptions::UnsupportedCharset) do
+          form_request(label).form_params
+        end
+        error.status_code.should eq 415_u16
+        error.message.should eq "The request body's declared charset is not supported"
+        create_request_and_return_io(pipeline, form_request(label)).status_code.should eq 415_u16
+        FormCharsetController.action_calls.should eq 0_u8
+        FormCharsetSpy.list_of_opened_converters.should be_empty
+      end
+      response = create_request_and_return_io(pipeline, form_request("utf-8" + " " * 59_u8))
+      response.status_code.should eq 200_u16
+      response.body.should eq "x"
+      FormCharsetController.action_calls.should eq 1_u8
+      FormCharsetSpy.list_of_opened_converters.should be_empty
+    end
+  end
+
   LIST_OF_REFUSED_CHARSETS.each do |description, charset|
     it "answers 415 for #{description} without opening a converter" do
-      error = expect_raises(Amber::Exceptions::UnsupportedCharset) do
+      error = expect_raises(Amber::Exceptions::UnsupportedCharset, "The request body's declared charset is not supported") do
         Amber::Router::Parsers::FormData.parse(form_request(charset))
       end
       error.status_code.should eq 415
@@ -195,12 +229,12 @@ describe "a form's declared charset" do
 
   it "leaves the body unread when it refuses the charset" do
     request = form_request("UTF-7")
-    expect_raises(Amber::Exceptions::UnsupportedCharset) { Amber::Router::Parsers::FormData.parse(request) }
+    expect_raises(Amber::Exceptions::UnsupportedCharset, "The request body's declared charset is not supported") { Amber::Router::Parsers::FormData.parse(request) }
     request.body.try(&.gets_to_end).should eq "title=x"
   end
 
   it "answers 415 through the schema parsers" do
-    error = expect_raises(Amber::Schema::RequestParseError) do
+    error = expect_raises(Amber::Schema::RequestParseError, "The request body's declared charset is not supported") do
       Amber::Schema::Parser::ParserRegistry.parse_request(form_request("UTF-7"))
     end
     error.http_status.should eq 415
@@ -228,6 +262,6 @@ describe "a form's declared charset" do
     response = create_request_and_return_io(pipeline, form_request("Latin1", body))
     response.status_code.should eq 200
     response.body.should eq "café"
-    FormCharsetSpy.list_of_opened_converters.should eq ["CP1252"]
+    FormCharsetSpy.list_of_opened_converters.should eq ["windows-1252"]
   end
 end

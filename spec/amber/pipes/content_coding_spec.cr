@@ -7,6 +7,21 @@ end
 module Amber::Pipe
   describe ContentCoding do
     describe ".quality" do
+      context "at the boundary: encoding weights (RFC 9110 section 12.4.2)" do
+        it "accepts the smallest positive weight and selects the highest" do
+          ContentCoding.quality(headers("gzip;q=0.001"), "gzip").should eq 0.001
+          ContentCoding.choose(headers("gzip;q=1, br;q=0.999"), ["br", "gzip"]).should eq "gzip"
+        end
+      end
+
+      context "just past the boundary: encoding weights" do
+        it "rounds sub-thousandths down and caps excess weight" do
+          ContentCoding.quality(headers("gzip;q=0.0001"), "gzip").should eq 0.0
+          ContentCoding.choose(headers("gzip;q=0.0001"), ["gzip"]).should be_nil
+          ContentCoding.choose(headers("gzip;q=1.001, br"), ["br", "gzip"]).should eq "br"
+        end
+      end
+
       it "reads a coding's own entry, then *, and counts a bad q as 0" do
         ContentCoding.quality(headers("br;q=0.4, *;q=0.9"), "br").should eq 0.4
         ContentCoding.quality(headers("br;q=0.4, *;q=0.9"), "gzip").should eq 0.9

@@ -136,6 +136,16 @@ module Amber::Router
           scheme_of(request, reads_forwarded_header: true).should eq "http"
         end
 
+        it "decodes quoted pairs in a quoted proto (RFC 9110 section 5.6.4)" do
+          request = request_from("127.0.0.1", HTTP::Headers{"Forwarded" => %(for=192.0.2.7;proto="h\\t\\tps")})
+          scheme_of(request, reads_forwarded_header: true).should eq "https"
+        end
+
+        it "keeps the connection scheme for a proto quoted twice" do
+          request = request_from("127.0.0.1", HTTP::Headers{"Forwarded" => %(for=192.0.2.7;proto="\\"https\\"")})
+          scheme_of(request, reads_forwarded_header: true).should eq "http"
+        end
+
         it "keeps commas inside quoted values within one element" do
           request = request_from("127.0.0.1", HTTP::Headers{"Forwarded" => %(for="a,b";proto=https)})
           scheme_of(request, reads_forwarded_header: true).should eq "https"

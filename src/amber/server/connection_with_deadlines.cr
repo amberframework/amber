@@ -70,27 +70,43 @@ module Amber
 
     # A request body read under the request's body deadline
     # (`server.request_body_timeout_seconds`).
+    #
+    # A read that raises leaves the body failed: every later read, peek or
+    # skip raises the same error again, and the connection closes after the
+    # response (`#read_failed?`).
     class RequestBodyWithDeadline < IO
       # The body as the server read it.
       getter body : IO
 
+      # The error the first failed read raised; every later read raises it.
+      @read_failure : Exception? = nil
+
       def initialize(@body : IO, @deadline : ConnectionDeadline)
       end
 
+      # Whether a read of the body has raised.
+      def read_failed? : Bool
+        !@read_failure.nil?
+      end
+
       def read(slice : Bytes) : Int32
-        count = failing_quietly_once_expired { @deadline.reading_body { @body.read(slice) } }
-        refuse_end_of_body_once_expired if count == 0 && !slice.empty?
-        count
+        keeping_read_failure do
+          count = failing_quietly_once_expired { @deadline.reading_body { @body.read(slice) } }
+          refuse_end_of_body_once_expired if count == 0 && !slice.empty?
+          count
+        end
       end
 
       def peek : Bytes?
-        bytes = failing_quietly_once_expired { @deadline.reading_body { @body.peek } }
-        refuse_end_of_body_once_expired if bytes.nil? || bytes.empty?
-        bytes
+        keeping_read_failure do
+          bytes = failing_quietly_once_expired { @deadline.reading_body { @body.peek } }
+          refuse_end_of_body_once_expired if bytes.nil? || bytes.empty?
+          bytes
+        end
       end
 
       def skip(bytes_count : Int) : Nil
-        failing_quietly_once_expired { @deadline.reading_body { @body.skip(bytes_count) } }
+        keeping_read_failure { failing_quietly_once_expired { @deadline.reading_body { @body.skip(bytes_count) } } }
       end
 
       def write(slice : Bytes) : NoReturn
@@ -103,6 +119,20 @@ module Amber
 
       def closed? : Bool
         @body.closed?
+      end
+
+      # Raises the error of an earlier failed read, if any; otherwise runs
+      # the read and, when it raises, keeps the error for the reads after it.
+      private def keeping_read_failure(&)
+        if read_failure = @read_failure
+          raise read_failure
+        end
+        begin
+          yield
+        rescue error
+          @read_failure = error
+          raise error
+        end
       end
 
       # A read that fails because the deadline shut the connection down

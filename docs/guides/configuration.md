@@ -12,7 +12,7 @@ name: "my_app"
 server:
   host: "localhost"
   port: 3000
-  secret_key_base: "a_long_random_string_at_least_32_characters"
+  secret_key_base: "" # paste the output of: openssl rand -hex 32
 
 session:
   key: "my_app.session"
@@ -23,6 +23,65 @@ logging:
   severity: "debug"
   colorize: true
 ```
+
+## Where Amber Finds the Environment File
+
+`AMBER_ENV` names the environment (`development` when it is unset; the name is read in lowercase). Amber reads its settings from `<env>.yml`, or from the encrypted `.<env>.enc` when there is no `<env>.yml`, in the configuration directory. The directory is, in this order:
+
+1. The path the application assigns with `Amber.path = "..."` before the first settings lookup.
+2. `$AMBER_ROOT/config/environments` when the `AMBER_ROOT` environment variable is set. A relative `AMBER_ROOT` is read from the working directory.
+3. `./config/environments/` in the working directory.
+
+Set `AMBER_ROOT` to the application's root directory when a service manager (systemd, launchd, a container entrypoint) starts the process somewhere else:
+
+```ini
+# /etc/systemd/system/my_app.service
+[Service]
+Environment=AMBER_ENV=production
+Environment=AMBER_ROOT=/srv/my_app
+ExecStart=/srv/my_app/bin/my_app
+```
+
+An encrypted `.<env>.enc` is decrypted with the first key found, in this order:
+
+1. `AMBER_ENCRYPTION_KEY`, when it is set and not blank.
+2. `$AMBER_ROOT/.encryption_key`, when `AMBER_ROOT` is set and that file exists.
+3. `./.encryption_key` in the working directory.
+
+So the service above finds `/srv/my_app/.encryption_key` without a separate setting. The first key file that exists is the one used: when it is blank, or its key is shorter than 32 bytes, startup stops with an error naming that file rather than trying the next one. When no key is found, startup stops with `Amber::Exceptions::EncryptionKeyMissing`, naming every file it tried:
+
+```text
+Encryption key not found. Please set it via '/srv/my_app/.encryption_key' or './.encryption_key' or 'ENV[AMBER_ENCRYPTION_KEY]'.
+```
+
+When `AMBER_ROOT` is set but is not a directory the process can enter and read (an empty value, a path that does not exist, a file, a directory without read or without search permission for the process, a path under a directory it may not search, or a symlink loop), the first lookup raises `Amber::Exceptions::AmberRootNotReadable`, a `ConfigurationError`, and the application does not start:
+
+```text
+AMBER_ROOT is "/srv/my_ap", which is not a directory this process can enter and read. Set AMBER_ROOT to the application's root directory (the one that holds config/environments), or unset it to look in the working directory.
+```
+
+### When the environment file is missing
+
+| Environment | Neither `<env>.yml` nor `.<env>.enc` exists |
+|---|---|
+| `development`, `test` | One warning naming both paths, then the default settings: `Environment file missing for development at /app/config/environments/development.yml or /app/config/environments/.development.enc. Using default settings.` |
+| any other (`production`, `staging`, ...) | The first `Amber.settings` lookup, and `Amber.env = :production`, raise `Amber::Exceptions::EnvironmentFileMissing`, a `ConfigurationError`, and the application does not start |
+
+The refusal names the environment and both paths:
+
+```text
+Environment file missing for production: Amber looked for /app/config/environments/production.yml and /app/config/environments/.production.enc. Outside development and test Amber does not start on default settings; add one of these files, or set AMBER_ROOT to the application's root directory.
+```
+
+An application that sets everything through `AMBER_*` variables still ships an environment file for each environment it runs in. A V2 file with an empty `server` section is enough, and the variables apply on top of it:
+
+```yaml
+# config/environments/production.yml
+name: "my_app"
+server: {}
+```
+
+A refused `Amber.env =` leaves the environment and the loaded settings as they were.
 
 ## Configuration Sections
 
@@ -42,6 +101,7 @@ The `Amber::Configuration::AppConfig` class holds all configuration sections:
 | `mailer` | `MailerConfig` | Email delivery |
 | `static` | `StaticConfig` | Static file serving |
 | `security_headers` | `SecurityHeadersConfig` | Response headers sent by `Amber::Pipe::SecurityHeaders` |
+| `csrf` | `CSRFConfig` | Trusted origins for unsafe browser requests |
 | `websockets` | `WebSocketsConfig` | Origins that may open a WebSocket |
 | `secrets` | `Hash(String, String)` | Key-value secret storage |
 
@@ -114,8 +174,10 @@ drops `-Duse_openssl` from its build scripts, because the flag no longer does
 anything. If its database uses client certificates, which beta.16 served
 only with `-Duse_openssl`, it moves to Grant 0.30.0 for PostgreSQL
 (`sslcert` and `sslkey` on Beryl) or, for MySQL, to crystal-mysql 0.19.0 on
-beta.17, 0.20.0 on beta.18 and 0.21.0 on beta.19 (`ssl-cert` and `ssl-key` on Beryl), and
-builds with no flag.
+beta.17, 0.20.0 on beta.18, 0.21.0 on beta.19 and 0.21.1 on beta.20 through beta.22
+(`ssl-cert` and `ssl-key` on Beryl), and builds with no flag.
+Since beta.23, [MySQL apps using Grant 0.32.1 or later](../../RELEASE_NOTES_V2_BETA23.md#mysql-apps)
+move to crystal-mysql 0.22.0 so both shards use crystal-db 0.15.0.
 
 #### Running behind a TLS-terminating proxy
 
@@ -242,7 +304,7 @@ entry is checked when the settings load or the list is assigned.
 Validation rules:
 - `port` must be between 1 and 65535
 - `process_count` must be at least 1
-- `secret_key_base` must be set in production
+- `secret_key_base` must be set in production, to more than spaces
 - `secret_key_base` should be at least 32 characters when set
 - SSL files must exist when SSL is enabled
 - every `trusted_proxies` entry must be an IP address or CIDR block that does
@@ -258,7 +320,7 @@ Validation rules:
   `gc_initial_heap_mib` when both are set
 - `gc_pause_target_ms` must be 0 or more
 - `listen_backlog` must be between 1 and 65535
-- `max_connections` must be 0 (no limit) or more
+- `max_connections` must be between 0 (no limit) and 2147483647 (`Int32::MAX`)
 - `keep_alive_timeout_seconds`, `keep_alive_timeout_under_pressure_seconds`,
   `request_head_timeout_seconds`, `request_body_timeout_seconds` and
   `write_timeout_seconds` must be 0 (none) or more
@@ -427,7 +489,8 @@ Amber::TLS::Backend.bind_listener(server, "0.0.0.0", 2053, key_file, cert_file, 
 server.listen
 ```
 
-`BuildHTTPServer` checks the connection settings, raises the open file
+`BuildHTTPServer` checks the [application secret](#the-application-secret)
+and the connection settings, raises the open file
 limit for `max_connections`, maps the request slot pool, logs the limits,
 and returns the server; one connection limit covers every listener bound
 to it. Each listener holds one connection slot while it waits to accept, so
@@ -450,6 +513,13 @@ or chunked), is answered 400 and closed: RFC
 6455's handshake is a GET with no body, and skipping a body before the
 handoff would have no deadline. TLS handshakes also have Beryl's own
 10-second limit.
+
+For HTTP/1.1 request bodies Amber decodes a single `chunked` transfer coding
+in any letter case. It checks `Transfer-Encoding` lines in order. An empty
+value, a missing final `chunked`, a repeated `chunked`, or a simultaneous
+`Content-Length` gets 400 Bad Request. An unsupported coding followed by
+`chunked` gets 501 Not Implemented. HTTP/1.0 rejects any `Transfer-Encoding`
+with 400. Each refusal closes the connection before an action runs.
 
 At start the server logs the settings it runs with, for example:
 `Connections: limit 3000, listen backlog 4096, keep-alive idle timeout 150s,
@@ -490,7 +560,7 @@ measurement or CI run has covered. It is off by default; measure before
 turning it on.
 
 Measured on a game relay in Round 28 (AC11, sessions ac11gc-202612042205
-and ac11gccmp-202612042320 in `benchmarks/digitalocean/round28/AC11/`): a
+and ac11gccmp-202612042320; [results and raw data](https://github.com/amberframework/amber/blob/5233d27040e4605e702bd3c0c2fe204bdf55c010/benchmarks/digitalocean/round28/AC11/GC_RESULTS.md)): a
 $4 droplet (1 vCPU, 512 MiB) relaying WebSockets over TLS 1.3 for 300 and
 600 players in rooms of 4. Once the relay allocated 10.6 bytes per relayed
 message at 600 players instead of 4,914 (in process, without TLS or the
@@ -546,6 +616,17 @@ Every HTTP/2 request reaches the app's pipeline as an ordinary
 they do for HTTP/1.1. The request reports `HTTP/1.1` as its version,
 because stdlib knows no other.
 
+For an HTTP/2 response, use a final status such as 200. Status 101 belongs
+to HTTP/1.1 upgrades. Keep CR, LF and NUL out of field values, and use
+only regular fields in trailers. Mica checks the fields when sending, so
+even a value changed after assignment can cause a stream reset. Other
+streams on the connection stay open.
+
+Set `Content-Length` only when you know the exact number of body bytes.
+For example, if an action declares five bytes and writes six, Amber sends
+at most the first five and resets the stream with `INTERNAL_ERROR`.
+Mica also checks the length before sending DATA on the underlying stream.
+
 ```yaml
 server:
   http2:
@@ -566,6 +647,19 @@ server:
                                   # also how long one write may wait on a client that takes no bytes
     drain_timeout_seconds: 30     # graceful shutdown: open requests get this long to finish
 ```
+
+Each timeout is above 0 and at most 86400 seconds (one day). A value
+above one day raises `Amber::Exceptions::ConfigurationError` naming the
+setting when the settings load or its setter runs; 0 or below raises it
+when the settings load (`validate!`).
+
+`initial_window_size`, `connection_window_size` and `max_header_list_bytes`
+are byte counts (`UInt32`) of at most 2147483647, the largest flow-control
+window RFC 9113 allows. The windows start from 1 and 65535, and
+`max_header_list_bytes` from 1. A negative value, or one outside the range,
+raises `Amber::Exceptions::ConfigurationError` naming the setting as the
+YAML or its `AMBER_SERVER_HTTP2_*` variable loads, and `validate!` refuses
+one set in code.
 
 On a plaintext listener with `h2c` on, a new connection's first bytes are
 awaited exactly as an HTTP/1.1 connection awaits its first request, with
@@ -652,8 +746,12 @@ server:
 ```
 
 The server logs the slot count, the buffer size and the address space it
-reserved at start. Request slots need Crystal 1.22 or later; on 1.20 and 1.21
-`validate!` refuses `enabled: true`.
+reserved at start. Amber requires Crystal 1.22 or later, below 2.0.
+
+Amber strips leading and trailing spaces and tabs from HTTP field values
+before dispatch. When an action reads a body sent with `Expect: 100-continue`, HTTP/1.1
+sends an interim 100 Continue before the final response. HTTP/1.0 ignores
+that expectation and sends only the final response.
 
 The calls on one response output (`write`, `flush`, `close`) run one at a
 time, so several fibers may write the same response; each call's bytes stay
@@ -662,14 +760,18 @@ ends does not hold the request up: the response is retired at once, the
 fiber's write raises `IO::Error`, and the connection is closed instead of
 serving another request.
 
-On Crystal 1.22 and later, with request slots on or off, `request.body` in an
-HTTP/1.1 handler is an `Amber::Server::RetirableRequestBody`, which wraps the
-body stdlib built and refuses reads once the request has ended. Code that
-branches on the body's type (`is_a?(HTTP::FixedLengthContent)`, say) should
-look at `body.wrapped_body`, which is the stdlib body type:
+On `Amber::Server::BuildHTTPServer` and `Amber::Server#start`, whenever any
+HTTP/1.1 connection timeout is set, which is the default because
+`server.keep_alive_timeout_seconds` defaults to 150, `request.body` in an
+HTTP/1.1 handler is wrapped by `Amber::Server::RequestBodyWithDeadline`; on
+Crystal 1.22 and later, with request slots on or off, that wrapper in turn holds
+an `Amber::Server::RetirableRequestBody`, which wraps the body stdlib built and
+refuses reads once the request has ended. Code that branches on the body's type
+such as `is_a?(HTTP::FixedLengthContent)` should unwrap both layers in order:
 
 ```crystal
 body = context.request.body
+body = body.body if body.is_a?(Amber::Server::RequestBodyWithDeadline)
 body = body.wrapped_body if body.is_a?(Amber::Server::RetirableRequestBody)
 if body.is_a?(HTTP::FixedLengthContent)
   # ...
@@ -682,7 +784,8 @@ end
 session:
   key: "amber.session"         # Cookie name (default: "amber.session")
   store: "signed_cookie"       # Store type (default: "signed_cookie")
-  expires: 3600                # Session TTL in seconds (default: 0 = session cookie)
+  expires: 3600                # Cookie lifetime and adapter idle TTL in seconds (default: 0 = session cookie)
+  max_age_seconds: 1209600     # Longest a session lives, from sign-in (default: 1209600, two weeks)
   adapter: "memory"            # Backend adapter for store: adapter (default: "memory")
   max_memory_sessions: 10000   # Most sessions the memory adapter keeps (default: 10000)
 ```
@@ -696,6 +799,27 @@ Valid `store` values: `"signed_cookie"`, `"encrypted_cookie"`, `"adapter"`, `"re
   carries only the encrypted session id. `redis` is read the same way.
 - The `memory` adapter keeps at most `max_memory_sessions` sessions per process.
   When it is full, starting a new session drops the session used longest ago.
+- Every session ends `max_age_seconds` after its first write or after sign-in
+  (`regenerate_session!`), whichever store keeps it: an older session is read
+  as empty, so a copied cookie stops working then. `expires` and
+  `max_age_seconds` take 0 (1 for `max_age_seconds`) to 34,560,000 seconds
+  (400 days); the server does not start with a value outside that range.
+- A session issued more than 300 seconds ahead of the server's clock is read
+  as empty; keep the clocks of servers that share a secret within that.
+- `session.destroy` (sign-out) also ends a cookie session for every copy of
+  its cookie when the session was signed in with `regenerate_session!`, so
+  call it at sign-in: the session id is listed as revoked until the session
+  would have expired. With `adapter: memory` the list lives in each process and
+  holds up to `max_memory_sessions` ids; when a sign-out finds it full, every
+  cookie session issued up to then is refused and those visitors sign in
+  again. An app that runs more than one process uses a shared adapter for
+  sign-outs to reach every process (the server warns at startup otherwise);
+  each entry there also covers the 300 seconds of clock difference allowed
+  between servers.
+- Signed and encrypted cookies carry their cookie name inside what is signed,
+  so a value set under one cookie name is refused under any other. Values
+  written by 2.0.0-beta.21 and earlier carry no name and read as missing, so
+  sessions from before the upgrade end and their users sign in again.
 
 A request whose flash is empty does not write the session, so a visitor who
 never sends a session cookie back is given no session.
@@ -727,8 +851,9 @@ Amber::Server.start
 ```
 
 Every `Log` source then logs at that level, to standard output, in place of
-the level Crystal took from `LOG_LEVEL`. At `debug`, `Amber::Pipe::Logger`
-writes its request lines. Apps generated by Amber CLI 2.0.15 and later have
+any level set before it. At `debug`, `Amber::Pipe::Logger`
+writes its request lines, with control characters in request values as visible
+escapes such as `\n`. Apps generated by Amber CLI 2.0.15 and later have
 the line; add it to an app generated earlier. To log somewhere else, pass a
 backend: `apply_severity_to_log(Log::IOBackend.new(STDERR))`.
 
@@ -742,9 +867,14 @@ jobs:
   polling_interval_seconds: 1.0  # Worker poll interval (default: 1.0)
   scheduler_interval_seconds: 5.0  # Scheduler interval (default: 5.0)
   auto_start: false            # Auto-start on server boot (default: false)
+  max_retained_jobs: 1000      # Completed, dead and failed jobs (each) the memory adapter keeps (1 to 10000; default: 1000)
 ```
 
 ### MailerConfig
+
+SMTP timeouts use seconds, including fractions from 0.001 through 86400.
+Omitted keys use the defaults below. Only the reply to DATA's final dot
+uses `data_termination_timeout`. See the [mailer guide](mailer.md#smtpadapter).
 
 ```yaml
 mailer:
@@ -759,6 +889,10 @@ mailer:
     use_implicit_tls: false     # TLS from the first byte (port 465)
     ca_certificates_file: null  # PEM roots in place of the Mozilla roots
     helo_domain: "example.com"
+    connect_timeout: 30
+    read_timeout: 300
+    write_timeout: 300
+    data_termination_timeout: 600
 ```
 
 ### PubSubConfig
@@ -895,6 +1029,46 @@ pipeline :static do
 end
 ```
 
+### CSRF and trusted origins
+
+The `Amber::Pipe::CSRF` pipe passes GET, HEAD, OPTIONS and TRACE on the
+request line without a token. Every other request needs a valid token
+in the `_csrf` parameter or, if absent, the `X-CSRF-TOKEN` header. The
+pipe checks the browser's origin before reading the token. A failed origin
+check returns HTTP 403 (`CSRF check failed.`) and leaves a one-use token
+available.
+
+- `Sec-Fetch-Site: same-origin` and `Sec-Fetch-Site: none` proceed to
+  token verification. Other values, including `same-site` and `cross-site`,
+  require an explicitly trusted `Origin`.
+- With no `Sec-Fetch-Site`, the `Origin` must match the request's scheme,
+  host and effective port or be trusted. An opaque `null` origin fails.
+  Clients that send neither header still need the token.
+
+To accept forms from another origin, list each whole HTTP or HTTPS origin
+in the app's V2 environment file. The default list is empty.
+
+```yaml
+csrf:
+  trusted_origins:
+    - "https://editor.example"
+    - "https://admin.example:8443"
+```
+
+Each entry needs a scheme and host. The port defaults to 80 for HTTP and
+443 for HTTPS. For IPv6, use brackets as in `https://[::1]:8443`. Equivalent
+spellings of the same IPv6 address match. A zone identifier, path,
+trailing slash or wildcard causes a configuration error naming the entry.
+These settings are independent of CORS.
+
+Behind a reverse proxy, preserve the public `Host` including any nondefault
+port. Amber uses `request.scheme`, which honors the configured header family
+for [trusted proxies](#running-behind-a-tls-terminating-proxy), including
+UNIX socket peers when `server.unix_socket` is set. A trusted proxy reporting
+`X-Forwarded-Proto: https` under the default header family makes
+`https://app.example` match `Host: app.example` over an HTTP connection
+to Amber.
+
 ### WebSocketsConfig
 
 Which pages may open a WebSocket to the application. A handshake is answered 403, before the upgrade, unless its `Origin` is the application's own (the host and port in `Host`) or one listed here. See the WebSockets guide, "Handshake Origin".
@@ -911,6 +1085,8 @@ websockets:
 | `allowed_origins` | `Array(String)` | `[]` | Whole origins, as a browser sends them (lowercase, no path), allowed besides the application's own; `"*"` allows every origin. An entry that is not an origin fails the boot |
 | `origin_required` | `Bool` | `false` | Refuse a handshake with no `Origin`. Browsers always send one, so the default accepts clients that are not browsers |
 | `heartbeat_interval_seconds` | `Int32` | `30` | Seconds between heartbeats of a connection, 1 to 30. At each one the server pings the client and closes the connection (code 1008) when its session has ended; with a shared server-side session store this is the longest a connection outlives a sign-out handled by another process. A value outside the range fails the boot |
+| `max_channels_per_socket` | `Int32` | `100` | The most channel topics one socket may be joined to at once, 1 to 10,000. A join past it is refused with `{"event":"join_refused","topic":"...","reason":"too_many_channels"}` and the socket stays open. A value outside the range fails the boot |
+| `max_subscribers_per_channel` | `Int32` | `10000` | The most sockets one channel topic may hold at once in a server process, 1 to 1,000,000. A join past it is refused with `{"event":"join_refused","topic":"...","reason":"channel_full"}` and the socket stays open. A value outside the range fails the boot |
 
 This section is set in the settings file; it has no environment variable overrides.
 
@@ -975,6 +1151,7 @@ The naming convention is `AMBER_{SECTION}_{KEY}`:
 | `AMBER_SESSION_EXPIRES` | `session.expires` |
 | `AMBER_SESSION_ADAPTER` | `session.adapter` |
 | `AMBER_SESSION_MAX_MEMORY_SESSIONS` | `session.max_memory_sessions` |
+| `AMBER_SESSION_MAX_AGE_SECONDS` | `session.max_age_seconds` |
 | `AMBER_PUBSUB_ADAPTER` | `pubsub.adapter` |
 | `AMBER_LOGGING_SEVERITY` | `logging.severity` |
 | `AMBER_LOGGING_COLORIZE` | `logging.colorize` |
@@ -985,6 +1162,7 @@ The naming convention is `AMBER_{SECTION}_{KEY}`:
 | `AMBER_JOBS_POLLING_INTERVAL_SECONDS` | `jobs.polling_interval_seconds` |
 | `AMBER_JOBS_SCHEDULER_INTERVAL_SECONDS` | `jobs.scheduler_interval_seconds` |
 | `AMBER_JOBS_AUTO_START` | `jobs.auto_start` |
+| `AMBER_JOBS_MAX_RETAINED_JOBS` | `jobs.max_retained_jobs` |
 | `AMBER_MAILER_ADAPTER` | `mailer.adapter` |
 | `AMBER_MAILER_DEFAULT_FROM` | `mailer.default_from` |
 | `AMBER_MAILER_SMTP_HOST` | `mailer.smtp.host` |
@@ -995,6 +1173,10 @@ The naming convention is `AMBER_{SECTION}_{KEY}`:
 | `AMBER_MAILER_SMTP_USE_IMPLICIT_TLS` | `mailer.smtp.use_implicit_tls` |
 | `AMBER_MAILER_SMTP_CA_CERTIFICATES_FILE` | `mailer.smtp.ca_certificates_file` |
 | `AMBER_MAILER_SMTP_HELO_DOMAIN` | `mailer.smtp.helo_domain` |
+| `AMBER_MAILER_SMTP_CONNECT_TIMEOUT` | `mailer.smtp.connect_timeout` |
+| `AMBER_MAILER_SMTP_READ_TIMEOUT` | `mailer.smtp.read_timeout` |
+| `AMBER_MAILER_SMTP_WRITE_TIMEOUT` | `mailer.smtp.write_timeout` |
+| `AMBER_MAILER_SMTP_DATA_TERMINATION_TIMEOUT` | `mailer.smtp.data_termination_timeout` |
 | `AMBER_SECURITY_HEADERS_CONTENT_TYPE_OPTIONS` | `security_headers.content_type_options` |
 | `AMBER_SECURITY_HEADERS_FRAME_OPTIONS` | `security_headers.frame_options` |
 | `AMBER_SECURITY_HEADERS_CONTENT_SECURITY_POLICY` | `security_headers.content_security_policy` |
@@ -1064,6 +1246,22 @@ AMBER_STRIPE_CURRENCY=eur            # stripe.currency
 ```
 
 Values follow the field's type, as in the built-in pass: a `String` field keeps the text as given (an empty value stays empty), a `Bool` field accepts `true`, `1` or `yes`, a `Float` field accepts any number, and other fields read the value as a plain YAML scalar, so `8080` fills an `Int32`. A nested section that is nil or absent is created when one of its variables is set. A section type nested inside itself takes variables at its first level only. A `Hash` field takes a variable for each key it already has (`AMBER_{SECTION}_{FIELD}_{KEY}`), converted like a field of the Hash's value type; the environment cannot add keys to it. When the file has no such section and the registered default cannot be written as YAML, its `Hash` keys take no variables. Any other field takes its variable whatever the YAML holds there, so a malformed value in the file is replaced, not kept. The section is rebuilt from the YAML it was loaded from, so fields the type does not serialize keep their loaded values. When the file has no such section, it is rebuilt from the registered default: every field whose value is a `String`, `Bool`, integer, float, `Time`, enum, an `Array` or `Hash` of the first four, or a nested section, and every field whose converter defines its own `to_yaml`, keeps the default's value; any other field takes its declared default. A value that does not fit the field's type raises `Amber::Exceptions::ConfigurationError` naming the variable; the value itself is left out of the message.
+
+## The Application Secret
+
+Amber signs and encrypts cookies with `settings.secret_key_base`. Make one with `openssl rand -hex 32` and give every process and host of the app the same value. The highest of these wins, and a blank variable or file value counts as not set:
+
+1. A value assigned in code after the settings load, such as a credential: `Amber.settings.secret_key_base = credentials.secret_key_base`
+2. `AMBER_SERVER_SECRET_KEY_BASE`
+3. `server.secret_key_base` in the settings file
+
+In a flat (V1) settings file, the file's `secret_key_base` wins over the variable. Assigning a blank value with `settings.secret_key_base =` clears the secret, so check that a credential is present before you assign it.
+
+In production the server does not start without a secret, and `Amber::Server::BuildHTTPServer` refuses to build one for a program that binds its own listeners. In every other environment each process makes a random one and logs a warning: sessions end when the process stops.
+
+Assigning `settings.app_config = config` with no secret in `config` keeps the secret configured before. The host, port, process count and TLS files come from `config`.
+
+To change the secret and keep visitors signed in, put the old one in `settings.previous_secrets`. The secret and every entry of `previous_secrets` must be at least 32 bytes; the server does not start with a shorter one, and names the setting. `AMBER_ENCRYPTION_KEY` (or `.encryption_key`) must be at least 32 bytes too.
 
 ## Credentials Directory
 
@@ -1182,7 +1380,7 @@ server:
   port: 3000
   port_reuse: true
   process_count: 4
-  secret_key_base: "use_a_strong_random_string_here_at_least_32_chars"
+  secret_key_base: "" # set AMBER_SERVER_SECRET_KEY_BASE
   ssl:
     key_file: "/etc/ssl/private/app.key"
     cert_file: "/etc/ssl/certs/app.crt"
@@ -1245,3 +1443,6 @@ secrets:
 - `src/amber/configuration/custom_registry.cr` -- Custom config registration
 - `src/amber/configuration/credentials_directory.cr` -- Credentials directory reader
 - `src/amber/exceptions/credentials_error.cr` -- Named credentials errors
+- `src/amber/environment.cr` -- Configuration directory (`Amber.path`, `AMBER_ROOT`) and the missing-file rule
+- `src/amber/exceptions/configuration_error.cr` -- `ConfigurationError`, `EnvironmentFileMissing`, `AmberRootNotReadable`
+- `src/amber/support/file_encryptor.cr` -- Encryption key lookup (`AMBER_ENCRYPTION_KEY`, `$AMBER_ROOT/.encryption_key`, `./.encryption_key`)

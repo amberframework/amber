@@ -1,0 +1,101 @@
+name: Coverage
+
+# Line coverage of src/, measured with kcov on Linux and checked against the
+# floor in .coverage-floor (scripts/coverage.sh). A pull request that lowers
+# coverage below the floor fails this job; one that raises it may raise the
+# floor in the same change.
+on:
+  pull_request:
+    branches: [v2-dev]
+  push:
+    branches: [v2-dev]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 }}
+
+permissions:
+  contents: read
+
+# Supply-chain policy: actions are pinned to a full commit SHA; Crystal and
+# kcov are exact releases checked against a sha256 before they run. kcov's
+# build dependencies come from Ubuntu's signed package archive.
+jobs:
+  coverage:
+    name: Line coverage (kcov, Linux)
+    runs-on: ubuntu-24.04
+    # About twice the slowest measured run (decision 0042): 26 to 34 minutes.
+    timeout-minutes: 70
+    env:
+      CRYSTAL_VERSION: 1.22.1
+      CRYSTAL_TARBALL: crystal-1.22.1-1-linux-x86_64-bundled.tar.gz
+      CRYSTAL_SHA256: 8fe554e47ca8c669694956ad8b0fe5847a3304f154e7b52cbd49f5a9deac794d
+      KCOV_VERSION: "44"
+      KCOV_SHA256: b3842b5d918699e2ce428be4c8e8232dc4083e2b28a16bf3ecb1d226e25fdb85
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Crystal ${{ env.CRYSTAL_VERSION }} (sha256-verified)
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/$CRYSTAL_TARBALL"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/crystal-lang/crystal/releases/download/$CRYSTAL_VERSION/$CRYSTAL_TARBALL"
+          echo "$CRYSTAL_SHA256  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin" >> "$GITHUB_PATH"
+
+      - name: Confirm compiler and shards versions
+        run: |
+          set -euo pipefail
+          test "$(command -v crystal)" = "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin/crystal"
+          case "$(command -v shards)" in
+            "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/"*) ;;
+            *) echo "shards does not come from the verified tarball" >&2; exit 1 ;;
+          esac
+          crystal --version | grep -qF "Crystal $CRYSTAL_VERSION "
+          shards --version | grep -q '^Shards 0\.20\.0 '
+
+      - name: Build kcov ${{ env.KCOV_VERSION }} (sha256-verified source)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends cmake binutils-dev libdw-dev \
+            libelf-dev libcurl4-openssl-dev zlib1g-dev libiberty-dev
+          archive="$RUNNER_TEMP/kcov.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/SimonKagstrom/kcov/archive/refs/tags/v$KCOV_VERSION.tar.gz"
+          echo "$KCOV_SHA256  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          cmake -S "$RUNNER_TEMP/kcov-$KCOV_VERSION" -B "$RUNNER_TEMP/kcov-build" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/kcov-build" -j "$(nproc)"
+          sudo install -m 0755 "$RUNNER_TEMP/kcov-build/src/kcov" /usr/local/bin/kcov
+          kcov --version
+
+      - name: Install dependencies
+        run: shards install --frozen
+
+      - name: Check the coverage scripts' formatting
+        run: crystal tool format --check scripts/coverage_report.cr
+
+      - name: Test the coverage scripts
+        run: |
+          scripts/coverage_test.sh
+          scripts/coverage_groups_test.sh
+
+      # The default `crystal spec` suite, as ci.yml's "Run specs" step runs it.
+      # The multi-threaded HTTP/2 run (-Dpreview_mt -Dexecution_context)
+      # stays in ci.yml and is not measured here.
+      - name: Measure line coverage and check the floor
+        env:
+          # Spec fixture programs build with the compiler that runs the suite
+          # (spec/support/fixture_compiler.cr).
+          CRYSTAL: crystal
+          # The whole suite built with --debug as one program runs out of
+          # memory, so it is built and run in four groups of spec files and
+          # kcov merges their results (scripts/coverage_groups.sh).
+          COVERAGE_GROUPS_COMMAND: scripts/coverage_groups.sh
+        run: scripts/coverage.sh

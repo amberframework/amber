@@ -6,9 +6,9 @@ web app using ECR templates and the standalone Amber CLI.
 ## Prerequisites
 
 - A platform and installation method listed in the beta support guide
-- Crystal 1.20 or newer (but earlier than Crystal 2.0)
-- Git and `shards`
-- Amber CLI 2.0.21 or newer
+- Crystal 1.22 or newer (but earlier than Crystal 2.0)
+- Git and Minecart
+- Amber CLI 2.0.22 or newer
 
 Follow the [beta installation guide](beta-installation.md) if `amber --version`
 does not work yet.
@@ -18,20 +18,14 @@ does not work yet.
 ```bash
 amber new my_app --type web
 cd my_app
-shards install
+minecart install
 ```
 
 `--type web` is explicit so the command remains reproducible as more app types
 are added. The generated application uses:
 
-- Amber `2.0.0-beta.17` from `amberframework/amber`, as Amber CLI 2.0.21
-  pins it (replace its `commit:` line with `version: 2.0.0-beta.19`, as
-  shown under "Manual framework installation", run `minecart update amber`,
-  and check that `shard.lock` lists `amber` at `2.0.0-beta.19`; with both
-  lines present, Minecart uses the commit and the app stays on the old
-  release). A MySQL app moves to crystal-mysql 0.21.0 in the same step, as
-  [Upgrading](../RELEASE_NOTES_V2_BETA19.md#upgrading) in the release notes
-  shows
+- Amber from `amberframework/amber`, pinned by a `commit:` line whose comment
+  names the release (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`).
 - ECR templates
 - typed, sectioned environment configuration
 - a manifest-backed static-asset pipeline for CSS, JavaScript, images, fonts,
@@ -42,6 +36,19 @@ are added. The generated application uses:
 Choose `--database pg` or `--database mysql` when creating the app if you need
 a server database. The generator writes the matching driver, connection, and
 environment configuration into the new project.
+
+Update the generated `shard.yml` in one step.
+When the pinned Amber release is older than 2.0.0-beta.24, replace its `commit:` line with
+`version: 2.0.0-beta.24`, as shown under "Manual framework installation".
+For `grant`, replace the old selector with `version: "0.32.2"`. For
+`asset_pipeline`, use `version: "0.44.2"`. All three require Mica 0.10.6.
+[MySQL apps](../RELEASE_NOTES_V2_BETA23.md#mysql-apps) also need crystal-mysql 0.22.0.
+
+Run `minecart update amber grant asset_pipeline`, adding `mysql` if you use it.
+Compare `shard.lock` with the published versions and checksums of [Grant](../RELEASE_NOTES_V2_BETA24.md#apps-with-grant)
+and [asset_pipeline](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline).
+Commit both files once the lock lists
+`amber` at `2.0.0-beta.24`; run `minecart install --frozen` on later installs.
 
 ## Verify before you edit
 
@@ -109,7 +116,7 @@ name: "my_app"
 server:
   host: "127.0.0.1"
   port: 3000
-  secret_key_base: "replace_this_in_production"
+  secret_key_base: "" # paste the output of: openssl rand -hex 32
 
 logging:
   severity: "debug"
@@ -121,6 +128,10 @@ Environment variables override YAML values:
 ```bash
 AMBER_SERVER_HOST=0.0.0.0 AMBER_SERVER_PORT=8080 amber watch
 ```
+
+Production needs a secret: the server does not start there without one. Run
+`openssl rand -hex 32` once and set the result as `AMBER_SERVER_SECRET_KEY_BASE`,
+the same value for every process and host of the app.
 
 See the [configuration guide](guides/configuration.md) for every section and
 override.
@@ -135,12 +146,13 @@ branch:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.19
+    version: 2.0.0-beta.24
 
-crystal: ">= 1.20.0, < 2.0"
+crystal: ">= 1.22.0, < 2.0"
 ```
 
-Then run `shards install` and configure the server as described in the
+If your app uses Grant or asset_pipeline, [update those pins with Amber](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline).
+For a new lockfile, run `minecart install`. Configure the server as described in the
 [routing](guides/routing.md) and [configuration](guides/configuration.md)
 guides.
 

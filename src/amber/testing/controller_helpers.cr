@@ -11,7 +11,7 @@ module Amber::Testing
   #
   # describe MyController do
   #   it "returns the expected content" do
-  #     controller = build_controller_context(MyController, :index)
+  #     controller = build_controller(MyController, :index)
   #     controller.index.should eq("expected content")
   #   end
   # end
@@ -42,15 +42,25 @@ module Amber::Testing
 
     # Build a controller instance with a test context.
     # This is a macro because the controller class must be known at compile time.
+    # When passing *action*, it must be a symbol literal such as `:index`;
+    # any other second argument is treated as the HTTP *method*.
     #
     # ```
+    # controller = build_controller(MyController, :index, "GET", "/items")
     # controller = build_controller(MyController, "GET", "/items")
     # controller.index.should eq("items list")
     # ```
-    macro build_controller(controller_class, action = :index, method = "GET", path = "/")
+    macro build_controller(controller_class, action = :index, method = nil, path = nil)
+      {% if action.is_a?(SymbolLiteral) %}
+        %method = {{method.is_a?(NilLiteral) ? "GET" : method}}
+        %path = {{path.is_a?(NilLiteral) ? "/" : path}}
+      {% else %}
+        %method = {{action}}
+        %path = {{method.is_a?(NilLiteral) ? (path.is_a?(NilLiteral) ? "/" : path) : method}}
+      {% end %}
       %context = Amber::Testing::ContextBuilder.new
-        .method({{method}})
-        .path({{path}})
+        .method(%method)
+        .path(%path)
         .build
       {{controller_class}}.new(%context)
     end

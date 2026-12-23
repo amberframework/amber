@@ -1,5 +1,22 @@
 require "../../spec_helper"
 
+class TopLevelValidatedSchema1561 < Amber::Schema::Definition
+  field :name, String, required: true
+end
+
+class TopLevelValidatedRequest1561 < Amber::Schema::ValidatedRequest
+  def self.schema_class : Amber::Schema::Definition.class
+    TopLevelValidatedSchema1561
+  end
+
+  def name : String
+    @validated_data["name"].as_s
+  end
+end
+
+class UnoverriddenTopLevelRequest1561 < Amber::Schema::ValidatedRequest
+end
+
 module Amber::Schema
   # Example ValidatedRequest subclass for testing
   class CreateUserRequest < ValidatedRequest
@@ -313,6 +330,22 @@ module Amber::Schema
           error = result.error
           error.has_error_for_field?("username").should be_true
           error.has_error_for_field?("email").should be_true
+        end
+      end
+
+      it "compiles and validates top-level ValidatedRequest subclasses outside Amber::Schema" do
+        ok = TopLevelValidatedRequest1561.from_raw_data({"name" => JSON::Any.new("Ada")})
+        ok.success?.should be_true
+        if ok.is_a?(Success)
+          ok.value.name.should eq("Ada")
+        end
+
+        bad = TopLevelValidatedRequest1561.from_raw_data({} of String => JSON::Any)
+        bad.failure?.should be_true
+
+        # `ValidatedRequest.schema_class` raises bare `Exception` by contract.
+        expect_raises(Exception, /Must override schema_class/) do
+          UnoverriddenTopLevelRequest1561.schema_class
         end
       end
     end

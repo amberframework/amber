@@ -54,8 +54,8 @@ module Amber::Adapters
     end
 
     # Returns the number of sessions held, expired ones not yet removed included.
-    def size : Int32
-      @mutex.synchronize { @sessions.size }
+    def size : UInt32
+      @mutex.synchronize { @sessions.size.to_u32 }
     end
 
     # Retrieves a value for the given session and key
@@ -233,6 +233,10 @@ module Amber::Adapters
     protected def unsafe_expire(session_id : String, seconds : Int32) : Nil
       entry = @sessions.delete(session_id)
       return unless entry
+      # An already-expired session stays gone. `touch` reaches here through
+      # `expire` with no read that would have evicted the entry first, and
+      # re-adding it would revive it until the next cleanup.
+      return if expired?(entry)
 
       @sessions[session_id] = SessionEntry.new(
         data: entry.data,

@@ -354,6 +354,52 @@ module Amber::Schema::Validator
           error.message.not_nil!.should contain("1, 2, 3, 4, 5, 6, 7, 8, 9, 10")
         end
       end
+
+      context "at the boundary: Int64 allowed values outside Int32 range" do
+        it "matches Int64 enum members without OverflowError" do
+          validator = Enum.new("id", [3_000_000_000_i64, 4_000_000_000_i64])
+          data = {"id" => JSON::Any.new(3_000_000_000_i64)}
+          result = LegacyResult.new(true, data)
+          validator.validate(Context.new(data, result, TestSchema.new(data)))
+          result.success.should be_true
+        end
+      end
+
+      context "just past the boundary: Int64 value outside Int32 range against Int32 enum" do
+        it "records invalid_enum_value instead of raising OverflowError" do
+          validator = Enum.new("id", [1, 2])
+          data = {"id" => JSON::Any.new(3_000_000_000_i64)}
+          result = LegacyResult.new(true, data)
+          validator.validate(Context.new(data, result, TestSchema.new(data)))
+          result.success.should be_false
+          result.errors.first.code.should eq("invalid_enum_value")
+        end
+      end
+    end
+
+    describe ".new" do
+      it "accepts Int64, Int32, Float64, and String allowed lists" do
+        Enum.new("id", [3_000_000_000_i64]).should be_a(Enum)
+        Enum.new("status", ["open", "closed"]).should be_a(Enum)
+      end
+
+      context "at the boundary: single Int64 allowed value outside Int32 range" do
+        it "constructs a validator for a single large Int64 member" do
+          validator = Enum.new("id", [Int64::MAX])
+          data = {"id" => JSON::Any.new(Int64::MAX)}
+          result = LegacyResult.new(true, data)
+          validator.validate(Context.new(data, result, TestSchema.new(data)))
+          result.success.should be_true
+        end
+      end
+
+      context "just past the boundary: empty allowed_values list" do
+        it "raises ArgumentError" do
+          expect_raises(ArgumentError, /requires at least one allowed value/) do
+            Enum.new("id", [] of Int64)
+          end
+        end
+      end
     end
   end
 end

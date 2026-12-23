@@ -17,6 +17,10 @@ module Amber
       # server processes that share the pub/sub adapter.
       SESSION_ENDED_TOPIC = "amber:websockets:session_ended"
 
+      # The event of a session-end announcement; its payload is the ended
+      # session's digest, a string.
+      SESSION_ENDED_EVENT = "session_ended"
+
       # The pub/sub adapter this process listens to for announced session ends.
       @@session_end_adapter : Amber::Adapters::PubSubAdapter?
 
@@ -31,7 +35,7 @@ module Amber
       @@ended_session_digests = Hash(String, Time).new
 
       # Maximum number of messages to buffer per disconnected connection.
-      @@max_message_buffer_size : Int32 = ClientSocket::DEFAULT_MESSAGE_BUFFER_SIZE
+      @@max_message_buffer_size : UInt32 = ClientSocket::DEFAULT_MESSAGE_BUFFER_SIZE.to_u32
 
       # How long a disconnected connection can be reconnected.
       @@reconnect_window : Time::Span = ClientSocket::RECONNECT_WINDOW
@@ -46,6 +50,9 @@ module Amber
         spawn do
           while client_socket && !client_socket.socket.closed?
             sleep Amber.settings.websockets.heartbeat_interval_seconds.seconds
+            # A peer can finish closing while this fiber sleeps. A failure
+            # during the write itself still belongs to ClientSocket#beat.
+            break if client_socket.socket.closed?
             client_socket.heartbeat
           end
         end
@@ -104,13 +111,13 @@ module Amber
 
       # Buffers a message for a disconnected connection. If the buffer is full,
       # the oldest message is dropped.
-      def buffer_message(connection_id : String, message : String)
+      def buffer_message(connection_id : String, message : String) : Nil
         @@disconnected_mutex.synchronize do
           if entry = @@disconnected_connections[connection_id]?
-            entry.list_of_buffered_messages << message
-            if entry.list_of_buffered_messages.size > @@max_message_buffer_size
-              entry.list_of_buffered_messages.shift
-            end
+            return if @@max_message_buffer_size == 0_u32
+            messages = entry.list_of_buffered_messages
+            messages.shift if messages.size >= @@max_message_buffer_size
+            messages << message
           end
         end
       end
@@ -126,20 +133,30 @@ module Amber
       def recover_connection(connection_id : String, recovery_identity : String?) : DisconnectedConnection?
         return nil if recovery_identity.nil?
 
+        # Crystal 1.20 needs a concrete block result for Mutex#synchronize.
+        recovered : DisconnectedConnection? = nil
         @@disconnected_mutex.synchronize do
-          return nil if ended_digest?(session_digest(recovery_identity))
-
-          entry = @@disconnected_connections[connection_id]?
-          return nil unless entry
-          if Time.utc - entry.disconnected_at >= @@reconnect_window
-            @@disconnected_connections.delete(connection_id)
-            return nil
-          end
-          return nil unless entry.recovery_identity == recovery_identity
-
-          @@disconnected_connections.delete(connection_id)
-          entry
+          recovered = take_recoverable_connection(connection_id, recovery_identity, Time.utc)
+          nil
         end
+        recovered
+      end
+
+      # Both the owner check and the removal run under the disconnected
+      # registry lock. An entry expires exactly at the end of its window.
+      private def take_recoverable_connection(connection_id : String, recovery_identity : String, now : Time) : DisconnectedConnection?
+        return nil if ended_digest?(session_digest(recovery_identity))
+
+        entry = @@disconnected_connections[connection_id]?
+        return nil unless entry
+        if now - entry.disconnected_at >= @@reconnect_window
+          @@disconnected_connections.delete(connection_id)
+          return nil
+        end
+        return nil unless entry.recovery_identity == recovery_identity
+
+        @@disconnected_connections.delete(connection_id)
+        entry
       end
 
       # Ends the WebSocket connections of the session *session_id* names.
@@ -209,9 +226,10 @@ module Amber
       # Tells the other server processes, when a pub/sub adapter is
       # configured. A failing adapter is logged: it never fails the request
       # that ended the session.
+      # collar: none, end_connections_of_session calls it; authorization_boundaries_spec.cr covers the announcement, its event and digest, and ignored announcements
       private def announce_session_end(digest : String) : Nil
         if pubsub_adapter = Amber::Server.instance.adapter_based_pubsub
-          pubsub_adapter.publish(SESSION_ENDED_TOPIC, "amber", JSON::Any.new(digest))
+          pubsub_adapter.publish(SESSION_ENDED_TOPIC, "amber", Message.new(SESSION_ENDED_EVENT, SESSION_ENDED_TOPIC, digest))
         end
       rescue ex : Exception
         Log.error(exception: ex) { "Could not announce a session's end to the other server processes" }
@@ -225,12 +243,21 @@ module Amber
 
         @@session_end_adapter = pubsub_adapter
         pubsub_adapter.subscribe(SESSION_ENDED_TOPIC) do |_sender_id, message|
-          if digest = message.as_s?
+          if digest = announced_session_digest(message)
             end_connections_of_digest(digest)
           end
         end
       rescue ex : Exception
         Log.error(exception: ex) { "Could not listen for the session ends other server processes announce" }
+      end
+
+      # The session digest an announcement carries, or nil when *message* is
+      # not a session-end announcement with a string payload.
+      private def announced_session_digest(message : Message) : String?
+        return unless message.event == SESSION_ENDED_EVENT
+        message.payload_as(String)
+      rescue JSON::ParseException
+        nil
       end
 
       # Returns whether a disconnected connection exists for the given connection_id.
@@ -245,9 +272,35 @@ module Amber
         @@reconnect_window = duration
       end
 
-      # Configures the maximum message buffer size for disconnected connections.
-      def max_message_buffer_size=(size : Int32)
-        @@max_message_buffer_size = size
+      # Accepts the existing signed setting at the validation boundary.
+      def max_message_buffer_size=(size : Int32) : UInt32
+        if size < 0
+          raise ArgumentError.new("WebSocket message buffer size must be nonnegative, got #{size}")
+        end
+        configure_message_capacity(size.to_u32)
+      end
+
+      # Configures zero through Int32::MAX entries, the Array size limit.
+      # Shrinking retains the newest messages. Zero discards every queued message.
+      def max_message_buffer_size=(size : UInt32) : UInt32
+        configure_message_capacity(size)
+      end
+
+      private def configure_message_capacity(size : UInt32) : UInt32
+        if size > Int32::MAX
+          raise ArgumentError.new("WebSocket message buffer size must be at most #{Int32::MAX}, got #{size}")
+        end
+        @@disconnected_mutex.synchronize do
+          if size < @@max_message_buffer_size
+            @@disconnected_connections.each_value do |entry|
+              messages = entry.list_of_buffered_messages
+              while messages.size > size
+                messages.shift
+              end
+            end
+          end
+          @@max_message_buffer_size = size
+        end
       end
 
       # Clears all disconnected connection state. Useful for testing.

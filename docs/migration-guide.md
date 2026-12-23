@@ -37,23 +37,39 @@ amber routes
 **After (V2 beta):**
 
 ```bash
+brew tap crimson-knight/agent-crystal
+brew tap amberframework/amber_cli
+brew trust --formula crimson-knight/agent-crystal/agent-crystal amberframework/amber_cli/minecart amberframework/amber_cli/amber_cli
 brew install amberframework/amber_cli/amber_cli
 amber new my_app --type web
 cd my_app
-shards install
+minecart install
 crystal spec
 amber watch
 ```
 
-The generated project uses ECR. Amber CLI 2.0.21 pins it to `2.0.0-beta.17` with
-a `commit:` line; replace that `commit:` line with `version: 2.0.0-beta.19` in
-its `shard.yml` to use the current beta, run `minecart update amber`, and check
-that `shard.lock` lists `amber` at `2.0.0-beta.19`. With both lines present,
-Minecart uses the commit and the app stays on the old release. A MySQL app
-moves to crystal-mysql 0.21.0 in the same step, as
-[Upgrading](../RELEASE_NOTES_V2_BETA19.md#upgrading) in the release notes
-shows. See the
-[beta installation guide](beta-installation.md) for direct binary installation,
+The trust line lets Homebrew load the compiler and Minecart formulae that `amber_cli` depends on.
+
+The generated project uses ECR. The CLI pins Amber with a `commit:` line
+whose comment names the release (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`).
+Use Crystal 1.22 or later in the 1.x series, and
+upgrade the app's dependencies together.
+
+1. When the pinned Amber release is older than 2.0.0-beta.24, replace its `commit:` line with
+   `version: 2.0.0-beta.24` in its `shard.yml`.
+2. Pin `grant` with `version: "0.32.2"` and `asset_pipeline` with
+   `version: "0.44.2"`. Both pin Mica 0.10.6, as Amber does. Remove old
+   `commit:` lines. Grant requires crystal-db 0.15.0, so [MySQL apps](../RELEASE_NOTES_V2_BETA23.md#mysql-apps)
+   must also move to crystal-mysql 0.22.0 and include `mysql` in the update.
+   If your app uses Grant's own SQLite engine,
+   [check its database files](../RELEASE_NOTES_V2_BETA24.md#apps-with-grant) before it starts again.
+3. Run `minecart update amber grant asset_pipeline`, omitting shards the app
+   does not use. Check that `shard.lock` lists `amber` at `2.0.0-beta.24`.
+   Verify the versions and checksums of [Grant](../RELEASE_NOTES_V2_BETA24.md#apps-with-grant) and
+   [asset_pipeline](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline),
+   commit both files and use `minecart install --frozen` for subsequent installs.
+
+See the [beta installation guide](beta-installation.md) for direct binary installation,
 supported platforms, and the exact verification procedure. New web apps use
 Grant with SQLite and Micrate migrations by default. Authentication generators
 remain preview surfaces during this beta.
@@ -80,7 +96,7 @@ dependencies:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.19
+    version: 2.0.0-beta.24
   # No redis dependency needed for default configuration
 ```
 
@@ -107,37 +123,102 @@ session:
 
 ### Continuing to Use Redis
 
-If your application requires Redis for sessions or pub/sub (for example, in multi-server deployments), create a custom adapter and register it:
+If your application requires Redis for sessions or pub/sub in multi-server deployments, add a Redis shard such as `stefanwille/crystal-redis`, implement `Amber::Adapters::SessionAdapter`, and register a shared fiber-safe `Redis::PooledClient` instance:
 
 ```crystal
+require "redis"
+
 class RedisSessionAdapter < Amber::Adapters::SessionAdapter
-  def initialize(@redis : Redis::Client)
+  def initialize(@redis : Redis::PooledClient)
   end
 
-  def get(session_id : String) : Hash(String, String)?
-    data = @redis.get("session:#{session_id}")
-    data ? Hash(String, String).from_json(data) : nil
+  def get(session_id : String, key : String) : String?
+    @redis.hget(redis_key(session_id), key)
   end
 
-  def set(session_id : String, data : Hash(String, String), ttl : Int32 = 3600) : Nil
-    @redis.setex("session:#{session_id}", ttl, data.to_json)
+  def set(session_id : String, key : String, value : String) : Nil
+    @redis.hset(redis_key(session_id), key, value)
   end
 
-  def delete(session_id : String) : Nil
-    @redis.del("session:#{session_id}")
+  def delete(session_id : String, key : String) : Nil
+    @redis.hdel(redis_key(session_id), key)
+  end
+
+  def destroy(session_id : String) : Nil
+    @redis.del(redis_key(session_id))
+  end
+
+  def exists?(session_id : String, key : String) : Bool
+    @redis.hexists(redis_key(session_id), key) == 1
+  end
+
+  def keys(session_id : String) : Array(String)
+    @redis.hkeys(redis_key(session_id)).map(&.to_s)
+  end
+
+  def values(session_id : String) : Array(String)
+    @redis.hvals(redis_key(session_id)).map(&.to_s)
+  end
+
+  def to_hash(session_id : String) : Hash(String, String)
+    @redis.hgetall(redis_key(session_id))
+  end
+
+  def empty?(session_id : String) : Bool
+    @redis.hlen(redis_key(session_id)) == 0
+  end
+
+  def expire(session_id : String, seconds : Int32) : Nil
+    if seconds > 0
+      @redis.expire(redis_key(session_id), seconds)
+    else
+      @redis.persist(redis_key(session_id))
+    end
+  end
+
+  def batch_set(session_id : String, hash : Hash(String, String)) : Nil
+    hash.each { |key, value| set(session_id, key, value) }
+  end
+
+  def batch(session_id : String, &block : Amber::Adapters::SessionBatchOperations ->) : Nil
+    yield BatchOperations.new(session_id, self)
+  end
+
+  private def redis_key(session_id : String) : String
+    "session:#{session_id}"
+  end
+
+  private class BatchOperations < Amber::Adapters::SessionBatchOperations
+    def initialize(@session_id : String, @adapter : RedisSessionAdapter)
+    end
+
+    def set(key : String, value : String) : Nil
+      @adapter.set(@session_id, key, value)
+    end
+
+    def delete(key : String) : Nil
+      @adapter.delete(@session_id, key)
+    end
+
+    def expire(seconds : Int32) : Nil
+      @adapter.expire(@session_id, seconds)
+    end
   end
 end
 
-# Register at startup
+# Reuse one pooled adapter instance across requests
+redis_adapter = RedisSessionAdapter.new(Redis::PooledClient.new(url: ENV["REDIS_URL"]))
+
 Amber::Adapters::AdapterFactory.register_session_adapter("redis") do
-  RedisSessionAdapter.new(Redis::Client.new(url: ENV["REDIS_URL"]))
+  redis_adapter
 end
 ```
 
-Then set your configuration to use it:
+Then set your configuration to use server-side adapter storage with `"redis"`:
 
 ```yaml
 session:
+  store: "adapter"
   adapter: "redis"
 ```
 
@@ -222,13 +303,14 @@ form method="post" action="/users"
 **After (V2) -- ECR with V2 form helpers:**
 
 ```ecr
-<%= form_for("/users", method: "POST") { %>
+<form action="/users" method="POST">
+  <%= csrf_tag %>
   <div class="form-group">
     <%= label("name") %>
     <%= text_field("name", class: "form-control") %>
   </div>
   <%= submit_button("Create", class: "btn") %>
-<% } %>
+</form>
 ```
 
 ### Render Macro Changes
@@ -365,7 +447,7 @@ dependencies:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.19
+    version: 2.0.0-beta.24
   pg:
     github: will/crystal-pg
   granite:
@@ -402,7 +484,7 @@ V2 uses typed configuration sections organized under a single `AppConfig` class,
 name: "my_app"
 host: "0.0.0.0"
 port: 3000
-secret_key_base: "abc123"
+secret_key_base: "" # your app's secret
 redis_url: "redis://localhost:6379"
 ```
 
@@ -414,7 +496,7 @@ name: "my_app"
 server:
   host: "0.0.0.0"
   port: 3000
-  secret_key_base: "abc123"
+  secret_key_base: "" # your app's secret
   port_reuse: true
   process_count: 1
   ssl:
@@ -454,8 +536,9 @@ Every configuration property can be overridden with an environment variable foll
 
 ```bash
 AMBER_SERVER_PORT=8080
-AMBER_SERVER_SECRET_KEY_BASE=my_secret
+AMBER_SERVER_SECRET_KEY_BASE="$(cat /etc/my_app/secret_key_base)" # made once with: openssl rand -hex 32
 DATABASE_URL=postgres://prod-host/my_app
+AMBER_SESSION_STORE=adapter
 AMBER_SESSION_ADAPTER=redis
 AMBER_MAILER_ADAPTER=smtp
 AMBER_MAILER_SMTP_HOST=smtp.example.com
@@ -465,29 +548,36 @@ Environment variables always take highest priority, overriding both YAML file va
 
 ### Server Configuration Block
 
-**Before (V1):**
+`Amber::Server.configure` executes `with self yield instance.settings`, where
+`self` is `Amber::Server` for the `pipeline` and `routes` DSL macros and the
+yielded block argument is `Amber.settings`.
+
+Keep the block parameter whenever you assign settings in code; in Crystal, bare
+assignments like `port = 3000` without an explicit receiver create local
+variables instead of mutating `Amber.settings`:
 
 ```crystal
-Amber::Server.configure do |app|
-  app.name = "My App"
-  app.host = "0.0.0.0"
-  app.port = 3000
+Amber::Server.configure do |settings|
+  settings.name = "My App"
+  settings.host = "0.0.0.0"
+  settings.port = 3000
 end
 ```
 
-**After (V2):**
+Omit the block parameter for pipelines and routes:
 
 ```crystal
 Amber::Server.configure do
-  name = "My App"
-  host = "0.0.0.0"
-  port = 3000
+  pipeline :web do
+    plug Amber::Pipe::Error.new
+    plug Amber::Pipe::Logger.new
+  end
+
+  routes :web do
+    get "/", HomeController, :index
+  end
 end
 ```
-
-The V2 DSL form is recommended for new code. The V1 block-parameter form is
-still accepted, so this change can be made independently from the rest of the
-migration.
 
 ## 9. Session Security Changes
 
@@ -603,7 +693,7 @@ earlier pipe set as it is, but code that runs after it and uses
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.19
+    version: 2.0.0-beta.24
 ```
 
 ### Add to shard.yml (as needed)
@@ -615,16 +705,15 @@ dependencies:
 
 ```
 
-Do not copy a moving Grant branch into an existing application. Amber CLI
-2.0.6 writes the tested, immutable Grant revision into new web applications;
-use that generated manifest as the reference until Grant's coordinated release
-is published.
+For apps that use Grant or asset_pipeline, follow the
+[companion upgrade steps](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline)
+to pin [Grant 0.32.2](../RELEASE_NOTES_V2_BETA24.md#apps-with-grant) and asset_pipeline 0.44.2 alongside Amber.
 
 ## Migration Checklist
 
-- [ ] Install Amber CLI 2.0.21 or newer from `amberframework/amber_cli`
-- [ ] Update `shard.yml` to point to `amberframework/amber` at `2.0.0-beta.19` and remove bundled dependencies
-- [ ] Run `shards install`
+- [ ] Install Amber CLI 2.0.22 or newer from `amberframework/amber_cli`
+- [ ] Update `shard.yml` to point to `amberframework/amber` at `2.0.0-beta.24` and remove bundled dependencies
+- [ ] Update the app's dependency pins together and verify `minecart install --frozen` with the new lockfile
 - [ ] Replace `YAML.mapping` with `YAML::Serializable` in all custom types
 - [ ] Rename all `.slang` templates to `.ecr` and convert syntax
 - [ ] Update all `render` calls to reference `.ecr` files

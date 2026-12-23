@@ -1,4 +1,246 @@
 require "../../spec_helper"
+require "../../support/csrf_authority_cases"
+
+private def csrf_request(site : String? = nil, origin : String? = nil, *,
+                         host : String = "app.example", method : String = "POST",
+                         with_token : Bool = true) : HTTP::Server::Context
+  request = HTTP::Request.new(method, "/")
+  request.headers["Host"] = host
+  request.headers["Sec-Fetch-Site"] = site if site
+  request.headers["Origin"] = origin if origin
+  context = create_context(request)
+  request.headers[Amber::Pipe::CSRF::HEADER_KEY] = Amber::Pipe::CSRF.token(context) if with_token
+  context
+end
+
+private def expect_csrf_action(context : HTTP::Server::Context, *, allowed : Bool) : Nil
+  pipe = Amber::Pipe::CSRF.new
+  reached_action = false
+  pipe.next = ->(_request : HTTP::Server::Context) do
+    reached_action = true
+    nil
+  end
+  if allowed
+    pipe.call(context)
+  else
+    failure = expect_raises(Amber::Exceptions::Forbidden, "CSRF check failed.") { pipe.call(context) }
+    failure.message.should eq "CSRF check failed."
+    failure.status_code.should eq 403
+  end
+  reached_action.should eq allowed
+end
+
+describe Amber::Pipe::CSRF do
+  describe "#call" do
+    it "accepts a same-origin POST and rejects the same token from another origin" do
+      context = csrf_request(origin: "http://app.example")
+      expect_csrf_action(context, allowed: true)
+      context.request.headers["Origin"] = "http://other.example"
+      expect_csrf_action(context, allowed: false)
+    end
+
+    context "at the boundary: Fetch Metadata before the token" do
+      it "requires a token on a same-origin form and rejects a cross-site submission of that form" do
+        context = csrf_request("same-origin", "http://app.example", with_token: false)
+        expect_csrf_action(context, allowed: false)
+        context.params["_csrf"] = Amber::Pipe::CSRF.token(context)
+        expect_csrf_action(context, allowed: true)
+        context.request.headers["Sec-Fetch-Site"] = "cross-site"
+        expect_csrf_action(context, allowed: false)
+      end
+
+      it "accepts none or same-origin with a token and refuses untrusted cross-site" do
+        expect_csrf_action(csrf_request("none"), allowed: true)
+        expect_csrf_action(csrf_request("none", with_token: false), allowed: false)
+        expect_csrf_action(csrf_request("same-origin", "https://other.example"), allowed: true)
+        expect_csrf_action(csrf_request("cross-site"), allowed: false)
+      end
+
+      it "keeps a refreshable token on refusal, spends it on acceptance and refuses replay" do
+        previous = Amber::Pipe::CSRF.token_strategy
+        begin
+          Amber::Pipe::CSRF.token_strategy = Amber::Pipe::CSRF::RefreshableToken
+          context = csrf_request("cross-site", "https://other.example")
+          token = Amber::Pipe::CSRF.token(context)
+          context.session["csrf.token"]?.should eq token
+          expect_csrf_action(context, allowed: false)
+          context.session["csrf.token"]?.should eq token
+          context.request.headers["Sec-Fetch-Site"] = "same-origin"
+          context.request.headers["Origin"] = "http://app.example"
+          expect_csrf_action(context, allowed: true)
+          context.session["csrf.token"]?.should be_nil
+          expect_csrf_action(context, allowed: false)
+        ensure
+          Amber::Pipe::CSRF.token_strategy = previous
+        end
+      end
+
+      %w[GET HEAD OPTIONS TRACE].each do |method|
+        it "passes #{method} without a token while refusing the cross-site POST" do
+          expect_csrf_action(csrf_request("cross-site", "https://other.example", method: method, with_token: false), allowed: true)
+          expect_csrf_action(csrf_request("cross-site", "https://other.example"), allowed: false)
+        end
+      end
+    end
+
+    context "just past the boundary: an untrusted site" do
+      it "refuses a same-site subdomain with a valid token" do
+        context = csrf_request("same-site", "https://a.example")
+        pipe = Amber::Pipe::CSRF.new
+        reached_action = false
+        pipe.next = ->(_request : HTTP::Server::Context) do
+          reached_action = true
+          nil
+        end
+        failure = expect_raises(Amber::Exceptions::Forbidden, "CSRF check failed.") { pipe.call(context) }
+        failure.message.should eq "CSRF check failed."
+        failure.status_code.should eq 403
+        reached_action.should be_false
+      end
+
+      it "refuses empty, unknown and conflicting site fields" do
+        expect_csrf_action(csrf_request(""), allowed: false)
+        expect_csrf_action(csrf_request("", "http://app.example"), allowed: false)
+        expect_csrf_action(csrf_request("unknown", "http://app.example"), allowed: false)
+        context = csrf_request("same-origin")
+        context.request.headers.add("Sec-Fetch-Site", "cross-site")
+        expect_csrf_action(context, allowed: false)
+      end
+    end
+
+    context "at the boundary: trusted origins" do
+      it "accepts only the listed origin and still requires its token" do
+        config = Amber.settings.csrf
+        previous = config.trusted_origins
+        begin
+          config.trusted_origins = ["https://editor.example:8443", "https://[2001:0db8::1]"]
+          {"cross-site", "same-site", nil}.each do |site|
+            expect_csrf_action(csrf_request(site, "https://editor.example:8443"), allowed: true)
+            expect_csrf_action(csrf_request(site, "https://editor.example:8443", with_token: false), allowed: false)
+            expect_csrf_action(csrf_request(site, "https://editor.example:8444"), allowed: false)
+            expect_csrf_action(csrf_request(site, "https://editor.example.extra:8443"), allowed: false)
+            expect_csrf_action(csrf_request(site, "http://editor.example:8443"), allowed: false)
+          end
+          expect_csrf_action(csrf_request("cross-site", "https://[2001:db8::1]"), allowed: true)
+          expect_csrf_action(csrf_request("cross-site", "https://[2001:db8::2]"), allowed: false)
+          expect_csrf_action(csrf_request("cross-site"), allowed: false)
+        ensure
+          config.trusted_origins = previous
+        end
+      end
+    end
+
+    context "at the boundary: Origin without Fetch Metadata" do
+      it "bounds allocation on the Origin fallback and rejects a different host" do
+        context = csrf_request(origin: "http://app.example")
+        pipe = Amber::Pipe::CSRF.new
+        pipe.next = ->(_request : HTTP::Server::Context) { nil }
+        # Measured 453–462 bytes per call on macOS. Maximum + 35% rounded up to 16 bytes (decision 0004).
+        expect_allocation_under(624_u64, "CSRF same-origin POST") { pipe.call(context) }
+        context.request.headers["Origin"] = "http://other.example"
+        expect_csrf_action(context, allowed: false)
+      end
+
+      it "requires only the token when both headers are absent and refuses a null origin" do
+        expect_csrf_action(csrf_request, allowed: true)
+        expect_csrf_action(csrf_request(with_token: false), allowed: false)
+        expect_csrf_action(csrf_request(origin: "null"), allowed: false)
+      end
+
+      it "compares host names case insensitively and uses the effective HTTP port" do
+        expect_csrf_action(csrf_request(origin: "http://app.example", host: "APP.EXAMPLE:80"), allowed: true)
+        expect_csrf_action(csrf_request(origin: "http://app.example:80"), allowed: true)
+        expect_csrf_action(csrf_request(origin: "http://app.example:81"), allowed: false)
+      end
+
+      it "compares the entire bracketed IPv6 authority" do
+        expect_csrf_action(csrf_request(origin: "http://[::1]:8080", host: "[::1]:8080"), allowed: true)
+        expect_csrf_action(csrf_request(origin: "http://[::1]:8080", host: "[0:0:0:0:0:0:0:1]:8080"), allowed: true)
+        expect_csrf_action(csrf_request(origin: "http://[::2]:8080", host: "[::1]:8080"), allowed: false)
+        expect_csrf_action(csrf_request(origin: "http://[::1]:8081", host: "[::1]:8080"), allowed: false)
+      end
+
+      it "accepts HTTPS reported by a trusted proxy and disregards it from another peer" do
+        context = csrf_request(origin: "https://app.example", host: "app.example:443")
+        context.request.headers["X-Forwarded-Proto"] = "https"
+        context.request.remote_address = Socket::IPAddress.new("127.0.0.1", 8080)
+        expect_csrf_action(context, allowed: true)
+        context.request.headers["Host"] = "app.example"
+        expect_csrf_action(context, allowed: true)
+        context.request.remote_address = Socket::IPAddress.new("192.0.2.1", 8080)
+        expect_csrf_action(context, allowed: false)
+        context.request.headers["Host"] = "app.example:443"
+        expect_csrf_action(context, allowed: false)
+      end
+
+      it "uses only the configured proxy header family and the request Host" do
+        server = Amber.settings.server
+        previous = server.trusted_proxy_headers
+        begin
+          server.trusted_proxy_headers = "forwarded"
+          context = csrf_request(origin: "https://app.example")
+          context.request.remote_address = Socket::IPAddress.new("127.0.0.1", 8080)
+          context.request.headers["X-Forwarded-Proto"] = "https"
+          expect_csrf_action(context, allowed: false)
+          context.request.headers["Forwarded"] = "proto=https;host=other.example"
+          expect_csrf_action(context, allowed: true)
+          context.request.headers["Origin"] = "https://other.example"
+          expect_csrf_action(context, allowed: false)
+        ensure
+          server.trusted_proxy_headers = previous
+        end
+      end
+    end
+
+    context "just past the boundary: Origin without Fetch Metadata" do
+      {"http://other.example:8080", "http://app.example:8081", "https://app.example:8080"}.each do |origin|
+        it "refuses #{origin} when one component differs" do
+          expect_csrf_action(csrf_request(origin: "http://app.example:8080", host: "app.example:8080"), allowed: true)
+          expect_csrf_action(csrf_request(origin: origin, host: "app.example:8080"), allowed: false)
+        end
+      end
+
+      it "requires one usable origin and a Host for the comparison" do
+        context = csrf_request(origin: "http://app.example")
+        context.request.headers.add("Origin", "http://app.example")
+        expect_csrf_action(context, allowed: false)
+        context.request.headers["Origin"] = "http://app.example"
+        context.request.headers.add("Host", "app.example")
+        expect_csrf_action(context, allowed: false)
+        context.request.headers["Host"] = ""
+        expect_csrf_action(context, allowed: false)
+        context.request.headers.delete("Host")
+        expect_csrf_action(context, allowed: false)
+        expect_csrf_action(csrf_request(origin: ""), allowed: false)
+      end
+    end
+
+    context "just past the boundary: Origin and Host characters" do
+      CSRFAuthorityCases::LIST_OF_EDGES.each do |accepted, refused|
+        it "accepts matching #{accepted.inspect} and refuses matching #{refused.inspect}" do
+          expect_csrf_action(csrf_request(origin: "http://#{accepted}", host: accepted), allowed: true)
+
+          # HTTP::Headers rejects some controls on assignment. Populate the
+          # in-memory fields after setup to exercise the pipe itself.
+          context = csrf_request
+          headers = context.request.headers
+          list_of_origins = ["http://#{accepted}"]
+          list_of_hosts = [accepted]
+          headers["Origin"] = list_of_origins
+          headers["Host"] = list_of_hosts
+          list_of_origins[0_u8] = "http://#{refused}"
+          headers["Origin"].should eq "http://#{refused}"
+          expect_csrf_action(context, allowed: false)
+          list_of_hosts[0_u8] = refused
+          headers["Host"].should eq refused
+          expect_csrf_action(context, allowed: false)
+          list_of_origins[0_u8] = "http://#{accepted}"
+          expect_csrf_action(context, allowed: false)
+        end
+      end
+    end
+  end
+end
 
 module Amber
   module Pipe
@@ -8,15 +250,66 @@ module Amber
     end
 
     describe CSRF do
+      context "at the boundary: masked token length" do
+        it "accepts exactly 64 decoded bytes and refuses either adjacent length" do
+          previous = CSRF.token_strategy
+          begin
+            CSRF.token_strategy = CSRF::PersistentToken
+            context = create_context(HTTP::Request.new("POST", "/"))
+            masked = CSRF.token(context)
+            bytes = Base64.decode(masked)
+            bytes.size.should eq 64
+            [bytes[0, 63], bytes + bytes[0, 1]].each do |outside|
+              context.request.headers[CSRF::HEADER_KEY] = Base64.strict_encode(outside)
+              failure = expect_raises(Amber::Exceptions::Forbidden, "CSRF check failed.") { CSRF.new.call(context) }
+              failure.message.should eq "CSRF check failed."
+              failure.status_code.should eq 403
+            end
+            context.request.headers[CSRF::HEADER_KEY] = masked
+            CSRF.new.call(context).should be_nil
+          ensure
+            CSRF.token_strategy = previous
+          end
+        end
+      end
+
+      context "at the boundary: a refreshable token is consumed exactly once" do
+        it "retains the token after near misses and spends it on the exact match" do
+          previous = CSRF.token_strategy
+          begin
+            CSRF.token_strategy = CSRF::RefreshableToken
+            context = create_context(HTTP::Request.new("POST", "/"))
+            token = CSRF.token(context)
+            token.bytesize.should eq 43
+            [token.byte_slice(0, 42), token + "x"].each do |outside|
+              context.request.headers[CSRF::HEADER_KEY] = outside
+              CSRF::RefreshableToken.valid_token?(context).should be_false
+              failure = expect_raises(Amber::Exceptions::Forbidden, "CSRF check failed.") { CSRF.new.call(context) }
+              failure.message.should eq "CSRF check failed."
+              failure.status_code.should eq 403
+              CSRF.token(context).should eq token
+            end
+            context.request.headers[CSRF::HEADER_KEY] = token
+            CSRF.new.call(context).should be_nil
+            failure = expect_raises(Amber::Exceptions::Forbidden, "CSRF check failed.") { CSRF.new.call(context) }
+            failure.message.should eq "CSRF check failed."
+            failure.status_code.should eq 403
+            CSRF.token(context).should_not eq token
+          ensure
+            CSRF.token_strategy = previous
+          end
+        end
+      end
+
       context "when requests have HTTP methods" do
-        %w(PUT POST PATCH DELETE).each do |method|
+        %w[PUT POST PATCH DELETE].each do |method|
           it "raises forbidden error for #{method} request" do
             set_dir_and_env
             csrf = CSRF.new
 
             request = HTTP::Request.new(method, "/")
 
-            expect_raises Exceptions::Forbidden do
+            expect_raises Exceptions::Forbidden, "CSRF check failed." do
               make_router_call(csrf, request)
             end
           end
@@ -24,7 +317,7 @@ module Amber
       end
 
       context "when requests have allowed HTTP methods" do
-        %w(GET HEAD OPTIONS TRACE CONNECT).each do |method|
+        %w[GET HEAD OPTIONS TRACE].each do |method|
           it "accepts requests for GET methods" do
             set_dir_and_env
             csrf = CSRF.new
@@ -34,6 +327,21 @@ module Amber
 
             response.should be_nil
           end
+        end
+      end
+
+      context "CONNECT is unsafe (RFC 9110 section 9.2.1)" do
+        it "requires a token and returns 403 when it is missing" do
+          failure = expect_raises(Amber::Exceptions::Forbidden, "CSRF check failed.") do
+            make_router_call(CSRF.new, HTTP::Request.new("CONNECT", "/"))
+          end
+          failure.status_code.should eq 403
+        end
+
+        it "accepts a matching token" do
+          context = create_context(HTTP::Request.new("CONNECT", "/"))
+          context.params[CSRF::PARAM_KEY] = CSRF.token(context)
+          CSRF.new.call(context).should be_nil
         end
       end
 
@@ -78,7 +386,7 @@ module Amber
 
           context2 = create_context(request2)
 
-          CSRF.token_strategy.valid_token?(context2).should eq true
+          CSRF.token_strategy.valid_token?(context2).should be_true
         end
       end
 
@@ -92,7 +400,7 @@ module Amber
           context.session["csrf.token"] = "good_token"
           context.params["_csrf"] = "different_token"
 
-          expect_raises Exceptions::Forbidden do
+          expect_raises Exceptions::Forbidden, "CSRF check failed." do
             csrf.call(context)
           end
         end
@@ -106,7 +414,7 @@ module Amber
           context.session["csrf.token"] = "good_token"
           context.request.headers["HTTP_X_CSRF_TOKEN"] = "different_token"
 
-          expect_raises Exceptions::Forbidden do
+          expect_raises Exceptions::Forbidden, "CSRF check failed." do
             csrf.call(context)
           end
         end
@@ -120,7 +428,7 @@ module Amber
           context.session["csrf.token"] = "good_token"
           context.params["_csrf"] = "invalid_token"
 
-          expect_raises Exceptions::Forbidden do
+          expect_raises Exceptions::Forbidden, "CSRF check failed." do
             csrf.call(context)
           end
         end

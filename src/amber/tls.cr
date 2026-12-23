@@ -37,8 +37,7 @@ module Amber
       # exchange groups and session ticket count of *ssl_settings*
       # (`server.ssl`). By default that is AES-128-GCM and X25519 preferred
       # and one session ticket per full handshake. The default ALPN list
-      # offers `h2` first: a listener bound to a plain `HTTP::Server`, which
-      # speaks HTTP/1.1 only, passes `LIST_OF_HTTP1_ALPN_PROTOCOLS`.
+      # offers `h2` first. `bind_listener` chooses a list for its server.
       def self.server_context(key_file : String, cert_file : String,
                               list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS, *,
                               ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : ::Beryl::TLS::Context::Server
@@ -58,14 +57,15 @@ module Amber
       # first read, so a slow client never holds up the accept loop. Each
       # accepted connection gets `TCP_NODELAY` when *tcp_nodelay* is true,
       # and the kernel queues up to *listen_backlog* connections before the
-      # server accepts them.
+      # server accepts them. By default only a dual-protocol server with
+      # HTTP/2 enabled offers `h2`. An explicit protocol list takes priority.
       def self.bind_listener(server : HTTP::Server, host : String, port : Int32, key_file : String, cert_file : String, reuse_port : Bool,
                              tcp_nodelay : Bool = true,
-                             list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS, *,
-                             listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG,
+                             list_of_alpn_protocols : Array(String) = (server.is_a?(Amber::HTTP2::DualProtocolServer) && server.config.enabled? ? LIST_OF_ALPN_PROTOCOLS : LIST_OF_HTTP1_ALPN_PROTOCOLS), *,
+                             listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG,
                              ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : Socket::IPAddress
         context = server_context(key_file, cert_file, list_of_alpn_protocols, ssl_settings: ssl_settings)
-        tcp_server = TCPServer.new(host, port, backlog: listen_backlog, reuse_port: reuse_port)
+        tcp_server = TCPServer.new(host, port, backlog: listen_backlog.to_i32, reuse_port: reuse_port)
         tls_server = ::Beryl::TLS::Server.new(tcp_server, context)
         tls_server.tcp_nodelay = tcp_nodelay
         server.bind(tls_server)

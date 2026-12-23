@@ -36,6 +36,15 @@ module Amber::Router
         NamedRoutes.path(:org_member, org_id: "42", id: "7").should eq "/orgs/42/members/7"
       end
 
+      it "does not corrupt prefix-sharing parameter names like :id and :id_type" do
+        handler = ->(_context : HTTP::Server::Context) { }
+        route = Route.new("GET", "/users/:id/items/:id_type", handler, :show, :web,
+          Scope.new, "PrefixParam1556Controller", {} of String => Amber::Router::ParamConstraint, :prefix_param_item)
+        Amber::Server.router.add(route)
+
+        NamedRoutes.path(:prefix_param_item, id: "5", id_type: "book").should eq "/users/5/items/book"
+      end
+
       it "appends extra params as query string" do
         path = NamedRoutes.path(:named_users, page: "2", per: "10")
         path.should contain("/named_users?")

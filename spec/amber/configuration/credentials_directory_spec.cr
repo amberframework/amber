@@ -1,5 +1,6 @@
 require "../../spec_helper"
 require "file_utils"
+require "socket"
 
 private FIXTURE_CREDENTIALS_DIRECTORY = File.expand_path("./spec/support/credentials/app_service")
 
@@ -84,6 +85,17 @@ private def with_scratch_directories(&)
   end
 end
 
+private def with_short_socket_directory(&)
+  base_dir = Dir.tempdir.bytesize > 60 ? "/tmp" : Dir.tempdir
+  scratch = File.join(base_dir, "ac-#{Random::Secure.hex(4)}")
+  Dir.mkdir_p(scratch)
+  begin
+    yield scratch
+  ensure
+    FileUtils.rm_rf(scratch)
+  end
+end
+
 # Reads the fixture directory into *key* the way `register_credentials`
 # does, without its check that settings are not loaded yet.
 private def store_fixture_credentials(key : String) : Nil
@@ -95,12 +107,31 @@ end
 module Amber::Configuration
   describe CredentialsDirectory do
     describe ".new" do
-      it "raises ArgumentError for a negative or oversized cap" do
-        expect_raises(ArgumentError, /maximum_file_size/) do
-          CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY, maximum_file_size: -1_i64)
+      it "keeps the default caps, 64 KiB per file and 1 MiB in all, as UInt32" do
+        directory = CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY)
+        directory.maximum_file_size.should eq 65_536_u32
+        directory.maximum_total_size.should eq 1_048_576_u32
+      end
+
+      context "at the boundary: caps of 0 and 2147483647" do
+        it "accepts both" do
+          {0_u32, CredentialsDirectory::LARGEST_ALLOWED_SIZE}.each do |cap|
+            directory = CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY, maximum_file_size: cap, maximum_total_size: cap)
+            directory.maximum_file_size.should eq cap
+            directory.maximum_total_size.should eq cap
+          end
+          CredentialsDirectory::LARGEST_ALLOWED_SIZE.should eq 2_147_483_647_u32
         end
-        expect_raises(ArgumentError, /maximum_total_size/) do
-          CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY, maximum_total_size: Int64::MAX)
+      end
+
+      context "just past the boundary: a cap of 2147483648" do
+        it "raises ArgumentError naming the cap and its range" do
+          expect_raises(ArgumentError, "maximum_file_size must be between 0 and 2147483647 bytes") do
+            CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY, maximum_file_size: 2_147_483_648_u32)
+          end
+          expect_raises(ArgumentError, "maximum_total_size must be between 0 and 2147483647 bytes") do
+            CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY, maximum_total_size: UInt32::MAX)
+          end
         end
       end
     end
@@ -131,7 +162,7 @@ module Amber::Configuration
       end
 
       it "raises CredentialsDirectoryNotFound when the path is a file" do
-        expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound) do
+        expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound, "Credentials directory not found: #{File.join(FIXTURE_CREDENTIALS_DIRECTORY, "secret_key_base")}") do
           CredentialsDirectory.new(File.join(FIXTURE_CREDENTIALS_DIRECTORY, "secret_key_base")).read
         end
       end
@@ -144,7 +175,7 @@ module Amber::Configuration
           error = expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory) do
             CredentialsDirectory.new(credentials).read
           end
-          error.message.to_s.should contain "api_key"
+          error.message.should eq %(Credential "api_key" in #{credentials} is a symlink whose target is not directly inside the directory)
           error.message.to_s.should_not contain "outside-value"
         end
       end
@@ -154,7 +185,7 @@ module Amber::Configuration
           File.write(File.join(outside, "stolen"), "outside-value")
           File.symlink("../outside/stolen", File.join(credentials, "api_key"))
 
-          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory) do
+          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory, %(Credential "api_key" in #{credentials} is a symlink whose target is not directly inside the directory)) do
             CredentialsDirectory.new(credentials).read
           end
         end
@@ -190,9 +221,9 @@ module Amber::Configuration
           File.write(File.join(credentials, "second_key"), "b" * 10)
 
           error = expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge) do
-            CredentialsDirectory.new(credentials, maximum_total_size: 30_i64).read
+            CredentialsDirectory.new(credentials, maximum_total_size: 30_u32).read
           end
-          error.message.to_s.should contain "30-byte total cap"
+          error.message.should eq "Credentials in #{credentials} are larger than the 30-byte total cap"
           error.message.to_s.should_not contain "a" * 10
         end
       end
@@ -201,15 +232,15 @@ module Amber::Configuration
         with_scratch_directories do |credentials, _outside|
           File.write(File.join(credentials, "large_key"), "c" * 5000)
 
-          reader = CredentialsDirectory.new(credentials, maximum_file_size: 10_000_i64, maximum_total_size: 100_i64)
-          expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge) { reader.read }
-          expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge) { reader.read_credential("large_key") }
+          reader = CredentialsDirectory.new(credentials, maximum_file_size: 10_000_u32, maximum_total_size: 100_u32)
+          expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge, "Credentials in #{credentials} are larger than the 100-byte total cap") { reader.read }
+          expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge, "Credentials in #{credentials} are larger than the 100-byte total cap") { reader.read_credential("large_key") }
         end
       end
 
       it "charges a name against the total cap only when its file exists" do
         with_scratch_directories do |credentials, _outside|
-          reader = CredentialsDirectory.new(credentials, maximum_total_size: 2_i64)
+          reader = CredentialsDirectory.new(credentials, maximum_total_size: 2_u32)
           reader.read_for(SpecAppCredentials).should be_empty
           reader.read_credential?("absent_key").should be_nil
         end
@@ -219,7 +250,7 @@ module Amber::Configuration
         with_scratch_directories do |credentials, outside|
           File.symlink(File.join(outside, "never_written"), File.join(credentials, "api_key"))
 
-          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory) do
+          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory, %(Credential "api_key" in #{credentials} is a symlink whose target is not directly inside the directory)) do
             CredentialsDirectory.new(credentials).read_credential("api_key")
           end
         end
@@ -229,7 +260,7 @@ module Amber::Configuration
         with_scratch_directories do |credentials, _outside|
           File.symlink("..", File.join(credentials, "api_key"))
 
-          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory) do
+          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory, %(Credential "api_key" in #{credentials} is a symlink whose target is not directly inside the directory)) do
             CredentialsDirectory.new(credentials).read_credential("api_key")
           end
         end
@@ -241,7 +272,7 @@ module Amber::Configuration
           climbing_target = File.join("..", File.basename(credentials), "real_key")
           File.symlink(climbing_target, File.join(credentials, "api_key"))
 
-          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory) do
+          expect_raises(Amber::Exceptions::CredentialSymlinkOutsideDirectory, %(Credential "api_key" in #{credentials} is a symlink whose target is not directly inside the directory)) do
             CredentialsDirectory.new(credentials).read_credential("api_key")
           end
         end
@@ -272,7 +303,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::CredentialUnreadable) do
               CredentialsDirectory.new(credentials).read
             end
-            error.message.to_s.should contain "locked_key"
+            error.message.should eq %(Credential "locked_key" in #{credentials} is not readable by this process)
             error.message.to_s.should_not contain "locked-value"
           ensure
             File.chmod(locked, 0o600)
@@ -285,9 +316,9 @@ module Amber::Configuration
           File.write(File.join(credentials, "big_key"), "x" * 17)
 
           error = expect_raises(Amber::Exceptions::CredentialTooLarge) do
-            CredentialsDirectory.new(credentials, maximum_file_size: 16_i64).read
+            CredentialsDirectory.new(credentials, maximum_file_size: 16_u32).read
           end
-          error.message.to_s.should contain "16-byte cap"
+          error.message.should eq %(Credential "big_key" in #{credentials} is larger than the 16-byte cap)
           error.message.to_s.should_not contain "x" * 17
         end
       end
@@ -296,13 +327,45 @@ module Amber::Configuration
         with_scratch_directories do |credentials, _outside|
           File.write(File.join(credentials, "edge_key"), "y" * 16)
 
-          CredentialsDirectory.new(credentials, maximum_file_size: 16_i64).read["edge_key"].should eq "y" * 16
+          CredentialsDirectory.new(credentials, maximum_file_size: 16_u32).read["edge_key"].should eq "y" * 16
         end
       end
 
       it "reads an empty directory as no credentials" do
         with_scratch_directories do |credentials, _outside|
           CredentialsDirectory.new(credentials).read.should be_empty
+        end
+      end
+
+      context "at the boundary: single-hop symlink to a regular file" do
+        it "reads the linked regular file cleanly" do
+          with_scratch_directories do |credentials, _outside|
+            File.write(File.join(credentials, "target_key"), "secret-value")
+            File.symlink("target_key", File.join(credentials, "alias_key"))
+
+            CredentialsDirectory.new(credentials).read["alias_key"].should eq "secret-value"
+          end
+        end
+      end
+
+      context "just past the boundary: UNIX domain socket as entry or directory path" do
+        it "raises CredentialNotARegularFile for a UNIX socket entry and CredentialsDirectoryNotFound for a socket directory" do
+          with_short_socket_directory do |credentials|
+            sock_path = File.join(credentials, "sock_key")
+            server = UNIXServer.new(sock_path)
+            begin
+              expect_raises(Amber::Exceptions::CredentialNotARegularFile, /sock_key/) do
+                CredentialsDirectory.new(credentials).read
+              end
+
+              expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound, "Credentials directory not found: #{sock_path}") do
+                CredentialsDirectory.new(sock_path).read
+              end
+            ensure
+              server.close
+              File.delete?(sock_path)
+            end
+          end
         end
       end
     end
@@ -317,7 +380,7 @@ module Amber::Configuration
       it "raises CredentialPathTraversal for names that leave the directory" do
         directory = CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY)
         ["../app_service/secret_key_base", "..", ".", "", "nested/key", "/etc/passwd", "key\0", "k" * 256].each do |name|
-          expect_raises(Amber::Exceptions::CredentialPathTraversal) do
+          expect_raises(Amber::Exceptions::CredentialPathTraversal, "Credential name #{name.inspect} is not a plain file name inside #{FIXTURE_CREDENTIALS_DIRECTORY}") do
             directory.read_credential(name)
           end
         end
@@ -337,8 +400,43 @@ module Amber::Configuration
         with_scratch_directories do |credentials, _outside|
           File.symlink(File.join(credentials, "gone"), File.join(credentials, "dangling_key"))
 
-          expect_raises(Amber::Exceptions::CredentialNotFound) do
+          expect_raises(Amber::Exceptions::CredentialNotFound, %(Credential "dangling_key" not found in #{credentials})) do
             CredentialsDirectory.new(credentials).read_credential("dangling_key")
+          end
+        end
+      end
+
+      context "at the boundary: symlink inside the directory to a regular credential" do
+        it "reads the credential value through the symlink" do
+          with_scratch_directories do |credentials, _outside|
+            File.write(File.join(credentials, "real_key"), "ok-value")
+            File.symlink("real_key", File.join(credentials, "link_key"))
+
+            CredentialsDirectory.new(credentials).read_credential("link_key").should eq "ok-value"
+          end
+        end
+      end
+
+      context "just past the boundary: UNIX domain socket entry, symlink to socket, or socket directory" do
+        it "raises CredentialNotARegularFile for a socket entry or symlink to socket, and CredentialsDirectoryNotFound when directory is a socket" do
+          with_short_socket_directory do |credentials|
+            sock_path = File.join(credentials, "sock_key")
+            server = UNIXServer.new(sock_path)
+            begin
+              File.symlink("sock_key", File.join(credentials, "sock_link"))
+              expect_raises(Amber::Exceptions::CredentialNotARegularFile, /sock_key/) do
+                CredentialsDirectory.new(credentials).read_credential("sock_key")
+              end
+              expect_raises(Amber::Exceptions::CredentialNotARegularFile, /sock_link/) do
+                CredentialsDirectory.new(credentials).read_credential("sock_link")
+              end
+              expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound, "Credentials directory not found: #{sock_path}") do
+                CredentialsDirectory.new(sock_path).read_credential("any")
+              end
+            ensure
+              server.close
+              File.delete?(sock_path)
+            end
           end
         end
       end
@@ -347,12 +445,13 @@ module Amber::Configuration
         with_scratch_directories do |credentials, _outside|
           File.write(File.join(credentials, "api_key"), "k" * 20)
 
-          directory = CredentialsDirectory.new(credentials, maximum_file_size: 64_i64, maximum_total_size: 16_i64)
+          directory = CredentialsDirectory.new(credentials, maximum_file_size: 64_u32, maximum_total_size: 16_u32)
           error = expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge) do
             directory.read_credential("api_key")
           end
+          error.message.should eq "Credentials in #{credentials} are larger than the 16-byte total cap"
           error.message.to_s.should_not contain "k" * 20
-          expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge) do
+          expect_raises(Amber::Exceptions::CredentialsDirectoryTooLarge, "Credentials in #{credentials} are larger than the 16-byte total cap") do
             directory.read_credential?("api_key")
           end
         end
@@ -413,7 +512,7 @@ module Amber::Configuration
           File.write(File.join(credentials, "unrelated_big_file"), "z" * 64)
           Dir.mkdir(File.join(credentials, "unrelated_directory"))
 
-          section = CredentialsDirectory.new(credentials, maximum_file_size: 16_i64).read_into(SpecAppCredentials)
+          section = CredentialsDirectory.new(credentials, maximum_file_size: 16_u32).read_into(SpecAppCredentials)
           section.secret_key_base.should eq "small"
         end
       end
@@ -425,13 +524,14 @@ module Amber::Configuration
           error = expect_raises(Amber::Exceptions::CredentialsDoNotFitSection, /SpecPortCredentials/) do
             CredentialsDirectory.new(credentials).read_into(SpecPortCredentials)
           end
+          error.message.should eq "Credentials in #{credentials} do not fit SpecPortCredentials: every field must be a String (or String?) and every field without a default needs a credential file"
           error.message.to_s.should_not contain "not-a-port-secret"
         end
       end
 
       it "raises CredentialsDoNotFitSection when a required field has no file" do
         with_scratch_directories do |credentials, _outside|
-          expect_raises(Amber::Exceptions::CredentialsDoNotFitSection) do
+          expect_raises(Amber::Exceptions::CredentialsDoNotFitSection, "Credentials in #{credentials} do not fit SpecRequiredCredentials: every field must be a String (or String?) and every field without a default needs a credential file") do
             CredentialsDirectory.new(credentials).read_into(SpecRequiredCredentials)
           end
         end
@@ -444,8 +544,46 @@ module Amber::Configuration
           error = expect_raises(Amber::Exceptions::CredentialsDoNotFitSection, /SpecConvertedCredentials/) do
             CredentialsDirectory.new(credentials).read_into(SpecConvertedCredentials)
           end
+          error.message.should eq "Credentials in #{credentials} do not fit SpecConvertedCredentials: every field must be a String (or String?) and every field without a default needs a credential file"
           error.message.to_s.should_not contain "rejected-token"
           error.cause.should be_nil
+        end
+      end
+    end
+
+    describe "#read_credential?" do
+      it "reads an existing credential or returns nil when absent" do
+        directory = CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY)
+        directory.read_credential?("database_url").should eq "postgres://fixture:fixture@localhost/fixture_app"
+        directory.read_credential?("no_such_key").should be_nil
+      end
+
+      context "at the boundary: dangling symlink inside the directory" do
+        it "returns nil without raising" do
+          with_scratch_directories do |credentials, _outside|
+            File.symlink("missing_target", File.join(credentials, "dangling_link"))
+            CredentialsDirectory.new(credentials).read_credential?("dangling_link").should be_nil
+          end
+        end
+      end
+
+      context "just past the boundary: UNIX domain socket entry or socket directory" do
+        it "raises CredentialNotARegularFile for a socket entry and CredentialsDirectoryNotFound for a socket directory" do
+          with_short_socket_directory do |credentials|
+            sock_path = File.join(credentials, "sock_key")
+            server = UNIXServer.new(sock_path)
+            begin
+              expect_raises(Amber::Exceptions::CredentialNotARegularFile, /sock_key/) do
+                CredentialsDirectory.new(credentials).read_credential?("sock_key")
+              end
+              expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound, "Credentials directory not found: #{sock_path}") do
+                CredentialsDirectory.new(sock_path).read_credential?("any")
+              end
+            ensure
+              server.close
+              File.delete?(sock_path)
+            end
+          end
         end
       end
     end
@@ -454,6 +592,32 @@ module Amber::Configuration
       it "raises CredentialPathTraversal for a declared key that is not a plain file name" do
         expect_raises(Amber::Exceptions::CredentialPathTraversal, /escape/) do
           CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY).read_for(SpecTraversingCredentials)
+        end
+      end
+
+      context "at the boundary: directory missing optional declared files" do
+        it "returns only the declared credentials present in the directory" do
+          with_scratch_directories do |credentials, _outside|
+            File.write(File.join(credentials, "secret_key_base"), "agentc-placeholder:present-value")
+            CredentialsDirectory.new(credentials).read_for(SpecAppCredentials).should eq({"secret_key_base" => "agentc-placeholder:present-value"})
+          end
+        end
+      end
+
+      context "just past the boundary: declared credential is a UNIX domain socket" do
+        it "raises CredentialNotARegularFile" do
+          with_short_socket_directory do |credentials|
+            sock_path = File.join(credentials, "secret_key_base")
+            server = UNIXServer.new(sock_path)
+            begin
+              expect_raises(Amber::Exceptions::CredentialNotARegularFile, /secret_key_base/) do
+                CredentialsDirectory.new(credentials).read_for(SpecAppCredentials)
+              end
+            ensure
+              server.close
+              File.delete?(sock_path)
+            end
+          end
         end
       end
     end
@@ -479,6 +643,26 @@ module Amber::Configuration
         Amber::Configuration.register_credentials(:spec_late_credentials, SpecAppCredentials, FIXTURE_CREDENTIALS_DIRECTORY)
       end
       Amber::Configuration.custom_config_defaults.has_key?("spec_late_credentials").should be_false
+    end
+
+    context "at the boundary: caps of 2147483647" do
+      it "accepts the caps, and goes on to refuse the late registration" do
+        expect_raises(Amber::Exceptions::CredentialsRegisteredAfterSettingsLoad, /spec_late_credentials/) do
+          Amber::Configuration.register_credentials(:spec_late_credentials, SpecAppCredentials, FIXTURE_CREDENTIALS_DIRECTORY,
+            maximum_file_size: Amber::Configuration::CredentialsDirectory::LARGEST_ALLOWED_SIZE,
+            maximum_total_size: Amber::Configuration::CredentialsDirectory::LARGEST_ALLOWED_SIZE)
+        end
+      end
+    end
+
+    context "just past the boundary: a cap of 2147483648" do
+      it "raises ArgumentError naming the cap before anything else" do
+        expect_raises(ArgumentError, "maximum_total_size must be between 0 and 2147483647 bytes") do
+          Amber::Configuration.register_credentials(:spec_late_credentials, SpecAppCredentials, FIXTURE_CREDENTIALS_DIRECTORY,
+            maximum_total_size: 2_147_483_648_u32)
+        end
+        Amber::Configuration.custom_config_defaults.has_key?("spec_late_credentials").should be_false
+      end
     end
   end
 
@@ -513,6 +697,8 @@ module Amber::Configuration
       error = expect_raises(Amber::Exceptions::ConfigurationError, /spec_yaml_conflict_credentials is loaded from the credentials directory/) do
         Amber::Environment::Loader.new(:v2_with_credentials_section, "./spec/support/config/").settings
       end
+      settings_file = File.expand_path("./spec/support/config/v2_with_credentials_section.yml")
+      error.message.should eq "spec_yaml_conflict_credentials is loaded from the credentials directory; remove the spec_yaml_conflict_credentials section from #{settings_file}"
       error.message.to_s.should_not contain "from-yaml"
     end
   end

@@ -16,10 +16,20 @@ require "http"
 # lives in http/web_socket/client, which require "http/web_socket" loads.
 require "http/web_socket"
 require "spec"
+require "log"
+
+# Other specs can log while registering their examples, before the collector
+# probe runs. Reserve its stdout for the report and deliver logs before _exit.
+if ENV["AMBER_SPEC_ENABLE_INCREMENTAL_COLLECTION"]?
+  ::Log.setup(:info, ::Log::IOBackend.new(STDERR, dispatcher: :sync))
+end
+
 require "../src/amber"
+require "./support/link_without_exported_symbols"
 require "./support/fixtures"
 require "./support/helpers"
 require "./support/fixture_compiler"
 require "./support/example_deadline"
+require "./support/spec_signal"
 
 include Helpers

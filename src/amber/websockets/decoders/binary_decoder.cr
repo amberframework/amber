@@ -1,4 +1,5 @@
 require "./decoder"
+require "../message"
 
 module Amber
   module WebSockets
@@ -24,7 +25,7 @@ module Amber
       # decoder = Amber::WebSockets::Decoders::BinaryDecoder.new
       # encoded = decoder.encode({"event" => "message", "topic" => "room:1"})
       # decoded = decoder.decode(encoded)
-      # decoded["event"].as_s # => "message"
+      # decoded.event # => "message"
       # ```
       class BinaryDecoder < Decoder
         getter max_frame_bytes : Int32
@@ -38,7 +39,14 @@ module Amber
           raise ArgumentError.new("max_frame_bytes must be positive, got #{@max_frame_bytes}") unless @max_frame_bytes > 0
         end
 
-        def decode(raw : String) : JSON::Any
+        # Decodes the fields of *raw* into a `Message`: `event` and `topic`
+        # are required, `payload` becomes a string payload, and every other
+        # field is kept as a string in `Message#json_unmapped`.
+        #
+        # Raises `FrameTooLargeError` past *max_frame_bytes*, and
+        # `DecoderError` for a malformed frame or a missing `event` or
+        # `topic`.
+        def decode(raw : String) : Message
           # Checked before decoding: Base64 yields 3 bytes per 4 characters.
           max_encoded_bytes = (@max_frame_bytes.to_i64 + 2) // 3 * 4
           if raw.bytesize > max_encoded_bytes
@@ -56,19 +64,19 @@ module Amber
           # Each field needs at least two 4-byte length prefixes.
           remaining = io.size - io.pos
           raise IO::EOFError.new("field count #{field_count} exceeds the message size") if field_count > remaining // 8
-          result = Hash(String, JSON::Any).new
+          fields = Hash(String, String).new
 
           field_count.times do
             key = read_length_prefixed_string(io)
             value = read_length_prefixed_string(io)
-            result[key] = JSON::Any.new(value)
+            fields[key] = value
           end
 
           unless io.pos == io.size
             raise DecoderError.new("Failed to decode binary message: #{io.size - io.pos} trailing bytes after the declared fields", raw)
           end
 
-          JSON::Any.new(result)
+          message_from_fields(fields, raw)
         rescue ex : IO::EOFError | IndexError | Base64::Error
           raise DecoderError.new("Failed to decode binary message: #{ex.message}", raw)
         end
@@ -86,16 +94,28 @@ module Amber
           Base64.strict_encode(io.to_slice)
         end
 
-        def encode(payload : JSON::Any) : String
-          hash = Hash(String, String).new
-          if obj = payload.as_h?
-            obj.each { |k, v| hash[k] = v.to_s }
-          end
-          encode(hash)
+        # Encodes *message*'s fields as strings: `event`, `topic`, then
+        # `payload` when there is one, then the other fields.
+        def encode(message : Message) : String
+          fields = {"event" => message.event, "topic" => message.topic}
+          payload = message.payload
+          fields["payload"] = payload.to_s unless payload.raw.nil?
+          message.json_unmapped.each { |key, value| fields[key] = value.to_s }
+          encode(fields)
         end
 
         def content_type : String
           "application/octet-stream"
+        end
+
+        # Builds the message from decoded string *fields*.
+        private def message_from_fields(fields : Hash(String, String), raw : String) : Message
+          event = fields.delete("event") || raise DecoderError.new(%(Failed to decode binary message: missing "event"), raw)
+          topic = fields.delete("topic") || raise DecoderError.new(%(Failed to decode binary message: missing "topic"), raw)
+          payload = fields.delete("payload")
+          message = payload ? Message.new(event, topic, payload) : Message.new(event, topic)
+          fields.each { |key, value| message.json_unmapped[key] = JSON::Any.new(value) } # JSON::Any: extra fields Amber passes on unread
+          message
         end
 
         private def read_uint32(io : IO::Memory) : UInt32

@@ -9,7 +9,7 @@ module Amber::Validators
           false
         end
 
-        expect_raises Exceptions::Validator::InvalidParam do
+        expect_raises Exceptions::Validator::InvalidParam, "The field param was not found, make sure is typed correctly." do
           rule.apply(params)
         end
       end

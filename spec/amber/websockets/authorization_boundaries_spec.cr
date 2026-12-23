@@ -133,6 +133,7 @@ end
 # and then a close frame, and returns the frames the server sent.
 private def frames_sent_to_client(handler : HTTP::Handler, resource : String, headers : HTTP::Headers = HTTP::Headers.new,
                                   & : HTTP::WebSocket::Protocol ->) : Array(ServerFrame)
+  headers["Host"] ||= "localhost"
   headers["Upgrade"] = "websocket"
   headers["Connection"] = "Upgrade"
   headers["Sec-WebSocket-Version"] = HTTP::WebSocket::Protocol::VERSION
@@ -830,11 +831,33 @@ module Amber
               socket, wire = open_session_socket(cookie)
               digest = Amber::WebSockets::ClientSockets.session_digest(session_id_in(cookie))
 
-              pubsub_adapter.publish(Amber::WebSockets::ClientSockets::SESSION_ENDED_TOPIC, "another process", JSON::Any.new(digest))
+              topic = Amber::WebSockets::ClientSockets::SESSION_ENDED_TOPIC
+              pubsub_adapter.publish(topic, "another process", Amber::WebSockets::Message.new(Amber::WebSockets::ClientSockets::SESSION_ENDED_EVENT, topic, digest))
               let_spawned_closes_run
 
               socket.socket.closed?.should be_true
               close_codes_written_to(wire).should eq [1008]
+            end
+          end
+        end
+
+        it "keeps the connection open for an announcement with another event, a payload that is not a string, or no payload" do
+          with_session_store("signed_cookie") do
+            with_shared_pubsub_adapter do |pubsub_adapter|
+              cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+              socket, wire = open_session_socket(cookie)
+              digest = Amber::WebSockets::ClientSockets.session_digest(session_id_in(cookie))
+              topic = Amber::WebSockets::ClientSockets::SESSION_ENDED_TOPIC
+              event = Amber::WebSockets::ClientSockets::SESSION_ENDED_EVENT
+
+              pubsub_adapter.publish(topic, "another process", Amber::WebSockets::Message.new("session_started", topic, digest))
+              pubsub_adapter.publish(topic, "another process", Amber::WebSockets::Message.new(event, topic, {"digest" => digest}))
+              pubsub_adapter.publish(topic, "another process", Amber::WebSockets::Message.new(event, topic))
+              let_spawned_closes_run
+
+              socket.socket.closed?.should be_false
+              close_codes_written_to(wire).should be_empty
+              socket.socket.close
             end
           end
         end
@@ -846,7 +869,8 @@ module Amber
               session_id = session_id_in(cookie)
               list_of_announcements = [] of String
               pubsub_adapter.subscribe(Amber::WebSockets::ClientSockets::SESSION_ENDED_TOPIC) do |_sender_id, message|
-                list_of_announcements << message.as_s
+                message.event.should eq Amber::WebSockets::ClientSockets::SESSION_ENDED_EVENT
+                list_of_announcements << message.payload_as(String)
               end
 
               cookie_after_request(cookie, &.session.destroy)

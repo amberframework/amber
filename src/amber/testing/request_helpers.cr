@@ -11,9 +11,9 @@ module Amber::Testing
   # using the routes and pipes configured on Amber::Server.
   #
   # ```
-  # describe "MyController" do
-  #   include Amber::Testing::RequestHelpers
+  # include Amber::Testing::RequestHelpers
   #
+  # describe "MyController" do
   #   it "returns a list of items" do
   #     response = get("/items")
   #     response.status_code.should eq(200)

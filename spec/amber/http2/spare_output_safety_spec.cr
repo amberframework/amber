@@ -16,7 +16,7 @@ require "../../spec_helper"
     end
 
     module SpareOutputSpec
-      BUFFER_BYTESIZE = 4096
+      BUFFER_BYTESIZE = 4_096_u32
 
       class_getter context : Fiber::ExecutionContext::Parallel { Fiber::ExecutionContext::Parallel.new("h2-spare-race", 4) }
 
@@ -55,7 +55,7 @@ require "../../spec_helper"
           second = connection.take_response(SpareOutputSpec.stream(connection, 3))
           SpareOutputSpec.pooled_output(second).should be(output)
           output.lease.generation.should be > first_generation
-          expect_raises(IO::Error) { first.print "written after the request ended" }
+          expect_raises(IO::Error, /\AClosed stream\z/) { first.print "written after the request ended" }
           second.print "second"
           SpareOutputSpec.buffered_text(output).should eq "second"
         end
@@ -94,7 +94,7 @@ require "../../spec_helper"
 
             SpareOutputSpec.buffered_text(taken_output).should eq "BYTES-OF-B-#{round};"
             taken_output.lease.writer_count.should eq 0
-            expect_raises(IO::Error) { kept.print "A after B" }
+            expect_raises(IO::Error, /\AClosed stream\z/) { kept.print "A after B" }
             connection.give_back_response(taken)
           end
           reuse_count.should be > 0
@@ -192,7 +192,7 @@ require "../../spec_helper"
           # The empty socket ends at once; the backstop retires *held*.
           connection.perform
           held.retired?.should be_true
-          expect_raises(IO::Error) { held.print "after the end" }
+          expect_raises(IO::Error, /\AClosed stream\z/) { held.print "after the end" }
           connection.give_back_response(held).should be_true
           connection.spare_output.should be_nil
           pool.idle_count.should eq 0

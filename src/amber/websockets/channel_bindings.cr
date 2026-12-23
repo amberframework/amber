@@ -1,0 +1,171 @@
+module Amber::WebSockets
+  # Owns the bounded set of channel classes and paths declared by the app.
+  # Its lifetime is the listener owner's, including across adapter switches.
+  # :nodoc:
+  module ChannelBindings
+    # Shared by the installed callback and its owning adapter. A backend
+    # can raise before or after deleting a callback. Either way, only the
+    # next successful registration can deliver after the removal attempt.
+    class Registration
+      Log = ::Log.for(self)
+      @active = Atomic(Bool).new(false)
+      @rollback : Proc(Nil)?
+      @retired = false
+      @requires_atomic_install = false
+
+      # Supplies selective cleanup while backend subscription is pending.
+      def on_rollback(&@rollback : -> Nil) : Nil
+      end
+
+      # An adapter supporting only topic-wide cleanup must complete its
+      # atomic subscription before that path can be removed.
+      # collar: none, PubSubAdapter calls this before subscribe (reliability_spec.cr)
+      def require_atomic_installation(path : String) : Nil
+        raise IO::Error.new("WebSocket listener installation retired for #{path}") if @retired
+        @requires_atomic_install = true
+      end
+
+      # Refuses reentrant removal before any backend or registry mutation.
+      # collar: none, both PubSubAdapter removal methods call this under the lock (reliability_spec.cr)
+      def check_removal(path : String) : Nil
+        if @requires_atomic_install && !active? && @rollback.nil?
+          raise IO::Error.new("Cannot remove #{path} during atomic WebSocket listener installation")
+        end
+      end
+
+      # Detaches the pending cleanup on success. If installation failed
+      # or lost ownership, discard only this attempt's physical callback.
+      # collar: none, register_channel_once releases pending installs in ensure (reliability_spec.cr)
+      def finish_installation(adapter : String, path : String) : Nil
+        undo = @rollback
+        @rollback = nil
+        invoke_rollback(undo) if undo && !active?
+      rescue error : RollbackFailed
+        Log.error(exception: error.cause || error) { "WebSocket listener rollback failed for #{adapter} on #{path}" }
+      end
+
+      private class RollbackFailed < Exception
+      end
+
+      # Only the application's compensating callback belongs to this boundary.
+      # collar: none, finish_installation reports a secondary error separately (reliability_spec.cr)
+      private def invoke_rollback(undo : Proc(Nil)) : Nil
+        undo.call
+      rescue error : Exception
+        raise RollbackFailed.new("Adapter rollback failed", cause: error)
+      end
+
+      # Reports whether installation completed and the binding is still live.
+      def active? : Bool
+        @active.get
+      end
+
+      # Transitions under the owning adapter's registration lock.
+      # collar: none, register_channel_once and the PubSubAdapter removal methods own activation and retirement (reliability_spec.cr)
+      def active=(value : Bool) : Bool
+        @retired = true unless value
+        @active.set(value)
+      end
+    end
+
+    @channel_bindings = Hash(Tuple(Channel.class, String), Registration).new
+    # Reentrant: an adapter's own code may remove listeners while it installs one.
+    @binding_lock = Mutex.new(:reentrant)
+
+    # Reserve before calling the backend. Other fibers wait on the lock.
+    # A recursive install on the owning fiber must fail before subscribing.
+    # collar: none, internal adapter entry called by Channel#adapter and tested directly in channel_bindings_spec.cr
+    def register_channel_once(binding : Channel.class, path : String, & : Registration ->) : Nil
+      key = {binding, path}
+      @binding_lock.synchronize do
+        if existing = @channel_bindings[key]?
+          return if existing.active?
+          raise IO::Error.new("WebSocket listener installation already in progress for #{path}")
+        end
+        registration = Registration.new
+        @channel_bindings[key] = registration
+        begin
+          yield registration
+          current = @channel_bindings[key]?
+          unless registration.same?(current)
+            raise IO::Error.new("WebSocket listener installation retired for #{path}")
+          end
+          registration.active = true
+        ensure
+          if !registration.active? && registration.same?(@channel_bindings[key]?)
+            @channel_bindings.delete(key)
+          end
+          registration.finish_installation(self.class.name, path)
+        end
+      end
+    end
+
+    # Removal and installation acquire the binding lock before the
+    # adapter's subscriber lock. Preserve other paths on a single removal.
+    # collar: none, PubSubAdapter#remove_channel_listeners runs the backend removal inside it (reliability_spec.cr)
+    protected def retire_channel_registrations(path : String, & : ->) : Nil
+      @binding_lock.synchronize do
+        @channel_bindings.each do |key, registration|
+          registration.check_removal(path) if key[1] == path
+        end
+        begin
+          yield
+        ensure
+          @channel_bindings.reject! do |key, registration|
+            matches = key[1] == path
+            registration.active = false if matches
+            matches
+          end
+        end
+      end
+    end
+
+    # Retires every callback even when the adapter removed only some of them.
+    # collar: none, PubSubAdapter#remove_all_channel_listeners runs the backend removal inside it (reliability_spec.cr)
+    protected def retire_all_channel_registrations(& : ->) : Nil
+      @binding_lock.synchronize do
+        @channel_bindings.each { |key, registration| registration.check_removal(key[1]) }
+        begin
+          yield
+        ensure
+          @channel_bindings.each_value(&.active=(false))
+          @channel_bindings.clear
+        end
+      end
+    end
+  end
+end
+
+# Stores WebSocket registrations on the configured adapter instance.
+abstract class Amber::Adapters::PubSubAdapter
+  include Amber::WebSockets::ChannelBindings
+
+  # Removes the listeners for *path* and retires every channel registration
+  # for it, so the next join installs one fresh listener. Amber calls this
+  # instead of `#unsubscribe`, which removes the backend listeners only. When
+  # `#unsubscribe` raises, the registrations are retired anyway and the error
+  # propagates.
+  def remove_channel_listeners(path : String) : Nil
+    retire_channel_registrations(path) { unsubscribe(path) }
+  end
+
+  # Removes every listener and retires every channel registration, as
+  # `#remove_channel_listeners` does for one path. Amber calls this instead of
+  # `#unsubscribe_all`, which removes the backend listeners only.
+  def remove_all_channel_listeners : Nil
+    retire_all_channel_registrations { unsubscribe_all }
+  end
+
+  # Installs one application channel callback. Custom adapters must make
+  # subscribe atomic or undo a partial installation before raising.
+  # :nodoc:
+  def install_channel_listener(path : String, registration : Amber::WebSockets::ChannelBindings::Registration, &listener : String, Amber::WebSockets::Message -> Nil) : Nil
+    registration.require_atomic_installation(path)
+    subscribe(path, &listener)
+  end
+end
+
+# Gives the legacy adapter the same registration lifetime.
+class Amber::WebSockets::Adapters::MemoryAdapter
+  include Amber::WebSockets::ChannelBindings
+end

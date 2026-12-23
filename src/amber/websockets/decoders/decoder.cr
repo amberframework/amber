@@ -12,11 +12,16 @@ module Amber
       #
       # ```
       # class CustomDecoder < Amber::WebSockets::Decoders::Decoder
-      #   def decode(raw : String) : JSON::Any
-      #     # custom decoding logic
+      #   def decode(raw : String) : Amber::WebSockets::Message
+      #     # custom decoding logic, raising DecoderError when raw has no
+      #     # event or topic
       #   end
       #
-      #   def encode(payload) : String
+      #   def encode(payload : Hash) : String
+      #     # custom encoding logic
+      #   end
+      #
+      #   def encode(message : Amber::WebSockets::Message) : String
       #     # custom encoding logic
       #   end
       #
@@ -26,17 +31,17 @@ module Amber
       # end
       # ```
       abstract class Decoder
-        # Decodes a raw message string into a structured JSON::Any value.
+        # Decodes one raw socket message into a `Message`.
         #
-        # Returns a JSON::Any representing the decoded message. Implementations
-        # should raise `DecoderError` if the message cannot be decoded.
-        abstract def decode(raw : String) : JSON::Any
+        # Implementations raise `DecoderError` when *raw* cannot be decoded
+        # or carries no string `event` or `topic`.
+        abstract def decode(raw : String) : Message
 
         # Encodes a Hash payload into a string suitable for sending over the socket.
         abstract def encode(payload : Hash) : String
 
-        # Encodes a JSON::Any payload into a string suitable for sending over the socket.
-        abstract def encode(payload : JSON::Any) : String
+        # Encodes *message* into a string suitable for sending over the socket.
+        abstract def encode(message : Message) : String
 
         # Returns the MIME content type associated with this decoder.
         abstract def content_type : String

@@ -16,8 +16,9 @@ module Amber::HTTP2
     class ConnectionLostError < Error
     end
 
-    # The server sent an HTTP/1.1 response head the client cannot read: a
-    # malformed status line or header field. The connection is closed.
+    # The server sent an HTTP/1.1 response the client cannot read: a
+    # malformed status line or header field, or a body the reader refused
+    # for a reason other than a failed read. The connection is closed.
     class InvalidResponseError < Error
     end
 

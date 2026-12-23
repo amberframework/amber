@@ -161,6 +161,16 @@ describe "GFM Tables" do
       result.should_not contain("<td>4</td>")
     end
 
+    it "truncates extra header columns to match the separator column count" do
+      markdown = "| A | B | C |\n|---|---|\n| 1 | 2 | 3 |"
+      result = Amber::Markdown.to_html(markdown)
+      result.scan("<th>").size.should eq(2)
+      result.should contain("<th>A</th>")
+      result.should contain("<th>B</th>")
+      result.should_not contain("<th>C</th>")
+      result.scan("<td>").size.should eq(2)
+    end
+
     it "table followed by paragraph" do
       markdown = "| A |\n| --- |\n| 1 |\n\nParagraph after table"
       result = Amber::Markdown.to_html(markdown)
@@ -173,6 +183,32 @@ describe "GFM Tables" do
       markdown = "Not a table\n--- not valid"
       result = Amber::Markdown.to_html(markdown)
       result.should_not contain("<table>")
+    end
+  end
+end
+
+describe Amber::Markdown::Rule::Table do
+  describe "#match" do
+    it "truncates extra header cells to match the separator column count" do
+      result = Amber::Markdown.to_html("| A | B | C |\n|---|---|\n| 1 | 2 | 3 |")
+      result.scan("<th>").size.should eq(2)
+      result.scan("<td>").size.should eq(2)
+    end
+
+    context "at the boundary: fewer header cells than separator columns" do
+      it "pads missing header cells up to the separator column count" do
+        result = Amber::Markdown.to_html("| A |\n|---|---|\n| 1 | 2 |")
+        result.scan("<th>").size.should eq(2)
+        result.should contain("<th>A</th>")
+        result.should contain("<th></th>")
+      end
+    end
+
+    context "just past the boundary: gfm option disabled" do
+      it "does not match a pipe table when gfm is false" do
+        result = Amber::Markdown.to_html("| A | B |\n|---|---|\n| 1 | 2 |", Amber::Markdown::Options.new(gfm: false))
+        result.includes?("<table>").should be_false
+      end
     end
   end
 end

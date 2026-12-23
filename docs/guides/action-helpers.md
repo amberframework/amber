@@ -55,6 +55,14 @@ as a refusal, and a partial type name such as `json` matches nothing. When the
 header accepts none of the declared formats, the answer is `406`. Without an
 `Accept` header, or with `*/*`, the first declared format answers.
 
+Amber adds `Accept` to `Vary` when it uses that header to select a route,
+a response format or an error page. This includes the default choice when
+the header is missing and a `406` when no offered format is acceptable.
+Automatic schema responses follow the same rule. Amber keeps existing
+fields such as `Accept-Encoding`. A URL extension such as `/notes.json`
+that fixes the block responder's format, or an action that always returns
+one fixed representation, adds no `Accept` of its own.
+
 Keep format-specific rendering close to its normal source: ECR in `src/views/`,
 short JSON or Markdown serialization in the controller, and reusable document
 builders in `src/services/`. Do not copy an entire ECR page into a controller
@@ -85,10 +93,34 @@ form_for("/users/1", method: "PATCH") { "<input />" }
 #    </form>
 ```
 
-In an ECR template:
+In an ECR template, keep `form_for` and its string-returning block inside a
+single `<%= ... %>` expression, because Crystal's ECR cannot split a block
+across separate `<%= ... %>` and `<% ... %>` tags:
 
 ```ecr
-<%= form_for("/users", method: "POST") { %>
+<%= form_for("/users", method: "POST") do
+  String.build do |html|
+    html << %(<div class="form-group">)
+    html << label("name")
+    html << text_field("name", class: "form-control")
+    html << "</div>"
+    html << %(<div class="form-group">)
+    html << label("email")
+    html << email_field("email", class: "form-control")
+    html << "</div>"
+    html << submit_button("Create User", class: "btn btn-primary")
+  end
+end %>
+```
+
+To write standard HTML markup directly inside an ECR template, emit `<form>`
+and `<%= csrf_tag %>` alongside the input helpers; for `PUT`, `PATCH`, or
+`DELETE` actions, also include `<%= hidden_field("_method", "PATCH") %>` since
+`form_for` emits `_method` automatically while raw `<form>` does not:
+
+```ecr
+<form action="/users" method="POST">
+  <%= csrf_tag %>
   <div class="form-group">
     <%= label("name") %>
     <%= text_field("name", class: "form-control") %>
@@ -98,7 +130,7 @@ In an ECR template:
     <%= email_field("email", class: "form-control") %>
   </div>
   <%= submit_button("Create User", class: "btn btn-primary") %>
-<% } %>
+</form>
 ```
 
 ### Input Fields
@@ -511,13 +543,14 @@ All helpers are available directly in ECR templates because they are included in
 
   <h1>Users (<%= pluralize(@users.size, "user") %>)</h1>
 
-  <%= form_for("/users", method: "POST") { %>
+  <form action="/users" method="POST">
+    <%= csrf_tag %>
     <%= label("name") %>
     <%= text_field("name", class: "form-control") %>
     <%= label("email") %>
     <%= email_field("email", class: "form-control") %>
     <%= submit_button("Create", class: "btn btn-primary") %>
-  <% } %>
+  </form>
 
   <p>Total sales: <%= number_to_currency(@total_sales) %></p>
   <p>Disk usage: <%= number_to_human_size(@disk_bytes) %></p>

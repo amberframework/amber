@@ -1,7 +1,5 @@
 require "../../spec_helper"
 
-ExampleDeadline.cover_this_file
-
 describe Amber::HTTP2::SocketWriteRight do
   describe "#take_on_credit" do
     it "takes the right and spends the credit, down to the last byte" do

@@ -1,4 +1,5 @@
 require "./base"
+require "../support/field_list"
 
 module Amber
   module Pipe
@@ -64,8 +65,8 @@ module Amber
       alias OriginType = Array(String | Regex)
       ANY_ORIGIN    = "*"
       FORBIDDEN     = "Forbidden for invalid origins, methods or headers"
-      ALLOW_METHODS = %w(POST PUT PATCH DELETE)
-      ALLOW_HEADERS = %w(Accept Content-Type)
+      ALLOW_METHODS = %w[POST PUT PATCH DELETE]
+      ALLOW_HEADERS = %w[Accept Content-Type]
 
       # The origin a browser sends for a document with no origin of its own
       # (a sandboxed frame, a `data:` page, some redirects).
@@ -85,8 +86,26 @@ module Amber
       getter origins : OriginList
       property headers : Array(String)
       property methods : Array(String)
-      getter credentials : Bool
-      property max_age : Int32?
+      # Keeps the existing reader paired with the credentials= setter.
+      @credentials : Bool
+      getter credentials
+      # Seconds a browser may cache a preflight result. A nil value omits
+      # Access-Control-Max-Age. The maximum is one day.
+      getter max_age : UInt32?
+
+      # Accepts signed configuration values and the unsigned age returned by the getter.
+      # Raises ArgumentError for a negative duration or more than one day.
+      def max_age=(seconds : (Int32 | UInt32)?) : UInt32?
+        @max_age = checked_max_age(seconds)
+      end
+
+      private def checked_max_age(seconds : (Int32 | UInt32)?) : UInt32?
+        return unless seconds
+        unless 0 <= seconds <= 86_400
+          raise ArgumentError.new("max_age must be in 0..86400, got #{seconds}")
+        end
+        seconds.to_u32
+      end
 
       # Lists origins as strings, `OriginRule` procs or `Regex` patterns, in
       # any `Array`. The conversion of a `Regex` compiles only in an app that
@@ -96,7 +115,7 @@ module Amber
         methods : Array(String) = ALLOW_METHODS,
         headers : Array(String) = ALLOW_HEADERS,
         credentials : Bool = false,
-        max_age : Int32? = 0,
+        max_age : (Int32 | UInt32)? = 0,
         expose_headers : Array(String)? = nil,
         vary : String? = nil,
       ) : self
@@ -117,10 +136,11 @@ module Amber
         allowed_methods @methods : Array(String),
         allowed_headers @headers : Array(String),
         allows_credentials @credentials : Bool,
-        preflight_max_age @max_age : Int32?,
+        preflight_max_age : (Int32 | UInt32)?,
         exposed_headers @expose_headers : Array(String)?,
         also_varies_on @vary : String?,
       )
+        @max_age = checked_max_age(preflight_max_age)
         check_credentials_have_listed_origins
       end
 
@@ -272,23 +292,27 @@ module Amber
         methods.includes?(requested_method) || CORS::LIST_OF_SAFELISTED_METHODS.includes?(requested_method)
       end
 
-      # Whether every header the preflight names is one of *headers*. Names
-      # compare without regard to case, and the optional whitespace around
-      # each name in the list (RFC 9110, section 5.6.1) is not part of it. A
-      # browser leaves `Access-Control-Request-Headers` out when the request
-      # has no header to ask about, so its absence is valid; a header that is
-      # present and names nothing is malformed.
-      def valid_headers?(request, headers)
+      # Whether every header the preflight names is one of *headers*. The
+      # field is a list (`1#field-name`), read by `Amber::Support::FieldList`
+      # (RFC 9110, section 5.6.1): the optional whitespace around each name
+      # is not part of it, empty list elements are skipped, and names compare
+      # without regard to case. A browser leaves
+      # `Access-Control-Request-Headers` out when the request has no header
+      # to ask about, so its absence is valid; a header that is present and
+      # names nothing, or names something that is not a field name (a
+      # token), is malformed.
+      # collar: none, called by CORS#call for each preflight; cors_fetch_protocol_spec.cr drives it through the pipe (the empty-element and non-token boundary contexts)
+      def valid_headers?(request : HTTP::Request, headers : Array(String)) : Bool
         request_headers = request.headers[Headers::REQUEST_HEADERS]?
         return true if request_headers.nil?
-        return false if request_headers.empty?
 
-        list_of_requested = request_headers.split(',').map(&.strip)
-        return false if list_of_requested.any?(&.empty?)
-
-        list_of_requested.all? do |requested|
-          headers.any? { |allowed| allowed.compare(requested, case_insensitive: true) == 0 }
+        names_a_header = false
+        is_well_formed = Amber::Support::FieldList.each_element(request_headers) do |requested|
+          return false unless Amber::Support::FieldList.token?(requested)
+          return false unless headers.any? { |allowed| Amber::Support::FieldList.same_token?(requested, allowed) }
+          names_a_header = true
         end
+        is_well_formed && names_a_header
       end
     end
 

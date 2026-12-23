@@ -1,6 +1,6 @@
 # Round 28, card AC1: encryption on, the old dependency chain against Beryl and Mica
 
-Plan: vault `agent_resources/plans/amber-capacity-2026-12-03/PLAN.md`, section 7, "AC1". Run on 2026-12-03 on DigitalOcean nyc1.
+Plan: vault `agent_resources/plans/amber-capacity-2026-12-03/PLAN.md`, section 7, "AC1". Run on 2026-12-03 on DigitalOcean nyc1. The raw files this page names (`summary.json`, `session.json`, every run folder) are in a release archive: `/usr/bin/ruby ../harness/fetch_raw_results.rb` puts them back ([where the results live](../harness/README.md#where-the-results-live)).
 
 ## Result
 
@@ -149,7 +149,7 @@ cd benchmarks/digitalocean/round28/harness
 Each session ran at the commit in its `session/session.json` (`amber_commit`): `git checkout 5ae50360` reproduces the P1, P2 and route sessions (OpenSSL issuing two session tickets), `git checkout 89862551` the P0, P3 and idle-soak sessions. The analysis and this report are at this branch's head.
 
 - Pins in `harness/tools.lock.json`: the image ID, apt versions with archive sha256s, oha, the Crystal tarball, FlameGraph, and the D-new Homebrew install (brew, homebrew-core and tap commits, installed through amber_cli's `install_released_crystal_alpha.sh` at amber_cli b70496c5). libssl3 is not an apt pin: it comes with the pinned image ID, and each build records its version.
-- Packet samples are archived gzipped in the vault (`reports/amber-capacity-2026-12-03/AC1/pcaps/<session>/`); `pcap_manifest.sha256` lists each original's sha256. The small TLS handshake captures stay in the repository.
+- Packet samples are archived gzipped in the vault (`reports/amber-capacity-2026-12-03/AC1/pcaps/<session>/`); `pcap_manifest.sha256` lists each original's sha256. The small TLS handshake captures are in the release archive.
 
 ## Predictions (PLAN section 9)
 

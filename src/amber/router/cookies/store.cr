@@ -5,18 +5,30 @@ module Amber::Router::Cookies
   class Store
     include Enumerable(String)
 
-    getter cookies
+    # The cookie values this request carries, by name, after any change
+    # this response made.
+    getter cookies : Hash(String, String)
+    # The key that signs and encrypts cookies in `#signed` and `#encrypted`.
     getter secret : String
+    # The request's host name without its port, or `nil` when there is none:
+    # a store made without a host, or a request with no single, well-formed
+    # `Host` header.
     property host : String?
+    # Whether the request came over HTTPS; a secure cookie is written only
+    # when this is `true`.
     property secure : Bool = false
 
-    def initialize(@host = nil, @secret = Random::Secure.urlsafe_base64(32), @secure = false)
+    # Starts an empty store for *host*. *secret* signs and encrypts cookies;
+    # *secure* says the request came over HTTPS, so secure cookies are written.
+    def initialize(@host : String? = nil, @secret : String = Random::Secure.urlsafe_base64(32), @secure : Bool = false)
       @cookies = {} of String => String
       @set_cookies = {} of String => HTTP::Cookie
       @delete_cookies = {} of String => HTTP::Cookie
     end
 
-    def self.from_headers(headers)
+    # Reads every cookie in the `Cookie` headers of *headers*, by name; a
+    # later cookie with the same name replaces an earlier one.
+    def self.from_headers(headers : HTTP::Headers) : Hash(String, HTTP::Cookie)
       cookies = {} of String => HTTP::Cookie
       if values = headers.get?("Cookie")
         values.each do |header|
@@ -29,90 +41,171 @@ module Amber::Router::Cookies
       cookies
     end
 
-    def self.build(request, secret)
+    # Builds the cookie store for *request*, reading its `Cookie` headers and
+    # taking the host (without its port) and the HTTPS flag from it. *secret*
+    # signs and encrypts cookies; Amber passes `Amber.settings.secret_key_base`.
+    def self.build(request : HTTP::Request, secret : String) : Store
       headers = request.headers
-      host = {% if compare_versions(Crystal::VERSION, "0.36.0-0") >= 0 %}
-               request.hostname
-             {% else %}
-               request.host
-             {% end %}
+      host = request.hostname
       secure = request.https?
       new(host, secret, secure).tap do |store|
         store.update(from_headers(headers))
       end
     end
 
-    def permanent
+    # The view of this store that sets cookies expiring 400 days from now (the RFC 6265bis cap).
+    def permanent : PermanentStore
       @permanent ||= PermanentStore.new(self)
     end
 
-    def encrypted
+    # The view of this store that encrypts and signs values with the secret.
+    def encrypted : EncryptedStore
       @encrypted ||= EncryptedStore.new(self, @secret, previous_secrets: Amber.settings.previous_secrets)
     end
 
-    def signed
+    # The view of this store that signs values with the secret.
+    def signed : SignedStore
       @signed ||= SignedStore.new(self, @secret, previous_secrets: Amber.settings.previous_secrets)
     end
 
-    def update(cookies)
+    # Takes each cookie's value from *cookies*, by name, as the request's own.
+    def update(cookies : Hash(String, HTTP::Cookie)) : Nil
       cookies.each do |name, cookie|
         @cookies[name] = cookie.value
       end
     end
 
-    def each(& : T -> _)
+    # Yields each cookie value.
+    def each(& : String -> _) : Nil
       @cookies.values.each do |cookie|
         yield cookie
       end
     end
 
-    def each
+    # An iterator over the cookie values.
+    def each : Iterator(String)
       @cookies.each_value
     end
 
-    def [](name)
+    # The value of the cookie *name* as stored (still URI-encoded when
+    # `#set` wrote it), or `nil` when there is none.
+    def [](name : String) : String?
       get(name)
     end
 
-    def get(name)
+    # Reads the form-encoded value at the wire name *name*, or nil when
+    # missing. Use this for plain values only. The raw indexer preserves
+    # literal plus signs in signed and encrypted cookies.
+    def plain_value(name : String) : String?
+      if value = get(name)
+        URI.decode_www_form(value)
+      end
+    end
+
+    # The value of the cookie *name* as stored (still URI-encoded when
+    # `#set` wrote it), or `nil` when there is none.
+    def get(name : String) : String?
       @cookies[name]?
     end
 
+    # Sets the cookie *name* to *value* on this response. Both are
+    # URI-encoded first. The cookie is checked before anything is queued:
+    # `__Secure-` and `__Host-` prefix rules, an encoded name and value of
+    # at most `MAX_COOKIE_SIZE` bytes together, `SameSite=None` only with
+    # *secure*, and Path, Domain and extension values of at most 1024 bytes;
+    # a failed check raises and queues nothing. The cookie is queued for
+    # `#write` when its value differs from the request's, when *expires* is
+    # given, or when it was already queued.
     def set(name : String, value : String, path : String = "/",
             expires : Time? = nil, domain : String? = nil,
             secure : Bool = false, http_only : Bool = false,
             extension : String? = nil,
-            samesite : HTTP::Cookie::SameSite? = nil)
+            samesite : HTTP::Cookie::SameSite? = nil) : Nil
       name = URI.encode_www_form(name)
       value = URI.encode_www_form(value)
 
-      if @cookies[name]? != value || expires
-        @cookies[name] = value
-        cookie = HTTP::Cookie.new(name, value, path, expires, domain, secure, http_only, extension)
-        cookie.samesite = samesite
-        @set_cookies[name] = cookie
-        @delete_cookies.delete(name) if @delete_cookies.has_key?(name)
-      end
+      # Validate even when this value was already present on the request.
+      cookie = HTTP::Cookie.new(name, value, path, expires, domain, secure, http_only,
+        samesite: samesite, extension: extension)
+      validate_response_cookie(cookie)
+      queue_cookie(name, cookie) if @cookies[name]? != value || expires || @set_cookies.has_key?(name)
     end
 
-    def delete(name : String, path = "/", domain : String? = nil)
+    # Queues an expiration only after validating its response attributes.
+    # The size limit is not applied: the name came with the request, and
+    # an expiration must stay possible for any cookie the request carried.
+    def delete(name : String, path : String = "/", domain : String? = nil) : String?
       return unless @cookies.has_key?(name)
 
+      expiration = HTTP::Cookie.new(name, "", path, ::Time.unix(0), domain)
+      validate_response_cookie(expiration, checks_size: false)
       value = @cookies.delete(name)
       @set_cookies.delete(name)
-      @delete_cookies[name] = HTTP::Cookie.new(name, "", path, ::Time.unix(0), domain)
+      @delete_cookies[name] = expiration
       value
     end
 
-    def deleted?(name)
+    # Returns `true` when this response expires the cookie *name*.
+    def deleted?(name : String) : Bool
       @delete_cookies.has_key?(name)
     end
 
-    def []=(name, value)
+    # Sets the cookie *name* to *value* with the defaults of `#set`.
+    def []=(name : String, value : String) : Nil
       set(name, value)
     end
 
-    def []=(name, cookie : HTTP::Cookie)
+    # Queues a fully encoded cookie after checking the same limits as #set.
+    # The store keeps its own copy, so a later change to the caller's cookie
+    # cannot bypass those checks before #write. *name* must equal the
+    # cookie's own name, byte for byte (cookie names are case-sensitive), so
+    # the store answers for the cookie the browser receives; otherwise this
+    # raises `ArgumentError` and queues nothing.
+    def []=(name : String, cookie : HTTP::Cookie) : Nil
+      unless cookie.name == name
+        raise ArgumentError.new("Cookie name #{cookie.name.inspect} does not match its store key #{name.inspect}")
+      end
+      checked_cookie = cookie.dup
+      validate_response_cookie(checked_cookie)
+      queue_cookie(name, checked_cookie)
+    end
+
+    # draft-ietf-httpbis-rfc6265bis-22 section 5.6 step 5: a browser ignores
+    # a cookie whose name and value together exceed 4096 octets. Amber
+    # measures both as they will be sent, after any encoding, signature or
+    # encryption, so it never queues a cookie the browser would drop.
+    # *checks_size* is false only for `#delete`'s expiration.
+    private def validate_response_cookie(cookie : HTTP::Cookie, checks_size : Bool = true) : Nil
+      # RFC 6265bis-22 section 4.1.3: attributes set after construction
+      # must still meet the __Secure- and __Host- prefix requirements.
+      cookie.validate!
+      if checks_size && cookie.name.bytesize.to_u64 + cookie.value.bytesize.to_u64 > MAX_COOKIE_SIZE
+        raise Exceptions::CookieOverflow.new(COOKIE_OVERFLOW_MESSAGE)
+      end
+
+      # draft-ietf-httpbis-rfc6265bis-22 sections 5.6 and 5.7.
+      if cookie.samesite == HTTP::Cookie::SameSite::None && !cookie.secure
+        raise ArgumentError.new("SameSite=None requires Secure")
+      end
+      validate_attribute("Path", cookie.path)
+      validate_attribute("Domain", cookie.domain)
+      if extension = cookie.extension
+        # Section 5.6 measures the value after the first equals sign.
+        # A bare flag has an empty value. Keep the original wire spelling.
+        extension.split(';') do |attribute|
+          value = attribute.partition('=')[2]
+          validate_attribute("Extension", value.strip(" \t"))
+        end
+      end
+    end
+
+    private def validate_attribute(attribute : String, value : String?) : Nil
+      if value && value.bytesize > 1024_u16
+        raise ArgumentError.new("#{attribute} exceeds 1024 bytes")
+      end
+    end
+
+    private def queue_cookie(name : String, cookie : HTTP::Cookie) : Nil
       @cookies[name] = cookie.value
       @set_cookies[name] = cookie
       @delete_cookies.delete(name)
@@ -134,7 +227,9 @@ module Amber::Router::Cookies
     # Adds a `Set-Cookie` header for every cookie waiting to be set or
     # expired, once: a cookie written here is no longer waiting, so a second
     # call adds nothing for it.
-    def write(headers)
+    def write(headers : HTTP::Headers) : Nil
+      return unless has_cookies_to_write?
+
       cookies = [] of String
       @set_cookies.each { |_, cookie| cookies << cookie.to_set_cookie_header if write_cookie?(cookie) }
       @delete_cookies.each { |_, cookie| cookies << cookie.to_set_cookie_header }
@@ -143,7 +238,9 @@ module Amber::Router::Cookies
       @delete_cookies.clear
     end
 
-    def write_cookie?(cookie)
+    # Returns `true` when *cookie* may be written on this response: a
+    # secure cookie only over HTTPS.
+    def write_cookie?(cookie : HTTP::Cookie) : Bool
       @secure || !cookie.secure
     end
   end

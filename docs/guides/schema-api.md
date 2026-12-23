@@ -168,7 +168,7 @@ An application that needs another body format registers a parser for that
 media type once at boot, then lists the media type in the action's schema.
 For XML, Mica (`amberframework/mica`), a pure-Crystal XML parser, reads a body
 into the same fields a JSON object gives, so one schema serves both formats.
-Amber depends on Mica itself (for HTTP/2 and compression) at exactly 0.5.0,
+Amber depends on Mica itself (for HTTP/2 and compression) at exactly 0.10.6,
 so `minecart install --frozen` already puts it in `lib/`, locked in the app's
 `shard.lock` by version and checksum. Because the app requires
 `mica/xml/fields` itself, list `mica` in its `shard.yml` at Amber's exact
@@ -178,7 +178,7 @@ version, so the pin is visible in the app:
 dependencies:
   mica:
     github: amberframework/mica
-    version: "0.5.0"
+    version: "0.10.6"
 ```
 
 A different version or commit stops the install with a resolution conflict
@@ -219,6 +219,10 @@ fields the schema validates. If it raises, the request is answered with
 ## Field types and constraints
 
 The built-in field types are `String`, `Int32`, `Int64`, `Float32`, `Float64`, `Bool`, `Time`, `UUID`, typed `Array(T)`, and `Hash(String, T)`. An unknown type is rejected unless the application registers an explicit coercion for it.
+
+RFC 3339 string coercion preserves UTC years `0000` through `9999`. An offset that crosses either endpoint fails, as does second `60`. Crystal's typed `Time` getter can represent only years `0001` through `9999`. Use a string field when you need year zero. See [the timestamp decision](../decisions/0075-rfc3339-year-zero-and-leap-seconds.md).
+
+A `UUID` field accepts three spellings of the same value (RFC 9562 section 4): the 36-character hyphenated form (`550e8400-e29b-41d4-a716-446655440000`), the same 32 hex digits without hyphens (`550e8400e29b41d4a716446655440000`), and the 45-character URN with a lowercase `urn:uuid:` prefix (`urn:uuid:550e8400-e29b-41d4-a716-446655440000`). Hex digits may be upper or lower case. Each spelling is converted to the lowercase hyphenated form; any other text fails the field.
 
 ```crystal
 field :email, String, required: true, format: "email"
@@ -319,7 +323,7 @@ content_type "application/json", "application/cbor", "application/cose"
 
 JSON is the default: a request with no `Accept` header, or with only a wildcard, gets JSON. Keep it that way for browser clients. Offer CBOR to Crystal clients, such as a native app or another server, that ask for it by name.
 
-Measured on 2026-12-04 (Round 28, cards AC4 and AC7; method and raw data in `benchmarks/digitalocean/round28/AC7/RESULTS.md`):
+Measured on 2026-12-04 (Round 28, cards AC4 and AC7; method in [`benchmarks/digitalocean/round28/AC7/RESULTS.md`](../../benchmarks/digitalocean/round28/AC7/RESULTS.md); [how to get the raw data](../../benchmarks/digitalocean/round28/harness/README.md#where-the-results-live)):
 
 | Per message, decode time | 202-byte game update | 2 KB record | 50 KB list |
 |---|---:|---:|---:|

@@ -6,6 +6,9 @@
 # spec checks.
 require "../../../src/amber"
 
+# This child inherits AMBER_ENV but runs outside the suite's settings setup.
+Amber.path = File.expand_path("../../support/config", __DIR__)
+
 request = HTTP::Request.new("GET", "/")
 raw_params = Amber::Router::Params.new(request)
 raw_params["last_name"] = "perez"

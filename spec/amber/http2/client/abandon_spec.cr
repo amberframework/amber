@@ -11,6 +11,33 @@ class Amber::HTTP2::Client
   def spec_abandon_http1_waiter_count : Int32
     @connection_lock.synchronize { @list_of_http1_waiters.size }
   end
+
+  # The HTTP/2 connection requests share, if one is open.
+  def spec_abandon_http2_connection : Connection?
+    @connection_lock.synchronize { @connection }
+  end
+
+  # The idle HTTP/1.1 sessions, oldest first.
+  def spec_abandon_idle_sessions : Array(HTTP1Session)
+    @connection_lock.synchronize { @list_of_idle_sessions.dup }
+  end
+end
+
+# Tells the abandon specs when a request's watch on its `abandon:` signal
+# has ended, whichever way it ended: the watch's `abandon` channel goes to
+# `spec_watch_ended_channel` (dropped when the channel is full, so a watch
+# never waits on the spec).
+class Amber::HTTP2::Client::RequestAbandonment
+  class_getter spec_watch_ended_channel = Channel(Channel(Nil)).new(16)
+
+  private def watch(abandon : Channel(Nil)) : Nil
+    previous_def
+  ensure
+    select
+    when RequestAbandonment.spec_watch_ended_channel.send(abandon)
+    else
+    end
+  end
 end
 
 # Serves *handler* over plaintext HTTP/1.1 and h2c for the block, which gets
@@ -30,12 +57,19 @@ end
 
 # Answers `/quick` at once. `/held` reports its arrival and holds until
 # released (or 10 s); `/partial` sends its head and part of a body, then
-# holds the same way.
+# holds the same way. `held_answer_count` counts the requests other than
+# `/quick` whose handler has ended (answered, or found the client gone), so a
+# spec can tell what ended before the upstream let a request go.
 private class HoldingUpstream
   include HTTP::Handler
 
   getter arrival_channel = Channel(String).new(16)
   getter release_channel = Channel(Nil).new(16)
+  @held_answer_count = Atomic(UInt32).new(0_u32)
+
+  def held_answer_count : UInt32
+    @held_answer_count.get
+  end
 
   def call(context : HTTP::Server::Context) : Nil
     path = context.request.path
@@ -53,25 +87,24 @@ private class HoldingUpstream
     context.response.print(path == "/partial" ? "x" * 900 : "held")
   rescue IO::Error
     # The client went away while the answer was being written.
+  ensure
+    @held_answer_count.add(1_u32) unless path == "/quick"
   end
 end
 
 # Runs `client.exec` with *abandon* in a fiber; the channel gets the error it
-# raised (nil when it returned) and how long it took.
-private def exec_in_background(client : Amber::HTTP2::Client, path : String, abandon : Channel(Nil)?) : Channel({Exception?, Time::Span})
-  outcome = Channel({Exception?, Time::Span}).new(1)
+# raised, or nil when it returned.
+private def exec_in_background(client : Amber::HTTP2::Client, path : String, abandon : Channel(Nil)?) : Channel(Exception?)
+  outcome = Channel(Exception?).new(1)
   spawn do
-    started_at = Time.instant
-    begin
-      if abandon
-        client.exec(HTTP::Request.new("GET", path), abandon: abandon)
-      else
-        client.exec(HTTP::Request.new("GET", path))
-      end
-      outcome.send({nil, Time.instant - started_at})
-    rescue error
-      outcome.send({error, Time.instant - started_at})
+    if abandon
+      client.exec(HTTP::Request.new("GET", path), abandon: abandon)
+    else
+      client.exec(HTTP::Request.new("GET", path))
     end
+    outcome.send(nil)
+  rescue error
+    outcome.send(error)
   end
   outcome
 end
@@ -85,7 +118,11 @@ private class ClientPausedLeavingTheLine < Amber::HTTP2::Client
 
   private def before_leaving_http1_line : Nil
     pause_entered_channel.send(nil)
-    pause_released_channel.receive
+    select
+    when pause_released_channel.receive
+    when timeout(5.seconds)
+      raise "the spec never released the request paused at the exit of the line"
+    end
   end
 end
 
@@ -97,6 +134,31 @@ private def receive_within_spec_limit(channel : Channel(T), failure_message : St
     value
   when timeout(5.seconds)
     fail failure_message
+  end
+end
+
+# Waits up to 5 s until the abandon watch on *abandon* has ended. Notices of
+# other watches that end meanwhile are dropped.
+private def wait_for_watch_to_end(abandon : Channel(Nil)) : Nil
+  deadline = Time.instant + 5.seconds
+  loop do
+    select
+    when ended = Amber::HTTP2::Client::RequestAbandonment.spec_watch_ended_channel.receive
+      return if ended.same?(abandon)
+    when timeout(deadline - Time.instant)
+      fail "the abandon watch never ended"
+    end
+  end
+end
+
+# Drops the notices of abandon watches that have already ended.
+private def forget_ended_watches : Nil
+  loop do
+    select
+    when Amber::HTTP2::Client::RequestAbandonment.spec_watch_ended_channel.receive
+    else
+      return
+    end
   end
 end
 
@@ -117,18 +179,21 @@ describe "Amber::HTTP2::Client abandon" do
       client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 1, read_timeout: 30.seconds)
       abandon = Channel(Nil).new
       outcome = exec_in_background(client, "/held", abandon)
-      upstream.arrival_channel.receive.should eq "/held"
-      abandoned_at = Time.instant
+      receive_within_spec_limit(upstream.arrival_channel, "the held request never reached the upstream").should eq "/held"
       abandon.close
-      error, _took = outcome.receive
-      (Time.instant - abandoned_at).should be < 1.second
+      error = receive_within_spec_limit(outcome, "the abandoned request never ended")
       error.should be_a(Amber::HTTP2::Client::AbandonedError)
+      # Ended by the abandon: the upstream still holds the request (for 10 s,
+      # twice the spec's 5 s limit) and has answered nothing.
+      upstream.held_answer_count.should eq 0
       # Closed, never pooled: no session busy, none idle, no dial counted.
       client.spec_abandon_http1_counts.should eq({0, 0, 0})
-      # The one place under the cap is free for the next request at once.
-      started_at = Time.instant
-      client.get("/quick").body.should eq "quick"
-      (Time.instant - started_at).should be < 1.second
+      # The one place under the cap is free for the next request before the
+      # upstream lets the abandoned one go.
+      next_request = Channel(String).new(1)
+      spawn { next_request.send(client.get("/quick").body) }
+      receive_within_spec_limit(next_request, "the next request never got the place the abandoned one gave back").should eq "quick"
+      upstream.held_answer_count.should eq 0
       client.close
     end
   end
@@ -138,19 +203,18 @@ describe "Amber::HTTP2::Client abandon" do
     serving_abandon_spec(upstream) do |port|
       client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 1, read_timeout: 30.seconds)
       holder = exec_in_background(client, "/held", nil)
-      upstream.arrival_channel.receive
+      receive_within_spec_limit(upstream.arrival_channel, "the holder never reached the upstream")
       abandon = Channel(Nil).new
       waiter = exec_in_background(client, "/quick", abandon)
-      until client.spec_abandon_http1_waiter_count == 1
-        sleep 1.millisecond
-      end
+      wait_for_waiter_count(client, 1)
       abandon.send(nil)
-      error, took = waiter.receive
+      error = receive_within_spec_limit(waiter, "the abandoned waiter never ended")
       error.should be_a(Amber::HTTP2::Client::AbandonedError)
-      took.should be < 1.second
+      # Out of the line while the holder still has the only connection.
+      upstream.held_answer_count.should eq 0
       client.spec_abandon_http1_waiter_count.should eq 0
       upstream.release_channel.send(nil)
-      holder_error, _took = holder.receive
+      holder_error = receive_within_spec_limit(holder, "the holder never finished")
       holder_error.should be_nil
       client.spec_abandon_http1_counts.should eq({0, 1, 0})
       client.close
@@ -163,7 +227,7 @@ describe "Amber::HTTP2::Client abandon" do
       client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 1, read_timeout: 30.seconds)
       abandon = Channel(Nil).new
       read_count = 0
-      expect_raises(Amber::HTTP2::Client::AbandonedError) do
+      expect_raises(Amber::HTTP2::Client::AbandonedError, "GET /partial was abandoned by its caller") do
         client.exec(HTTP::Request.new("GET", "/partial"), abandon: abandon) do |response|
           body_io = response.body_io
           read_count += body_io.read(Bytes.new(100))
@@ -182,11 +246,16 @@ describe "Amber::HTTP2::Client abandon" do
     serving_abandon_spec(upstream) do |port|
       client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 1)
       abandon = Channel(Nil).new(1)
+      forget_ended_watches
       client.exec(HTTP::Request.new("GET", "/quick"), abandon: abandon).body.should eq "quick"
+      kept_sessions = client.spec_abandon_idle_sessions
+      kept_sessions.size.should eq 1
       abandon.send(nil)
-      sleep 20.milliseconds
-      # Kept for the next request, and usable.
+      wait_for_watch_to_end(abandon)
+      # Kept for the next request, and usable: the same session, untouched.
       client.spec_abandon_http1_counts.should eq({0, 1, 0})
+      client.spec_abandon_idle_sessions.first.same?(kept_sessions.first).should be_true
+      kept_sessions.first.usable?.should be_true
       client.get("/quick").body.should eq "quick"
       client.close
     end
@@ -215,7 +284,7 @@ describe "Amber::HTTP2::Client abandon" do
     serving_abandon_spec(upstream) do |port|
       client = ClientPausedLeavingTheLine.new("127.0.0.1", port, max_http1_connections: 1, read_timeout: 30.seconds)
       holder = exec_in_background(client, "/held", nil)
-      upstream.arrival_channel.receive
+      receive_within_spec_limit(upstream.arrival_channel, "the held request never reached the upstream")
       abandon = Channel(Nil).new
       abandoned_waiter = exec_in_background(client, "/quick", abandon)
       wait_for_waiter_count(client, 1)
@@ -226,14 +295,14 @@ describe "Amber::HTTP2::Client abandon" do
       # The holder finishes and hands its session to the abandoned request,
       # still first in line.
       upstream.release_channel.send(nil)
-      holder_error, _took = receive_within_spec_limit(holder, "the holder never finished")
+      holder_error = receive_within_spec_limit(holder, "the holder never finished")
       holder_error.should be_nil
       client.spec_abandon_http1_waiter_count.should eq 1
       client.spec_abandon_http1_counts.should eq({1, 0, 0})
       client.pause_released_channel.send(nil)
-      error, _took = receive_within_spec_limit(abandoned_waiter, "the abandoned request never ended")
+      error = receive_within_spec_limit(abandoned_waiter, "the abandoned request never ended")
       error.should be_a(Amber::HTTP2::Client::AbandonedError)
-      next_error, _took = receive_within_spec_limit(next_waiter, "the next request in line was never served")
+      next_error = receive_within_spec_limit(next_waiter, "the next request in line was never served")
       next_error.should be_nil
       client.spec_abandon_http1_waiter_count.should eq 0
       client.spec_abandon_http1_counts.should eq({0, 1, 0})
@@ -247,7 +316,7 @@ describe "Amber::HTTP2::Client abandon" do
       client = ClientPausedLeavingTheLine.new("127.0.0.1", port, max_http1_connections: 1, read_timeout: 30.seconds)
       holder_abandon = Channel(Nil).new
       holder = exec_in_background(client, "/held", holder_abandon)
-      upstream.arrival_channel.receive
+      receive_within_spec_limit(upstream.arrival_channel, "the held request never reached the upstream")
       abandon = Channel(Nil).new
       abandoned_waiter = exec_in_background(client, "/quick", abandon)
       wait_for_waiter_count(client, 1)
@@ -259,14 +328,14 @@ describe "Amber::HTTP2::Client abandon" do
       # under the cap is counted for the abandoned request, still first in
       # line.
       holder_abandon.close
-      holder_error, _took = receive_within_spec_limit(holder, "the holder never finished")
+      holder_error = receive_within_spec_limit(holder, "the holder never finished")
       holder_error.should be_a(Amber::HTTP2::Client::AbandonedError)
       client.spec_abandon_http1_waiter_count.should eq 1
       client.spec_abandon_http1_counts.should eq({0, 0, 1})
       client.pause_released_channel.send(nil)
-      error, _took = receive_within_spec_limit(abandoned_waiter, "the abandoned request never ended")
+      error = receive_within_spec_limit(abandoned_waiter, "the abandoned request never ended")
       error.should be_a(Amber::HTTP2::Client::AbandonedError)
-      next_error, _took = receive_within_spec_limit(next_waiter, "the next request in line was never served")
+      next_error = receive_within_spec_limit(next_waiter, "the next request in line was never served")
       next_error.should be_nil
       client.spec_abandon_http1_waiter_count.should eq 0
       client.spec_abandon_http1_counts.should eq({0, 1, 0})
@@ -279,15 +348,22 @@ describe "Amber::HTTP2::Client abandon" do
     serving_abandon_spec(upstream) do |port|
       client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, read_timeout: 30.seconds)
       client.get("/quick").body.should eq "quick"
+      shared_connection = client.spec_abandon_http2_connection
+      shared_connection.should_not be_nil
       abandon = Channel(Nil).new
       outcome = exec_in_background(client, "/held", abandon)
-      upstream.arrival_channel.receive
+      receive_within_spec_limit(upstream.arrival_channel, "the held request never reached the upstream")
       abandon.close
-      error, took = outcome.receive
+      error = receive_within_spec_limit(outcome, "the abandoned request never ended")
       error.should be_a(Amber::HTTP2::Client::AbandonedError)
-      took.should be < 1.second
+      # Reset while the upstream still holds the stream.
+      upstream.held_answer_count.should eq 0
+      # The next request runs on the same HTTP/2 connection: only the
+      # abandoned stream was reset, the connection was neither closed nor
+      # replaced.
       client.get("/quick").body.should eq "quick"
       client.protocol.should eq Amber::HTTP2::Client::Protocol::HTTP2
+      client.spec_abandon_http2_connection.same?(shared_connection).should be_true
       client.close
     end
   end

@@ -47,6 +47,21 @@ class ControllerTestRunner
     runner.build_redirect
   end
 
+  def self.run_build_controller_method_and_path
+    runner = new
+    runner.build_method_and_path
+  end
+
+  def self.run_build_controller_method_only
+    runner = new
+    runner.build_method_only
+  end
+
+  def self.run_build_controller_four_args
+    runner = new
+    runner.build_four_args
+  end
+
   def build_index
     build_controller(ControllerTestTarget, :index)
   end
@@ -61,6 +76,18 @@ class ControllerTestRunner
 
   def build_redirect
     build_controller(ControllerTestTarget, :redirect_example)
+  end
+
+  def build_method_and_path
+    build_controller(ControllerTestTarget, "GET", "/items")
+  end
+
+  def build_method_only
+    build_controller(ControllerTestTarget, "POST")
+  end
+
+  def build_four_args
+    build_controller(ControllerTestTarget, :create, "POST", "/items")
   end
 end
 
@@ -90,6 +117,22 @@ describe Amber::Testing::ControllerHelpers do
       controller = ControllerTestRunner.run_build_controller_show
       controller.request.path.should eq("/items/42")
     end
+
+    context "at the boundary: positional method/path and four-argument calls" do
+      it "accepts documented (Controller, method, path) and (Controller, action, method, path) forms" do
+        controller = ControllerTestRunner.run_build_controller_method_and_path
+        controller.request.method.should eq("GET")
+        controller.request.path.should eq("/items")
+
+        post_only = ControllerTestRunner.run_build_controller_method_only
+        post_only.request.method.should eq("POST")
+        post_only.request.path.should eq("/")
+
+        four_arg = ControllerTestRunner.run_build_controller_four_args
+        four_arg.request.method.should eq("POST")
+        four_arg.request.path.should eq("/items")
+      end
+    end
   end
 
   describe "#build_test_context" do
@@ -103,6 +146,16 @@ describe Amber::Testing::ControllerHelpers do
       context = ControllerHelpersAssertions.build_test_context(method: "POST", path: "/users")
       context.request.method.should eq("POST")
       context.request.path.should eq("/users")
+    end
+
+    context "at the boundary: multi-value headers" do
+      it "preserves all values for repeated headers" do
+        headers = HTTP::Headers.new
+        headers.add("X-Tag", "first")
+        headers.add("X-Tag", "second")
+        context = ControllerHelpersAssertions.build_test_context(headers: headers)
+        context.request.headers.get("X-Tag").should eq(["first", "second"])
+      end
     end
   end
 

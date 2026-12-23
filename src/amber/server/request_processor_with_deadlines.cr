@@ -1,4 +1,5 @@
 require "http/server"
+require "./request_server_body"
 require "./connection_reaper"
 require "./connection_with_deadlines"
 require "./request_loop"
@@ -21,28 +22,47 @@ module Amber
     # are overridden, because Crystal 1.20 and 1.21 call
     # `process(input, output)` and Crystal 1.22 calls `process(io)`.
     class RequestProcessorWithDeadlines < HTTP::Server::RequestProcessor
+      {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+        @readers = HTTP1RequestReaders.new
+      {% end %}
+
+      # *buffer_bytesize* runs from `RequestSlotPool::MIN_BUFFER_BYTESIZE` to
+      # `MAX_BUFFER_BYTESIZE`; anything else raises `ArgumentError`.
       def initialize(@app_handler : HTTP::Handler, @reaper : ConnectionReaper,
                      @request_slot_pool : RequestSlotPool? = nil,
-                     @buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE)
+                     @buffer_bytesize : UInt32 = RequestSlotPool::DEFAULT_BUFFER_BYTESIZE)
+        RequestSlotPool.buffer_bytesize_within_range(@buffer_bytesize)
         super(@app_handler)
+      end
+
+      # Signals the live connections before the server stops its processor.
+      def close : Nil
+        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+          @readers.close
+        {% end %}
+        super
       end
 
       # Whether the server has asked its processor to stop (`HTTP::Server#close`).
       def closing? : Bool
-        @wants_close
+        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+          @readers.shutdown.requested?
+        {% else %}
+          @wants_close
+        {% end %}
       end
 
       # Crystal 1.22 and later.
       def process(io : IO) : Nil
-        serve_with_deadlines(io)
+        serve_with_deadlines(io, io)
       end
 
       # Crystal 1.20 and 1.21 (`handle_client` calls `process(io, io)`).
       def process(input : IO, output : IO) : Nil
         if input.same?(output)
-          serve_with_deadlines(input)
+          serve_with_deadlines(input, input)
         else
-          serve_with_deadlines(IO::Stapled.new(input, output))
+          serve_with_deadlines(IO::Stapled.new(input, output), input)
         end
       end
 
@@ -50,12 +70,12 @@ module Amber
       # after accept, or a separate input and output) is registered here for
       # its lifetime. Once the reaper has shut a connection down, the errors
       # its reads and writes raise end it quietly: the reaper has logged it.
-      private def serve_with_deadlines(io : IO) : Nil
+      private def serve_with_deadlines(io : IO, read_side : IO) : Nil
         registered_deadline = nil
         deadline = @reaper.deadline_for(accepted_io(io)) || (registered_deadline = @reaper.register(io, io))
         begin
           peer_presence = PeerPresence.new(TCPSocketUnder.find(accepted_io(io)))
-          process_with(deadline, ConnectionWithDeadlines.new(io, deadline), peer_presence)
+          process_with(deadline, ConnectionWithDeadlines.new(io, deadline), peer_presence, read_side)
         rescue error : HTTP::Server::ClientError | IO::Error
           raise error unless deadline.expired?
         ensure
@@ -63,23 +83,22 @@ module Amber
         end
       end
 
-      private def process_with(deadline : ConnectionDeadline, connection : ConnectionWithDeadlines, peer_presence : PeerPresence) : Nil
-        processor = request_loop_for(ApplyConnectionDeadlines.new(@app_handler, deadline, self, peer_presence))
+      private def process_with(deadline : ConnectionDeadline, connection : ConnectionWithDeadlines,
+                               peer_presence : PeerPresence, read_side : IO) : Nil
+        handler = ApplyConnectionDeadlines.new(@app_handler, deadline, self, peer_presence)
+        processor = {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+                      RequestLoop.new(handler, @request_slot_pool, @buffer_bytesize, readers: @readers)
+                    {% else %}
+                      HTTP::Server::RequestProcessor.new(handler)
+                    {% end %}
         processor.max_request_line_size = max_request_line_size
         processor.max_headers_size = max_headers_size
-        {% if HTTP::Server::RequestProcessor.methods.any? { |method| method.name == "process" && method.args.size == 1 } %}
+        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+          processor.process_connection(connection, read_side)
+        {% elsif HTTP::Server::RequestProcessor.methods.any? { |method| method.name == "process" && method.args.size == 1 } %}
           processor.process(connection)
         {% else %}
           processor.process(connection, connection)
-        {% end %}
-      end
-
-      # Amber's loop for one connection; stdlib's processor before Crystal 1.22.
-      private def request_loop_for(handler : HTTP::Handler) : HTTP::Server::RequestProcessor
-        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
-          RequestLoop.new(handler, @request_slot_pool, @buffer_bytesize)
-        {% else %}
-          HTTP::Server::RequestProcessor.new(handler)
         {% end %}
       end
 
@@ -105,12 +124,21 @@ module Amber
         def call(context : HTTP::Server::Context) : Nil
           @deadline.start_handling_request
           context.request.peer_presence = @peer_presence
-          if web_socket_upgrade_with_a_body?(context.request)
-            refuse_upgrade_with_a_body(context.response)
+          # Remember the body the server built before wrapping it, so it can
+          # be put back after the request (HTTP::Request#restore_server_body).
+          context.request.record_server_body
+          if status = context.request.misread_framing_refusal
+            refuse_and_close(context.response, status)
             return
           end
+          if web_socket_upgrade_with_a_body?(context.request)
+            refuse_and_close(context.response, HTTP::Status::BAD_REQUEST)
+            return
+          end
+          body_with_deadline = nil
           if body = context.request.body
-            context.request.body = RequestBodyWithDeadline.new(body, @deadline)
+            body_with_deadline = RequestBodyWithDeadline.new(body, @deadline)
+            context.request.body = body_with_deadline
           end
           client_stopped_reading = false
           begin
@@ -121,16 +149,16 @@ module Amber
             client_stopped_reading = true
             raise error
           ensure
-            hand_over_connection(context.response, client_stopped_reading)
+            context.request.restore_server_body
+            body_read_failed = body_with_deadline.try(&.read_failed?) || false
+            hand_over_connection(context, client_stopped_reading || body_read_failed, body_read_failed)
           end
         end
 
-        # RFC 6455's opening handshake is a GET with no body. An upgrade
-        # request that has one would have the server skip that body before
-        # the handoff, with no deadline, so it is refused instead. The body
-        # is judged as stdlib built it, not from the header text: chunked,
-        # any declared length above 0 (a repeated `Content-Length` included),
-        # or a compressed body.
+        # RFC 6455 uses a GET with no body. Refuse the server's original
+        # chunked, nonempty or compressed body before the WebSocket handoff.
+        # For other upgrades, Amber's 1.22 loop drains remaining content
+        # under the body deadline. Earlier processors own their own drain.
         private def web_socket_upgrade_with_a_body?(request : HTTP::Request) : Bool
           upgrade = request.headers["Upgrade"]?
           return false unless upgrade && upgrade.compare("websocket", case_insensitive: true) == 0
@@ -146,24 +174,59 @@ module Amber
           end
         end
 
-        private def refuse_upgrade_with_a_body(response : HTTP::Server::Response) : Nil
+        # Written out instead of `respond_with_status`, which resets the
+        # response and would drop `Connection: close`: the server's loop would
+        # then keep the connection after a compressed body (Crystal before
+        # 1.21.1) and read the unread bytes as the next request.
+        private def refuse_and_close(response : HTTP::Server::Response, status : HTTP::Status) : Nil
           @deadline.await_next_request
+          response.status = status
           response.headers["Connection"] = "close"
-          response.respond_with_status(:bad_request)
+          response.content_type = "text/plain"
+          response.print("#{status.code} #{status.description}\n")
         end
 
-        private def hand_over_connection(response : HTTP::Server::Response, client_stopped_reading : Bool) : Nil
-          if upgrade_handler = response.upgrade_handler
-            deadline = @deadline
-            response.upgrade_handler = ->(io : IO) do
-              deadline.hand_off
-              upgrade_handler.call(io)
+        # The upgrade handler that runs instead of the app's after a failed
+        # body read: it closes the connection.
+        private CLOSE_INSTEAD_OF_UPGRADE = ->(io : IO) : Nil { io.close }
+
+        # *upgrade_handler*, run once the connection's deadline has handed
+        # the connection off.
+        private def hand_off_before(upgrade_handler : IO ->) : IO ->
+          deadline = @deadline
+          ->(io : IO) do
+            deadline.hand_off
+            upgrade_handler.call(io)
+          end
+        end
+
+        private def hand_over_connection(context : HTTP::Server::Context, ends_the_connection : Bool, body_read_failed : Bool) : Nil
+          response = context.response
+          {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+            if response.is_a?(SlotResponse)
+              # RequestLoop decides between idle wait and handoff once
+              # the response has committed and its output has closed.
+              if ends_the_connection
+                response.cancel_handoff_and_close
+              elsif @processor.closing? || context.request.server_body_inflated?
+                response.close_after_response
+              end
+              return
             end
+          {% end %}
+          if upgrade_handler = response.upgrade_handler
+            # A body whose read failed may have stopped anywhere in its
+            # framing, so the connection is closed instead of handed to the
+            # upgrade handler. On Crystal 1.22 and later `RequestLoop` already
+            # stops before the upgrade; the stdlib loop before 1.22 does not.
+            response.upgrade_handler = body_read_failed ? CLOSE_INSTEAD_OF_UPGRADE : hand_off_before(upgrade_handler)
           else
             @deadline.await_next_request
-            # A closing server, or a client that stopped reading, gets no
-            # further request served on this connection.
-            response.headers["Connection"] = "close" if client_stopped_reading || @processor.closing?
+            # The older processor cannot safely reuse a connection
+            # after a read failure or automatic body inflation.
+            if ends_the_connection || @processor.closing? || context.request.server_body_inflated?
+              response.headers["Connection"] = "close"
+            end
           end
         end
       end

@@ -85,9 +85,9 @@ describe Amber::Server::RequestSlotLease do
     it "raises IO::Error under a stale generation or once released" do
       owner = SpecSlotOwner.new
       lease, generation = bound_lease(owner)
-      expect_raises(IO::Error, "Closed stream") { lease.enter(generation + 1) }
+      expect_raises(IO::Error, /\AClosed stream\z/) { lease.enter(generation + 1) }
       lease.release(owner, generation)
-      expect_raises(IO::Error, "Closed stream") { lease.enter(generation) }
+      expect_raises(IO::Error, /\AClosed stream\z/) { lease.enter(generation) }
       lease.writer_count.should eq 1
     end
 
@@ -147,7 +147,7 @@ describe Amber::Server::RequestSlotLease do
       # returns to the pool.
       it "leaves the lease word as it was" do
         lease = SpecLease.new(lease_word(5_u64, released: true))
-        expect_raises(Amber::Server::RequestSlotLease::StateError) { lease.leave(5_u64) }
+        expect_raises(Amber::Server::RequestSlotLease::StateError, "Request slot left under generation 5 in state (generation 5, released true, writers 0)") { lease.leave(5_u64) }
         lease.free?.should be_true
         lease.writer_count.should eq 0
       end
@@ -169,15 +169,15 @@ describe Amber::Server::RequestSlotLease do
       lease, generation = bound_lease(owner)
       lease.leave(generation)
       lease.release(owner, generation)
-      expect_raises(Amber::Server::RequestSlotLease::AlreadyReturnedError) { lease.release(owner, generation) }
+      expect_raises(Amber::Server::RequestSlotLease::AlreadyReturnedError, "Request slot already released") { lease.release(owner, generation) }
       lease.returned_count.should eq 1
     end
 
     it "raises on a release by another output or under a stale generation" do
       owner = SpecSlotOwner.new
       lease, generation = bound_lease(owner)
-      expect_raises(Amber::Server::RequestSlotLease::WrongOwnerError) { lease.release(SpecSlotOwner.new, generation) }
-      expect_raises(Amber::Server::RequestSlotLease::WrongOwnerError) { lease.release(owner, generation - 1) }
+      expect_raises(Amber::Server::RequestSlotLease::WrongOwnerError, "Request slot released by an output that does not own it") { lease.release(SpecSlotOwner.new, generation) }
+      expect_raises(Amber::Server::RequestSlotLease::WrongOwnerError, "Request slot released under generation #{generation - 1}, bound under #{generation}") { lease.release(owner, generation - 1) }
       lease.leave(generation)
       lease.release(owner, generation).should be_true
     end
@@ -200,7 +200,7 @@ describe Amber::Server::RequestSlotLease do
         lease.release(owner, generation).should be_false
         lease.returned_count.should eq 0
         lease.quarantined?.should be_true
-        expect_raises(IO::Error) { lease.enter(generation) }
+        expect_raises(IO::Error, /\AClosed stream\z/) { lease.enter(generation) }
         lease.leave(generation)
         lease.returned_count.should eq 1
       end
@@ -265,6 +265,46 @@ describe Amber::Server::RequestSlotLease do
 end
 
 describe Amber::Server::HeapRequestSlotLease do
+  describe ".new" do
+    it "allocates a buffer of bytesize bytes" do
+      Amber::Server::HeapRequestSlotLease.new(4_096_u32).bytesize.should eq 4_096_u32
+    end
+
+    context "at the boundary: the smallest and the largest buffer, 4,096 and 1,048,576 bytes" do
+      it "allocates every byte" do
+        Amber::Server::HeapRequestSlotLease.new(Amber::Server::RequestSlotPool::MIN_BUFFER_BYTESIZE).bytesize.should eq 4_096_u32
+        lease = Amber::Server::HeapRequestSlotLease.new(Amber::Server::RequestSlotPool::MAX_BUFFER_BYTESIZE)
+        lease.bytesize.should eq 1_048_576_u32
+        bytes = Slice.new(lease.buffer, lease.bytesize)
+        bytes.fill(7_u8)
+        bytes[1_048_575].should eq 7_u8
+      end
+    end
+
+    context "just past the boundary: 4095, 1048577, Int32::MAX + 1 and UInt32::MAX" do
+      it "raises ArgumentError with the whole message before it allocates" do
+        [4_095_u32, 1_048_577_u32, Int32::MAX.to_u32 + 1, UInt32::MAX].each do |bytesize|
+          error = expect_raises(ArgumentError) { Amber::Server::HeapRequestSlotLease.new(bytesize) }
+          error.message.should eq "Response buffer size must be between 4096 and 1048576, got #{bytesize}"
+          error.should_not be_a OverflowError
+        end
+      end
+    end
+
+    context "with poison_on_release" do
+      it "fills the buffer with a marker naming the heap and the generation" do
+        owner = SpecSlotOwner.new
+        lease = Amber::Server::HeapRequestSlotLease.new(4_096_u32, poison_on_release: true)
+        generation = lease.bind?(owner).should_not be_nil
+        lease.leave(generation)
+        lease.release(owner, generation).should be_true
+        marker = "<#{Amber::Server::POISON_MARKER}:heap:#{generation}>"
+        text = String.new(Slice.new(lease.buffer, marker.bytesize))
+        text.should eq marker
+      end
+    end
+  end
+
   describe "#free_the_buffer_unless_bound" do
     it "frees a free lease's buffer and leaves the lease unbindable" do
       lease = Amber::Server::HeapRequestSlotLease.new(4096)
@@ -272,7 +312,7 @@ describe Amber::Server::HeapRequestSlotLease do
       lease.buffer.null?.should be_true
       lease.bytesize.should eq 0
       lease.bind?(SpecSlotOwner.new).should be_nil
-      expect_raises(IO::Error) { lease.enter(1_u64) }
+      expect_raises(IO::Error, /\AClosed stream\z/) { lease.enter(1_u64) }
     end
 
     it "frees nothing the second time" do

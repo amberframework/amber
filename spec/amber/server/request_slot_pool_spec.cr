@@ -4,7 +4,7 @@ private class SpecSlotOwner
   include Amber::Server::RequestSlotOwner
 end
 
-private def spec_pool(count : Int32 = 2, poison : Bool = false, buffer_bytesize : Int32 = 4096) : Amber::Server::RequestSlotPool
+private def spec_pool(count : UInt16 = 2_u16, poison : Bool = false, buffer_bytesize : UInt32 = 4_096_u32) : Amber::Server::RequestSlotPool
   Amber::Server::RequestSlotPool.new(count, buffer_bytesize, poison_on_release: poison)
 end
 
@@ -39,7 +39,7 @@ end
 
 # The slot count a pool asked for *requested_count* holds in a
 # `-Damber_slot_guards` build.
-private def guarded_pool_count(requested_count : Int32) : String
+private def guarded_pool_count(requested_count : UInt16) : String
   output = IO::Memory.new
   error = IO::Memory.new
   status = Process.run(slot_guard_probe, ["cap", requested_count.to_s], output: output, error: error)
@@ -61,6 +61,7 @@ describe Amber::Server::RequestSlotPool do
     it "rounds a byte count up to a whole page" do
       page = Amber::Server::RequestSlotPool.page_size
       Amber::Server::RequestSlotPool.round_to_pages(1).should eq page
+      Amber::Server::RequestSlotPool.round_to_pages(1).should be_a UInt32
       spec_pool.buffer_bytesize.should eq Amber::Server::RequestSlotPool.round_to_pages(4096)
     end
 
@@ -79,18 +80,41 @@ describe Amber::Server::RequestSlotPool do
         rounded.should eq page * 2
       end
     end
+
+    context "at the boundary: the largest whole number of pages a UInt32 holds" do
+      it "keeps the size" do
+        page = Amber::Server::RequestSlotPool.page_size
+        largest = (UInt32::MAX // page) * page
+        Amber::Server::RequestSlotPool.round_to_pages(largest).should eq largest
+      end
+    end
+
+    context "just past the boundary: one byte over that, which would round past UInt32::MAX" do
+      it "raises ArgumentError with the whole message instead of overflowing" do
+        page = Amber::Server::RequestSlotPool.page_size
+        over = (UInt32::MAX // page) * page + 1
+        error = expect_raises(ArgumentError) { Amber::Server::RequestSlotPool.round_to_pages(over) }
+        error.message.should eq "#{over} bytes rounded up to whole pages of #{page} bytes is past 4294967295"
+        error.should_not be_a OverflowError
+      end
+    end
   end
 
   describe ".count_for" do
     it "sizes the pool from the connection limit plus 1,024 for HTTP/2 streams, at most 16,384" do
       Amber::Server::RequestSlotPool.count_for(3_000).should eq 4_024
       Amber::Server::RequestSlotPool.count_for(20_000).should eq 16_384
-      Amber::Server::RequestSlotPool.count_for(Int32::MAX).should eq 16_384
+      Amber::Server::RequestSlotPool.count_for(2_147_483_647_u32).should eq 16_384
     end
 
-    it "gives 2,048 slots with no connection limit (0 or below)" do
+    it "returns a UInt16" do
+      Amber::Server::RequestSlotPool.count_for(3_000).should be_a UInt16
+      Amber::Server::RequestSlotPool::MAX_COUNT.should be_a UInt16
+      spec_pool(count: 1).count.should be_a UInt16
+    end
+
+    it "gives 2,048 slots with no connection limit (0)" do
       Amber::Server::RequestSlotPool.count_for(0).should eq 2_048
-      Amber::Server::RequestSlotPool.count_for(-1).should eq 2_048
       Amber::Server::RequestSlotPool.count_for(1).should eq 1_025
     end
 
@@ -129,8 +153,60 @@ describe Amber::Server::RequestSlotPool do
 
     context "just past the boundary: 16,385 slots, and 0 slots" do
       it "raises ArgumentError" do
-        expect_raises(ArgumentError, "between 1 and 16384, got 16385") { spec_pool(count: 16_385) }
-        expect_raises(ArgumentError, "between 1 and 16384, got 0") { spec_pool(count: 0) }
+        error = expect_raises(ArgumentError) { spec_pool(count: 16_385) }
+        error.message.should eq "Request slot count must be between 1 and 16384, got 16385"
+        error = expect_raises(ArgumentError) { spec_pool(count: 0) }
+        error.message.should eq "Request slot count must be between 1 and 16384, got 0"
+      end
+    end
+
+    context "at the boundary: the largest buffer, server.request_slots' 1,048,576 bytes" do
+      it "lends a slot of 1,048,576 bytes, every byte of it writable" do
+        pool = spec_pool(count: 1, buffer_bytesize: Amber::Configuration::RequestSlotsConfig::MAX_BUFFER_BYTESIZE)
+        pool.buffer_bytesize.should eq 1_048_576_u32
+        slot = pool.try_take.should_not be_nil
+        slot.bytesize.should eq 1_048_576_u32
+        bytes = Slice.new(slot.buffer, slot.bytesize)
+        bytes.fill(7_u8)
+        bytes[1_048_575].should eq 7_u8
+      end
+    end
+
+    context "at the boundary: the smallest buffer, 4,096 bytes" do
+      it "lends a slot of at least 4,096 bytes" do
+        pool = spec_pool(count: 1, buffer_bytesize: Amber::Server::RequestSlotPool::MIN_BUFFER_BYTESIZE)
+        pool.buffer_bytesize.should eq Amber::Server::RequestSlotPool.round_to_pages(4_096_u32)
+      end
+    end
+
+    context "just past the boundary: 4,095 and 1,048,577 bytes" do
+      it "raises ArgumentError with the whole message" do
+        error = expect_raises(ArgumentError) { spec_pool(count: 1, buffer_bytesize: 4_095_u32) }
+        error.message.should eq "Response buffer size must be between 4096 and 1048576, got 4095"
+        error = expect_raises(ArgumentError) { spec_pool(count: 1, buffer_bytesize: 1_048_577_u32) }
+        error.message.should eq "Response buffer size must be between 4096 and 1048576, got 1048577"
+        error.message.to_s.should_not contain "Arithmetic overflow"
+      end
+    end
+
+    context "just past the boundary: UInt32::MAX bytes" do
+      it "raises ArgumentError instead of overflowing while it rounds to pages" do
+        error = expect_raises(ArgumentError) { spec_pool(count: 1, buffer_bytesize: UInt32::MAX) }
+        error.message.should eq "Response buffer size must be between 4096 and 1048576, got 4294967295"
+        error.should_not be_a OverflowError
+      end
+    end
+
+    context "with poison_on_release" do
+      it "fills a returned slot with a marker naming its index and generation" do
+        pool = spec_pool(count: 1, poison: true)
+        owner = SpecSlotOwner.new
+        slot = pool.try_take.should_not be_nil
+        generation = slot.bind?(owner).should_not be_nil
+        slot.leave(generation)
+        slot.release(owner, generation).should be_true
+        marker = "<#{Amber::Server::POISON_MARKER}:0:#{generation}>"
+        String.new(Slice.new(slot.buffer, marker.bytesize)).should eq marker
       end
     end
 

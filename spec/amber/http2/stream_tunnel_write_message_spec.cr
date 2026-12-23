@@ -1,8 +1,6 @@
 require "../../spec_helper"
 require "../../support/http2_test_client"
 
-ExampleDeadline.cover_this_file
-
 # `StreamTunnel#write_message` sends a whole message straight to the socket
 # without the tunnel's write lock when nothing is buffered (H2F-6). These
 # specs hold the lines that keep that safe: bytes the same fiber

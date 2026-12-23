@@ -81,13 +81,34 @@ module Amber::Pipe
         end
       end
 
-      it "refuses a list with an empty name in it" do
-        cors = cors_for_app(origins: [APP_ORIGIN], headers: ["Content-Type"])
-        context = context_for(preflight(APP_ORIGIN, requested_headers: "Content-Type,,"))
+      context "at the boundary: empty list elements beside allowed names (RFC 9110 section 5.6.1)" do
+        {"Content-Type,,", "Content-Type, , Accept", ",Content-Type", "Content-Type,", " ,\tAccept ,, Content-Type, "}.each do |requested_headers|
+          it "accepts #{requested_headers.inspect} and echoes it" do
+            cors = cors_for_app(origins: [APP_ORIGIN], headers: ["Content-Type", "Accept"])
+            context = context_for(preflight(APP_ORIGIN, requested_headers: requested_headers))
 
-        cors.call(context)
+            cors.call(context)
 
-        context.response.status_code.should eq 403
+            context.response.status_code.should eq 200
+            allow_origin(context).should eq APP_ORIGIN
+            context.response.headers["Access-Control-Allow-Headers"].should eq requested_headers
+          end
+        end
+      end
+
+      context "just past the boundary: a list that names no header, or an element that is not a field name" do
+        {",", " , ", ",,\t,", "Content-Type, X Token", "Content-Type, X@Token", "Content-Type, \"Accept\"", "Content-Type;x=1"}.each do |requested_headers|
+          it "refuses #{requested_headers.inspect} with 403 and no CORS headers" do
+            cors = cors_for_app(origins: [APP_ORIGIN], headers: ["Content-Type", "Accept", "X Token", "X@Token"])
+            context = context_for(preflight(APP_ORIGIN, requested_headers: requested_headers))
+
+            cors.call(context)
+
+            context.response.status_code.should eq 403
+            allow_origin(context).should be_nil
+            context.response.headers["Access-Control-Allow-Headers"]?.should be_nil
+          end
+        end
       end
     end
 
@@ -106,10 +127,10 @@ module Amber::Pipe
 
       it "raises when a setter would make the pair" do
         cors = CORS.new(origins: [APP_ORIGIN], credentials: true)
-        expect_raises(ArgumentError) { cors.origins = ["*"] }
+        expect_raises(ArgumentError, %(Amber::Pipe::CORS cannot allow credentials for any origin ("*"): list the origins that may send credentials, for example origins: ["https://app.example"])) { cors.origins = ["*"] }
 
         open_cors = CORS.new
-        expect_raises(ArgumentError) { open_cors.credentials = true }
+        expect_raises(ArgumentError, %(Amber::Pipe::CORS cannot allow credentials for any origin ("*"): list the origins that may send credentials, for example origins: ["https://app.example"])) { open_cors.credentials = true }
       end
 
       it "answers any origin with a literal * and no credentials header" do

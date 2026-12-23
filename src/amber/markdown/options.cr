@@ -50,7 +50,7 @@ module Amber::Markdown
 
     def initialize(
       @time = false,
-      @gfm = false,
+      @gfm : Bool = true,
       @toc = false,
       @smart = false,
       @source_pos = false,

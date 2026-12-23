@@ -49,9 +49,11 @@ describe "Request path allocation" do
       end
     end
 
-    it "reads the same pairs as before, fragment excluded" do
+    # `;` no longer separates pairs (WHATWG URL Standard, section 5.1), so
+    # `a` keeps `;b=A`; the fragment is still left out.
+    it "reads the pairs split on & only, fragment excluded" do
       request = HTTP::Request.new("GET", "/notes?a=1+2;b=%41&flag#frag=x")
-      request.query_params.to_s.should eq "a=1+2&b=A&flag="
+      request.query_params.to_a.should eq [{"a", "1 2;b=A"}, {"flag", ""}]
     end
   end
 

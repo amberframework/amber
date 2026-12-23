@@ -1,0 +1,65 @@
+name: Docs citations
+
+# Every `path:line` cite in the RFC map and the guides exists at this commit,
+# and every cite written as a link lands on the line its label names, with
+# its title on that line (scripts/contributing/bin/check_cited_lines.cr).
+# A merge that moves lines otherwise leaves links that send readers to other
+# code while every spec stays green (#2146, #2147).
+on:
+  push:
+    branches: [v2-dev]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 }}
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  docs-citations:
+    name: Docs cite lines that exist
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CRYSTAL_VERSION: 1.22.1
+      CRYSTAL_TARBALL: crystal-1.22.1-1-linux-x86_64-bundled.tar.gz
+      CRYSTAL_SHA256: 8fe554e47ca8c669694956ad8b0fe5847a3304f154e7b52cbd49f5a9deac794d
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify RFC map examples, gap issues and generated totals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ruby scripts/rfc_map_test.rb
+          ruby scripts/rfc_map.rb --check
+
+      - name: Reject obsolete HTTP citations
+        run: |
+          if git grep -inE 'rfc[[:space:]-]*(7230|7231|7540)([^0-9]|$)' -- src spec docs; then
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
+
+      - name: Install Crystal 1.22.1 (sha256-verified)
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/$CRYSTAL_TARBALL"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/crystal-lang/crystal/releases/download/$CRYSTAL_VERSION/$CRYSTAL_TARBALL"
+          echo "$CRYSTAL_SHA256  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin" >> "$GITHUB_PATH"
+
+      - name: Test the checker
+        run: crystal spec spec/scripts/contributing/cited_lines_in_document_spec.cr
+
+      - name: Check the cites in the RFC map and the guides
+        run: crystal run scripts/contributing/bin/check_cited_lines.cr -- docs/rfc-map.md docs/guides/*.md

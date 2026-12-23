@@ -132,13 +132,15 @@ module Amber::Schema::Parser
     end
 
     private def self.collect_multipart_parts(request : HTTP::Request, budget : Amber::Router::Parsers::ParamBudget, result : Hash(String, JSON::Any)) : Nil
+      groups = {} of String => Array(JSON::Any)
       Amber::Router::Parsers::Multipart.each_part(request, budget.limits) do |upload|
         budget.admit!(upload.name)
         filename = upload.filename
 
         # The key is checked, and its array slot reserved, before the part's
         # body is read.
-        read = QueryParser.set_nested_value(result, upload.name, budget) do
+        is_file = filename.is_a?(String) && !filename.empty?
+        read = put_part(result, groups, upload.name, budget, is_file) do
           if filename.is_a?(String) && !filename.empty?
             # Held in memory, so bounded by `max_file_bytes`; the whole body
             # is bounded by `max_multipart_body_bytes`.
@@ -166,26 +168,51 @@ module Amber::Schema::Parser
       end
     end
 
+    # A single upload retains its existing shape. The second one promotes
+    # the field to an array. Reserve its depth before reading the body.
+    private def self.put_part(result : Hash(String, JSON::Any), groups : Hash(String, Array(JSON::Any)),
+                              field : String, budget : Amber::Router::Parsers::ParamBudget,
+                              file_part : Bool, & : -> JSON::Any) : Bool
+      # Match QueryParser's literal treatment of keys made only of brackets.
+      append_key = field.ends_with?("[]") && !FormKey.segments(field).empty?
+      # Cached conversion reads text first. Preserve that precedence here
+      # and let the caller drain later text within the normal value budget.
+      return false if !file_part && groups.has_key?(field)
+      if !file_part || append_key
+        return QueryParser.set_nested_value(result, field, budget) { yield }
+      end
+      if parts = groups[field]?
+        QueryParser.set_nested_array(result, field, budget) { parts << yield }
+      else
+        QueryParser.set_nested_value(result, field, budget) do
+          first = yield
+          groups[field] = [first]
+          first
+        end
+      end
+    end
+
     # Builds schema data from the router's cached multipart parse. This keeps
     # file uploads available after routing and CSRF have inspected the request.
     # Every field and file is admitted against a fresh budget built from
     # *limits*.
-    def self.parse_router_params(params : Amber::Router::Types::Params, files : Amber::Router::Types::Files, limits : Amber::Configuration::ParamsConfig = Amber.settings.params) : Hash(String, JSON::Any)
+    def self.parse_router_params(params : Amber::Router::Types::Params | HTTP::Params, files : Amber::Router::Types::Files, limits : Amber::Configuration::ParamsConfig = Amber.settings.params) : Hash(String, JSON::Any)
       budget = Amber::Router::Parsers::ParamBudget.new(limits)
       params.each { |key, value| budget.admit!(key, value) }
-      files.each_key { |name| budget.admit!(name) }
+      files.each_part { |name, _| budget.admit!(name) }
       parse_router_params(params, files, budget)
     end
 
     # Builds schema data from fields and files that *budget* already admitted
     # (the request's own budget charged them while routing parsed the body).
     # One budget covers fields and files, so padding stays cumulative.
-    def self.parse_router_params(params : Amber::Router::Types::Params, files : Amber::Router::Types::Files, budget : Amber::Router::Parsers::ParamBudget) : Hash(String, JSON::Any)
+    def self.parse_router_params(params : Amber::Router::Types::Params | HTTP::Params, files : Amber::Router::Types::Files, budget : Amber::Router::Parsers::ParamBudget) : Hash(String, JSON::Any)
       result = QueryParser.parse_admitted_params(params, budget)
 
-      files.each do |name, upload|
+      groups = {} of String => Array(JSON::Any)
+      files.each_part do |name, upload|
         # The key is checked before the tempfile is read.
-        QueryParser.set_nested_value(result, name, budget) do
+        put_part(result, groups, name, budget, true) do
           content = upload.open_tempfile { |file| budget.read_file(file) }
           FileInfo.new(
             filename: upload.filename,

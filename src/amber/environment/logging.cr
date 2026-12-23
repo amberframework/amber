@@ -70,8 +70,8 @@ module Amber::Environment
 
     # Sets every `Log` source to `severity`, the level `logging.severity` names in
     # `config/environments/<env>.yml` (or `AMBER_LOGGING_SEVERITY`), writing to
-    # *backend*. It replaces the bindings already in *builder*, including the
-    # level Crystal took from `LOG_LEVEL` at startup.
+    # *backend*. It replaces the bindings already in *builder*, including any
+    # level set before it.
     #
     # Amber never calls it: setting up `Log` belongs to the application, which
     # calls it once at boot, after every `require` and before

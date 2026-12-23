@@ -29,7 +29,7 @@ describe HTTP::Headers do
       end
       checked = HTTP::Headers.new
       if add_error
-        expect_raises(ArgumentError) { checked.add_field_checked_by_http2_core(":path", "/") }
+        expect_raises(ArgumentError, "Invalid header name") { checked.add_field_checked_by_http2_core(":path", "/") }
       else
         checked.add_field_checked_by_http2_core(":path", "/").should eq added
       end

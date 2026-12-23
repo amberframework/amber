@@ -7,13 +7,21 @@ module Amber
     # S4b): a fiber that kept the body cannot put those bytes into the next
     # response.
     #
-    # On Crystal 1.22 and later, `request.body` in an HTTP/1.1 handler is
-    # this type whether request slots are on or off. Code that branches on
-    # the body's type looks at `#wrapped_body`, the stdlib body
-    # (`HTTP::FixedLengthContent`, `HTTP::ChunkedContent`, ...):
+    # A read that raises leaves the body failed: every later read, peek or
+    # skip raises the same error again instead of carrying on from wherever
+    # the failed read stopped, and `RequestLoop` closes the connection after
+    # the response (`#read_failed?`).
+    #
+    # On Crystal 1.22 and later, `RequestLoop` hands the app this type whether
+    # request slots are on or off, and `BuildHTTPServer` wraps it inside
+    # `Amber::Server::RequestBodyWithDeadline` whenever any HTTP/1.1 connection
+    # timeout is set, which is the default. Code that branches on the stdlib
+    # body type unwraps `RequestBodyWithDeadline#body` first and then
+    # `#wrapped_body`:
     #
     # ```
     # body = context.request.body
+    # body = body.body if body.is_a?(Amber::Server::RequestBodyWithDeadline)
     # body = body.wrapped_body if body.is_a?(Amber::Server::RetirableRequestBody)
     # body.is_a?(HTTP::FixedLengthContent)
     # ```
@@ -22,8 +30,16 @@ module Amber
       getter wrapped_body : IO
 
       @retired = Atomic(Bool).new(false)
+      # The error the first failed read raised; every later read raises it.
+      @read_failure : Exception? = nil
 
       def initialize(@wrapped_body : IO)
+      end
+
+      # Whether a read of the body has raised. The connection then closes
+      # after the response, whatever the handler did with the error.
+      def read_failed? : Bool
+        !@read_failure.nil?
       end
 
       # Whether the body's request has finished.
@@ -37,23 +53,23 @@ module Amber
       end
 
       def read(slice : Bytes) : Int32
-        check_not_retired
-        @wrapped_body.read(slice)
+        check_usable
+        keeping_read_failure { @wrapped_body.read(slice) }
       end
 
       def peek : Bytes?
-        check_not_retired
-        @wrapped_body.peek
+        check_usable
+        keeping_read_failure { @wrapped_body.peek }
       end
 
       def skip(bytes_count : Int) : Nil
-        check_not_retired
-        @wrapped_body.skip(bytes_count)
+        check_usable
+        keeping_read_failure { @wrapped_body.skip(bytes_count) }
       end
 
       def skip_to_end : Nil
-        check_not_retired
-        @wrapped_body.skip_to_end
+        check_usable
+        keeping_read_failure { @wrapped_body.skip_to_end }
       end
 
       def write(slice : Bytes) : NoReturn
@@ -68,8 +84,20 @@ module Amber
         @wrapped_body.closed?
       end
 
-      private def check_not_retired : Nil
+      private def check_usable : Nil
+        if read_failure = @read_failure
+          raise read_failure
+        end
         raise IO::Error.new("Closed stream: this request body's request has finished") if retired?
+      end
+
+      # Runs a read of the wrapped body; when it raises, keeps the error so
+      # `#check_usable` raises it again on every later read.
+      private def keeping_read_failure(&)
+        yield
+      rescue error
+        @read_failure = error
+        raise error
       end
     end
   end

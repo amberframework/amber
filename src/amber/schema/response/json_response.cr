@@ -35,8 +35,8 @@ module Amber::Schema::ResponseFormatters
       @pretty ? response.to_pretty_json : response.to_json
     end
 
-    # Format validation result into JSON
-    def format_result(result : Result) : String
+    # Formats a schema validation `LegacyResult` into JSON.
+    def format_result(result : LegacyResult) : String
       builder = ResponseBuilder.from_result(result)
       format(builder)
     end

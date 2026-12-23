@@ -149,29 +149,37 @@ module Amber::Mailer
     # Raises `File::NotFoundError` if the file does not exist.
     def attach_file(path : String, filename : String? = nil, mime_type : String = "application/octet-stream") : self
       resolved_filename = filename || File.basename(path)
-      content = File.read(path).to_slice
-      attach(resolved_filename, content, mime_type)
+      # Attachment.new takes a String's bytes as they are, so the file is
+      # copied once, by File.read.
+      @list_of_attachments << Attachment.new(resolved_filename, File.read(path), mime_type)
+      self
     end
 
     # Builds an `Email` struct from the current mailer state.
     #
+    # The email gets its own copies of the recipient lists, headers and
+    # attachments, so calling `header`, `attach` or the other setters on this
+    # mailer afterwards does not change an email already built, delivered or
+    # recorded by `MemoryAdapter`.
+    #
     # Populates the sender from the configuration default if not explicitly set.
     # This method is called automatically by `deliver` but can be used directly
     # to inspect the email before sending.
+    # collar: none, build takes no argument; base_spec.cr "an email owns its parts" pins what it copies
     def build : Email
       effective_from = @sender.empty? ? Configuration.instance.default_from : @sender
 
       Email.new(
-        to: @list_of_recipients,
+        to: @list_of_recipients.dup,
         from: effective_from,
         subject: @email_subject,
-        cc: @list_of_cc_recipients,
-        bcc: @list_of_bcc_recipients,
+        cc: @list_of_cc_recipients.dup,
+        bcc: @list_of_bcc_recipients.dup,
         reply_to: @reply_to_address,
         html_body: html_body,
         text_body: text_body,
-        headers: @custom_headers,
-        attachments: @list_of_attachments,
+        headers: @custom_headers.dup,
+        attachments: @list_of_attachments.dup,
       )
     end
 

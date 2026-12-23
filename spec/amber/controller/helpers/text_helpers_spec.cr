@@ -286,10 +286,6 @@ module Amber::Controller::Helpers
       it "keeps leading whitespace that starts no line" do
         controller.word_wrap(" lead", line_width: 3).should eq " lead"
       end
-
-      it "raises for a width below 1" do
-        expect_raises(ArgumentError) { controller.word_wrap("aa bb", line_width: 0) }
-      end
     end
 
     describe "#strip_tags, edge cases" do

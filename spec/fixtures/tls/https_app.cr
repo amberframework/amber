@@ -17,6 +17,7 @@ require "../../../src/amber/tls"
 require "../../../src/amber/server/http_server_with_connection_limits"
 require "../../../src/amber/mailer"
 require "http/client/response"
+require "../../support/http_server_that_records_listener"
 require "../../support/listen_backlog_reader"
 
 private alias BerylTLS = ::Beryl::TLS
@@ -32,12 +33,15 @@ STDOUT.puts "context=#{Amber::SSL.new(key_file, chain_file).generate_tls.class}"
 
 # The HTTPS listener, reached by a client that verifies the chain to the spec
 # root and the name localhost.
-server = HTTP::Server.new do |context|
-  context.response.print "served over TLS"
-end
+server = HTTPServerThatRecordsListener.new(&.response.print("served over TLS"))
 address = Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 0, key_file, chain_file, false, listen_backlog: 77)
 spawn(name: "tls probe server") { server.listen }
-STDOUT.puts "listen_backlog=#{ListenBacklogReader.backlog_of_port(address.port) || "unreported"}"
+tls_listener = server.listener
+raise "Expected the bound TLS listener" unless tls_listener.is_a?(BerylTLS::Server)
+tcp_listener = tls_listener.wrapped
+raise "Expected TLS over TCP" unless tcp_listener.is_a?(TCPServer)
+raise "TLS listener port changed" unless tcp_listener.local_address.port == address.port
+STDOUT.puts "listen_backlog=#{ListenBacklogReader.backlog_of(tcp_listener) || "unreported"}"
 
 # The server context's TLS settings: the defaults, and `server.ssl` values.
 default_context = Amber::TLS::Backend.server_context(key_file, chain_file)
@@ -255,7 +259,7 @@ body_server.close
 # A mail server on Beryl's TLS 1.3 server with the spec chain. With
 # *is_implicit* TLS starts at once; otherwise after STARTTLS. Returns its
 # port and a channel that receives the message data.
-def start_mail_server(chain_file : String, key_file : String, is_implicit : Bool) : {Int32, Channel(String)}
+def start_mail_server(chain_file : String, key_file : String, is_implicit : Bool, offer : String = "", expected_user : String = "u", expected_password : String = "agentc-placeholder:local-dev-only") : {Int32, Channel(String)}
   tcp_server = TCPServer.new("127.0.0.1", 0)
   context = BerylTLS::Context::Server.new
   context.certificate_chain = chain_file
@@ -270,7 +274,35 @@ def start_mail_server(chain_file : String, key_file : String, is_implicit : Bool
       while line = io.gets
         command = line.upcase
         if command.starts_with?("EHLO")
-          io << (io.is_a?(TCPSocket) ? "250-spec\r\n250 STARTTLS\r\n" : "250 spec\r\n")
+          if io.is_a?(TCPSocket)
+            io << "250-spec\r\n250-AUTH LOGIN\r\n250 STARTTLS\r\n"
+          elsif offer.empty?
+            io << "250 spec\r\n"
+          else
+            io << "250-spec\r\n250 " << offer << "\r\n"
+          end
+        elsif command == "AUTH LOGIN"
+          io << "334 VXNlcm5hbWU6\r\n"
+          io.flush
+          user = io.gets
+          io << "334 UGFzc3dvcmQ6\r\n"
+          io.flush
+          password = io.gets
+          if user == Base64.strict_encode(expected_user) && password == Base64.strict_encode(expected_password)
+            message_data << "LOGIN verified\n"
+            io << "235 accepted\r\n"
+          else
+            io << "535 mismatch\r\n"
+          end
+        elsif command == "AUTH PLAIN"
+          io << "334 \r\n"
+          io.flush
+          if io.gets == Base64.strict_encode("\0#{expected_user}\0#{expected_password}")
+            message_data << "PLAIN verified\n"
+            io << "235 accepted\r\n"
+          else
+            io << "535 mismatch\r\n"
+          end
         elsif command.starts_with?("STARTTLS")
           io << "220 ready\r\n"
           io.flush
@@ -345,6 +377,28 @@ email = Amber::Mailer::Email.new(to: ["recipient@example.com"], from: "sender@ex
   result = adapter.deliver(email)
   STDOUT.puts "#{label}=#{result.is_successful ? "delivered" : result.error}"
   STDOUT.puts "#{label}_body_seen=#{received.receive.includes?("sent over TLS 1.3")}"
+end
+
+# The result contains only the mechanism and whether the fixture matched
+# both values. Each server has a separate connection and EHLO response.
+{
+  {"login", "AUTH LOGIN", "testuser", "testpass", false},
+  {"minimum", "AUTH LOGIN", "u", "p", true},
+  {"maximum", "AUTH LOGIN", "u", "p" * 9213, false},
+  {"plain", "auth pLaIn LOGIN", "u", "p", false},
+  {"plain_maximum", "AUTH PLAIN", "u", "p" * 9210, false},
+  {"plain_over", "AUTH PLAIN", "u", "p" * 9211, false},
+  {"plain_over_login", "AUTH PLAIN LOGIN", "u", "p" * 9211, false},
+  {"stale", "SIZE 1000", "u", "p", false},
+  {"partial", "AUTH XLOGIN", "u", "p", true},
+}.each do |label, offer, username, password, implicit|
+  port, received = start_mail_server(chain_file, key_file, implicit, offer, username, password)
+  adapter = Amber::Mailer::SMTPAdapter.new(host: "localhost", port: port, use_tls: !implicit,
+    use_implicit_tls: implicit, ca_certificates_file: ca_file, username: username, password: password)
+  result = adapter.deliver(email)
+  data = received.receive
+  STDOUT.puts "auth_#{label}=#{result.is_successful ? data.lines.first? : result.error}"
+  STDOUT.puts "auth_#{label}_body=#{data.includes?("sent over TLS 1.3")}"
 end
 
 # The certificate names localhost and 127.0.0.1 and chains to the spec root,

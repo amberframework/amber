@@ -127,6 +127,16 @@ struct SpecOverrideHashConfig
   end
 end
 
+struct SpecOverrideNullableHashConfig
+  include YAML::Serializable
+
+  property urls : Hash(String, String?) = {"primary" => "https://old.example", "backup" => nil}
+  property tags : Array(String?) = ["alpha", nil]
+
+  def initialize
+  end
+end
+
 struct SpecOverrideQuotingHashConfig
   include YAML::Serializable
 
@@ -305,6 +315,85 @@ module Amber::Configuration
         end
       end
 
+      describe "AMBER_SERVER_PORT" do
+        {"1" => 1, "65535" => 65_535}.each do |value, port|
+          context "at the boundary: #{value}" do
+            it "sets server.port" do
+              with_env({"AMBER_SERVER_PORT" => value}) do
+                config = AppConfig.new
+                EnvOverride.apply_all(config)
+                config.server.port.should eq port
+              end
+            end
+          end
+        end
+
+        {"0", "-1", "65536", "70000"}.each do |value|
+          context "just past the boundary: #{value}" do
+            it "raises with the whole message" do
+              with_env({"AMBER_SERVER_PORT" => value}) do
+                config = AppConfig.new
+                error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(config) }
+                error.message.should eq "server.port must be between 1 and 65535, got #{value}"
+              end
+            end
+          end
+        end
+      end
+
+      describe "AMBER_SERVER_LISTEN_BACKLOG" do
+        {"1" => 1_u16, "65535" => 65_535_u16}.each do |value, listen_backlog|
+          context "at the boundary: #{value}" do
+            it "sets server.listen_backlog" do
+              with_env({"AMBER_SERVER_LISTEN_BACKLOG" => value}) do
+                config = AppConfig.new
+                EnvOverride.apply_all(config)
+                config.server.listen_backlog.should eq listen_backlog
+              end
+            end
+          end
+        end
+
+        {"0", "-1", "65536"}.each do |value|
+          context "just past the boundary: #{value}" do
+            it "raises with the whole message" do
+              with_env({"AMBER_SERVER_LISTEN_BACKLOG" => value}) do
+                config = AppConfig.new
+                error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(config) }
+                error.message.should eq "server.listen_backlog must be between 1 and 65535, got #{value}"
+              end
+            end
+          end
+        end
+      end
+
+      describe "AMBER_SERVER_MAX_CONNECTIONS" do
+        {"0" => 0_u32, "2147483647" => 2_147_483_647_u32}.each do |value, max_connections|
+          context "at the boundary: #{value}" do
+            it "sets server.max_connections" do
+              with_env({"AMBER_SERVER_MAX_CONNECTIONS" => value}) do
+                config = AppConfig.new
+                config.server.max_connections = 7_u32
+                EnvOverride.apply_all(config)
+                config.server.max_connections.should eq max_connections
+              end
+            end
+          end
+        end
+
+        {"-1", "2147483648"}.each do |value|
+          context "just past the boundary: #{value}" do
+            it "raises with the whole message" do
+              with_env({"AMBER_SERVER_MAX_CONNECTIONS" => value}) do
+                config = AppConfig.new
+                error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(config) }
+                error.message.should eq "server.max_connections must be between 0 (no limit) and 2147483647, got #{value}"
+              end
+            end
+          end
+        end
+      end
+
       it "overrides the connection timeouts from AMBER_SERVER_KEEP_ALIVE_, _REQUEST_HEAD_, _REQUEST_BODY_ and _WRITE_TIMEOUT_SECONDS" do
         with_env({"AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS" => "45", "AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS" => "8", "AMBER_SERVER_REQUEST_BODY_TIMEOUT_SECONDS" => "20", "AMBER_SERVER_WRITE_TIMEOUT_SECONDS" => "25"}) do
           config = AppConfig.new
@@ -454,6 +543,21 @@ module Amber::Configuration
         end
       end
 
+      it "overrides jobs.max_retained_jobs from AMBER_JOBS_MAX_RETAINED_JOBS, and refuses 0, 10001, -1 and 70000" do
+        with_env({"AMBER_JOBS_MAX_RETAINED_JOBS" => "250"}) do
+          config = AppConfig.new
+          EnvOverride.apply_all(config)
+          config.jobs.max_retained_jobs.should eq 250_u16
+        end
+        ["0", "10001", "-1", "70000"].each do |written|
+          with_env({"AMBER_JOBS_MAX_RETAINED_JOBS" => written}) do
+            expect_raises(Amber::Exceptions::ConfigurationError, "jobs.max_retained_jobs must be between 1 and 10000, got #{written}") do
+              EnvOverride.apply_all(AppConfig.new)
+            end
+          end
+        end
+      end
+
       it "overrides mailer.adapter from AMBER_MAILER_ADAPTER" do
         with_env({"AMBER_MAILER_ADAPTER" => "smtp"}) do
           config = AppConfig.new
@@ -483,6 +587,69 @@ module Amber::Configuration
           config = AppConfig.new
           EnvOverride.apply_all(config)
           config.mailer.smtp.use_tls.should be_false
+        end
+      end
+
+      it "reads true and false spellings of AMBER_MAILER_SMTP_USE_TLS in any letter case" do
+        {"true" => true, "1" => true, "YES" => true, "False" => false, "0" => false, "no" => false}.each do |text, expected|
+          with_env({"AMBER_MAILER_SMTP_USE_TLS" => text}) do
+            config = AppConfig.new
+            config.mailer.smtp.use_tls = !expected
+            EnvOverride.apply_all(config)
+            config.mailer.smtp.use_tls.should eq expected
+          end
+        end
+      end
+
+      it "keeps the earlier use_tls when AMBER_MAILER_SMTP_USE_TLS is blank" do
+        ["", "  "].each do |text|
+          with_env({"AMBER_MAILER_SMTP_USE_TLS" => text}) do
+            config = AppConfig.new
+            EnvOverride.apply_all(config)
+            config.mailer.smtp.use_tls.should be_true
+          end
+        end
+      end
+
+      it "refuses any other AMBER_MAILER_SMTP_USE_TLS" do
+        ["ture", "on", "2"].each do |text|
+          with_env({"AMBER_MAILER_SMTP_USE_TLS" => text}) do
+            expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_MAILER_SMTP_USE_TLS must be true/) do
+              EnvOverride.apply_all(AppConfig.new)
+            end
+          end
+        end
+      end
+
+      it "reads true and false spellings of AMBER_MAILER_SMTP_USE_IMPLICIT_TLS in any letter case" do
+        {"true" => true, "1" => true, "YES" => true, "False" => false, "0" => false, "no" => false}.each do |text, expected|
+          with_env({"AMBER_MAILER_SMTP_USE_IMPLICIT_TLS" => text}) do
+            config = AppConfig.new
+            config.mailer.smtp.use_implicit_tls = !expected
+            EnvOverride.apply_all(config)
+            config.mailer.smtp.use_implicit_tls.should eq expected
+          end
+        end
+      end
+
+      it "keeps the earlier use_implicit_tls when AMBER_MAILER_SMTP_USE_IMPLICIT_TLS is blank" do
+        ["", "  "].each do |text|
+          with_env({"AMBER_MAILER_SMTP_USE_IMPLICIT_TLS" => text}) do
+            config = AppConfig.new
+            config.mailer.smtp.use_implicit_tls = true
+            EnvOverride.apply_all(config)
+            config.mailer.smtp.use_implicit_tls.should be_true
+          end
+        end
+      end
+
+      it "refuses any other AMBER_MAILER_SMTP_USE_IMPLICIT_TLS" do
+        ["ture", "on", "2"].each do |text|
+          with_env({"AMBER_MAILER_SMTP_USE_IMPLICIT_TLS" => text}) do
+            expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_MAILER_SMTP_USE_IMPLICIT_TLS must be true/) do
+              EnvOverride.apply_all(AppConfig.new)
+            end
+          end
         end
       end
 
@@ -612,6 +779,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_SPEC_OVERRIDE_TIMEOUT/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "AMBER_SPEC_OVERRIDE_TIMEOUT: value does not fit the field type in the spec_override section"
             error.message.to_s.should_not contain "not-a-number-secret"
           end
         end
@@ -643,6 +811,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_SPEC_OVERRIDE_INTERVAL_SECONDS/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "AMBER_SPEC_OVERRIDE_INTERVAL_SECONDS: value is not a number"
             error.message.to_s.should_not contain "not-a-number"
           end
         end
@@ -702,6 +871,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_SPEC_OVERRIDE_CONVERTED_API_TOKEN/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "AMBER_SPEC_OVERRIDE_CONVERTED_API_TOKEN: value does not fit the field type in the spec_override_converted section"
             error.message.to_s.should_not contain "rejected-override"
             error.cause.should be_nil
           end
@@ -726,6 +896,7 @@ module Amber::Configuration
             error = expect_raises(Amber::Exceptions::ConfigurationError, /quoting_default/) do
               EnvOverride.apply_all(config)
             end
+            error.message.should eq "The registered default of the spec_override_quoting_default section could not be written as YAML"
             error.message.to_s.should_not contain "spec-quoted-default"
             error.cause.should be_nil
           end
@@ -739,6 +910,31 @@ module Amber::Configuration
             config.custom_configs["spec_override_hash"] = "labels:\n  team: core\n"
             EnvOverride.apply_all(config)
             config.custom(:spec_override_hash, SpecOverrideHashConfig).labels.should eq({"team" => "ops"})
+          end
+        end
+
+        it "overrides Hash(String, String?) keys when the custom section is absent from YAML" do
+          Amber::Configuration.register_custom("spec_override_nullable_hash", SpecOverrideNullableHashConfig.new)
+          vars = {
+            "AMBER_SPEC_OVERRIDE_NULLABLE_HASH_URLS_PRIMARY" => "https://new.example",
+            "AMBER_SPEC_OVERRIDE_NULLABLE_HASH_URLS_EXTRA"   => "https://ignored.example",
+          }
+          with_env(vars) do
+            config = AppConfig.new
+            EnvOverride.apply_all(config)
+            section = config.custom(:spec_override_nullable_hash, SpecOverrideNullableHashConfig)
+            section.urls.should eq({"primary" => "https://new.example", "backup" => nil})
+            section.tags.should eq(["alpha", nil])
+          end
+        end
+
+        it "fills a nil entry in a registered Hash(String, String?) default when absent from YAML" do
+          Amber::Configuration.register_custom("spec_override_nullable_hash_fill", SpecOverrideNullableHashConfig.new)
+          with_env({"AMBER_SPEC_OVERRIDE_NULLABLE_HASH_FILL_URLS_BACKUP" => "https://backup.example"}) do
+            config = AppConfig.new
+            EnvOverride.apply_all(config)
+            section = config.custom(:spec_override_nullable_hash_fill, SpecOverrideNullableHashConfig)
+            section.urls.should eq({"primary" => "https://old.example", "backup" => "https://backup.example"})
           end
         end
 
@@ -874,6 +1070,233 @@ module Amber::Configuration
             request_slots = EnvOverride.apply_all(config).server.request_slots
             request_slots.enabled?.should be_false
             request_slots.poison_on_release?.should be_false
+          end
+        end
+      end
+
+      describe "a numeric variable whose value is not a number of the setting's type (#2152)" do
+        # Every numeric variable the built-in pass reads, by the type it parses.
+        list_of_int32_variables = %w(
+          AMBER_SERVER_PROCESS_COUNT
+          AMBER_SERVER_GC_INITIAL_HEAP_MIB
+          AMBER_SERVER_GC_FREE_SPACE_DIVISOR
+          AMBER_SERVER_GC_MAX_HEAP_MIB
+          AMBER_SERVER_GC_PAUSE_TARGET_MS
+          AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS
+          AMBER_SERVER_KEEP_ALIVE_TIMEOUT_UNDER_PRESSURE_SECONDS
+          AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS
+          AMBER_SERVER_REQUEST_BODY_TIMEOUT_SECONDS
+          AMBER_SERVER_WRITE_TIMEOUT_SECONDS
+          AMBER_SERVER_SSL_SESSION_TICKET_COUNT
+          AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS
+          AMBER_SERVER_HTTP2_MAX_STREAMS_PER_CONNECTION
+          AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE
+          AMBER_SESSION_EXPIRES
+          AMBER_SESSION_MAX_AGE_SECONDS
+          AMBER_SESSION_MAX_MEMORY_SESSIONS
+          AMBER_JOBS_WORKERS
+          AMBER_MAILER_SMTP_PORT
+          AMBER_PARAMS_MAX_ARRAY_INDEX
+          AMBER_PARAMS_MAX_ARRAY_INDEX_GAP
+          AMBER_PARAMS_MAX_ARRAY_PADDING
+          AMBER_PARAMS_MAX_PARAMS
+          AMBER_PARAMS_MAX_NESTING_DEPTH
+          AMBER_PARAMS_MAX_KEY_BYTES
+          AMBER_PARAMS_MAX_VALUE_BYTES
+          AMBER_PARAMS_MAX_FORM_BODY_BYTES
+          AMBER_PARAMS_MAX_PART_HEADER_BYTES
+          AMBER_PARAMS_MAX_WEBSOCKET_MESSAGE_BYTES
+          AMBER_PARAMS_MAX_DOCUMENT_BODY_BYTES
+        )
+        list_of_int64_variables = %w(
+          AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES
+          AMBER_PARAMS_MAX_MULTIPART_RESTORE_BYTES
+          AMBER_PARAMS_MAX_FILE_BYTES
+        )
+        list_of_float_variables = %w(
+          AMBER_SERVER_HTTP2_PREFACE_TIMEOUT_SECONDS
+          AMBER_SERVER_HTTP2_IDLE_TIMEOUT_SECONDS
+          AMBER_SERVER_HTTP2_HEADER_TIMEOUT_SECONDS
+          AMBER_SERVER_HTTP2_PING_TIMEOUT_SECONDS
+          AMBER_SERVER_HTTP2_DRAIN_TIMEOUT_SECONDS
+          AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS
+          AMBER_JOBS_POLLING_INTERVAL_SECONDS
+          AMBER_JOBS_SCHEDULER_INTERVAL_SECONDS
+        )
+
+        list_of_int32_variables.each do |variable|
+          it "refuses #{variable}=abc with a ConfigurationError naming the variable" do
+            with_env({variable => "abc"}) do
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+              error.message.should eq %(#{variable} must be a whole number between -2147483648 and 2147483647, got "abc")
+            end
+          end
+        end
+
+        list_of_int64_variables.each do |variable|
+          it "refuses #{variable}=abc with a ConfigurationError naming the variable" do
+            with_env({variable => "abc"}) do
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+              error.message.should eq %(#{variable} must be a whole number between -9223372036854775808 and 9223372036854775807, got "abc")
+            end
+          end
+        end
+
+        list_of_float_variables.each do |variable|
+          it "refuses #{variable}=abc with a ConfigurationError naming the variable" do
+            with_env({variable => "abc"}) do
+              error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+              error.message.should eq %(#{variable} must be a finite number, got "abc")
+            end
+          end
+        end
+
+        describe "an Int32 setting (AMBER_SERVER_GC_INITIAL_HEAP_MIB)" do
+          {"-2147483648" => Int32::MIN, "2147483647" => Int32::MAX}.each do |written, mib|
+            context "at the boundary: #{written}" do
+              it "sets server.gc_initial_heap_mib" do
+                with_env({"AMBER_SERVER_GC_INITIAL_HEAP_MIB" => written}) do
+                  EnvOverride.apply_all(AppConfig.new).server.gc_initial_heap_mib.should eq mib
+                end
+              end
+            end
+          end
+
+          {"-2147483649", "2147483648", "", "12.5", "0x10"}.each do |written|
+            context "just past the boundary, or not a whole number: #{written.inspect}" do
+              it "raises with the whole message" do
+                with_env({"AMBER_SERVER_GC_INITIAL_HEAP_MIB" => written}) do
+                  error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+                  error.message.should eq "AMBER_SERVER_GC_INITIAL_HEAP_MIB must be a whole number between -2147483648 and 2147483647, got #{written.inspect}"
+                end
+              end
+            end
+          end
+        end
+
+        describe "an Int64 setting (AMBER_PARAMS_MAX_FILE_BYTES)" do
+          {"-9223372036854775808" => Int64::MIN, "9223372036854775807" => Int64::MAX}.each do |written, bytes|
+            context "at the boundary: #{written}" do
+              it "sets params.max_file_bytes" do
+                with_env({"AMBER_PARAMS_MAX_FILE_BYTES" => written}) do
+                  EnvOverride.apply_all(AppConfig.new).params.max_file_bytes.should eq bytes
+                end
+              end
+            end
+          end
+
+          {"-9223372036854775809", "9223372036854775808", ""}.each do |written|
+            context "just past the boundary, or not a whole number: #{written.inspect}" do
+              it "raises with the whole message" do
+                with_env({"AMBER_PARAMS_MAX_FILE_BYTES" => written}) do
+                  error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+                  error.message.should eq "AMBER_PARAMS_MAX_FILE_BYTES must be a whole number between -9223372036854775808 and 9223372036854775807, got #{written.inspect}"
+                end
+              end
+            end
+          end
+        end
+
+        describe "a Float64 setting (AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS)" do
+          {"-1.7976931348623157e308" => -Float64::MAX, "1.7976931348623157e308" => Float64::MAX}.each do |written, seconds|
+            context "at the boundary: #{written}" do
+              it "sets server.request_slots.trim_interval_seconds" do
+                with_env({"AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS" => written}) do
+                  EnvOverride.apply_all(AppConfig.new).server.request_slots.trim_interval_seconds.should eq seconds
+                end
+              end
+            end
+          end
+
+          {"1.8e308", "-1.8e308", "inf", "nan", ""}.each do |written|
+            context "just past the boundary, or not a finite number: #{written.inspect}" do
+              it "raises with the whole message" do
+                with_env({"AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS" => written}) do
+                  error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+                  error.message.should eq "AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS must be a finite number, got #{written.inspect}"
+                end
+              end
+            end
+          end
+        end
+
+        describe "settings with their own range" do
+          {
+            "AMBER_JOBS_MAX_RETAINED_JOBS"               => "1 and 10000",
+            "AMBER_SERVER_MAX_CONNECTIONS"               => "0 and 2147483647",
+            "AMBER_SERVER_PORT"                          => "1 and 65535",
+            "AMBER_SERVER_LISTEN_BACKLOG"                => "1 and 65535",
+            "AMBER_SERVER_REQUEST_SLOTS_COUNT"           => "1 and 16384",
+            "AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE" => "4096 and 1048576",
+          }.each do |variable, range|
+            {"abc", "9223372036854775808", ""}.each do |written|
+              it "refuses #{variable}=#{written.inspect} naming the variable and the setting's range" do
+                with_env({variable => written}) do
+                  error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+                  error.message.should eq "#{variable} must be a whole number between #{range}, got #{written.inspect}"
+                end
+              end
+            end
+          end
+
+          {"1" => 1_u16, "10000" => 10_000_u16}.each do |written, count|
+            context "at the boundary: AMBER_JOBS_MAX_RETAINED_JOBS=#{written}" do
+              it "sets jobs.max_retained_jobs" do
+                with_env({"AMBER_JOBS_MAX_RETAINED_JOBS" => written}) do
+                  EnvOverride.apply_all(AppConfig.new).jobs.max_retained_jobs.should eq count
+                end
+              end
+            end
+          end
+
+          {"0", "10001", "9223372036854775807"}.each do |written|
+            context "just past the boundary, or the largest Int64: AMBER_JOBS_MAX_RETAINED_JOBS=#{written}" do
+              it "raises the setting's own range message" do
+                with_env({"AMBER_JOBS_MAX_RETAINED_JOBS" => written}) do
+                  error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+                  error.message.should eq "jobs.max_retained_jobs must be between 1 and 10000, got #{written}"
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+
+    describe ".apply_params" do
+      it "sets params.max_params from AMBER_PARAMS_MAX_PARAMS" do
+        with_env({"AMBER_PARAMS_MAX_PARAMS" => "500"}) do
+          config = ParamsConfig.new
+          EnvOverride.apply_params(config)
+          config.max_params.should eq 500
+        end
+      end
+
+      context "at the boundary: AMBER_PARAMS_MAX_PARAMS=2147483647 and AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES=9223372036854775807" do
+        it "sets both" do
+          with_env({"AMBER_PARAMS_MAX_PARAMS" => "2147483647", "AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES" => "9223372036854775807"}) do
+            config = ParamsConfig.new
+            EnvOverride.apply_params(config)
+            config.max_params.should eq Int32::MAX
+            config.max_multipart_body_bytes.should eq Int64::MAX
+          end
+        end
+      end
+
+      context "just past the boundary: AMBER_PARAMS_MAX_PARAMS=2147483648" do
+        it "raises ConfigurationError naming the variable" do
+          with_env({"AMBER_PARAMS_MAX_PARAMS" => "2147483648"}) do
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_params(ParamsConfig.new) }
+            error.message.should eq %(AMBER_PARAMS_MAX_PARAMS must be a whole number between -2147483648 and 2147483647, got "2147483648")
+          end
+        end
+      end
+
+      context "just past the boundary: AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES=9223372036854775808" do
+        it "raises ConfigurationError naming the variable" do
+          with_env({"AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES" => "9223372036854775808"}) do
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_params(ParamsConfig.new) }
+            error.message.should eq %(AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES must be a whole number between -9223372036854775808 and 9223372036854775807, got "9223372036854775808")
           end
         end
       end

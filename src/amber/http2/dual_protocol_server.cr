@@ -3,7 +3,9 @@ require "../server/connection_limit"
 require "../server/connection_reaper"
 require "../server/connection_timeouts"
 require "../server/request_processor_with_deadlines"
+require "../server/close_upgrade_after_failed_body"
 require "../server/tcp_socket_under"
+require "./pending_protocol_reads"
 
 module Amber::HTTP2
   # The `HTTP::Server` Amber starts: it serves HTTP/2 and HTTP/1.1 on the
@@ -63,6 +65,7 @@ module Amber::HTTP2
     getter policy : ConnectionPolicy
 
     @connections_lock : Mutex = Mutex.new
+    @pending_protocol_reads = PendingProtocolReads.new
     @list_of_connections : Set(ServeConnection) = Set(ServeConnection).new
     @connections_drained : Channel(Nil) = Channel(Nil).new(1)
     # The local ports of listeners bound with `#bind_http2_only_tcp`. Set
@@ -88,13 +91,17 @@ module Amber::HTTP2
     # one buffer of *buffer_bytesize*, and HTTP/2 streams take pooled
     # outputs with buffers of that size. *connection_limit* and *timeouts*
     # are the HTTP/1.1 limits described above; the reaper scans every
-    # *reaper_interval*.
+    # *reaper_interval*. *buffer_bytesize* runs from
+    # `Amber::Server::RequestSlotPool::MIN_BUFFER_BYTESIZE` to
+    # `MAX_BUFFER_BYTESIZE`; anything else raises `ArgumentError`.
     def initialize(handler : ::HTTP::Handler, @config : Amber::Configuration::HTTP2Config,
                    @request_slot_pool : Amber::Server::RequestSlotPool? = nil,
-                   buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE,
+                   buffer_bytesize : UInt32 = Amber::Server::RequestSlotPool::DEFAULT_BUFFER_BYTESIZE,
                    *, @connection_limit : Amber::Server::ConnectionLimit? = nil,
                    @timeouts : Amber::Server::ConnectionTimeouts = Amber::Server::ConnectionTimeouts.framework_default,
                    reaper_interval : Time::Span = Amber::Server::ConnectionReaper::DEFAULT_INTERVAL)
+      # Defense in depth: RequestProcessorWithDeadlines.new or RequestLoop.new (then ResponsePool.new) would refuse the same size.
+      Amber::Server::RequestSlotPool.buffer_bytesize_within_range(buffer_bytesize)
       super(handler)
       if @timeouts.any?
         reaper = Amber::Server::ConnectionReaper.new(@timeouts, reaper_interval, @connection_limit)
@@ -103,9 +110,13 @@ module Amber::HTTP2
       else
         # Every HTTP/1.1 request gets a fresh response through Amber's own
         # loop (`Amber::Server::RequestLoop`); Crystal before 1.22 keeps
-        # stdlib's processor.
+        # stdlib's processor, with the app behind
+        # `Amber::Server::CloseUpgradeAfterFailedBody`, since that processor
+        # runs an upgrade handler without checking the request body.
         {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
           @processor = Amber::Server::RequestLoop.new(handler, @request_slot_pool, buffer_bytesize)
+        {% else %}
+          @processor = HTTP::Server::RequestProcessor.new(Amber::Server::CloseUpgradeAfterFailedBody.new(handler))
         {% end %}
       end
       @http2_handler = handler
@@ -165,6 +176,11 @@ module Amber::HTTP2
         reaper.stop
       end
       super
+      # No application response has begun during protocol selection.
+      # Close the transport beneath TLS and let active requests drain.
+      @pending_protocol_reads.close do |input|
+        close_quietly(Amber::Server::TCPSocketUnder.find(input))
+      end
       list_of_connections = @connections_lock.synchronize { @list_of_connections.to_a }
       list_of_connections.each { |connection| drain(connection) }
     end
@@ -245,7 +261,7 @@ module Amber::HTTP2
     # has begun must be finished within `server.http2.preface_timeout_seconds`,
     # so a client that stops inside one cannot hold its fiber.
     private def detect_protocol(io : IO) : PrefaceDetection
-      PrefaceDetection.detect(io, @config.serves_h2c?, @policy.preface_timeout)
+      @pending_protocol_reads.detect(io, @config.serves_h2c?, @policy.preface_timeout)
     end
 
     # An HTTP/2 connection runs under `server.http2`'s own idle, header and

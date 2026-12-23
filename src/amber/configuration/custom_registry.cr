@@ -76,7 +76,9 @@ module Amber::Configuration
   # The application, not Amber, reads `ENV["CREDENTIALS_DIRECTORY"]?` and
   # passes the directory in.
   #
-  # Raises `Amber::Exceptions::CredentialsRegisteredAfterSettingsLoad` when
+  # Raises `ArgumentError` first when a cap is above
+  # `CredentialsDirectory::LARGEST_ALLOWED_SIZE`, then
+  # `Amber::Exceptions::CredentialsRegisteredAfterSettingsLoad` when
   # `Amber.settings` is already loaded, and any other
   # `Amber::Exceptions::CredentialsError` the directory reader raises.
   #
@@ -99,14 +101,15 @@ module Amber::Configuration
   # end
   # ```
   def self.register_credentials(key : Symbol | String, type : T.class, directory : String, *,
-                                maximum_file_size : Int64 = CredentialsDirectory::DEFAULT_MAXIMUM_FILE_SIZE,
-                                maximum_total_size : Int64 = CredentialsDirectory::DEFAULT_MAXIMUM_TOTAL_SIZE) : Nil forall T
+                                maximum_file_size : UInt32 = CredentialsDirectory::DEFAULT_MAXIMUM_FILE_SIZE,
+                                maximum_total_size : UInt32 = CredentialsDirectory::DEFAULT_MAXIMUM_TOTAL_SIZE) : Nil forall T
     section = key.to_s
+    credentials_directory = CredentialsDirectory.new(directory, maximum_file_size, maximum_total_size)
     if Amber.settings_loaded?
       raise Amber::Exceptions::CredentialsRegisteredAfterSettingsLoad.new(section)
     end
 
-    values = CredentialsDirectory.new(directory, maximum_file_size, maximum_total_size).read_for(type)
+    values = credentials_directory.read_for(type)
     store_credentials_section(section, CredentialsDirectory.section_from(type, values, directory), values)
   end
 

@@ -16,6 +16,11 @@ end
 class Amber::HTTP2::Client
   property? spec_closes_before_dial = false
 
+  # HTTP/1.1 sessions a request is using.
+  def spec_http1_busy_count : Int32
+    @connection_lock.synchronize { @list_of_busy_sessions.size }
+  end
+
   def spec_http1_dial_count : Int32
     @connection_lock.synchronize { @http1_dial_count }
   end
@@ -106,6 +111,64 @@ private def read_request_head(socket : TCPSocket) : Nil
   end
 end
 
+# `ioctl(2)`, to ask how many received bytes a socket holds unread.
+lib LibRequestLifecycleSpecSocket
+  # `_IOR('f', 127, int)` in `<sys/filio.h>` on Apple platforms (macOS, iOS,
+  # watchOS), FreeBSD, OpenBSD, NetBSD, DragonFly and Solaris; `flag?(:bsd)`
+  # covers the BSDs but not Apple platforms or Solaris.
+  # Linux: `<asm-generic/ioctls.h>`. Any other target stops the build here.
+  {% if flag?(:darwin) || flag?(:bsd) || flag?(:solaris) %}
+    FIONREAD = 0x4004667f
+  {% elsif flag?(:linux) %}
+    FIONREAD = 0x541b
+  {% else %}
+    {% raise "spec/amber/http2/client/request_lifecycle_spec.cr: FIONREAD has no value for this target; add it from the target's headers" %}
+  {% end %}
+  # Solaris and Android declare `ioctl` in the standard library with an `Int`
+  # request, and a second binding of the same C function must match it.
+  {% if flag?(:solaris) || flag?(:android) %}
+    fun ioctl(fd : LibC::Int, request : LibC::Int, ...) : LibC::Int
+  {% else %}
+    fun ioctl(fd : LibC::Int, request : LibC::ULong, ...) : LibC::Int
+  {% end %}
+end
+
+# Bytes the kernel has received on *socket* that nobody has read yet.
+private def unread_bytesize(socket : TCPSocket) : UInt32
+  unread = 0_i32
+  if LibRequestLifecycleSpecSocket.ioctl(socket.fd, LibRequestLifecycleSpecSocket::FIONREAD, pointerof(unread)) != 0
+    raise IO::Error.from_errno("ioctl FIONREAD")
+  end
+  unread.to_u32
+end
+
+# Waits until *client* has *count* HTTP/1.1 sessions in use; fails the
+# example after 5 seconds.
+private def wait_for_http1_busy_count(client : Amber::HTTP2::Client, count : Int32) : Nil
+  deadline = Time.instant + 5.seconds
+  until client.spec_http1_busy_count == count
+    fail "#{count} HTTP/1.1 sessions never came into use" if Time.instant >= deadline
+    sleep 1.millisecond
+  end
+end
+
+# Waits until the peer writing to *socket* is blocked: bytes are waiting
+# unread and their count has stopped growing for 20 polls in a row, which
+# happens only once the receive buffer (and the writer's send buffer) is
+# full. Fails the example after 5 seconds.
+private def wait_until_writer_blocks(socket : TCPSocket) : Nil
+  deadline = Time.instant + 5.seconds
+  last_unread = 0_u32
+  unchanged_polls = 0_u8
+  until unchanged_polls >= 20_u8
+    fail "the body write never blocked: #{last_unread} bytes unread" if Time.instant >= deadline
+    sleep 5.milliseconds
+    unread = unread_bytesize(socket)
+    unchanged_polls = (unread > 0_u32 && unread == last_unread) ? unchanged_polls + 1_u8 : 0_u8
+    last_unread = unread
+  end
+end
+
 describe "Amber::HTTP2::Client request lifecycle" do
   describe "#exec retries" do
     it "runs the block once when a GOAWAY cuts off a response that has begun" do
@@ -125,7 +188,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
       end
       client = h2c_client(server.port)
       block_runs = 0
-      expect_raises(Amber::HTTP2::Client::ConnectionLostError) do
+      expect_raises(Amber::HTTP2::Client::ConnectionLostError, "The server went away after its response on stream 1 began") do
         client.post("/charge", body: "amount=100") do |response|
           block_runs += 1
           response.body_io.gets_to_end
@@ -172,8 +235,8 @@ describe "Amber::HTTP2::Client request lifecycle" do
         end
       end
       client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, max_response_body_bytesize: 1_000_i64)
-      expect_raises(Amber::HTTP2::Client::ResponseTooLargeError) { client.get("/plain") }
-      expect_raises(Amber::HTTP2::Client::ResponseTooLargeError) { client.get("/gzip") }
+      expect_raises(Amber::HTTP2::Client::ResponseTooLargeError, "The response body is larger than max_response_body_bytesize (1000 bytes)") { client.get("/plain") }
+      expect_raises(Amber::HTTP2::Client::ResponseTooLargeError, "The response body is larger than max_response_body_bytesize (1000 bytes)") { client.get("/gzip") }
       # The block form streams, so the bound does not apply.
       client.get("/plain") { |response| response.body_io.gets_to_end.bytesize }.should eq 5_000
       client.max_response_body_bytesize = 10_000_i64
@@ -185,7 +248,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
     it "bounds the bodies the non-block forms read over HTTP/1.1" do
       serving_http1(->(context : HTTP::Server::Context) { context.response.print "y" * 5_000 }) do |port|
         client = Amber::HTTP2::Client.new("127.0.0.1", port, max_response_body_bytesize: 1_000_i64)
-        expect_raises(Amber::HTTP2::Client::ResponseTooLargeError) { client.get("/") }
+        expect_raises(Amber::HTTP2::Client::ResponseTooLargeError, "The response body is larger than max_response_body_bytesize (1000 bytes)") { client.get("/") }
         client.close
       end
     end
@@ -260,7 +323,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
         sleep 2.seconds
       end
       client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port, read_timeout: 300.milliseconds)
-      expect_raises(Amber::HTTP2::Client::TimeoutError) { client.get("/") }
+      expect_raises(Amber::HTTP2::Client::TimeoutError, "No HTTP/1.1 response bytes arrived within the read timeout of 00:00:00.300000000") { client.get("/") }
       client.close
       server.close
     end
@@ -502,8 +565,12 @@ describe "Amber::HTTP2::Client request lifecycle" do
         client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 1, read_timeout: 300.milliseconds)
         client.read_timeout = 3.seconds
         client.get("/").body.should eq "slow"
+        client.spec_http1_busy_count.should eq 0
         spawn { client.get("/") rescue nil }
-        sleep 50.milliseconds
+        # The second request holds the only connection before the clock is
+        # shortened, so the shorter clock applies to the third alone, which
+        # waits for it.
+        wait_for_http1_busy_count(client, 1)
         client.read_timeout = 200.milliseconds
         expect_raises(Amber::HTTP2::Client::TimeoutError, /HTTP\/1.1 connection became free/) { client.get("/") }
         client.close
@@ -513,9 +580,20 @@ describe "Amber::HTTP2::Client request lifecycle" do
 
   describe "#close" do
     it "returns at once while a request is blocked writing its body, which then fails" do
+      head_read = Channel(TCPSocket).new(1)
+      server_released = Channel(Nil).new(1)
       server = serving_raw_http1 do |socket|
         read_request_head(socket)
-        sleep 3.seconds
+        head_read.send(socket)
+        # Reads nothing more and holds the socket until the spec lets go, so
+        # the client's body write blocks. The 60 s bound only ends a run
+        # whose spec stopped early; it is far above every wait below
+        # (three 5 s failure bounds), so nothing the client does
+        # within them can be rescued by the server letting go on its own.
+        select
+        when server_released.receive
+        when timeout(60.seconds)
+        end
       end
       client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port)
       outcome = Channel(String).new(1)
@@ -525,16 +603,35 @@ describe "Amber::HTTP2::Client request lifecycle" do
       rescue error : Amber::HTTP2::Client::Error
         outcome.send(error.class.name)
       end
-      sleep 300.milliseconds
-      started_at = Time.instant
-      client.close
-      (Time.instant - started_at).should be < 100.milliseconds
+      server_socket = select
+      when socket = head_read.receive
+        socket
+      when timeout(5.seconds)
+        fail "the request head never reached the server"
+      end
+      # The 64 MB body fills the socket buffers, so the write is blocked
+      # when `close` runs.
+      wait_until_writer_blocks(server_socket)
+      close_returned = Channel(Nil).new(1)
+      spawn do
+        client.close
+        close_returned.send(nil)
+      end
+      # Both must happen while the server still holds the socket: a close
+      # that waited for the blocked write would return only once the server
+      # lets go, which it does only after these checks.
+      select
+      when close_returned.receive
+      when timeout(5.seconds)
+        fail "close waited for the blocked write"
+      end
       select
       when result = outcome.receive
         result.should eq "Amber::HTTP2::Client::ConnectionLostError"
-      when timeout(1.second)
+      when timeout(5.seconds)
         fail "the blocked request did not end after close"
       end
+      server_released.send(nil)
       server.close
     end
   end
@@ -572,7 +669,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
         sleep 300.milliseconds
         client.close
       end
-      expect_raises(Amber::HTTP2::Client::ConnectionLostError) { client.get("/stream") }
+      expect_raises(Amber::HTTP2::Client::ConnectionLostError, "The HTTP/1.1 client was closed while the response body was read") { client.get("/stream") }
       server.close
     end
 
@@ -610,7 +707,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
       serving_http1(->(context : HTTP::Server::Context) { context.response.print "ok" }) do |port|
         client = Amber::HTTP2::Client.new("127.0.0.1", port)
         client.spec_closes_before_dial = true
-        expect_raises(Amber::HTTP2::Client::ConnectionLostError) { client.get("/") }
+        expect_raises(Amber::HTTP2::Client::ConnectionLostError, "The HTTP/2 client was closed while it connected") { client.get("/") }
         client.spec_http1_dial_count.should eq 0
         client.get("/").body.should eq "ok"
         client.spec_http1_dial_count.should eq 0
@@ -729,7 +826,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
         end
       end
       client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, max_response_body_bytesize: 1_000_i64)
-      expect_raises(Amber::HTTP2::Client::DecodingError) do
+      expect_raises(Amber::HTTP2::Client::DecodingError, "The response body could not be decoded: Trailing data after the end of the stream (byte 13)") do
         client.get("/") { |response| response.body_io.gets_to_end }
       end
       client.close
@@ -749,7 +846,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
       limits = ::Mica::Deflate::DecodeLimits.custom(max_output_bytes: 1_000_i64)
       client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, deflate_decode_limits: limits)
       client.deflate_decode_limits.max_output_bytes.should eq 1_000
-      expect_raises(Amber::HTTP2::Client::DecodingError) { client.get("/gzip") }
+      expect_raises(Amber::HTTP2::Client::DecodingError, "The response body could not be decoded: Output would pass max_output_bytes (1000) (byte 26)") { client.get("/gzip") }
       client.close
       server.close
     end
@@ -825,7 +922,10 @@ describe "Amber::HTTP2::Client request lifecycle" do
       expect_raises(Amber::HTTP2::Client::TimeoutError, /response head timeout of/) { client.get("/") }
       elapsed = Time.instant - started_at
       elapsed.should be >= head_bound * 0.9
-      elapsed.should be < head_bound * 2
+      # Three times the bound: more than twice the time waited, while a bound
+      # applied at three times its value or more, or not at all (the whole
+      # head takes about 13 s), still fails.
+      elapsed.should be < head_bound * 3
       client.close
       server.close
     end

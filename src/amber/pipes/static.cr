@@ -12,6 +12,10 @@ module Amber
     # hook runs only for a file this pipe serves. A `Cache-Control` that an
     # earlier handler already set on the response is kept as it is.
     #
+    # A GET or HEAD whose percent-decoded path holds a NUL byte or is not
+    # valid UTF-8 cannot name a file. It gets 400 with `Cache-Control:
+    # no-store`, in place of any policy set earlier, and goes no further.
+    #
     # ```
     # class AppStatic < Amber::Pipe::Static
     #   protected def cache_control(request_path : String) : String
@@ -26,6 +30,8 @@ module Amber
 
       IMMUTABLE_CACHE_CONTROL  = "public, max-age=31536000, immutable"
       REVALIDATE_CACHE_CONTROL = "no-cache"
+      # Sent with the 400 for a request path that cannot name a file.
+      NO_STORE_CACHE_CONTROL = "no-store"
 
       # MIME registrations Crystal cannot consistently discover from the host
       # operating system. Keeping them here makes static responses portable
@@ -81,11 +87,15 @@ module Amber
       )
         @public_dir = Path.new(public_dir).expand
         @headers = HTTP::Headers.new
+        # A setting key may be written with `_` for `-` (`cache_control`, as
+        # YAML keys and env overrides often are); it names the header with
+        # `-`. Header names themselves keep `_` and `-` apart (RFC 9110
+        # section 5.1), so the key is turned into the header name here.
         (headers || Amber.settings.static.headers).each do |name, value|
-          @headers[name] = value
+          @headers[name.tr("_", "-")] = value
         end
-        # `#cache_control` applies the configured Cache-Control. HTTP::Headers
-        # matches the name the way a response does (any case, `_` or `-`).
+        # `#cache_control` applies the configured Cache-Control, matched in
+        # any letter case.
         @configured_cache_control = @headers["Cache-Control"]?
         @headers.delete("Cache-Control")
 
@@ -93,13 +103,40 @@ module Amber
         super(public_dir, fallthrough: !!fallthrough, directory_listing: !!directory_listing)
       end
 
+      # Serves the file the request path names. A GET or HEAD whose decoded
+      # path cannot name a file gets 400 here and goes no further.
       def call(context : HTTP::Server::Context) : Nil
         # HTTP::StaticFileHandler serves files to GET and HEAD only; any other
         # method gets 405 or goes to the next handler without asset headers.
-        if serves_method?(context.request.method) && static_file?(context.request.path)
-          apply_asset_headers(context)
+        if serves_method?(context.request.method)
+          # `URI.decode` keeps a malformed escape such as `%zz` as written;
+          # it does not raise.
+          decoded_path = URI.decode(context.request.path)
+          unless names_a_file?(decoded_path)
+            refuse_unreadable_path(context)
+            return
+          end
+          apply_asset_headers(context) if static_file?(decoded_path)
         end
         super
+      end
+
+      # Returns `true` when *decoded_path* can name a file: it is valid UTF-8
+      # and holds no NUL byte. No file system accepts a NUL in a file name,
+      # and Crystal's `File` and `Path` raise `ArgumentError` on one.
+      private def names_a_file?(decoded_path : String) : Bool
+        decoded_path.valid_encoding? && !decoded_path.includes?('\0')
+      end
+
+      # Answers 400 for a path that cannot name a file. The answer depends
+      # only on the request, so no cache keeps it, whatever policy an earlier
+      # handler set. Headers that earlier handlers set otherwise stay.
+      private def refuse_unreadable_path(context : HTTP::Server::Context) : Nil
+        response = context.response
+        response.status = :bad_request
+        response.headers["Cache-Control"] = NO_STORE_CACHE_CONTROL
+        response.content_type = "text/plain"
+        response.print "400 Bad Request\n"
       end
 
       private def apply_asset_headers(context : HTTP::Server::Context) : Nil
@@ -121,17 +158,14 @@ module Amber
         method == "GET" || method == "HEAD"
       end
 
-      private def static_file?(request_path : String) : Bool
-        return false if request_path.includes?('\0')
-
-        decoded_path = URI.decode(request_path)
+      # *decoded_path* is the percent-decoded request path, already checked
+      # by `#names_a_file?`.
+      private def static_file?(decoded_path : String) : Bool
         path = Path.posix(decoded_path)
         expanded_path = path.expand("/")
         return false unless path == expanded_path
 
         File.file?(@public_dir.join(expanded_path.to_kind(Path::Kind.native)))
-      rescue URI::Error
-        false
       end
 
       # Returns the `Cache-Control` value for a static file at *request_path*.
@@ -220,6 +254,177 @@ module Amber
           end
         end
         serve_file(context, file_info, file_path, file_path, last_modified)
+      end
+
+      # Evaluates preconditions in RFC 9110 section 13.2.2 order before
+      # opening a representation. The inherited handler emits a weak ETag.
+      # collar: none, HTTP::StaticFileHandler dispatches this override from #call. static_spec.cr exercises the inherited path.
+      private def serve_file_with_cache(context : HTTP::Server::Context, file_info : ::File::Info, file_path : Path) : Nil
+        modified = file_info.modification_time
+        response = context.response
+        add_cache_headers(response.headers, modified)
+        tag = response.headers["ETag"]
+        if precondition_failed?(context.request, tag, modified)
+          response.status = :precondition_failed
+        elsif not_modified?(context.request, tag, modified)
+          response.status = :not_modified
+        else
+          serve_file_compressed(context, file_info, file_path, modified)
+        end
+      end
+
+      # collar: none, Called by the inherited file dispatch. The If-Match and date cases in static_spec.cr drive both outcomes through #call.
+      private def precondition_failed?(request : HTTP::Request, tag : String, modified : Time) : Bool
+        if tags = request.if_match
+          return !tags.any? { |candidate| candidate == "*" || (candidate == tag && !tag.starts_with?("W/")) }
+        end
+        return false unless value = request.headers["If-Unmodified-Since"]?
+        return false unless date = HTTP.parse_time(value)
+        modified.to_unix > date.to_unix
+      end
+
+      # collar: none, Called by the inherited file dispatch. static_spec.cr exercises 304 and 200 through #call.
+      private def not_modified?(request : HTTP::Request, tag : String, modified : Time) : Bool
+        if tags = request.if_none_match
+          opaque = tag.lchop("W/")
+          return tags.any? { |candidate| candidate == "*" || candidate.lchop("W/") == opaque }
+        end
+        return false unless value = request.headers["If-Modified-Since"]?
+        return false unless date = HTTP.parse_time(value)
+        modified.to_unix <= date.to_unix
+      end
+
+      # The most ranges one request may ask for (see `#serve_file`). Member
+      # counters stop at `MAX_RANGES + 1`, so a `UInt8` holds every count.
+      MAX_RANGES = 100_u8
+
+      # Pass only satisfiable ranges to the standard library. Keep its 400
+      # for malformed byte syntax and 416 for a fully unsatisfiable set.
+      # collar: none, Called during inherited static serving. static_spec.cr drives #call for full, partial and unsatisfiable responses.
+      private def serve_file(context : HTTP::Server::Context, file_info : ::File::Info, file_path : Path, original_file_path : Path, last_modified : Time) : Nil
+        headers = context.request.headers
+        original = headers["Range"]?
+        return super unless original
+
+        selected = applicable_range(context, original, file_info)
+        with_selected_range(headers, original, selected) { super }
+      end
+
+      # Limits the temporary field to the inherited dispatch, including
+      # exits caused by I/O errors.
+      # collar: none, The inherited static dispatcher calls this through #serve_file. Static#call tests replacement, deletion and restoration after an I/O failure.
+      private def with_selected_range(headers : HTTP::Headers, original : String, selected : String?, & : ->) : Nil
+        list_of_fields = headers.get("Range").dup
+        if selected
+          headers["Range"] = selected unless selected == original
+        else
+          headers.delete("Range")
+        end
+        yield
+      ensure
+        headers["Range"] = list_of_fields if list_of_fields
+      end
+
+      # The file system can change twice in a second. This server cannot
+      # certify a Last-Modified date as strong (RFC 9110 sections 8.8.2.2
+      # and 13.1.5), so only an exact strong entity tag can qualify.
+      # collar: none, Static#call checks exact tags, stale dates and a same-second replacement through the inherited dispatcher.
+      private def matches_range_validator?(context : HTTP::Server::Context) : Bool
+        return true unless value = context.request.headers["If-Range"]?
+        value.starts_with?('"') && value == context.response.headers["ETag"]?
+      end
+
+      # collar: none, Reached through the inherited handler. static_spec.cr exercises mixed and wholly unsatisfiable sets through #call.
+      private def applicable_range(context : HTTP::Server::Context, original : String, file_info : ::File::Info) : String?
+        return unless context.request.request_line_method == "GET"
+        return unless matches_range_validator?(context)
+        unit, separator, bytes = original.partition('=')
+        return unless unit.compare("bytes", case_insensitive: true) == 0
+        return "bytes=" if separator.empty?
+
+        file_size = file_info.size.to_u64
+        normalize_byte_ranges(bytes, file_size)
+      end
+
+      # Validate every member, including those beyond the response budget.
+      # Only offsets inside the file reach the inherited signed file API.
+      # collar: none, Static#call exercises the 100-member and total-byte limits.
+      private def normalize_byte_ranges(bytes : String, file_size : UInt64) : String?
+        return empty_file_range(bytes) if file_size.zero?
+        list_of_ranges = [] of Range(UInt64, UInt64)
+        remaining = file_size
+        count = 0_u8
+        excessive = false
+        bytes.split(',') do |member|
+          token = member.strip(" \t")
+          next if token.empty?
+          count += 1_u8 if count <= MAX_RANGES
+          range = byte_range(token, file_size)
+          return "bytes=" unless range
+          next if range.begin >= file_size
+
+          length = range.end - range.begin + 1_u64
+          if length > remaining || count > MAX_RANGES
+            excessive = true
+          else
+            remaining -= length
+            list_of_ranges << range
+          end
+        end
+
+        return "bytes=" if count.zero?
+        return if excessive || count > MAX_RANGES
+        return "bytes=#{file_size}-#{file_size}" if list_of_ranges.empty?
+        "bytes=" + list_of_ranges.join(',') { |range| "#{range.begin}-#{range.end}" }
+      end
+
+      # RFC 9110 §14.1.2 permits a nonzero suffix on an empty file.
+      # Keep that suffix distinct from an explicit byte at offset zero.
+      # collar: none, Static#call handles empty files and mixed sets in static_spec.cr.
+      private def empty_file_range(bytes : String) : String?
+        count = 0_u8
+        has_suffix = false
+        bytes.split(',') do |member|
+          token = member.strip(" \t")
+          next if token.empty?
+          count += 1_u8 if count <= MAX_RANGES
+          return "bytes=" unless byte_range(token, 0_u64)
+          if token.starts_with?('-')
+            has_suffix = true if token.each_byte.any? { |byte| '1'.ord <= byte <= '9'.ord }
+          end
+        end
+        return "bytes=" if count.zero?
+        return if count > MAX_RANGES
+        has_suffix ? "bytes=-1" : "bytes=0-0"
+      end
+
+      # An out-of-file singleton marks an unsatisfiable member. Nil marks
+      # malformed syntax, which invalidates the entire field.
+      # collar: none, Static#call covers open, closed and suffix ranges.
+      private def byte_range(member : String, size : UInt64) : Range(UInt64, UInt64)?
+        first, dash, last = member.partition('-')
+        return if dash.empty?
+        if first.empty?
+          suffix = range_position(last)
+          return unless suffix
+          return size..size if suffix == 0 || size == 0
+          return (size - Math.min(suffix, size))..(size - 1_u64)
+        end
+
+        start = range_position(first)
+        return unless start
+        finish = last.empty? ? UInt64::MAX : range_position(last)
+        return unless finish && finish >= start
+        return size..size if start >= size
+        start..Math.min(finish, size - 1_u64)
+      end
+
+      # RFC 9110 section 14.1.2 permits decimal digits only.
+      # collar: none, Static#call exercises UInt64::MAX and the first overflow.
+      private def range_position(text : String) : UInt64?
+        return if text.empty?
+        text.each_byte { |byte| return unless '0'.ord <= byte <= '9'.ord }
+        text.to_u64?
       end
 
       private def add_vary_accept_encoding(headers : HTTP::Headers) : Nil

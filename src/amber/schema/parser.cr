@@ -38,11 +38,18 @@ module Amber::Schema
       # whatever it leaves unread through the same cap; a longer body is
       # answered with 400 `parameter_limit_exceeded`. A parser that raises
       # `Amber::Schema::RequestParseError` is answered with that error as
-      # raised. Any other exception is answered with 400
-      # `invalid_request_body`, and the response includes the exception's
-      # message, so raise messages a client may read (a parse position, not a
-      # file path or a secret). Media types without a registered parser keep
-      # their default answer; XML types are answered with 415.
+      # raised. `NilAssertionError`, `IndexError`, `KeyError`,
+      # `TypeCastError`, `OverflowError`, `DivisionByZeroError` and
+      # `NotImplementedError` are treated as a defect in the parser and
+      # raised as they are, so the server answers them as its own error; a
+      # parser that finds a field missing or malformed raises its own error
+      # instead. Any other exception, an `IO::Error` from the body included,
+      # is answered with
+      # 400 `invalid_request_body`, and the response includes the
+      # exception's message, so raise messages a client may read (a parse
+      # position, not a file path or a secret). Media types without a
+      # registered parser keep their default answer; XML types are answered
+      # with 415.
       def self.register_body_parser(content_type : String, &parser : IO -> Hash(String, JSON::Any)) : Nil
         request_body_parsers[normalize_content_type(content_type)] = parser
       end
@@ -64,11 +71,39 @@ module Amber::Schema
         end
       end
 
+      # Returns whether *request* carries a body payload or declares a
+      # `Content-Type` header. An empty body with `Content-Length: 0` or an
+      # empty `IO::Memory` and no `Content-Type` header has no body to validate
+      # or parse.
+      def self.request_has_body?(request : HTTP::Request) : Bool
+        body = request.body
+        return false unless body
+
+        content_type = request.headers["Content-Type"]?
+        return true if content_type && !content_type.blank?
+
+        if body.is_a?(IO::Memory) && body.size > 0
+          return true
+        end
+
+        begin
+          if content_length = request.content_length
+            return content_length > 0
+          end
+        rescue ArgumentError | OverflowError
+          return true
+        end
+
+        return false if body.is_a?(IO::Memory)
+
+        true
+      end
+
       # A schema accepts only the media types the registry knows, including
       # those with a registered body parser. This runs
       # on every call, before cached request data is returned.
       private def self.reject_unsupported_media_type!(request : HTTP::Request, schema_class : Definition.class | Nil) : Nil
-        return unless schema_class && request.body
+        return unless schema_class && request_has_body?(request)
         content_type = request.headers["Content-Type"]?
         return if get(content_type)
 
@@ -84,7 +119,7 @@ module Amber::Schema
           return parse_with_registered_parser(request, request_body_parser)
         end
 
-        if request.body && xml_media_type?(media_type)
+        if request_has_body?(request) && xml_media_type?(media_type)
           raise UnsupportedMediaTypeError.new(media_type)
         end
 
@@ -105,7 +140,7 @@ module Amber::Schema
           )
           request.guard_body_read { COSE.decrypt_object(request.body || IO::Memory.new, provider, max_document_body_bytes(request)) }
         else
-          return {} of String => JSON::Any unless request.body
+          return {} of String => JSON::Any unless request_has_body?(request)
           if schema_class
             raise UnsupportedMediaTypeError.new(media_type.empty? ? "missing" : media_type)
           end
@@ -127,7 +162,21 @@ module Amber::Schema
         # A client error goes through untouched (see `Amber::Pipe::Error#call`).
         raise ex
       rescue ex
+        # A server fault is raised as it is, so it is answered and logged as
+        # the server's error (decision record 0047).
+        raise ex if server_fault?(ex)
         raise SchemaDefinitionError.new("Failed to parse request: #{ex.message}")
+      end
+
+      # Whether *ex* is treated as a fault of the server rather than of the
+      # client's bytes: a COSE key provider that failed, or one of the
+      # stdlib errors Amber treats as a defect in the code that raised it.
+      # An `IO::Error` is not one: reading the client's body raises it for
+      # bad framing and for a dropped connection alike. Decision record 0047.
+      private def self.server_fault?(ex : Exception) : Bool
+        ex.is_a?(COSE::KeyProviderError) || ex.is_a?(NilAssertionError) || ex.is_a?(IndexError) ||
+          ex.is_a?(KeyError) || ex.is_a?(TypeCastError) || ex.is_a?(OverflowError) ||
+          ex.is_a?(DivisionByZeroError) || ex.is_a?(NotImplementedError)
       end
 
       private def self.max_document_body_bytes(request : HTTP::Request) : Int32
@@ -163,8 +212,8 @@ module Amber::Schema
 
         if Amber::Router::Params.media_type?(content_type, Amber::Router::Params::MULTIPART_FORM)
           # Routing and CSRF may already have consumed the multipart body.
-          # Reuse Amber's cached fields and files instead of parsing it twice.
-          MultipartParser.parse_router_params(request.params.multipart_params, request.params.files, request.param_budget)
+          # Reuse Amber's cached multi-value fields and files instead of parsing it twice.
+          MultipartParser.parse_router_params(request.params.multipart_form_params, request.params.files, request.param_budget)
         elsif Amber::Router::Params.media_type?(content_type, Amber::Router::Params::URL_ENCODED_FORM)
           # Routing inspects URL-encoded fields for `_method`, so the raw body
           # may already be consumed. Amber::Router::Params caches that parse.
@@ -175,8 +224,10 @@ module Amber::Schema
         end
       end
 
-      # Runs an application-registered parser, reporting its failure as a
-      # malformed request body rather than a server error. The parser reads
+      # Runs an application-registered parser, reporting its failure to
+      # parse as a malformed request body. An error treated as a defect in
+      # the parser (a `NilAssertionError`, for example) is raised as it is
+      # and answered as a server error (decision record 0047). The parser reads
       # the body through a `BoundedIO` capped at `max_document_body_bytes`,
       # and whatever it leaves unread is drained through the same cap, so a
       # parser that stops early cannot accept a body over the limit.
@@ -195,6 +246,7 @@ module Amber::Schema
       rescue ex : Amber::Exceptions::BadRequest
         raise bad_request_error(ex)
       rescue ex
+        raise ex if server_fault?(ex)
         raise RequestParseError.new("Malformed request body: #{ex.message}")
       end
 

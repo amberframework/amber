@@ -68,13 +68,20 @@ module Amber::Controller
   # whatever the query string, a form or the request body carries under that
   # name. Every other key is answered from the validated data first and from
   # the raw request params second.
+  #
+  # Read typed values with the controller's `validated_as(T)`; this wrapper
+  # answers strings only.
   class SchemaParamsWrapper
-    getter validated_data : Hash(String, JSON::Any)
     getter raw_params : Amber::Router::Params
     getter names_answered_only_from_validated_data : Set(String)
 
+    # The Schema's validated data, which the wrapper answers as strings.
+    private getter validated_data : Hash(String, JSON::Any) # JSON::Any: Amber::Schema's validated data map
+
+    # Amber builds the wrapper from a bound schema's validated data.
+    # :nodoc:
     def initialize(
-      @validated_data : Hash(String, JSON::Any),
+      @validated_data : Hash(String, JSON::Any), # JSON::Any: Amber::Schema's validated data map
       @raw_params : Amber::Router::Params,
       @names_answered_only_from_validated_data : Set(String) = Set(String).new,
     )
@@ -119,13 +126,14 @@ module Amber::Controller
       raw_params.fetch_all(key_str).map(&.to_s)
     end
 
-    # The value for *key* parsed as JSON.
-    def json(key : String | Symbol) : JSON::Any
-      JSON.parse(self[key]?.to_s)
-    rescue JSON::ParseException
-      raise "Value of params.json(#{key.inspect}) is not JSON!"
+    # Parses the value for *key* into *type*, as `Amber::Router::Params#json`
+    # does: a missing or empty value, text that is not JSON, or JSON that
+    # does not fit *type* raises `Amber::Exceptions::BadRequest`.
+    def json(key : String | Symbol, type : T.class) : T forall T
+      Amber::Router::Params.parse_json_value(key, self[key]?, type)
     end
 
+    # JSON::Any: one value of Amber::Schema's validated data map
     private def validated_value_as_text(value : JSON::Any) : String?
       raw = value.raw
       if raw.is_a?(String)
@@ -135,7 +143,7 @@ module Amber::Controller
       elsif raw.is_a?(Int64) || raw.is_a?(Float64) || raw.is_a?(Bool)
         raw.to_s
       else
-        value.to_s
+        value.to_json
       end
     end
 

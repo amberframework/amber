@@ -27,6 +27,36 @@ describe Amber::Router::Cookies::HeaderParser do
     cookies_from(%(é=1; b=2)).should eq({"b" => "2"})
   end
 
+  it "takes exactly the single-byte names the cookie type takes" do
+    (0..255).each do |byte|
+      name = String.new(Bytes[byte.to_u8])
+      is_taken = begin
+        HTTP::Cookie.new(name, "1")
+        true
+      rescue IO::Error
+        false
+      end
+      # "a" on both sides keeps whitespace inside the name.
+      cookies_from("a#{name}a=1").has_key?("a#{name}a").should eq(is_taken)
+    end
+  end
+
+  it "skips a pair with an invalid name for no more memory than a valid pair takes" do
+    valid, invalid = {"ab=1; ", "a(=1; "}.map do |pair|
+      header = pair * 2_000
+      bytes = 0_u64
+      2.times do
+        GC.collect
+        before = GC.stats.total_bytes
+        Amber::Router::Cookies::HeaderParser.each_cookie(header) { }
+        bytes = GC.stats.total_bytes - before
+      end
+      bytes
+    end
+    # A raised and rescued error takes several times the memory of a cookie.
+    invalid.should be <= valid
+  end
+
   it "answers no cookies for an empty header" do
     cookies_from("").should be_empty
   end
@@ -55,5 +85,39 @@ describe Amber::Router::Cookies::HeaderParser do
       expected = HTTP::Cookies.from_client_headers(standard_headers).to_h.transform_values(&.value)
       cookies_from(header).should eq(expected)
     end
+  end
+end
+
+describe Amber::Router::Cookies::HeaderParser do
+  # RFC 6265 section 4.1.1. The reader also accepts an embedded space.
+  it "stops at the first invalid octet and keeps adjacent pairs" do
+    {"!" => "x!y", "~" => "x~y", " " => "x y", "\x1f" => "x", "\x7f" => "x",
+     "," => "x", "\\" => "x", "\"" => "x"}.each do |octet, expected|
+      cookies_from("first=f; a=x#{octet}y; last=l").should eq({"first" => "f", "a" => expected, "last" => "l"})
+    end
+  end
+
+  # RFC 6265 section 4.2.1. The field budget counts each field CRLF and excludes the empty terminator.
+  it "reads all pairs at the header limit and answers 431 one byte over" do
+    Amber::Router::Cookies::Store.from_headers(HTTP::Headers.new).should be_empty
+    Amber::Router::Cookies::Store.from_headers(HTTP::Headers{"Cookie" => ""}).should be_empty
+    Amber::Router::Cookies::Store.from_headers(HTTP::Headers{"Cookie" => "a=1"})["a"].value.should eq "1"
+    pairs = String.build do |io|
+      1900_u16.times { |i| io << "c" << i << "=1; " }
+    end
+    prefix = "Cookie: #{pairs}end="
+    block = prefix + "x" * (16_384 - prefix.bytesize - 2) + "\r\n"
+    block.bytesize.should eq 16_384
+    request = HTTP::Request.from_io(IO::Memory.new("GET / HTTP/1.1\r\n#{block}\r\n"))
+    if request.is_a?(HTTP::Request)
+      cookies = Amber::Router::Cookies::Store.from_headers(request.headers)
+      cookies.size.should eq 1901
+      1900_u16.times { |i| cookies["c#{i}"].value.should eq "1" }
+      cookies["end"].value.should eq "x" * (16_384 - prefix.bytesize - 2)
+    else
+      fail "expected a request at 16384 bytes, got #{request}"
+    end
+    over = "GET / HTTP/1.1\r\n#{prefix}x#{block.byte_slice(prefix.bytesize, block.bytesize - prefix.bytesize)}\r\n"
+    HTTP::Request.from_io(IO::Memory.new(over)).should eq HTTP::Status::REQUEST_HEADER_FIELDS_TOO_LARGE
   end
 end
