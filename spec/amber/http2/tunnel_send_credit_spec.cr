@@ -723,7 +723,13 @@ describe Amber::HTTP2::StreamTunnel do
                 finished.send(error)
               end
             end
-            # 1 MB of window a round, with PINGs, GETs and SETTINGS between.
+            # A little more window each round, with GETs, PINGs and SETTINGS
+            # between. However fast the rounds go, the PINGs and SETTINGS
+            # stay under the 1,000 control frames in 10 s past which the
+            # server ends a connection (`Mica::HTTP2::ConnectionLimits`).
+            most_control_frames = 600
+            count_of_control_frames = 0
+            count_of_pings = 0
             stream_credit = 0_i64
             connection_credit = 0_i64
             count_of_finished = 0
@@ -736,8 +742,15 @@ describe Amber::HTTP2::StreamTunnel do
               scene.client.send_window_update(0, increment + 1)
               stream_credit += increment
               connection_credit += increment + 1
-              scene.client.write_frame(H2::PingFrame.new(round.to_u64, ack: false)) if round % 3 == 0
-              scene.client.write_frame(settings(:initial_window_size, round % 2 == 0 ? 65_535 : 30_000)) if round % 7 == 0
+              if round % 3 == 0 && count_of_control_frames < most_control_frames
+                scene.client.write_frame(H2::PingFrame.new(round.to_u64, ack: false))
+                count_of_control_frames += 1
+                count_of_pings += 1
+              end
+              if round % 7 == 0 && count_of_control_frames < most_control_frames
+                scene.client.write_frame(settings(:initial_window_size, round % 2 == 0 ? 65_535 : 30_000))
+                count_of_control_frames += 1
+              end
               if round % 50 == 0 && list_of_get_ids.size < 40
                 list_of_get_ids << scene.client.send_request("GET", "/10")
               end
@@ -766,7 +779,7 @@ describe Amber::HTTP2::StreamTunnel do
             end
             next_index_by_sender.should eq Array.new(sender_count, message_count)
             # A PING's answer: the server has handled every frame before it.
-            count_of_answers = round // 3 + 1
+            count_of_answers = count_of_pings + 1
             scene.client.write_frame(H2::PingFrame.new(0_u64, ack: false))
             scene.wait_until { scene.client.ping_acknowledgment_count.get == count_of_answers }
             stream_window, connection_window = scene.send_windows
