@@ -34,6 +34,15 @@ private class HaltingResponsesController < Amber::Controller::Base
     end
   end
 
+  def set_response_inside_the_block
+    respond_with(201) do
+      html do
+        set_response("gone", status_code: 410)
+        "gone"
+      end
+    end
+  end
+
   def set_status_then_redirect
     response.status_code = 422
     respond_with do
@@ -151,6 +160,13 @@ describe "a halt inside a respond_with block" do
     controller.response.status_code.should eq 401
     controller.response.headers["Content-Type"]?.should eq "text/plain"
     controller.written_body.should eq "Response Not Acceptable."
+  end
+
+  it "keeps the status of a set_response inside the block" do
+    controller = halting_controller
+    responder_lines { controller.set_response_inside_the_block }.should be_empty
+    controller.response.status_code.should eq 410
+    controller.written_body.should eq "gone"
   end
 
   it "lets a redirect replace a status the action set before" do
