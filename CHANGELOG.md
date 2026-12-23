@@ -4,6 +4,12 @@
 
 ### Changed
 
+- `Amber::HTTP2::Client` raises `InvalidResponseError` for an HTTP/1.1
+  response whose header section it cannot read: a malformed field, more than
+  16,384 bytes of fields, or a transfer coding other than `chunked`. It raised
+  `ConnectionLostError` ("before it answered") before. A connection the server
+  closes inside the header section still raises `ConnectionLostError`, now
+  with a message that says so (#2354).
 - An app that installs Amber gets 1,827 files (19 MB) instead of 85,283
   (610 MB). Round 28's raw benchmark results left the repository for one
   archive on the `v2.0.0-beta.24` release, with its SHA-256 committed.
@@ -11,15 +17,6 @@
   back. Decision record 0079 (#2329).
 - CI fails when the repository tracks 5,000 files or more, or when the files a
   pull request adds total 20 MB or more.
-
-### Fixed
-
-- `Amber::HTTP2::Client` raises `InvalidResponseError` for an HTTP/1.1
-  response whose header section it cannot read: a malformed field, more than
-  16,384 bytes of fields, or a transfer coding other than `chunked`. It raised
-  `ConnectionLostError` ("before it answered") before. A connection the server
-  closes inside the header section still raises `ConnectionLostError`, now
-  with a message that says so (#2354).
 
 ## 2.0.0-beta.24 (2026-12-22)
 
