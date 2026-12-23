@@ -38,7 +38,8 @@ module Amber::HTTP2
   class SocketWriteRight
     # The most credit lent at once. A peer may not set
     # SETTINGS_MAX_FRAME_SIZE below it (RFC 9113 section 6.5.2), so any
-    # message that fits the credit fits one DATA frame.
+    # message that fits the credit fits one DATA frame. It fits a `UInt16`,
+    # so no credit lent can reach the stream's bits.
     MOST_CREDIT_BYTESIZE = ::Mica::HTTP2::DEFAULT_MAX_FRAME_SIZE
 
     private HELD         = 1_u64
@@ -67,7 +68,7 @@ module Amber::HTTP2
     # changed nothing, when the credit lent to that stream is smaller, a
     # fiber holds the right, or a writer is asked for. Takes no lock and
     # never waits.
-    def take_on_credit(stream_id : Int32, data_bytesize : Int64) : Bool
+    def take_on_credit(stream_id : Int32, data_bytesize : UInt32) : Bool
       state = @state.get(:relaxed)
       loop do
         return false if state & FLAGS != 0 || state >> STREAM_SHIFT != stream_id
@@ -117,29 +118,29 @@ module Amber::HTTP2
     # lent (see `#take_back_credit`), in one step: a message sent on credit
     # in between would follow a frame cut short. Runs under the connection's
     # lock, in the fiber that holds the right, which closes the connection.
-    def give_up_and_take_back_credit : {Int32, Int32}
+    def give_up_and_take_back_credit : {Int32, UInt16}
       split_credit(@state.swap(0_u64))
     end
 
     # Lends *bytesize* bytes of send credit, at most `MOST_CREDIT_BYTESIZE`,
     # to *stream_id*. The caller reserved them in the core, and no credit is
     # lent. Runs under the connection's lock.
-    def lend_credit(stream_id : Int32, bytesize : Int32) : Nil
+    def lend_credit(stream_id : Int32, bytesize : UInt16) : Nil
       @state.or((stream_id.to_u64 << STREAM_SHIFT) | (bytesize.to_u64 << CREDIT_SHIFT))
     end
 
     # Takes back the credit lent, so that no frame is sent on it from now
     # on, and returns the stream it was lent to and the bytes it did not
     # use. Runs under the connection's lock.
-    def take_back_credit : {Int32, Int32}
+    def take_back_credit : {Int32, UInt16}
       # Credit is lent under the lock the caller holds: none seen is none.
-      return {0, 0} if @state.get(:relaxed) <= FLAGS
+      return {0, 0_u16} if @state.get(:relaxed) <= FLAGS
       split_credit(@state.and(FLAGS))
     end
 
     # Returns the stream id and the credit in *state*.
-    private def split_credit(state : UInt64) : {Int32, Int32}
-      {(state >> STREAM_SHIFT).to_i32, ((state & UInt32::MAX) >> CREDIT_SHIFT).to_i32}
+    private def split_credit(state : UInt64) : {Int32, UInt16}
+      {(state >> STREAM_SHIFT).to_i32, ((state & UInt32::MAX) >> CREDIT_SHIFT).to_u16}
     end
 
     # Writes *head*, then *payload*, and flushes once (on TLS, one record

@@ -156,13 +156,14 @@ module Amber::HTTP2
     # send does (`ServeConnection#send_frame_directly`).
     private def send_on_credit(head : Bytes, payload : Bytes) : Bool
       return false if head.size > MOST_MESSAGE_HEAD_BYTESIZE
-      data_bytesize = head.size.to_i64 + payload.size
+      # At most `MOST_MESSAGE_HEAD_BYTESIZE` past `Int32::MAX`: no overflow.
+      data_bytesize = head.size.to_u32 + payload.size.to_u32
       return false unless @write_right.take_on_credit(@stream_id, data_bytesize)
       # This fiber holds the right: nothing may raise before the write.
       frame_head = uninitialized UInt8[MOST_FRAME_HEAD_BYTESIZE]
       frame_head_bytes = frame_head.to_slice
       # The length (24 bits) and the type (0 for DATA), no flags, the stream.
-      IO::ByteFormat::BigEndian.encode(data_bytesize.to_u32 << 8, frame_head_bytes[0, 4])
+      IO::ByteFormat::BigEndian.encode(data_bytesize << 8, frame_head_bytes[0, 4])
       frame_head_bytes[4] = 0_u8
       IO::ByteFormat::BigEndian.encode(@stream_id, frame_head_bytes[5, 4])
       (frame_head_bytes + ::Mica::HTTP2::FRAME_HEADER_SIZE).copy_from(head)

@@ -5,33 +5,60 @@ describe Amber::HTTP2::SocketWriteRight do
     it "takes the right and spends the credit, down to the last byte" do
       write_right = Amber::HTTP2::SocketWriteRight.new(IO::Memory.new)
       write_right.lend_credit(Int32::MAX, 16_384)
-      write_right.take_on_credit(Int32::MAX, 16_385_i64).should be_false
+      write_right.take_on_credit(Int32::MAX, 16_385_u32).should be_false
       write_right.held?.should be_false
-      write_right.take_on_credit(Int32::MAX, 16_000_i64).should be_true
+      write_right.take_on_credit(Int32::MAX, 16_000_u32).should be_true
       write_right.held?.should be_true
       write_right.give_up.should be_false
-      write_right.take_on_credit(Int32::MAX, 385_i64).should be_false
-      write_right.take_on_credit(Int32::MAX, 384_i64).should be_true
+      write_right.take_on_credit(Int32::MAX, 385_u32).should be_false
+      write_right.take_on_credit(Int32::MAX, 384_u32).should be_true
       write_right.give_up.should be_false
       write_right.take_back_credit.should eq({Int32::MAX, 0})
+    end
+
+    context "at the boundary: the most credit, and no bytes at all" do
+      it "spends the whole credit in one step, and an empty frame none" do
+        write_right = Amber::HTTP2::SocketWriteRight.new(IO::Memory.new)
+        most_credit_bytesize = Amber::HTTP2::SocketWriteRight::MOST_CREDIT_BYTESIZE
+        most_credit_bytesize.should eq 16_384
+        write_right.lend_credit(1, most_credit_bytesize.to_u16)
+        write_right.take_on_credit(1, 0_u32).should be_true
+        write_right.give_up.should be_false
+        write_right.take_on_credit(1, most_credit_bytesize.to_u32).should be_true
+        write_right.give_up.should be_false
+        write_right.take_back_credit.should eq({1, 0})
+      end
+    end
+
+    context "just past the boundary: more than the most credit, and an unlent right" do
+      it "takes nothing, and leaves the credit whole" do
+        write_right = Amber::HTTP2::SocketWriteRight.new(IO::Memory.new)
+        write_right.take_on_credit(1, 0_u32).should be_false
+        write_right.lend_credit(1, 16_384_u16)
+        {16_385_u32, Int32::MAX.to_u32 + 14, UInt32::MAX}.each do |bytesize|
+          write_right.take_on_credit(1, bytesize).should be_false
+        end
+        write_right.held?.should be_false
+        write_right.take_back_credit.should eq({1, 16_384})
+      end
     end
 
     it "takes nothing for another stream than the one the credit was lent to" do
       write_right = Amber::HTTP2::SocketWriteRight.new(IO::Memory.new)
       write_right.lend_credit(3, 100)
-      write_right.take_on_credit(1, 10_i64).should be_false
-      write_right.take_on_credit(3, 10_i64).should be_true
+      write_right.take_on_credit(1, 10_u32).should be_false
+      write_right.take_on_credit(3, 10_u32).should be_true
     end
 
     it "takes nothing while a fiber holds the right or a writer is asked for" do
       write_right = Amber::HTTP2::SocketWriteRight.new(IO::Memory.new)
       write_right.lend_credit(1, 100)
       write_right.take_or_ask.should be_true
-      write_right.take_on_credit(1, 10_i64).should be_false
+      write_right.take_on_credit(1, 10_u32).should be_false
       write_right.take_or_ask.should be_false
       write_right.give_up.should be_true
       # Asked for, not yet there: what waits goes first.
-      write_right.take_on_credit(1, 10_i64).should be_false
+      write_right.take_on_credit(1, 10_u32).should be_false
       write_right.take_or_ask.should be_true
       write_right.writer_asked?.should be_false
       write_right.give_up.should be_false
@@ -44,12 +71,12 @@ describe Amber::HTTP2::SocketWriteRight do
       write_right = Amber::HTTP2::SocketWriteRight.new(IO::Memory.new)
       write_right.take_back_credit.should eq({0, 0})
       write_right.lend_credit(5, 1_000)
-      write_right.take_on_credit(5, 300_i64).should be_true
+      write_right.take_on_credit(5, 300_u32).should be_true
       write_right.ask_for_writer
       write_right.take_back_credit.should eq({5, 700})
       write_right.take_back_credit.should eq({0, 0})
       write_right.give_up.should be_true
-      write_right.take_on_credit(5, 1_i64).should be_false
+      write_right.take_on_credit(5, 1_u32).should be_false
     end
   end
 
@@ -57,10 +84,10 @@ describe Amber::HTTP2::SocketWriteRight do
     it "frees the right with no credit left to take it on" do
       write_right = Amber::HTTP2::SocketWriteRight.new(IO::Memory.new)
       write_right.lend_credit(5, 1_000)
-      write_right.take_on_credit(5, 300_i64).should be_true
+      write_right.take_on_credit(5, 300_u32).should be_true
       write_right.give_up_and_take_back_credit.should eq({5, 700})
       write_right.held?.should be_false
-      write_right.take_on_credit(5, 1_i64).should be_false
+      write_right.take_on_credit(5, 1_u32).should be_false
     end
   end
 
@@ -141,7 +168,7 @@ describe Amber::HTTP2::SocketWriteRight do
         context.spawn(name: "sends on credit") do
           sent = 0
           while sent < 100_000
-            if write_right.take_on_credit(7, 10_i64)
+            if write_right.take_on_credit(7, 10_u32)
               count_of_overlaps += 1 unless (count_of_holders += 1) == 1
               count_of_sends_on_credit += 1
               count_of_holders -= 1

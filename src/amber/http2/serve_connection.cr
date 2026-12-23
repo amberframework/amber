@@ -588,7 +588,7 @@ module Amber::HTTP2
     # direct send: its HEADERS were sent and no frame waits before its next.
     private def lend_tunnel_send_credit(stream : Stream) : Nil
       credit = @core.reserve_send_credit(stream.id, SocketWriteRight::MOST_CREDIT_BYTESIZE)
-      @write_right.lend_credit(stream.id, credit) if credit > 0
+      @write_right.lend_credit(stream.id, credit.to_u16) if credit > 0
     end
 
     # Takes back the send credit lent to the tunnel and returns what it did
@@ -611,8 +611,8 @@ module Amber::HTTP2
       return_send_credit_to_core(*@write_right.take_back_credit)
     end
 
-    private def return_send_credit_to_core(stream_id : Int32, unused_bytesize : Int32) : Nil
-      @core.return_send_credit(stream_id, unused_bytesize) if unused_bytesize > 0
+    private def return_send_credit_to_core(stream_id : Int32, unused_bytesize : UInt16) : Nil
+      @core.return_send_credit(stream_id, unused_bytesize.to_i32) if unused_bytesize > 0
     end
 
     # Returns whether the next pass of *stream*'s response, with *payload*,
