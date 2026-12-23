@@ -1,0 +1,38 @@
+name: Checkout size
+
+# Minecart installs a shard with `git checkout`, so every tracked file reaches
+# every app that uses Amber (#2329, decision 0079).
+on:
+  push:
+    branches: [v2-dev]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 }}
+
+permissions:
+  contents: read
+
+jobs:
+  checkout-size:
+    name: The checkout stays small
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # On a pull request this is GitHub's merge commit. Its first parent, the
+      # target branch, needs the second level of history.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Test the checkout check
+        run: ruby scripts/check_checkout_size_test.rb
+
+      - name: Test packing and fetching the Round 28 raw results
+        run: ruby benchmarks/digitalocean/round28/harness/test/raw_results_test.rb
+
+      - name: Count the tracked files and add up the new ones
+        run: ruby scripts/check_checkout_size.rb ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
