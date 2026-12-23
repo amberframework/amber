@@ -277,11 +277,17 @@ module Amber::Controller::Helpers
       accept unless accept.nil? || accept.empty?
     end
 
-    # Answers with the block's format the request accepts most, or 406 when it
-    # accepts none, and with *status_code*. A `redirect_to` or `halt!` inside
-    # the block keeps the status it set; the body is still the format's own
-    # result. A status other than 200 that the action set by itself stays too,
-    # and logs an error, because *status_code* cannot apply.
+    # Answers with the block's format the request accepts most and with
+    # *status_code*, or with 406 when the request accepts none of them.
+    #
+    # After a `halt!` or `redirect_to`, inside the block or before it, the
+    # halt's status stands and *status_code* does not apply. The body is still
+    # the accepted format's own result; when no format is acceptable, the
+    # halt's body stands too.
+    #
+    # Any other status than 200 that is already set, by `response.status_code=`,
+    # `set_response` or a nested `respond_with`, stays as well and logs an
+    # error, because *status_code* cannot apply.
     #
     # ```
     # respond_with do
@@ -290,27 +296,20 @@ module Amber::Controller::Helpers
     # end
     # ```
     # collar: none, Protected helper called from controller actions. respond_with_spec.cr drives the HTML-first and 406 cases, respond_with_halt_spec.cr a halt inside the block.
-    protected def respond_with(status_code = 200, &block)
+    protected def respond_with(status_code : Int32 = 200, &) : String?
       extension = extension_request_type
       Amber::Support::AcceptHeader.vary_by_accept(context.response.headers) unless extension
-      # `halt!` and `set_response` set the context's content, so content that is
-      # no longer nil once the blocks have run means one of them has answered.
-      context.content = nil
       content = with Content.new(extension || accepts_request_type) yield
-      if body = content.body
-        content_type = content.type
-      else
-        body = "Response Not Acceptable."
-        status_code = 406
-        content_type = Content::TYPE[:text]
-      end
-
-      if context.content
-        # That answer chose the status, so *status_code* does not apply.
-        context.response.content_type = content_type
+      # Runs the accepted format's block, so a halt inside it counts below.
+      body = content.body
+      if context.halted?
+        return context.content unless body
+        context.response.content_type = content.type
         context.content = body.to_s
+      elsif body
+        set_response(body: body.to_s, status_code: status_code, content_type: content.type)
       else
-        set_response(body: body.to_s, status_code: status_code, content_type: content_type)
+        set_response(body: "Response Not Acceptable.", status_code: 406, content_type: Content::TYPE[:text])
       end
     end
   end

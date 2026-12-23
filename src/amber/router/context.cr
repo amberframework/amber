@@ -15,6 +15,10 @@ class HTTP::Server::Context
   setter session : Amber::Router::Session::AbstractStore?
   property content : String?
 
+  # Whether `halt!` has answered this request, whatever status and body it was
+  # given. A redirect counts too, because `redirect_to` halts.
+  getter? halted : Bool = false
+
   def initialize(@request : HTTP::Request, @response : HTTP::Server::Response)
   end
 
@@ -119,6 +123,7 @@ class HTTP::Server::Context
   end
 
   def halt!(status_code : Int32 = 200, @content = "")
+    @halted = true
     response.headers[CONTENT_TYPE] = "text/plain"
     response.status_code = status_code
   end

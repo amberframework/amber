@@ -14,11 +14,13 @@
 
 ### Fixed
 
-- `redirect_to` or `halt!` inside a `respond_with` block no longer logs
-  `Setting response status_code would overwrite previous value`, and its status
-  always stands: `halt!(200)` inside `respond_with(201)` answers 200, where it
-  answered 201 before. An action that sets a status itself and then calls
-  `respond_with` still logs the line (#2389).
+- `redirect_to` or `halt!` with `respond_with` no longer logs
+  `Setting response status_code would overwrite previous value`, and the halt's
+  status always stands: `halt!(200)` inside `respond_with(201)` answers 200,
+  where it answered 201 before. When the request accepts none of the formats,
+  the halt's own body stands too, where the body was "Response Not
+  Acceptable." before. `context.halted?` tells whether `halt!` has answered. A
+  status set without a halt, then `respond_with`, still logs the line (#2389).
 
 ## 2.0.0-beta.24 (2026-12-22)
 
