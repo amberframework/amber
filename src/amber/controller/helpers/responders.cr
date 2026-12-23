@@ -277,15 +277,40 @@ module Amber::Controller::Helpers
       accept unless accept.nil? || accept.empty?
     end
 
-    # collar: none, Protected helper called from controller actions. respond_with_spec.cr drives the HTML-first and 406 cases through ResponsesController.
+    # Answers with the block's format the request accepts most, or 406 when it
+    # accepts none, and with *status_code*. A `redirect_to` or `halt!` inside
+    # the block keeps the status it set. A status the action set to anything
+    # but 200 before the call stays too, and logs an error, because
+    # *status_code* cannot apply.
+    #
+    # ```
+    # respond_with do
+    #   html { redirect_to "/login" }
+    #   json { %({"redirect_url": "/login"}) }
+    # end
+    # ```
+    # collar: none, Protected helper called from controller actions. respond_with_spec.cr drives the HTML-first and 406 cases, respond_with_halt_spec.cr a halt inside the block.
     protected def respond_with(status_code = 200, &block)
       extension = extension_request_type
       Amber::Support::AcceptHeader.vary_by_accept(context.response.headers) unless extension
+      # `halt!` and `set_response` set the context's content, so content that is
+      # no longer nil once the blocks have run means one of them has answered.
+      context.content = nil
       content = with Content.new(extension || accepts_request_type) yield
-      if content.body
-        set_response(body: content.body.to_s, status_code: status_code, content_type: content.type)
+      if body = content.body
+        content_type = content.type
       else
-        set_response(body: "Response Not Acceptable.", status_code: 406, content_type: Content::TYPE[:text])
+        body = "Response Not Acceptable."
+        status_code = 406
+        content_type = Content::TYPE[:text]
+      end
+
+      if context.content
+        # That answer chose the status, so *status_code* does not apply.
+        context.response.content_type = content_type
+        context.content = body.to_s
+      else
+        set_response(body: body.to_s, status_code: status_code, content_type: content_type)
       end
     end
   end

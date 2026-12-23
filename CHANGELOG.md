@@ -12,6 +12,14 @@
 - CI fails when the repository tracks 5,000 files or more, or when the files a
   pull request adds total 20 MB or more.
 
+### Fixed
+
+- `redirect_to` or `halt!` inside a `respond_with` block no longer logs
+  `Setting response status_code would overwrite previous value`, and its status
+  always stands: `halt!(200)` inside `respond_with(201)` answers 200, where it
+  answered 201 before. An action that sets a status itself and then calls
+  `respond_with` still logs the line (#2389).
+
 ## 2.0.0-beta.24 (2026-12-22)
 
 A security release on top of beta.23, with the same dependency pins. An app on
