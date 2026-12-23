@@ -1,6 +1,6 @@
 # 0079. Raw benchmark results live in a release archive, and a checkout stays under 5,000 files
 
-Date: 2026-12-23. Pull request: #PRNUM. Issue: #2329.
+Date: 2026-12-23. Pull request: #2390. Issue: #2329.
 
 ## What was chosen
 
