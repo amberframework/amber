@@ -54,7 +54,7 @@ describe Amber::Schema::Parser::ParserRegistry do
         raise ArgumentError.new("unclosed element")
       end
 
-      error = expect_raises(Amber::Schema::RequestParseError, /unclosed element/) do
+      error = expect_raises(Amber::Schema::RequestParseError, "Malformed request body (request ID ") do
         Amber::Schema::Parser::ParserRegistry.parse_request(xml_request("application/xml"))
       end
       error.http_status.should eq(400)
