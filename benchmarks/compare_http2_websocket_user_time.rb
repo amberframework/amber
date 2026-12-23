@@ -8,8 +8,9 @@
 # A pair is one run of each build, one right after the other; which goes
 # first alternates from pair to pair, so a drift of the machine cancels out.
 # BEFORE drives every run, so only the server differs. Prints every run,
-# then the means, and the mean of the pairs' differences with its 95%
-# confidence interval (Student's t).
+# then the means, the mean of the pairs' differences with its 95% confidence
+# interval (Student's t), and the range of each. Give one build twice to see
+# what the machine alone makes of it.
 require "open3"
 
 # The two-sided 95% points of Student's t for 1 to 30 degrees of freedom.
@@ -50,4 +51,5 @@ end
   differences = list_after.zip(list_before).map { |b, a| b - a }
   puts format("%s: before %.4f, after %.4f, difference %+.4f ± %.4f (%+.1f%%), %d pairs", figure, mean(list_before),
               mean(list_after), mean(differences), interval(differences), 100 * mean(differences) / mean(list_before), pairs)
+  puts format("  range: before %.4f to %.4f, after %.4f to %.4f, differences %+.4f to %+.4f", *list_before.minmax, *list_after.minmax, *differences.minmax)
 end
