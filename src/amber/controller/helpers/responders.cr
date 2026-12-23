@@ -279,9 +279,9 @@ module Amber::Controller::Helpers
 
     # Answers with the block's format the request accepts most, or 406 when it
     # accepts none, and with *status_code*. A `redirect_to` or `halt!` inside
-    # the block keeps the status it set. A status the action set to anything
-    # but 200 before the call stays too, and logs an error, because
-    # *status_code* cannot apply.
+    # the block keeps the status it set; the body is still the format's own
+    # result. A status other than 200 that the action set by itself stays too,
+    # and logs an error, because *status_code* cannot apply.
     #
     # ```
     # respond_with do
