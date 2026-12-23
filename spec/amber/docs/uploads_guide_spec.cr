@@ -125,36 +125,38 @@ describe "File uploads newcomer guide (docs/guides/uploads.md, #2288)" do
     params_config.max_params.should eq 250
   end
 
-  it "creates a private destination on Unix and leaves existing permissions unchanged" do
-    example = extract_uploads_guide_blocks(File.read(UPLOADS_GUIDE_PATH), "crystal").last
-    setup = example.lines.select(&.strip.starts_with?("Dir.mkdir_p("))
-    setup.size.should eq 1_u8
+  {% if flag?(:unix) %}
+    it "creates a private destination on Unix and leaves existing permissions unchanged" do
+      example = extract_uploads_guide_blocks(File.read(UPLOADS_GUIDE_PATH), "crystal").last
+      setup = example.lines.select(&.strip.starts_with?("Dir.mkdir_p("))
+      setup.size.should eq 1_u8
 
-    # Run the example's setup with a permissive umask isolated to the child.
-    root = File.tempname("amber_uploads_destination")
-    Dir.mkdir(root, 0o700)
-    begin
-      destination = File.join(root, "storage/documents")
-      executable = File.join(root, "setup")
-      diagnostics = IO::Memory.new
-      status = Process.run(
-        FixtureCompiler.executable,
-        ["build", "--no-color", "--stdin-filename", "setup.cr", "-o", executable],
-        input: IO::Memory.new("LibC.umask(0o000)\n#{setup.first}"),
-        error: diagnostics,
-      )
-      status.success?.should be_true, diagnostics.to_s
-      diagnostics.to_s.downcase.should_not contain("warning:")
+      # Run the example's setup with a permissive umask isolated to the child.
+      root = File.tempname("amber_uploads_destination")
+      Dir.mkdir(root, 0o700)
+      begin
+        destination = File.join(root, "storage/documents")
+        executable = File.join(root, "setup")
+        diagnostics = IO::Memory.new
+        status = Process.run(
+          FixtureCompiler.executable,
+          ["build", "--no-color", "--stdin-filename", "setup.cr", "-o", executable],
+          input: IO::Memory.new("LibC.umask(0o000)\n#{setup.first}"),
+          error: diagnostics,
+        )
+        status.success?.should be_true, diagnostics.to_s
+        diagnostics.to_s.downcase.should_not contain("warning:")
 
-      Dir.exists?(destination).should be_false
-      Process.run(executable, chdir: root).success?.should be_true
-      (File.info(destination).permissions.value & 0o777).should eq 0o700
+        Dir.exists?(destination).should be_false
+        Process.run(executable, chdir: root).success?.should be_true
+        (File.info(destination).permissions.value & 0o777).should eq 0o700
 
-      File.chmod(destination, 0o701)
-      Process.run(executable, chdir: root).success?.should be_true
-      (File.info(destination).permissions.value & 0o777).should eq 0o701
-    ensure
-      FileUtils.rm_rf(root)
+        File.chmod(destination, 0o701)
+        Process.run(executable, chdir: root).success?.should be_true
+        (File.info(destination).permissions.value & 0o777).should eq 0o701
+      ensure
+        FileUtils.rm_rf(root)
+      end
     end
-  end
+  {% end %}
 end
