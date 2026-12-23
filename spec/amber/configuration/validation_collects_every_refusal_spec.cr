@@ -118,16 +118,26 @@ module Amber::Configuration
           config.process_count = 0
           config.http2.max_concurrent_streams = 0
           config.unix_socket = "/nonexistent/amber-2150/app.sock"
-          error = expect_raises(Amber::Exceptions::ConfigurationError) do
-            config.validate!(Amber::Environment::Env.new("production"))
+          expect_refusal_in_production(config, "Configuration errors:\n" \
+                                               "  - server.port must be between 1 and 65535, got 65536\n" \
+                                               "  - server.gc_free_space_divisor must be 0 or more, got -1\n" \
+                                               "  - server.ssl.session_ticket_count must be between 0 and 16, got 17\n" \
+                                               "  - server.process_count must be at least 1, got 0\n" \
+                                               "  - server.secret_key_base must be set in production\n" \
+                                               "  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0")
+        end
+
+        {"development", nil}.each do |environment|
+          it "leaves AMBER_ENV #{environment || "unset"} after a production check" do
+            earlier_environment = ENV["AMBER_ENV"]?
+            begin
+              ENV["AMBER_ENV"] = environment
+              expect_refusal_in_production(ServerConfig.new, "server.secret_key_base must be set in production")
+              ENV["AMBER_ENV"]?.should eq environment
+            ensure
+              ENV["AMBER_ENV"] = earlier_environment
+            end
           end
-          error.message.should eq "Configuration errors:\n" \
-                                  "  - server.port must be between 1 and 65535, got 65536\n" \
-                                  "  - server.gc_free_space_divisor must be 0 or more, got -1\n" \
-                                  "  - server.ssl.session_ticket_count must be between 0 and 16, got 17\n" \
-                                  "  - server.process_count must be at least 1, got 0\n" \
-                                  "  - server.secret_key_base must be set in production\n" \
-                                  "  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0"
         end
       end
 
