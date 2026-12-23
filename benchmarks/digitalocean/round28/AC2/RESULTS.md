@@ -1,6 +1,6 @@
 # AC2 results: route audit (`amber routes --check`)
 
-Card AC2 of the Amber capacity program (vault `plans/amber-capacity-2026-12-03/PLAN.md`, section 5 and section 7 "AC2"). Session de70d49e, 2026-12-03. The raw files this page names (`summary.json`, `session.json`, every run folder) are in a release archive: `/usr/bin/ruby ../harness/fetch_raw_results.rb` puts them back ([where the results live](../harness/README.md#where-the-results-live)).
+Card AC2 of the Amber capacity program (vault `plans/amber-capacity-2026-12-03/PLAN.md`, section 5 and section 7 "AC2"). Session de70d49e, 2026-12-03. The raw files this page names (`environment.json`, `r1002_report.*`, `r10k_report.*`) are in a release archive: `/usr/bin/ruby ../harness/fetch_raw_results.rb` puts them back ([where the results live](../harness/README.md#where-the-results-live)).
 
 ## What was built
 
