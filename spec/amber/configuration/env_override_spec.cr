@@ -1,13 +1,13 @@
 require "../../spec_helper"
 
-# Helper to temporarily set env vars and clean up afterward.
-private def with_env(vars : Hash(String, String), &)
+# Sets env vars (nil removes one) for the block, then restores what each held
+# before, also when the block raises.
+private def with_env(vars : Hash(String, String) | Hash(String, Nil), &)
+  previous = vars.keys.map { |k| {k, ENV[k]?} }
   vars.each { |k, v| ENV[k] = v }
-  begin
-    yield
-  ensure
-    vars.each_key { |k| ENV.delete(k) }
-  end
+  yield
+ensure
+  vars.each_key { |k| ENV.delete(k) }
 end
 
 struct SpecOverrideSmtpConfig
@@ -1191,6 +1191,69 @@ module Amber::Configuration
                 with_env({"AMBER_PARAMS_MAX_FILE_BYTES" => written}) do
                   error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
                   error.message.should eq "AMBER_PARAMS_MAX_FILE_BYTES must be a whole number between -9223372036854775808 and 9223372036854775807, got #{written.inspect}"
+                end
+              end
+            end
+          end
+        end
+
+        describe "the part header limit (AMBER_PARAMS_MAX_PART_HEADER_BYTES)" do
+          it "keeps the configured limit when the variable is absent" do
+            with_env({"AMBER_PARAMS_MAX_PART_HEADER_BYTES" => nil}) do
+              config = AppConfig.new
+              config.params.max_part_header_bytes = 8_192
+              EnvOverride.apply_all(config).params.max_part_header_bytes.should eq 8_192
+            end
+          end
+
+          it "sets only params.max_part_header_bytes" do
+            # Every other setting, with whatever else the environment overrides.
+            expected = with_env({"AMBER_PARAMS_MAX_PART_HEADER_BYTES" => nil}) { EnvOverride.apply_all(AppConfig.new) }
+            expected.params.max_part_header_bytes = 4_096
+
+            with_env({"AMBER_PARAMS_MAX_PART_HEADER_BYTES" => "4096"}) do
+              config = AppConfig.new
+              config.params.max_part_header_bytes = 8_192
+              overridden = EnvOverride.apply_all(config)
+              overridden.params.max_part_header_bytes.should eq 4_096
+              overridden.to_yaml.should eq expected.to_yaml
+            end
+          end
+
+          it "leaves the previous value in the environment, also after a refusal" do
+            with_env({"AMBER_PARAMS_MAX_PART_HEADER_BYTES" => "2048"}) do
+              with_env({"AMBER_PARAMS_MAX_PART_HEADER_BYTES" => "4096"}) do
+                EnvOverride.apply_all(AppConfig.new).params.max_part_header_bytes.should eq 4_096
+              end
+              EnvOverride.apply_all(AppConfig.new).params.max_part_header_bytes.should eq 2_048
+
+              error = expect_raises(Amber::Exceptions::ConfigurationError) do
+                with_env({"AMBER_PARAMS_MAX_PART_HEADER_BYTES" => "abc"}) { EnvOverride.apply_all(AppConfig.new) }
+              end
+              error.message.should eq %(AMBER_PARAMS_MAX_PART_HEADER_BYTES must be a whole number between -2147483648 and 2147483647, got "abc")
+              EnvOverride.apply_all(AppConfig.new).params.max_part_header_bytes.should eq 2_048
+            end
+          end
+
+          {"1" => 1, "1048576" => 1_048_576}.each do |written, bytes|
+            context "at the boundary: #{written}" do
+              it "sets a limit that validation accepts" do
+                with_env({"AMBER_PARAMS_MAX_PART_HEADER_BYTES" => written}) do
+                  params = EnvOverride.apply_all(AppConfig.new).params
+                  params.max_part_header_bytes.should eq bytes
+                  params.validate!
+                end
+              end
+            end
+          end
+
+          {"0", "1048577"}.each do |written|
+            context "just past the boundary: #{written}" do
+              it "sets a limit that validation refuses with the whole message" do
+                with_env({"AMBER_PARAMS_MAX_PART_HEADER_BYTES" => written}) do
+                  params = EnvOverride.apply_all(AppConfig.new).params
+                  error = expect_raises(Amber::Exceptions::ConfigurationError) { params.validate! }
+                  error.list_of_errors.should eq ["params.max_part_header_bytes must be between 1 and 1048576, got #{written}"]
                 end
               end
             end
