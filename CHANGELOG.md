@@ -6,7 +6,7 @@
 
 - An app that installs Amber gets 1,827 files (19 MB) instead of 85,283
   (610 MB). Round 28's raw benchmark results left the repository for one
-  archive on the `benchmark-data-round28` release, with its SHA-256 committed.
+  archive on the `v2.0.0-beta.24` release, with its SHA-256 committed.
   `benchmarks/digitalocean/round28/harness/fetch_raw_results.rb` puts them
   back. Decision record 0079 (#2329).
 - CI fails when the repository tracks 5,000 files or more, or when the files a

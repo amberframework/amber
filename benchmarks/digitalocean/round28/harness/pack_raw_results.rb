@@ -17,7 +17,7 @@ require_relative "raw_results"
 class PackRawResults
   ARCHIVE_NAME = "round28-raw-results.tar.gz"
   FOLDER = "benchmarks/digitalocean/round28"
-  RELEASE = "https://github.com/amberframework/amber/releases/download/benchmark-data-round28"
+  RELEASE = "https://github.com/amberframework/amber/releases/download/v2.0.0-beta.24"
   TAR_BLOCK = 512
 
   def initialize(commit, out_dir)

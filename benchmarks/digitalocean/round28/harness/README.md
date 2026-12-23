@@ -30,7 +30,7 @@ The analysis scripts read the raw files, so fetch them first (a 142 MB download,
 ```
 
 It downloads `round28-raw-results.tar.gz` from the release
-[`benchmark-data-round28`](https://github.com/amberframework/amber/releases/tag/benchmark-data-round28), checks
+[`v2.0.0-beta.24`](https://github.com/amberframework/amber/releases/tag/v2.0.0-beta.24), checks
 it against the SHA-256 in `raw_results.lock.json`, checks every file against `raw_results.sha256.gz`, and only then
 writes the files to the paths the scripts read. `--from FILE_OR_URL` takes the archive from somewhere else, with the
 same checks. To check the files in place later:

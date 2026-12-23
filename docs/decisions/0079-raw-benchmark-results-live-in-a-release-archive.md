@@ -4,7 +4,7 @@ Date: 2026-12-23. Pull request: #2390. Issue: #2329.
 
 ## What was chosen
 
-- Round 28's raw results are one archive on the GitHub release `benchmark-data-round28`. Git keeps the archive's
+- Round 28's raw results are one archive on the GitHub release `v2.0.0-beta.24`. Git keeps the archive's
   SHA-256 (`raw_results.lock.json`) and the SHA-256 of every file in it (`raw_results.sha256.gz`), beside the
   harness. `fetch_raw_results.rb` checks both before it writes a file.
 - The split follows one rule. In a card folder (`AC<n>/`) and in `attempts/`, files ending in `.md`, `.rb`, `.sh`

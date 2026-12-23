@@ -51,7 +51,7 @@ class RawResultsTest < Minitest::Test
     assert_equal RAW_FILES.keys.sort, archive_names
     manifest = Zlib::GzipReader.open(harness("raw_results.sha256.gz"), &:read)
     assert_equal RAW_FILES.sort.map { |path, contents| "#{Digest::SHA256.hexdigest(contents)}  #{path}\n" }.join, manifest
-    assert_equal({"url" => "https://github.com/amberframework/amber/releases/download/benchmark-data-round28/round28-raw-results.tar.gz",
+    assert_equal({"url" => "https://github.com/amberframework/amber/releases/download/v2.0.0-beta.24/round28-raw-results.tar.gz",
                   "sha256" => Digest::SHA256.file(@archive).hexdigest, "bytes" => File.size(@archive),
                   "tar_sha256" => Digest::SHA256.hexdigest(Zlib::GzipReader.open(@archive, &:read)), "zlib_version" => Zlib.zlib_version,
                   "files" => 4, "file_bytes" => RAW_FILES.values.sum(&:bytesize),
