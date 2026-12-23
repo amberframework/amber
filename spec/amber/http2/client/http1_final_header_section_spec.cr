@@ -140,7 +140,10 @@ private class FirstAnswerServer
   end
 end
 
-private def with_client_of(first_answer : String, *, closes_after_it : Bool = false, & : Amber::HTTP2::Client, FirstAnswerServer ->) : Nil
+# Yields a client and the server it talks to. The block has no types: with
+# `& : Amber::HTTP2::Client, FirstAnswerServer ->`, Crystal 1.22.1 and 1.22.3
+# stop with "BUG: trying to downcast" at a `client.get` that takes a block.
+private def with_client_of(first_answer : String, *, closes_after_it : Bool = false, &) : Nil
   server = FirstAnswerServer.new(first_answer, closes_after_it)
   client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
   begin
