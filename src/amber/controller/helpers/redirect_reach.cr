@@ -81,6 +81,17 @@ module Amber::Controller::Helpers
       !well_formed_authority?(referer, scheme_bytesize + 3_u32, needs_a_host)
     end
 
+    # Whether the authority of *referer* holds user information, the part
+    # before an `@` (RFC 3986 section 3.2.1).
+    # collar: none, the checker does not index enum methods; malformed_referer_spec.cr user information rows
+    def self.holds_user_information?(referer : String) : Bool
+      return !!authority_at(referer, 2_u32).try(&.includes?('@')) if referer.starts_with?("//")
+
+      scheme_bytesize = scheme_bytesize_of(referer)
+      return false unless scheme_bytesize && referer.byte_slice?(scheme_bytesize, 3_u32) == "://"
+      !!authority_at(referer, scheme_bytesize + 3_u32).try(&.includes?('@'))
+    end
+
     # Whether *byte* is visible ASCII and may stand in a URI without a fragment.
     # collar: none, private; reached through .malformed_referer? (malformed_referer_spec.cr character rows)
     private def self.referer_byte?(byte : UInt8) : Bool
@@ -134,7 +145,8 @@ module Amber::Controller::Helpers
     end
 
     # Splits *authority* into its host and the digits after the `:`. The host
-    # is nil when it starts with a `[` that opens no IPv6 address.
+    # is nil when it starts with a `[` that opens neither an IPv6 address nor
+    # an address of a later version (RFC 3986 section 3.2.2, `IP-literal`).
     # collar: none, private; reached through .malformed_referer? (malformed_referer_spec.cr IPv6 rows)
     private def self.split_authority(authority : String) : {String?, String}
       unless authority.starts_with?('[')
@@ -144,8 +156,24 @@ module Amber::Controller::Helpers
 
       address, _, rest = authority.lchop.partition(']')
       closes = authority.includes?(']') && (rest.empty? || rest.starts_with?(':'))
-      return {nil, ""} unless closes && Socket::IPAddress.parse_v6_fields?(address) && !address.includes?('%')
+      return {nil, ""} unless closes && (ipv6_address?(address) || later_version_address?(address))
       {"[#{address}]", rest.lchop(':')}
+    end
+
+    # collar: none, private; reached through .malformed_referer? (malformed_referer_spec.cr IPv6 rows)
+    private def self.ipv6_address?(address : String) : Bool
+      !address.includes?('%') && !Socket::IPAddress.parse_v6_fields?(address).nil?
+    end
+
+    # Whether *address* is an `IPvFuture`: `v`, hexadecimal digits, a `.` and
+    # at least one unreserved character, sub-delimiter or `:`.
+    # collar: none, private; reached through .malformed_referer? (malformed_referer_spec.cr IPvFuture rows)
+    private def self.later_version_address?(address : String) : Bool
+      return false unless address.starts_with?('v') || address.starts_with?('V')
+
+      version, _, rest = address.lchop.partition('.')
+      return false if version.empty? || rest.empty? || !version.each_char.all?(&.hex?)
+      rest.each_char.all? { |char| char.ascii_alphanumeric? || "-._~!$&'()*+,;=:".includes?(char) }
     end
 
     # Whether *authority* is the request's own host and port. An `https`

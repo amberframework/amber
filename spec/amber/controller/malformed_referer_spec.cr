@@ -55,13 +55,11 @@ private LIST_OF_MALFORMED = {
   "no host"                           => "https://",
   "no host before a path"             => "http:///pets",
   "no host before a port"             => "http://:80/",
-  "no host after a user name"         => "http://user@/",
   "no host after two slashes"         => "//",
   "one slash"                         => "https:/a.example",
   "no slash"                          => "https:a.example",
   "a backslash first"                 => "\\\\a.example/",
   "a slash and a backslash"           => "/\\a.example/",
-  "a backslash in the host"           => "https://a.example\\@b.example/",
   "an empty scheme"                   => "://a.example/",
   "a scheme that starts with a digit" => "1a:b",
   "a scheme with an underscore"       => "a_b:c",
@@ -80,11 +78,25 @@ private LIST_OF_MALFORMED = {
   "a percent sign with one digit"     => "https://a.example/%4",
   "a percent sign at the end"         => "https://a.example/%",
   "a percent sign before a letter"    => "https://a.example/%4g",
-  "a user name and a password"        => "https://user:pw@a.example/",
-  "a user name"                       => "https://user@a.example/",
-  "an empty user name"                => "https://@a.example/",
-  "a user name with another scheme"   => "ftp://user@a.example/",
   "a brace in the host"               => "https://a{b/",
+  "a later address without a version" => "https://[v.a]/",
+  "a later address without a value"   => "https://[v1.]/",
+  "a later address without a dot"     => "https://[v1]/",
+  "a later address, version not hex"  => "https://[vg.a]/",
+  "a later address with a percent"    => "https://[v1.a%25b]/",
+  "a later address with a slash"      => "https://[v1.a/b]/",
+}
+
+# Values with user information, which RFC 9110 section 10.1.3 forbids. Their
+# text can hold a password.
+private LIST_WITH_USER_INFORMATION = {
+  "no host after a user name"       => "http://user@/",
+  "a user name and a password"      => "https://user:pw@a.example/",
+  "a user name"                     => "https://user@a.example/",
+  "an empty user name"              => "https://@a.example/",
+  "a user name with another scheme" => "ftp://user@a.example/",
+  "a user name, no scheme"          => "//user:pw@a.example/",
+  "a user name before a bad port"   => "https://user:pw@a.example:x/",
 }
 
 # Values the standard allows, that lead somewhere `redirect_back` does not go.
@@ -95,6 +107,8 @@ private LIST_OF_WELL_FORMED = {
   "capitals"                      => "HTTPS://A.EXAMPLE/",
   "an IPv6 address"               => "http://[::1]:3000/",
   "an IPv6 address alone"         => "https://[2001:db8::1]",
+  "an address of a later version" => "http://[v1.a]:3000/",
+  "one with every kind of sign"   => "http://[V1F.a:b-._~!$&'()*+,;=]/",
   "an empty port"                 => "https://a.example:/",
   "a port of one digit"           => "https://a.example:0/",
   "a port past the largest"       => "https://a.example:65536/",
@@ -131,7 +145,7 @@ describe Reach do
     end
 
     context "just past the boundary: what it does not allow" do
-      LIST_OF_MALFORMED.each do |description, referer|
+      LIST_OF_MALFORMED.merge(LIST_WITH_USER_INFORMATION).each do |description, referer|
         it "refuses #{description}: #{referer.inspect}" do
           Reach.malformed_referer?(referer).should be_true
         end
@@ -153,6 +167,27 @@ describe Amber::Controller::Helpers::Redirect do
         response.status_code.should eq 400
         response.headers["Location"]?.should be_nil
         response.body.should eq "The Referer header is not a well-formed URL: #{referer.inspect_unquoted}"
+      end
+    end
+
+    LIST_WITH_USER_INFORMATION.each do |description, referer|
+      it "answers 400 for a Referer with #{description} and gives the reason without the value: #{referer.inspect}" do
+        ::Log.capture("*", :debug) do |logs|
+          response = answer("/back", referer)
+          response.status_code.should eq 400
+          response.body.should eq "The Referer header holds user information, which a client may not send"
+          logs.check(:warn, "Error 400 - GET /back")
+        end
+      end
+    end
+
+    it "never repeats a value with an @ that is no user information, such as a mistyped address" do
+      {"https:user:pw@a.example", "https:/user:pw@a.example/", " https://user:pw@a.example/", "https://a.example\\:pw@b.example/"}.each do |referer|
+        Reach.malformed_referer?(referer).should be_true
+        response = answer("/back", referer)
+        response.status_code.should eq 400
+        response.body.should start_with("The Referer header ")
+        response.body.should_not contain("pw")
       end
     end
 
@@ -203,7 +238,7 @@ describe Amber::Controller::Helpers::Redirect do
   end
 
   it "uses the fallback for a malformed Referer" do
-    LIST_OF_MALFORMED.each_value do |referer|
+    LIST_OF_MALFORMED.merge(LIST_WITH_USER_INFORMATION).each_value do |referer|
       response = answer("/back-with-fallback", referer)
       {response.status_code, response.headers["Location"]?}.should eq({302, "/pets"})
     end

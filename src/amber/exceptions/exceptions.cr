@@ -166,19 +166,27 @@ module Amber
       end
 
       # Raised when `redirect_back` has no page to use because the request's
-      # `Referer` header is not a URL. Answered with `400 Bad Request`: the
-      # client broke the syntax of the field (RFC 9110 sections 10.1.3 and
-      # 15.5.1). It is a `Redirect` so that everything that handles a refused
-      # redirect handles this one.
+      # `Referer` header holds what a client may not send: a value that is no
+      # well-formed URL, or one with a fragment or user information. Answered
+      # with `400 Bad Request` (RFC 9110 sections 10.1.3 and 15.5.1). It is a
+      # `Redirect` so that everything that handles a refused redirect handles
+      # this one.
       class MalformedReferer < Redirect
-        # Builds the message for the client from the header's value.
+        # Builds the message for the client from the header's value. A value
+        # with an `@` can hold a password, so it is never repeated.
         def initialize(referer : String)
           super(referer)
           @status_code = 400
-          @message = String.build do |message|
-            message << "The Referer header is not a well-formed URL: "
-            quote(message, referer)
-          end
+          @message = if Amber::Controller::Helpers::RedirectReach.holds_user_information?(referer)
+                       "The Referer header holds user information, which a client may not send"
+                     elsif referer.includes?('@')
+                       "The Referer header is not a well-formed URL"
+                     else
+                       String.build do |message|
+                         message << "The Referer header is not a well-formed URL: "
+                         quote(message, referer)
+                       end
+                     end
         end
       end
     end

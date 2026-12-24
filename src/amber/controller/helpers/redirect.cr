@@ -62,8 +62,9 @@ module Amber::Controller::Helpers
     # `Exceptions::Controller::Redirect`. Without a fallback, a refused, empty
     # or missing `Referer` raises it, and the visitor gets a 500: the request
     # was in order and the action had no page for it. A refused `Referer` that
-    # is no URL raises `Exceptions::Controller::MalformedReferer`, a `Redirect`
-    # that answers 400.
+    # a client may not send (no well-formed URL, or one with a fragment or user
+    # information) raises `Exceptions::Controller::MalformedReferer`, a
+    # `Redirect` that answers 400.
     def redirect_back(*, fallback_location : String? = nil, allow_other_host : Bool = false, **args) : Int32
       location = request.headers["Referer"]? || ""
       unless RedirectReach.of(location, request).accepted?(allow_other_host)
