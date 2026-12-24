@@ -518,10 +518,10 @@ module Amber
 end
 
 private class CSRFTokenSourceController < Amber::Controller::Base
-  class_property calls : Int32 = 0
+  class_property count_of_calls : UInt8 = 0_u8
 
   def update : String
-    self.class.calls += 1
+    self.class.count_of_calls += 1_u8
     "UPDATED"
   end
 end
@@ -555,7 +555,7 @@ private def expect_csrf_source(request : HTTP::Request, *, allowed : Bool) : Nil
   pipe = Amber::Pipe::CSRF.new
   pipe.next = Amber::Pipe::Controller.new
   context = create_context(request)
-  CSRFTokenSourceController.calls = 0
+  CSRFTokenSourceController.count_of_calls = 0_u8
   if allowed
     pipe.call(context)
   else
@@ -563,7 +563,7 @@ private def expect_csrf_source(request : HTTP::Request, *, allowed : Bool) : Nil
     failure.message.should eq "CSRF check failed."
     failure.status_code.should eq 403
   end
-  CSRFTokenSourceController.calls.should eq(allowed ? 1 : 0)
+  CSRFTokenSourceController.count_of_calls.should eq(allowed ? 1_u8 : 0_u8)
 end
 
 # A token handed out by one request, with the cookies that carry its session.
@@ -637,7 +637,7 @@ describe Amber::Pipe::CSRF do
 
     it "writes 43 URL-safe characters for the session and 86 followed by == for the client" do
       # One sample can lack `-` and `_`. Of 64, some carry them.
-      64.times do
+      64_u8.times do
         context = create_context(HTTP::Request.new("GET", "/"))
         masked = Amber::Pipe::CSRF::PersistentToken.token(context)
         real_token = Amber::Pipe::CSRF::PersistentToken.real_session_token(context)
