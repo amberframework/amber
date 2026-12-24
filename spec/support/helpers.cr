@@ -9,6 +9,7 @@ require "./helpers/allocation_helper"
 require "./helpers/permission_helper"
 require "./helpers/closed_port_helper"
 require "./helpers/short_socket_directory_helper"
+require "./helpers/production_refusal_helper"
 
 module Helpers
   include ControllerHelper
@@ -21,4 +22,5 @@ module Helpers
   include PermissionHelper
   include ClosedPortHelper
   include ShortSocketDirectoryHelper
+  include ProductionRefusalHelper
 end

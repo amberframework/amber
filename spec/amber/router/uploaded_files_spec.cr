@@ -209,3 +209,97 @@ describe Amber::Router::UploadedFiles do
     end
   end
 end
+
+# Yields a multipart request holding one text part, then each file in order.
+# A file's content is its filename.
+private def with_file_parts(list_of_parts : Array(Tuple(String, String)), & : HTTP::Request ->) : Nil
+  body = String.build do |io|
+    io << "--X\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\ntext\r\n"
+    list_of_parts.each do |field, filename|
+      io << "--X\r\nContent-Disposition: form-data; name=\"" << field << "\"; filename=\"" << filename << "\"\r\n\r\n" << filename << "\r\n"
+    end
+    io << "--X--\r\n"
+  end
+  request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=X"}, body)
+  begin
+    yield request
+  ensure
+    request.params.delete_uploaded_files
+  end
+end
+
+private def visited_parts(files : Amber::Router::UploadedFiles) : Array(Tuple(String, String?))
+  visited = [] of Tuple(String, String?)
+  files.each_part { |field, upload| visited << {field, upload.filename} }
+  visited
+end
+
+describe Amber::Router::UploadedFiles do
+  # RFC 7578 section 5.2: the order of the parts is kept, here with another
+  # field between two parts that share a name.
+  describe "file fields interleaved in one request" do
+    list_of_interleaved_parts = [{"doc", "a"}, {"photo", "b"}, {"doc", "c"}]
+
+    it "visits both fields in arrival order and keeps each field's own view" do
+      with_file_parts(list_of_interleaved_parts) do |request|
+        files = request.params.files
+        visited_parts(files).should eq list_of_interleaved_parts
+        files.get_all("doc").map(&.filename).should eq ["a", "c"]
+        files["doc"].filename.should eq "c"
+        files.get_all("photo").map(&.filename).should eq ["b"]
+        files["photo"].filename.should eq "b"
+      end
+    end
+
+    it "empties every view and deletes all three tempfiles on cleanup" do
+      with_file_parts(list_of_interleaved_parts) do |request|
+        files = request.params.files
+        paths = [] of String
+        files.each_part { |_, upload| paths << upload.path }
+        paths.uniq.size.should eq 3
+        paths.each { |path| ::File.exists?(path).should be_true }
+
+        request.params.delete_uploaded_files
+
+        files.should be_empty
+        visited_parts(files).should be_empty
+        files.get_all("doc").should be_empty
+        files.get_all("photo").should be_empty
+        paths.each { |path| ::File.exists?(path).should be_false }
+      end
+    end
+
+    context "at the boundary: a request with no file part" do
+      it "visits nothing and holds no field" do
+        with_file_parts([] of Tuple(String, String)) do |request|
+          files = request.params.files
+          request.params["note"].should eq "text"
+          files.should be_empty
+          visited_parts(files).should be_empty
+          files.get_all("doc").should be_empty
+        end
+      end
+    end
+
+    context "at the boundary: a request with one file part" do
+      it "visits that file once" do
+        with_file_parts([{"doc", "a"}]) do |request|
+          files = request.params.files
+          visited_parts(files).should eq [{"doc", "a"}]
+          files.get_all("doc").map(&.filename).should eq ["a"]
+          files["doc"].filename.should eq "a"
+        end
+      end
+    end
+
+    context "just past the boundary: a name that no part carries" do
+      it "returns an empty list and raises a missing key error on direct access" do
+        with_file_parts(list_of_interleaved_parts) do |request|
+          files = request.params.files
+          files.get_all("missing").should be_empty
+          expect_raises(KeyError, %(Missing hash key: "missing")) { files["missing"] }
+        end
+      end
+    end
+  end
+end
