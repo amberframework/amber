@@ -1511,15 +1511,17 @@
   {
     "rfc": "RFC 9113",
     "section": "RFC 9113 3.4 HTTP/2 Connection Preface",
-    "feature": "Sends every connection on the HTTP/2-only plaintext listener to HTTP/2",
-    "status": "partial",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:594",
-    "issue": 2351,
+    "feature": "Sends every connection on the HTTP/2-only plaintext listener to HTTP/2 and closes one that does not open with the preface and SETTINGS",
+    "status": "yes",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:600",
+    "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:594": "it \"serves HTTP/2 and answers anything else with GOAWAY PROTOCOL_ERROR\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:600": "it \"serves HTTP/2 and closes #{name}, with PROTOCOL_ERROR on every GOAWAY received (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2380": "it \"closes a connection that sends no SETTINGS at the preface deadline and serves the next client (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2405": "it \"answers DATA on stream 0 with GOAWAY PROTOCOL_ERROR and serves the next client (§6.1)\" do"
     },
-    "source": "`src/amber/http2/dual_protocol_server.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
-    "limits": "A valid client gets hello. HTTP/1.1 input closes the connection. The test checks PROTOCOL_ERROR only if GOAWAY arrives. Mica requires SETTINGS after the preface. The dedicated listener still needs independent prefix and missing SETTINGS cases.",
+    "source": "`src/amber/http2/dual_protocol_server.cr`<br>`src/amber/http2/serve_connection.cr`<br>`lib/mica/src/mica/http2/frame_parser.cr`",
+    "limits": "The 24 preface bytes and an empty SETTINGS frame get hello. A wrong 24th byte or an HTTP/1.1 request closes the connection without a handler call. RFC 9113 lets a server omit GOAWAY there, so Amber promises the close, and every GOAWAY received carries PROTOCOL_ERROR. A preface with no SETTINGS closes at `preface_timeout_seconds`. The next client is served after each refusal.",
     "group": "RFC 9113: HTTP/2"
   },
   {
@@ -3719,6 +3721,7 @@
       "spec/amber/router/uploaded_files_spec.cr:37": "it \"uses the last file for single-file callers\" do",
       "spec/amber/router/uploaded_files_spec.cr:53": "it \"returns every matching filename in order\" do",
       "spec/amber/router/uploaded_files_spec.cr:130": "it \"retains request cleanup ownership after replacement, deletion and clear\" do",
+      "spec/amber/router/uploaded_files_spec.cr:243": "it \"visits both fields in arrival order and keeps each field's own view\" do",
       "spec/amber/router/parsers/multipart_spec.cr:526": "it \"deletes the uploaded file tempfiles and the body copy\" do",
       "spec/amber/pipes/pipeline_request_teardown_spec.cr:14": "it \"deletes upload tempfiles when the request finishes\" do"
     },
@@ -3767,6 +3770,7 @@
     "issue": null,
     "evidence": {
       "spec/amber/router/file_spec.cr:273": "it \"keeps the tempfile name independent of an untrusted filename\" do",
+      "spec/amber/router/file_spec.cr:481": "it \"keeps the name as metadata and stores the payload inside the upload directory\" do",
       "spec/amber/router/file_spec.cr:461": "it \"keeps the leading dot and the complete extension\" do",
       "spec/amber/router/file_spec.cr:468": "it \"drops the entire suffix\" do"
     },
@@ -4404,12 +4408,12 @@
       "spec/amber/support/message_formats_spec.cr:193": "it \"refuses a signed message with any byte changed, and one under another secret\" do",
       "spec/amber/pipes/csrf_spec.cr:254": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
       "spec/amber/pipes/csrf_spec.cr:277": "it \"retains the token after near misses and spends it on the exact match\" do",
-      "spec/amber/pipes/csrf_spec.cr:394": "it \"raises a forbidden error for params token\" do",
-      "spec/amber/pipes/csrf_spec.cr:462": "it \"properly unmasks masked token\" do",
+      "spec/amber/pipes/csrf_spec.cr:476": "it \"refuses a masked token whose first or last token byte differs by one bit and accepts the original\" do",
+      "spec/amber/pipes/csrf_spec.cr:497": "it \"refuses a refreshable token whose first or last character differs and accepts the original\" do",
       "spec/amber/router/cookies_spec.cr:162": "it \"returns nil for tampered cookie signature\" do"
     },
     "source": "`src/amber/support/message_verifier.cr`<br>`src/amber/support/message_encryptor.cr`<br>`src/amber/pipes/csrf.cr`",
-    "limits": "MessageVerifier, format 1 authentication and both CSRF strategies call `Crypto::Subtle.constant_time_compare`. This is a source property. Examples check match, mismatch and refusal outcomes without measuring timing. A mismatched signed tag returns nil from verified and raises InvalidSignature from verify.",
+    "limits": "MessageVerifier, format 1 authentication and `valid_token?` in both `PersistentToken` and `RefreshableToken` call `Crypto::Subtle.constant_time_compare`. The timing property rests on that call in the source. Examples check match, mismatch and refusal outcomes without measuring timing. For each CSRF strategy the original token passes, and a token of the same length with its first or last byte changed gives 403. A mismatched signed tag returns nil from verified and raises InvalidSignature from verify.",
     "group": "RFC 2104: HMAC (with SHA-2 per FIPS 180-4)"
   },
   {
@@ -4481,11 +4485,11 @@
     "section": "RFC 4648 5 Base 64 Encoding with URL and Filename Safe Alphabet",
     "feature": "Encodes the session and masked CSRF tokens and recovers the session bytes",
     "status": "yes",
-    "spec": "spec/amber/pipes/csrf_spec.cr:596",
+    "spec": "spec/amber/pipes/csrf_spec.cr:638",
     "issue": null,
     "evidence": {
-      "spec/amber/pipes/csrf_spec.cr:596": "it \"writes 43 URL-safe characters for the session and 86 followed by == for the client\" do",
-      "spec/amber/pipes/csrf_spec.cr:610": "it \"recovers a session token that contains both URL-safe characters\" do",
+      "spec/amber/pipes/csrf_spec.cr:638": "it \"writes 43 URL-safe characters for the session and 86 followed by == for the client\" do",
+      "spec/amber/pipes/csrf_spec.cr:652": "it \"recovers a session token that contains both URL-safe characters\" do",
       "spec/amber/pipes/csrf_spec.cr:254": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
       "spec/amber/pipes/csrf_spec.cr:462": "it \"properly unmasks masked token\" do"
     },
@@ -4706,12 +4710,12 @@
     "section": "OWASP CSRF Cheat Sheet \"Synchronizer Token Pattern\" (tokens should not travel in URLs)",
     "feature": "Reads a CSRF token from route, query or body parameters or the token header",
     "status": "yes",
-    "spec": "spec/amber/pipes/csrf_spec.cr:544",
+    "spec": "spec/amber/pipes/csrf_spec.cr:586",
     "issue": null,
     "evidence": {
-      "spec/amber/pipes/csrf_spec.cr:544": "it \"accepts one valid token from the route, query, form, multipart form, JSON body or header alone\" do",
-      "spec/amber/pipes/csrf_spec.cr:559": "it \"reads the #{source} parameter before the header, whichever of the two is valid\" do",
-      "spec/amber/pipes/csrf_spec.cr:573": "it \"refuses an empty parameter beside a valid header\" do",
+      "spec/amber/pipes/csrf_spec.cr:586": "it \"accepts one valid token from the route, query, form, multipart form, JSON body or header alone\" do",
+      "spec/amber/pipes/csrf_spec.cr:601": "it \"reads the #{source} parameter before the header, whichever of the two is valid\" do",
+      "spec/amber/pipes/csrf_spec.cr:615": "it \"refuses an empty parameter beside a valid header\" do",
       "spec/amber/pipes/csrf_spec.cr:408": "it \"accepts its own session's header token and refuses another session's and a missing one\" do",
       "spec/amber/pipes/csrf_spec.cr:377": "it \"is valid across request\" do",
       "spec/amber/pipes/csrf_spec.cr:394": "it \"raises a forbidden error for params token\" do"
@@ -4725,10 +4729,10 @@
     "section": "ASVS 4.2.2; ASVS 3.2.2 (64 bits or more)",
     "feature": "Stores the session CSRF token separately from each masked rendering",
     "status": "yes",
-    "spec": "spec/amber/pipes/csrf_spec.cr:584",
+    "spec": "spec/amber/pipes/csrf_spec.cr:626",
     "issue": null,
     "evidence": {
-      "spec/amber/pipes/csrf_spec.cr:584": "it \"stores 32 random bytes under csrf.token and returns the same value on a repeated read\" do",
+      "spec/amber/pipes/csrf_spec.cr:626": "it \"stores 32 random bytes under csrf.token and returns the same value on a repeated read\" do",
       "spec/amber/pipes/csrf_spec.cr:438": "it \"masks token for client\" do",
       "spec/amber/pipes/csrf_spec.cr:254": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
       "spec/amber/pipes/csrf_spec.cr:462": "it \"properly unmasks masked token\" do"
