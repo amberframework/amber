@@ -3721,6 +3721,7 @@
       "spec/amber/router/uploaded_files_spec.cr:37": "it \"uses the last file for single-file callers\" do",
       "spec/amber/router/uploaded_files_spec.cr:53": "it \"returns every matching filename in order\" do",
       "spec/amber/router/uploaded_files_spec.cr:130": "it \"retains request cleanup ownership after replacement, deletion and clear\" do",
+      "spec/amber/router/uploaded_files_spec.cr:243": "it \"visits both fields in arrival order and keeps each field's own view\" do",
       "spec/amber/router/parsers/multipart_spec.cr:526": "it \"deletes the uploaded file tempfiles and the body copy\" do",
       "spec/amber/pipes/pipeline_request_teardown_spec.cr:14": "it \"deletes upload tempfiles when the request finishes\" do"
     },
@@ -3769,6 +3770,7 @@
     "issue": null,
     "evidence": {
       "spec/amber/router/file_spec.cr:273": "it \"keeps the tempfile name independent of an untrusted filename\" do",
+      "spec/amber/router/file_spec.cr:481": "it \"keeps the name as metadata and stores the payload inside the upload directory\" do",
       "spec/amber/router/file_spec.cr:461": "it \"keeps the leading dot and the complete extension\" do",
       "spec/amber/router/file_spec.cr:468": "it \"drops the entire suffix\" do"
     },
