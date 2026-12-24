@@ -27,6 +27,8 @@ module Amber::Router::Parsers
 
     @utf8_check : UTF8Check?
 
+    # Allows *limit* bytes of *wrapped_io*, and names *limit_name* in the error
+    # past them. With *checks_utf8* it can answer `#holds_invalid_utf8?`.
     def initialize(@wrapped_io : IO, @limit : Int64, @limit_name : String, checks_utf8 : Bool = false)
       @utf8_check = checks_utf8 ? UTF8Check.new : nil
     end
@@ -89,10 +91,12 @@ module Amber::Router::Parsers
       remember_early_end { super }
     end
 
+    # Reads a line and remembers an end that comes too early.
     def read_line(*args, **options) : String
       remember_early_end { super }
     end
 
+    # Reads *bytesize* bytes and remembers an end that comes too early.
     def read_string(bytesize : Int) : String
       remember_early_end { super }
     end

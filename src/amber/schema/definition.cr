@@ -106,10 +106,14 @@ module Amber::Schema
       declared_by_schema.source_blocks
     end
 
+    # Returns the name of the type that `validates_to` gives for valid input, or
+    # `nil` when neither this schema nor its parent declares one.
     def self.success_type : String?
       declared_by_schema.success_type
     end
 
+    # Returns the name of the type that `validates_to` gives for refused input, or
+    # `nil` when neither this schema nor its parent declares one.
     def self.failure_type : String?
       declared_by_schema.failure_type
     end

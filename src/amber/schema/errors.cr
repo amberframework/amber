@@ -148,6 +148,7 @@ module Amber::Schema
   # end
   # ```
   class MalformedBodyError < Exception
+    # *message* and *cause* go to the log. The client gets a text Amber wrote.
     def initialize(message : String? = nil, cause : Exception? = nil)
       super(message, cause)
     end
