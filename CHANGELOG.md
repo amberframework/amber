@@ -25,6 +25,11 @@
 - A JSON body with a raw NUL is a 400 wherever the NUL stands. Crystal's reader
   takes that byte for the end of the text, so `{}` followed by a NUL was
   accepted, and a NUL alone, or white space alone, gave a schema route a 500.
+- A schema that inherits from another schema starts with everything its parent
+  declares. Until now it started empty: it accepted a body without the parent's
+  required fields, ran none of its validators, and accepted unknown keys under
+  a closed parent. The typed getters were inherited, so it compiled.
+  Decision record NNNN (a-subclass-schema-starts-with-its-parents-declarations).
 - Text from a request is escaped before it reaches the error log. A line break
   in the message of a parser or in `_method` could forge a log line, and an
   escape sequence could steer the terminal of whoever read it.
@@ -92,6 +97,18 @@
 
 ### Upgrade notes
 
+- A schema that inherits from another schema now refuses what its parent
+  refuses. Look at each class that inherits from one of your own schemas:
+  - Lines that repeat the parent's fields can go. They still work.
+  - A field that the subclass may leave out is declared again without
+    `required: true`.
+  - A subclass that takes unknown keys under a closed parent says
+    `additional_properties true`.
+  - It serves the parent's content types too. A new `content_type` adds to them.
+  - Code that read a schema's class variables, such as `@@fields`, calls the
+    class method of the same name. The class variables are gone.
+
+  See the [schema guide](docs/guides/schema-api.md#inherit-from-another-schema).
 - A client or a test that reads the message of a 500 now gets "The server
   could not answer this request." and a request id. Raise
   `Amber::Exceptions::BadRequest` or `Forbidden` for a text the client should

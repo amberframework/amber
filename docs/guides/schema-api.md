@@ -326,6 +326,36 @@ end
 
 Use `requires_together :latitude, :longitude` when all named fields must appear together. Use `requires_one_of :email, :phone` when exactly one must appear. Use `nested :address, AddressSchema` to validate an object with another schema; nested error paths are prefixed, such as `address.city`.
 
+## Inherit from another schema
+
+A schema that inherits from another one starts with everything its parent declares: the fields with their options, the required list, validators, nested schemas, conditional groups, source blocks, content types, result types and the `additional_properties` setting. This holds at every depth, and `Amber::Schema::OpenAPI` describes the inherited fields too.
+
+```crystal
+class NoteSchema < Amber::Schema::Definition
+  content_type "application/json"
+  additional_properties false
+
+  field :title, String, required: true
+end
+
+class NoteFormSchema < NoteSchema
+  field :_csrf, String
+end
+```
+
+`NoteFormSchema` refuses `{}` with "Field 'title' is required", as `NoteSchema` does. It also accepts `_csrf`, which `NoteSchema` still refuses as an unknown key. What a subclass declares changes neither its parent nor another subclass:
+
+| The subclass declares | Result in the subclass |
+|---|---|
+| a new field, validator, group, source block or content type | it stands next to the parent's |
+| a field that the parent also has | its own declaration takes the place of the parent's, together with the parent's `required`, options, nested schema and place in a conditional group or source block |
+| `validates_length`, `validates_range` or a similar rule for an inherited field | the parent's field with that rule added or changed |
+| `additional_properties` or `validates_to` | its own setting |
+
+Three things stay when a subclass declares a field again: the parent's own validators (`validate` and `validates`), its `requires_together` groups and its `requires_one_of` groups. A `validate :method_name` runs the subclass's method when it has one of that name.
+
+The copy is made where the subclass is defined. What a reopened parent declares after that point reaches the subclasses defined later, and the earlier ones keep what they have. Declare everything in the parent before its first subclass.
+
 ## JSON, CBOR, and encrypted COSE
 
 Declare every request and response representation the action actually supports:

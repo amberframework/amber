@@ -43,6 +43,18 @@ module Amber::Schema
       end
     end
 
+    # :nodoc:
+    #
+    # Checks the value of a `nested` or `embedded_array` field against its
+    # schema. It belongs to that declaration and leaves with it.
+    class NestedField < Custom
+      getter field_name : String
+
+      def initialize(@field_name : String, &block : Context ->)
+        super(&block)
+      end
+    end
+
     # Field-specific validator
     class Field(T) < Base
       def initialize(@field_name : String, &@block : T ->)
