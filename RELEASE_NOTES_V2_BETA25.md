@@ -28,6 +28,8 @@ Outside development, the page now shows "The server could not answer this reques
 id. The log has the exception with the same id. The messages of 4xx answers are sent as before,
 except those that come from another library: a 400 for a request body no longer repeats them.
 
+Amber 1.x has the same fault and no fixed version; the page below works there too.
+
 **If you can't update yet,** give your app an error page of its own:
 
 ```crystal
@@ -68,8 +70,9 @@ doesn't check:
 A class in the list also misses the parent's validators, content types and closed setting, even when
 no field is named.
 
-**If you can't update yet,** repeat all of the parent's declarations in each subclass. Repeated lines
-still work in beta.25.
+**If you can't update yet,** repeat all of the parent's declarations in each subclass. In beta.25,
+repeated `validate`, `validates`, `requires_together` and `requires_one_of` lines run twice and report
+their error twice, so remove them after you update. Other repeated lines do no harm.
 
 Advisory: "Amber schemas that inherit from another schema do not run the parent's checks", on the
 [advisories page](https://github.com/amberframework/amber/security/advisories).
@@ -112,6 +115,9 @@ Advisory: "Amber's `link_back` links to a `Referer` on another site", on the
 - Text from a request is escaped before it reaches the error log, so a line break in it can't add a
   false log line.
 - The log line for a 5xx ends with `Request ID:` and the id.
+- `Amber::HTTP2::Client` raises `InvalidResponseError` for an HTTP/1.1 response whose headers it can't
+  read. A connection that the server closes partway through the headers is a `ConnectionLostError`, and
+  the message says what had arrived. The client now also reads `Transfer-Encoding: Chunked` in any case.
 - Installing Amber downloads fewer files: 1,827 (19 MB) instead of 85,283 (610 MB), measured on
   December 23, 2026. The raw benchmark results are now an archive on the beta.24 release.
 
@@ -124,6 +130,10 @@ The [changelog](CHANGELOG.md) lists every change.
 Such a schema now refuses what its parent refuses. Look at each class that the program above prints:
 
 - Lines that repeat the parent's fields can go. They still work.
+- Remove repeated `validate`, `validates`, `requires_together` and `requires_one_of` lines. They run
+  twice and report their error twice.
+- This holds for `response_schema` too. An answer that lacks a field the parent requires, or has a key
+  that a closed parent does not know, was a 200 and is now a 500 `response_schema_mismatch`.
 - Declare a field again without `required: true` if the subclass may leave it out.
 - Add `additional_properties true` to a subclass that takes unknown keys under a closed parent.
 - The subclass also serves the parent's content types. A `content_type` line adds to them.
@@ -147,6 +157,11 @@ The [schema guide](docs/guides/schema-api.md#inherit-from-another-schema) has th
 - A schema answer of 500 or above has the fixed text in `errors[0].message` and the id in
   `meta.request_id`. `code` and `field` stay.
 - The text of a 400 for a malformed multipart body ends in a request id. The detail is in the log.
+
+### Outgoing requests
+
+- Code that rescues `ConnectionLostError` from `Amber::HTTP2::Client` for an unreadable HTTP/1.1 answer
+  rescues `InvalidResponseError` as well.
 
 ### Links and redirects back
 
@@ -229,6 +244,10 @@ Its commit is `1fddc9ec90276841046c1018e082a76b46e933fc`, and its checksum in `s
 | Crystal | `>= 1.22.0, < 2.0` |
 | Beryl | 0.2.10 |
 | Mica | 0.10.6 |
+
+Beryl 0.2.10 has three published notices (two medium, one low), fixed in 0.2.14. Amber's servers do not
+reach them. Outgoing TLS connections, `Amber::HTTP2::Client` and the mailer, can. The next release moves
+Amber, Grant and asset_pipeline together.
 
 `shard.lock` holds the checksum of each. Grant 0.32.4 and asset_pipeline 0.44.2 pin the same versions of
 Beryl and Mica, so one app can use them all.

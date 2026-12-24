@@ -141,6 +141,12 @@ that inherits from another of its schemas, a registered body parser, or a
 - A schema that inherits from another schema now refuses what its parent
   refuses. Look at each class that inherits from one of your own schemas:
   - Lines that repeat the parent's fields can go. They still work.
+  - Repeated `validate`, `validates`, `requires_together` and
+    `requires_one_of` lines have to go: they run twice and report their error
+    twice.
+  - The rule holds for `response_schema` too. An answer that lacks a field the
+    parent requires, or has a key that a closed parent does not know, was a
+    200 and is now a 500 `response_schema_mismatch`.
   - A field that the subclass may leave out is declared again without
     `required: true`.
   - A subclass that takes unknown keys under a closed parent says
