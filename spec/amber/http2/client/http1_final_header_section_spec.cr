@@ -14,7 +14,7 @@ private CLOSED_BEFORE_AN_ANSWER = "The server closed the HTTP/1.1 connection bef
 private CLOSED_INSIDE_THE_LINE  = "The server closed the HTTP/1.1 connection before its response's status line ended"
 private CLOSED_AFTER_AN_INTERIM = "The server closed the HTTP/1.1 connection after an interim response and before its final response"
 private SHUT_DOWN_BY_THE_CLIENT = "The HTTP/1.1 connection was shut down by this client while the response head was read"
-private INVALID_CONTENT_LENGTH  = "The HTTP/1.1 response head is malformed: Invalid Content-Length: 2 x"
+private INVALID_CONTENT_LENGTH  = "The HTTP/1.1 response's Content-Length is invalid"
 
 # `HTTP::MAX_HEADERS_SIZE`, the bytes of header fields the parser accepts,
 # as it counts them.
@@ -437,16 +437,59 @@ describe Amber::HTTP2::Client::HTTP1Session do
       end
     end
 
-    it "raises InvalidResponseError for the Content-Length 2 x, one step outside a number between spaces" do
-      expect_refusal("HTTP/1.1 200 OK\r\nContent-Length: 2 x\r\n\r\nok", Amber::HTTP2::Client::InvalidResponseError, INVALID_CONTENT_LENGTH)
+    {
+      "2 x, one step outside a number between spaces"           => "Content-Length: 2 x\r\n",
+      "that is empty"                                           => "Content-Length:\r\n",
+      "+2, a number with a sign"                                => "Content-Length: +2\r\n",
+      "-1, one step below 0"                                    => "Content-Length: -1\r\n",
+      "0x2, a number that is not decimal"                       => "Content-Length: 0x2\r\n",
+      "2_0, digits around an underscore"                        => "Content-Length: 2_0\r\n",
+      "2, 2, a list in one field"                               => "Content-Length: 2, 2\r\n",
+      "18446744073709551616, one step above the largest UInt64" => "Content-Length: 18446744073709551616\r\n",
+      "sent twice, as 2 and as 3"                               => "Content-Length: 2\r\nContent-Length: 3\r\n",
+    }.each do |description, fields|
+      it "raises InvalidResponseError for the Content-Length #{description}" do
+        expect_refusal("HTTP/1.1 200 OK\r\n#{fields}\r\nok", Amber::HTTP2::Client::InvalidResponseError, INVALID_CONTENT_LENGTH)
+      end
     end
 
-    it "keeps no idle session after Connection: close followed by a space, and answers the next request on a new connection" do
-      with_client_of("HTTP/1.1 200 OK\r\nConnection: close \r\n#{LENGTH_FIELD}\r\nok") do |client, server|
+    it "reads no byte of a body for the Content-Length 0, the smallest, and keeps the session" do
+      head = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
+      {in_one_piece(head), byte_by_byte(head)}.each do |list_of_pieces|
+        with_session_over(list_of_pieces) do |session|
+          send_get(session).body_io.gets_to_end.should eq ""
+          session.usable?.should be_true
+        end
+      end
+    end
+
+    it "takes the head with the Content-Length 18446744073709551615, the largest UInt64" do
+      head = "HTTP/1.1 200 OK\r\nContent-Length: 18446744073709551615\r\n\r\nok"
+      {in_one_piece(head), byte_by_byte(head)}.each do |list_of_pieces|
+        with_session_over(list_of_pieces) do |session|
+          send_get(session).headers["Content-Length"].should eq "18446744073709551615"
+          session.usable?.should be_true
+        end
+      end
+    end
+
+    {"close ", "close\t", " \tClose \t"}.each do |sent|
+      it "keeps no idle session after Connection sent as #{sent.inspect}, and answers the next request on a new connection" do
+        with_client_of("HTTP/1.1 200 OK\r\nConnection: #{sent}\r\n#{LENGTH_FIELD}\r\nok") do |client, server|
+          client.get("/").body.should eq "ok"
+          client.spec_has_an_idle_session?.should be_false
+          client.get("/next").body.should eq "ok"
+          server.accepted_count.get.should eq 2
+        end
+      end
+    end
+
+    it "keeps the idle session after Connection: keep-alive followed by a space, and answers the next request on the same connection" do
+      with_client_of("HTTP/1.1 200 OK\r\nConnection: keep-alive \r\n#{LENGTH_FIELD}\r\nok") do |client, server|
         client.get("/").body.should eq "ok"
-        client.spec_has_an_idle_session?.should be_false
+        client.spec_has_an_idle_session?.should be_true
         client.get("/next").body.should eq "ok"
-        server.accepted_count.get.should eq 2
+        server.accepted_count.get.should eq 1
       end
     end
 

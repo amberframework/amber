@@ -24,7 +24,7 @@ module Amber::HTTP2
     # malformed status line or header field, a header section past the
     # stdlib parser's limit, a `Transfer-Encoding` other than the one coding
     # `chunked` (read in any letter case, without the spaces and tabs around
-    # it), a `Content-Length` that is no number, or a body the stdlib reader
+    # it), a `Content-Length` that is no decimal number within `UInt64`, or a body the stdlib reader
     # refused with an `ArgumentError` (Crystal 1.22.3 refuses an invalid
     # trailer that way; a malformed chunk size is reported as a failed read
     # and raises `ConnectionLostError`). The connection is closed.

@@ -14,7 +14,12 @@
   `CHUNKED` are decoded like `chunked` (RFC 9112 section 7); they were refused
   before. So were a `Transfer-Encoding` and a `Content-Length` followed by
   spaces or tabs, which are no part of the value (RFC 9110 section 5.5); both
-  are read now, and the response's headers hold them without that whitespace. A response head the server cuts off raises `ConnectionLostError`
+  are read now, and the response's headers hold them, and `Connection`, without
+  that whitespace. A `Content-Length` that is no decimal number within `UInt64`
+  raises `InvalidResponseError` with the message `The HTTP/1.1 response's
+  Content-Length is invalid` on every supported Crystal; the message was
+  `The HTTP/1.1 response head is malformed:` followed by the stdlib's own
+  words, which differ between Crystal versions. A response head the server cuts off raises `ConnectionLostError`
   wherever the cut falls, also inside the status line (which raised
   `InvalidResponseError`), and the message says what had arrived: part of a
   status line, an interim response alone, or part of a header section. When

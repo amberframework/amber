@@ -28,9 +28,10 @@ module Amber::HTTP2
       # section 5.6.3).
       private FIELD_VALUE_WHITESPACE = " \t"
 
-      # The fields that decide how the body after a header section is
-      # framed (RFC 9112 section 6.3).
-      private LIST_OF_FRAMING_FIELD_NAMES = {"Transfer-Encoding", "Content-Length"}
+      # The fields this client reads to decide: how the body after a header
+      # section is framed (RFC 9112 section 6.3), and whether the connection
+      # is kept after it (RFC 9112 section 9.6).
+      private LIST_OF_DECIDING_FIELD_NAMES = {"Transfer-Encoding", "Content-Length", "Connection"}
 
       # The most bytes one status line may take, CRLF included. RFC 9112
       # section 4 sets no limit; a longer line raises `InvalidResponseError`
@@ -234,7 +235,7 @@ module Amber::HTTP2
       # one, a value with a control byte other than HTAB), for a section
       # past the stdlib parser's limit, for a `Transfer-Encoding` other
       # than the one coding `chunked`, in any letter case, and for a
-      # `Content-Length` that is no number. Raises
+      # `Content-Length` that is no decimal number within `UInt64`. Raises
       # `ConnectionLostError` when the connection ended before the empty
       # line that ends the section
       # (docs/decisions/0081-a-response-head-cut-off-by-the-server-is-a-lost-connection.md).
@@ -256,10 +257,11 @@ module Amber::HTTP2
         # lowercase only, so `#body_reader` chooses the body's reader.
         ::HTTP.parse_headers_and_body(io, body_type: ::HTTP::BodyType::Prohibited, decompress: false) do |headers, _|
           # The parser drops the whitespace before a field value and keeps
-          # the whitespace after it. The fields that frame the body are
-          # stored without it here, once, so `#body_reader` and the caller
-          # read the same value.
-          LIST_OF_FRAMING_FIELD_NAMES.each { |field_name| store_without_surrounding_whitespace(headers, field_name) }
+          # the whitespace after it. The fields this client decides by are
+          # stored without it here, once, so `#body_reader`, the stdlib's
+          # `keep_alive?` (which compares the whole `Connection` value up
+          # to Crystal 1.22.2) and the caller read the same value.
+          LIST_OF_DECIDING_FIELD_NAMES.each { |field_name| store_without_surrounding_whitespace(headers, field_name) }
           yield headers, body_reader(io, headers, body_type, message_name)
           return
         end
@@ -299,10 +301,28 @@ module Amber::HTTP2
           end
           return ::HTTP::ChunkedContent.new(io)
         end
-        if content_length = ::HTTP.content_length(headers)
+        if content_length = content_length_of(headers, message_name)
           return ::HTTP::FixedLengthContent.new(io, content_length)
         end
         ::HTTP::UnknownLengthContent.new(io) if body_type.mandatory?
+      end
+
+      # The `Content-Length` of *headers*, or `nil` without the field. Each
+      # value is `1*DIGIT` (RFC 9110 section 8.6) within `UInt64`, and
+      # values sent in several fields are the same text; anything else
+      # raises `InvalidResponseError`. Read here, so the result and its
+      # message are the same on every Crystal: `HTTP.content_length` words
+      # its refusal differently before Crystal 1.22.3.
+      private def content_length_of(headers : ::HTTP::Headers, message_name : String) : UInt64?
+        list_of_values = headers.get?("Content-Length")
+        return nil unless list_of_values
+        first_value = list_of_values[0]
+        is_all_digits = first_value.each_byte.all? { |byte| 0x30_u8 <= byte <= 0x39_u8 }
+        content_length = is_all_digits ? first_value.to_u64?(whitespace: false) : nil
+        if content_length.nil? || list_of_values.any? { |value| value != first_value }
+          raise InvalidResponseError.new("The HTTP/1.1 #{message_name}'s Content-Length is invalid")
+        end
+        content_length
       end
 
       # The error for a response head that the end of the input cut off.
