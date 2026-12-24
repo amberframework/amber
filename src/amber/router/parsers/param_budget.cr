@@ -133,13 +133,13 @@ module Amber::Router::Parsers
     end
 
     # Reads a JSON or other document body, bounded by
-    # `max_document_body_bytes`. Nothing but the client's body is read here,
-    # so an `IO::Error` is answered with 400.
+    # `max_document_body_bytes`. A body that cannot be read raises
+    # `Amber::Exceptions::BadRequest` (see `Amber::Support::RefusedBody`).
     def read_document(io : IO?) : String
       return "" unless io
       read_bounded(io, limits.max_document_body_bytes, "max_document_body_bytes")
-    rescue ex : IO::Error
-      raise Amber::Exceptions::BadRequest.new(Amber::Support::RefusedBody.text_for_client(Amber::Support::RefusedBody::UNREADABLE, ex))
+    rescue ex
+      raise Amber::Support::RefusedBody.read_failure?(ex, io) ? Amber::Support::RefusedBody.unreadable(ex) : ex
     end
 
     # Reads and discards at most *max_bytes* from *io* through a fixed

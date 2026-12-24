@@ -38,18 +38,27 @@ module Amber::Schema
       # whatever it leaves unread through the same cap; a longer body is
       # answered with 400 `parameter_limit_exceeded`. A parser that raises
       # `Amber::Schema::RequestParseError` is answered with that error as
-      # raised, so its message is for the client. `NilAssertionError`,
-      # `IndexError`, `KeyError`, `TypeCastError`, `OverflowError`,
-      # `DivisionByZeroError` and `NotImplementedError` are treated as a
-      # defect in the parser. They are answered as a server error, and so is
-      # an `IO::Error` that does not come from the body and an error of a
-      # database library. A parser that finds a field missing or malformed
-      # raises an error of its own instead. Any other exception, and a body
-      # that cannot be read, is answered with 400 `invalid_request_body` and
-      # "Malformed request body". The exception goes to the log, with the
-      # request id that the answer shows. Media types without a
-      # registered parser keep their default answer; XML types are answered
-      # with 415.
+      # raised, so its message is for the client. To say that the body is
+      # malformed without a text of its own, a parser raises
+      # `Amber::Schema::MalformedBodyError`: the client gets 400
+      # `invalid_request_body` and "Malformed request body", and the
+      # exception goes to the log with the request id that the answer shows.
+      # The standard library's syntax errors (`JSON::ParseException`,
+      # `XML::Error`, multipart and `Compress::*::Error`) and a body that
+      # cannot be read are answered the same way. Any other exception is a
+      # fault of the server, answered with 500, so a parser rescues its
+      # library's syntax error and raises one of the two classes above:
+      #
+      # ```
+      # Amber::Schema::Parser::ParserRegistry.register_body_parser("application/xml") do |body|
+      #   MyXMLReader.read_fields(body)
+      # rescue error : MyXMLReader::SyntaxError
+      #   raise Amber::Schema::MalformedBodyError.new(error.message, cause: error)
+      # end
+      # ```
+      #
+      # Media types without a registered parser keep their default answer; XML
+      # types are answered with 415.
       def self.register_body_parser(content_type : String, &parser : IO -> Hash(String, JSON::Any)) : Nil
         request_body_parsers[normalize_content_type(content_type)] = parser
       end
@@ -161,35 +170,6 @@ module Amber::Schema
         # 0047). The readers above answer a body they cannot read with 400.
       end
 
-      # The first part of the class names of the database libraries an
-      # application is likely to use.
-      LIST_OF_DATABASE_NAMESPACES = {"DB", "PQ", "PG", "SQLite3", "MySql", "Grant"}
-
-      # Whether *ex*, raised while a registered parser ran, is a fault of the
-      # server rather than of the client's bytes: I/O the parser did on its
-      # own, a database error, or one of the stdlib errors Amber treats as a
-      # defect in the code that raised it. An error counts by its cause too,
-      # because a library may wrap the first one. A failure to read the
-      # client's body never counts. Decision record 0047.
-      private def self.server_fault?(ex : Exception, body : Amber::Router::Parsers::BoundedIO) : Bool
-        error = ex.as(Exception?)
-        while error
-          return false if body.raised?(error)
-          return true if fault_by_class?(error)
-          error = error.cause
-        end
-        false
-      end
-
-      private def self.fault_by_class?(ex : Exception) : Bool
-        # A body that ends too early raises `IO::EOFError` in the parser.
-        return true if ex.is_a?(IO::Error) && !ex.is_a?(IO::EOFError)
-        return true if ex.is_a?(NilAssertionError) || ex.is_a?(IndexError) || ex.is_a?(KeyError) || ex.is_a?(TypeCastError)
-        return true if ex.is_a?(OverflowError) || ex.is_a?(DivisionByZeroError) || ex.is_a?(NotImplementedError)
-
-        ex.class.name.partition("::").first.in?(LIST_OF_DATABASE_NAMESPACES)
-      end
-
       private def self.max_document_body_bytes(request : HTTP::Request) : Int32
         request.param_budget.limits.max_document_body_bytes
       end
@@ -235,13 +215,12 @@ module Amber::Schema
         end
       end
 
-      # Runs an application-registered parser, reporting its failure to
-      # parse as a malformed request body. A fault of the server (see
-      # `.server_fault?`) is raised as it is and answered as a server error
-      # (decision record 0047). The parser reads
-      # the body through a `BoundedIO` capped at `max_document_body_bytes`,
-      # and whatever it leaves unread is drained through the same cap, so a
-      # parser that stops early cannot accept a body over the limit.
+      # Runs an application-registered parser. `Amber::Support::RefusedBody`
+      # decides which of its exceptions are the client's fault (decision
+      # record 0047). The parser reads the body through a `BoundedIO` capped at
+      # `max_document_body_bytes`, and whatever it leaves unread is drained
+      # through the same cap, so a parser that stops early cannot accept a body
+      # over the limit.
       private def self.parse_with_registered_parser(request : HTTP::Request, request_body_parser : RequestBodyParser) : Hash(String, JSON::Any)
         request_body = request.body
         return {} of String => JSON::Any unless request_body
@@ -252,14 +231,8 @@ module Amber::Schema
           fields = request_body_parser.call(bounded_body)
           bounded_body.skip_to_end
           fields
-        rescue ex : RequestParseError | HTTP::Server::ClientError
-          # A client error goes through untouched (see `Amber::Pipe::Error#call`).
-          raise ex
-        rescue ex : Amber::Exceptions::BadRequest
-          raise bad_request_error(ex)
         rescue ex
-          raise ex if server_fault?(ex, bounded_body)
-          raise RequestParseError.new(Amber::Support::RefusedBody.text_for_client(Amber::Support::RefusedBody::MALFORMED, ex))
+          raise Amber::Support::RefusedBody.error_for(ex, bounded_body)
         end
       end
 

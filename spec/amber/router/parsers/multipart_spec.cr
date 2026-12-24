@@ -1,4 +1,5 @@
 require "../../../spec_helper"
+require "log/spec"
 
 private def build_multipart_request : HTTP::Request
   headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=fhhRFLCazlkA0dX; charset=UTF-8"}
@@ -19,6 +20,20 @@ private def disposition_request(disposition : String) : HTTP::Request
   headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=field"}
   body = "--field\r\nContent-Disposition: #{disposition}\r\n\r\npayload\r\n--field--\r\n"
   HTTP::Request.new("POST", "/", headers, body)
+end
+
+# Expects a 400 for a malformed multipart body, whose text names no detail, and
+# returns the detail: the message of the exception logged under the same id.
+private def reason_for_refusing(request : HTTP::Request) : String?
+  reason = nil
+  ::Log.capture("error", :debug) do |logs|
+    error = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
+    error.status_code.should eq 400
+    id = error.message.to_s[/\AThe multipart body is malformed \(request ID ([0-9a-f]{32})\)\z/, 1]? || fail("unexpected text #{error.message.inspect}")
+    logs.check(:warn, "The multipart body is malformed - Request ID: #{id}")
+    reason = logs.entry.exception.try(&.message)
+  end
+  reason
 end
 
 module Amber::Router::Parsers
@@ -158,25 +173,19 @@ module Amber::Router::Parsers
       context "just past the boundary: missing or malformed parameters" do
         it "reports HTTP 400 when the name is missing" do
           request = disposition_request("form-data; filename=a")
-          error = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
-          error.status_code.should eq 400
-          error.message.should eq "The multipart body is malformed: Invalid Content-Disposition: no name field"
+          reason_for_refusing(request).should eq "Invalid Content-Disposition: no name field"
         end
 
         it "reports the exact public refusal for an escaped control byte" do
           ["\x08", "\x1f", "\x7f"].each do |octet|
             request = disposition_request("form-data; name=\"a\\#{octet}\"; filename=z")
-            failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
-            failure.status_code.should eq 400
-            failure.message.should eq "The multipart body is malformed: Header content contains invalid character #{octet[0].inspect}"
+            reason_for_refusing(request).should eq "Header content contains invalid character #{octet[0].inspect}"
           end
         end
 
         it "reports HTTP 400 when a quoted value is incomplete" do
           request = disposition_request(%q(form-data; name="a))
-          error = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
-          error.status_code.should eq 400
-          error.message.should eq "The multipart body is malformed: Invalid Content-Disposition: malformed parameter"
+          reason_for_refusing(request).should eq "Invalid Content-Disposition: malformed parameter"
         end
       end
 
@@ -194,9 +203,7 @@ module Amber::Router::Parsers
         it "still answers a body that ends inside a part with 400" do
           headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=field"}
           request = HTTP::Request.new("POST", "/", headers, "--field\r\nContent-Disposition: form-data; name=a\r\n\r\npay")
-          expect_raises(Amber::Exceptions::BadRequest, "The multipart body is malformed: Failed to parse multipart message: EOF reading delimiter") do
-            request.params.multipart_form_params
-          end
+          reason_for_refusing(request).should eq "Failed to parse multipart message: EOF reading delimiter"
         end
       end
 
@@ -213,12 +220,10 @@ module Amber::Router::Parsers
       end
 
       context "just past the boundary: a size of 18446744073709551616, or outside the grammar" do
-        it "answers 400 with the header reader's message" do
+        it "answers 400 and logs the header reader's message" do
           {"18446744073709551616", "bogus"}.each do |size|
             request = disposition_request("form-data; name=a; filename=f; size=#{size}")
-            expect_raises(Amber::Exceptions::BadRequest, %(The multipart body is malformed: Invalid UInt64: "#{size}")) do
-              request.params.multipart_form_params
-            end
+            reason_for_refusing(request).should eq %(Invalid UInt64: "#{size}")
           end
         end
       end
@@ -255,24 +260,18 @@ module Amber::Router::Parsers
         it "rejects a missing header with the exact HTTP 400 error" do
           headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=field"}
           request = HTTP::Request.new("POST", "/", headers, "--field\r\n\r\nx\r\n--field--\r\n")
-          failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
-          failure.status_code.should eq 400
-          failure.message.should eq "The multipart body is malformed: Failed to parse form-data: Content-Disposition not found"
+          reason_for_refusing(request).should eq "Failed to parse form-data: Content-Disposition not found"
         end
 
         it "rejects other disposition types" do
           request = disposition_request("attachment; name=doc")
-          failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
-          failure.status_code.should eq 400
-          failure.message.should eq "The multipart body is malformed: Invalid Content-Disposition: not form-data"
+          reason_for_refusing(request).should eq "Invalid Content-Disposition: not form-data"
         end
 
         it "rejects an empty token, broken assignment, dangling escape and text after a quote" do
           ["name=", "name", "name=\"a\\", "name=\"a\"b", "name=a b", "name=x; =value"].each do |attribute|
             request = disposition_request("form-data; #{attribute}")
-            failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
-            failure.status_code.should eq 400
-            failure.message.should eq "The multipart body is malformed: Invalid Content-Disposition: malformed parameter"
+            reason_for_refusing(request).should eq "Invalid Content-Disposition: malformed parameter"
           end
         end
       end

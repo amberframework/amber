@@ -19,7 +19,7 @@ module Amber
         return message if !Support::ServerFault.status?(status_code) || Support::ServerFault.shows_details?
 
         request_id = Support::ServerFault.new_request_id
-        ::Log.for("error").error(exception: self) { "Error #{status_code} - Request ID: #{request_id}" }
+        ::Log.for("error").error(exception: Support::LoggedException.for(self)) { "Error #{status_code} - Request ID: #{request_id}" }
         "#{Support::ServerFault::PUBLIC_MESSAGE}\nRequest ID: #{request_id}"
       end
     end

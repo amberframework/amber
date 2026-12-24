@@ -254,6 +254,48 @@ describe Amber::Pipe::Error do
       end
     end
 
+    {Exception.new(SECRET), KeyError.new(SECRET), IO::Error.new(SECRET)}.each do |exception|
+      it "answers 500 when a route constraint raises #{exception.class}, and logs it once" do
+        in_environment(:production) do
+          path = "/constrained-by-a-failure-#{exception.class.name.gsub("::", "-")}"
+          Amber::Server.router.draw :web do
+            constraint(FailingConstraint.new(exception)) { get path, HelloController, :index }
+          end
+          pipeline = Amber::Pipe::Pipeline.new
+          pipeline.build(:web) { plug Amber::Pipe::Error.new }
+          pipeline.prepare_pipelines
+          ::Log.capture("*", :error) do |logs|
+            response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", path))
+            response.status_code.should eq 500
+            response.body.should eq "#{PUBLIC_MESSAGE}\nRequest ID: #{request_id_in(response.body)}"
+            logs.check(:error, "Error 500 - GET #{path} - Request ID: #{request_id_in(response.body)}")
+            logs.entry.exception.should be exception
+            logs.empty
+          end
+        end
+      end
+    end
+
+    it "leaves a client error to the HTTP server, which closes the connection" do
+      Amber::Server.router.draw :web do
+        constraint(FailingConstraint.new(HTTP::Server::ClientError.new("gone"))) { get "/constrained-by-a-client-error", HelloController, :index }
+      end
+      pipeline = Amber::Pipe::Pipeline.new
+      pipeline.build(:web) { plug Amber::Pipe::Error.new }
+      pipeline.prepare_pipelines
+      expect_raises(HTTP::Server::ClientError, "gone") do
+        create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/constrained-by-a-client-error"))
+      end
+    end
+
+    it "leaves the fault of a pipe, after routing, to whoever is outside the pipeline" do
+      Amber::Server.router.draw :web { get "/", HelloController, :index }
+      pipeline = Amber::Pipe::Pipeline.new
+      pipeline.build(:web) { plug RaisesFromAPipe.new(KeyError.new("from a pipe")) }
+      pipeline.prepare_pipelines
+      expect_raises(KeyError, "from a pipe") { create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/")) }
+    end
+
     it "keeps the message of a 400" do
       in_environment(:production) do
         Amber::Server.router.draw :web { get "/", HelloController, :index }

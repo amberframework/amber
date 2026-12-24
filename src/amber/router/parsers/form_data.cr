@@ -42,8 +42,8 @@ module Amber::Router::Parsers
       copied_length = ::IO.copy(body, copy, declared_length + 1)
       copy.rewind
       copied_length > declared_length ? ChainedReader.new([copy, body] of IO) : copy
-    rescue ex : IO::Error
-      raise_unreadable_body(ex)
+    rescue ex
+      raise Amber::Support::RefusedBody.read_failure?(ex, body) ? Amber::Support::RefusedBody.unreadable(ex) : ex
     end
 
     # :nodoc:
@@ -62,14 +62,9 @@ module Amber::Router::Parsers
       raw_body = BoundedIO.new(body, budget.limits.max_form_body_bytes.to_i64, "max_form_body_bytes")
       codec = Mica::Encoding.lookup!(encoding.name)
       budget.parse_form(UTF8Reader.new(raw_body, codec.decoder(Mica::Encoding::ErrorMode::Replacement)))
-    rescue ex : IO::Error
-      raise_unreadable_body(ex)
-    end
-
-    # Nothing but the client's body is read in this module, so an `IO::Error`
-    # is answered with 400.
-    private def self.raise_unreadable_body(ex : IO::Error) : NoReturn
-      raise Amber::Exceptions::BadRequest.new(Amber::Support::RefusedBody.text_for_client(Amber::Support::RefusedBody::UNREADABLE, ex))
+    rescue ex
+      # *body* may be Amber's recorder around the request's own reader.
+      raise Amber::Support::RefusedBody.read_failure?(ex, request.body) ? Amber::Support::RefusedBody.unreadable(ex) : ex
     end
 
     private def self.declared_charset(request : HTTP::Request) : String?

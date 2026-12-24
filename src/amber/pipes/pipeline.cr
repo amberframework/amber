@@ -54,13 +54,14 @@ module Amber
           context.response.headers["Connection"] = "close"
         end
 
-        dispatch_route(context, websocket)
+        has_reached_a_pipe = false
+        dispatch_route(context, websocket) { has_reached_a_pipe = true }
       rescue e : Amber::Exceptions::BadRequest
         # Answer directly: routing raises a rejected form body again, so the
         # Error pipe would hit the same error while re-resolving the route.
-        respond_to_bad_request(context, e, e.status_code)
+        respond_without_pipes(context, e, e.status_code)
       rescue e : Amber::Schema::RequestParseError
-        respond_to_bad_request(context, e, e.http_status)
+        respond_without_pipes(context, e, e.http_status)
       rescue e : Amber::Exceptions::Base
         # Once the status line and headers have gone out, no error page can
         # replace them; the HTTP server logs the error and closes the connection.
@@ -71,6 +72,14 @@ module Amber
         # pipes, so its error page gets its security headers here.
         write_security_headers_outside_pipeline(context)
         render_error_page(context, e)
+      rescue e : HTTP::Server::ClientError
+        raise e
+      rescue e : Exception
+        # Routing can read the body for `_method` and calls the application's
+        # constraints. A fault of the server there meets no Error pipe, so it
+        # is answered here. One from a pipe or an action is the Error pipe's.
+        raise e if has_reached_a_pipe
+        respond_without_pipes(context, e, 500)
       ensure
         # This handler is the outermost HTTP::Handler (Amber::Server passes it
         # straight to HTTP::Server.new), so it sees every request finish,
@@ -88,7 +97,8 @@ module Amber
       end
 
       # Select the route once so checking a fallback never repeats a constraint.
-      private def dispatch_route(context : HTTP::Server::Context, websocket : Bool) : Nil
+      # Yields once the route is settled, before the socket or a pipe runs.
+      private def dispatch_route(context : HTTP::Server::Context, websocket : Bool, & : ->) : Nil
         unless context.valid_route?
           return if answer_disallowed_method(context)
           raise Amber::Exceptions::RouteNotFound.new(context.request)
@@ -108,6 +118,7 @@ module Amber
           # The handshake goes straight to the socket handler, past every
           # pipeline's pipes, whether or not an HTTP route also matches its path.
           write_application_security_headers(context)
+          yield
           context.process_websocket_request(socket_handler)
         elsif http_route.nil?
           # A socket can share its path with an HTTP resource.
@@ -115,6 +126,7 @@ module Amber
           raise Amber::Exceptions::RouteNotFound.new(context.request)
         else
           check_request_constraint!(context, http_route)
+          yield
           @drain[context.valve].call(context)
           context.finalize_response!
         end
@@ -277,7 +289,7 @@ module Amber
 
       # Routing failed before any pipeline was chosen, so the application-wide
       # security headers apply; the route is not looked up again here.
-      private def respond_to_bad_request(context : HTTP::Server::Context, error : Exception, status : Int32) : Nil
+      private def respond_without_pipes(context : HTTP::Server::Context, error : Exception, status : Int32) : Nil
         raise error if context.response.headers_sent?
 
         UnsentResponseBody.discard(context)

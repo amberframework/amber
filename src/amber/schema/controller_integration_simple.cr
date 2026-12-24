@@ -119,9 +119,6 @@ module Amber::Schema
       Amber::Schema::LegacyResult.failure(list_of_errors)
     rescue ex : Amber::Schema::RequestParseError
       Amber::Schema::LegacyResult.failure([ex] of Amber::Schema::Error)
-    rescue ex : Amber::Schema::SchemaDefinitionError
-      error = Amber::Schema::RequestParseError.new(ex.message || "Unable to parse request body")
-      Amber::Schema::LegacyResult.failure([error] of Amber::Schema::Error)
     end
 
     # Validate response against schema
@@ -312,7 +309,11 @@ module Amber::Schema
     # go to the log with the same id.
     private def answer_server_fault(status : Int32, message : String, code : String, detail : String, *, field : String = "", exception : Exception? = nil) : Nil
       request_id = Amber::Support::ServerFault.new_request_id
-      ::Log.for("error").error(exception: exception) { "Error #{status} - #{request.method} #{request.path} - Request ID: #{request_id} - #{message} (#{detail.inspect_unquoted})" }
+      logged_exception = exception ? Amber::Support::LoggedException.for(exception) : nil
+      ::Log.for("error").error(exception: logged_exception) do
+        target = Amber::Pipe::Logger.escape_control_characters("#{request.method} #{request.path}")
+        "Error #{status} - #{target} - Request ID: #{request_id} - #{message} (#{detail.inspect_unquoted})"
+      end
       response.status_code = status
       response.content_type = "application/json"
       response.print Amber::Schema::ResponseFormatters::JSONResponse.new.error_response(status, message, code, request_id, field)

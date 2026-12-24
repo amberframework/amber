@@ -195,6 +195,8 @@ require "mica/xml/fields"
 {"application/xml", "text/xml"}.each do |media_type|
   Amber::Schema::Parser::ParserRegistry.register_body_parser(media_type) do |body|
     Mica::XML::Fields.read(body)
+  rescue error : Mica::Error
+    raise Amber::Schema::MalformedBodyError.new(error.message, cause: error)
   end
 end
 ```
@@ -212,14 +214,24 @@ repeated names become arrays; attributes become `"@name"` keys. Mica refuses
 DTDs, caps bodies at 1 MiB and nesting at 64 levels, and keeps every read
 inside a work budget.
 
-A body the parser cannot read is answered with 400 "Malformed request body" and
-a request id. The parser's own message goes to the log. To tell the client more,
-raise `Amber::Schema::RequestParseError` with a text for it. An I/O error of the
-parser's own and a database error are answered with 500.
-
 Any parser block receives the raw request body as an `IO` and returns the
-fields the schema validates. If it raises, the request is answered with
-`400 invalid_request_body`.
+fields the schema validates. What it raises decides the answer:
+
+| The parser raises | The client gets | The log has |
+|---|---|---|
+| `Amber::Schema::MalformedBodyError` | 400 `invalid_request_body`, "Malformed request body" and a request id | The exception and the id |
+| `Amber::Schema::RequestParseError`, or `Amber::Exceptions::BadRequest` | 400 with the message of the exception, so write it for the client | No exception |
+| `JSON::ParseException`, `XML::Error`, a multipart error of the standard library, or a `Compress::*::Error` | The same as for `MalformedBodyError` | The exception and the id |
+| What reading `body` raised, also as the `cause` of another exception | 400 "The request body could not be read" and a request id, or the limit the body passed | The exception and the id |
+| Anything else, such as a database error, an `ArgumentError`, an I/O error of a file or a service, or a failed key provider | 500 with a fixed text and a request id | The exception and the id |
+
+So rescue the syntax error of your parser's library, as above, and raise
+`MalformedBodyError`. Its message goes to the log. Subclasses count like the
+classes in the table.
+
+The same rule holds for the formats Amber reads itself. Amber's own messages
+about them, such as "Invalid JSON request document." or a limit, go to the
+client as they are.
 
 ## Field types and constraints
 

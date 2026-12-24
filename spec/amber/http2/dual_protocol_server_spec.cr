@@ -1,3 +1,4 @@
+require "log/spec"
 require "../../spec_helper"
 require "../../support/http2_test_client"
 
@@ -113,7 +114,7 @@ private class HTTP2SpecHandler
     when "/empty"
       response.status_code = 204
     when "/fail"
-      raise "handler failure"
+      raise "handler\nfailure"
     when "/huge"
       # 64 MiB, for a client that stops reading.
       huge_started.add(1)
@@ -501,6 +502,18 @@ describe Amber::HTTP2::DualProtocolServer do
         client = h2c_client(port)
         result = client.response(client.send_request("GET", "/fail"))
         result.status.should eq 500
+        client.close
+      end
+    end
+
+    it "logs a line break in the message of that exception as an escape" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        ::Log.capture("*", :error) do |logs|
+          client.response(client.send_request("GET", "/fail")).status.should eq 500
+          logs.check(:error, "Unhandled exception on HTTP::Handler")
+          logs.entry.exception.try(&.message).should eq "handler\\nfailure"
+        end
         client.close
       end
     end

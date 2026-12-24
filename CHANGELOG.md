@@ -9,12 +9,22 @@
   now the page showed the message of any unrescued exception, such as a
   database driver's, as JSON, HTML or plain text (GHSA-r3rw-rqm2-g7fh).
   Decision record NNNN (a-server-error-answers-a-fixed-text-and-a-request-id).
-- A 400 for a request body no longer shows the message of a registered body
-  parser or of a failed read. It says "Malformed request body" or "The request
-  body could not be read" with a request id, and the log has the exception. A
-  database error of a parser reached the client this way.
-- A server fault while a schema reads the body, such as an upload that cannot
-  be stored, is a logged 500. It was a 400 that named the path of the file.
+- A 400 for a request body no longer shows the message of another library. It
+  says "Malformed request body", "The multipart body is malformed" or "The
+  request body could not be read" with a request id, and the log has the
+  exception. A database error of a registered body parser reached the client
+  this way.
+- While a request body is read, only a fault known to come from the client's
+  bytes is a 400: Amber's own parse and limit errors, a body that cannot be
+  read, and a syntax error of JSON, XML, multipart or a compressed body. Every
+  other exception is a logged 500 with the fixed text. That covers an upload
+  that cannot be stored, which was a 400 that named the path of the file, a
+  COSE key provider that fails, a broken schema definition, and any exception
+  of a registered body parser that says nothing about the body. Decision
+  record 0047.
+- Text from a request is escaped before it reaches the error log. A line break
+  in the message of a parser or in `_method` could forge a log line, and an
+  escape sequence could steer the terminal of whoever read it.
 - `link_back` links to the page in the `Referer` header only when it is on the
   request's own host, the rule `redirect_back` follows since beta.24. Until
   now any `Referer` went into the link, one with a `javascript:` address
@@ -23,6 +33,9 @@
 ### Added
 
 - `link_back(allow_other_host: true)` links back to a page on another host.
+- `Amber::Schema::MalformedBodyError`, which a registered body parser raises
+  for a malformed body. The client gets 400 "Malformed request body" and a
+  request id. The message goes to the log.
 - `Amber::Controller::Error#request_id` gives an application's own error page
   the id that is in the log.
 
@@ -36,15 +49,24 @@
 - The schema API's own 500 answers (`response_schema_mismatch` and
   `cose_not_configured`) carry `meta.request_id`, and the log says what was
   wrong.
-- A body that cannot be read (broken chunks, a lost connection) answers 400
-  for JSON, forms and uploads without a schema too. It answered 500.
+- A body that cannot be read (broken chunks, a lost connection, corrupt
+  compressed bytes) answers 400 "The request body could not be read" with a
+  request id on every path. JSON, forms and uploads without a schema answered
+  500. A COSE body said "Encrypted request authentication failed" and left no
+  log line.
+- A server fault before the first pipe, such as an upload that cannot be
+  stored while routing looks for `_method`, or an exception of a route
+  constraint, gets the page with the fixed text and a request id. The HTTP
+  server answered it with "500 Internal Server Error".
+- `Amber::Schema::CBOR.decode_typed` raises an `IO::Error` of the type's
+  `after_initialize` as it is. It was a `DecodeError`, which is a 400.
 - `redirect_back` without a `fallback_location` answers 400 for a `Referer`
-  that RFC 9110 does not allow, such as one that is no URL or holds user
-  information, with the new
+  that RFC 9110 does not allow, such as one that is no URL, with the new
   `Amber::Exceptions::Controller::MalformedReferer`, a subclass of `Redirect`.
   A missing `Referer` and one on another host still answer 500, because the
-  client may send them. Decision record NNNN
-  (redirect-back-answers-400-only-for-a-malformed-referer).
+  client may send them. A `Referer` with user information gets a reason of its
+  own, and the answer never repeats the value, which can hold a password.
+  Decision record NNNN (redirect-back-answers-400-only-for-a-malformed-referer).
 - An app that installs Amber gets 1,827 files (19 MB) instead of 85,283
   (610 MB). Round 28's raw benchmark results left the repository for one
   archive on the `v2.0.0-beta.24` release, with its SHA-256 committed.
@@ -72,9 +94,18 @@
 - A schema answer to a request error of 500 or above, such as a COSE request
   without a key provider (503), shows the fixed text in `errors[0].message`.
   `code` and `field` stay, and `meta` is new.
-- A registered body parser that has a message for the client raises
-  `Amber::Schema::RequestParseError`. The text of any other exception stays in
-  the log. Its own I/O errors and database errors now answer 500.
+- A registered body parser says that a body is malformed. Until now any
+  exception of its library did, and now that is a 500. Rescue the library's
+  syntax error and raise `Amber::Schema::MalformedBodyError.new(error.message,
+  cause: error)`. For `Mica::XML::Fields.read`, rescue `Mica::Error`. To send
+  the client a text of your own, raise `Amber::Schema::RequestParseError` with
+  it. `JSON::ParseException`, `XML::Error` and the errors of
+  `Compress::Gzip`, `Compress::Zlib` and `Compress::Deflate` need no rescue.
+  See the [schema guide](docs/guides/schema-api.md#opt-in-request-body-parsers).
+- A parser that raises `ArgumentError` or `IO::EOFError` for a malformed body
+  does the same. An `IO::EOFError` from reading the body itself stays a 400.
+- The text of a 400 for a malformed multipart body ends in a request id. The
+  detail, such as "no name field", is in the log.
 - `link_back` links to `#` for a visitor who came from another host, a
   subdomain included. Pass `allow_other_host: true` where a link back to other
   sites is wanted. Behind a proxy, pass the public `Host` on to Amber.

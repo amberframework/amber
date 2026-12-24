@@ -205,8 +205,8 @@ describe Amber::Schema::COSE do
       end
     end
 
-    it "refuses a body with bad chunked framing as failed authentication, a 400" do
-      error = expect_raises(Amber::Schema::COSE::Error, "Encrypted request authentication failed") do
+    it "answers a body with bad chunked framing with a 400 that says it could not be read" do
+      error = expect_raises(Amber::Schema::COSE::Error, UNREADABLE) do
         Amber::Schema::COSE.decrypt_object(body_with_bad_chunk_framing, Amber::Schema::COSE::KeyProvider.new(SPEC_KEY, "spec-key"))
       end
       error.http_status.should eq 400
@@ -340,7 +340,7 @@ describe Amber::Schema::Parser::ParserRegistry do
       parser = ->(body : IO) : Hash(String, JSON::Any) { {"body" => JSON::Any.new(body.gets_to_end)} }
       with_registered_parser("application/x-amber-reading-parser", parser) do
         request = registered_parser_request("application/x-amber-reading-parser", body_with_bad_chunk_framing)
-        error = expect_raises(Amber::Schema::RequestParseError, "Malformed request body (request ID ") do
+        error = expect_raises(Amber::Schema::RequestParseError, UNREADABLE) do
           Amber::Schema::Parser::ParserRegistry.parse_request(request)
         end
         error.http_status.should eq 400
@@ -361,7 +361,7 @@ describe Amber::Schema::Parser::ParserRegistry do
       end
       with_registered_parser("application/x-amber-eof-parser", parser) do
         request = registered_parser_request("application/x-amber-eof-parser", "abc")
-        error = expect_raises(Amber::Schema::RequestParseError, "Malformed request body (request ID ") do
+        error = expect_raises(Amber::Schema::RequestParseError, UNREADABLE) do
           Amber::Schema::Parser::ParserRegistry.parse_request(request)
         end
         error.http_status.should eq 400
@@ -397,8 +397,8 @@ describe Amber::Schema::Parser::ParserRegistry do
       end
     end
 
-    it "answers the parser's own parse error with 400 and no word of the parser's" do
-      parser = ->(_body : IO) : Hash(String, JSON::Any) { raise Exception.new("unexpected '<' at 1:1") }
+    it "answers a MalformedBodyError of the parser's with 400 and no word of the parser's" do
+      parser = ->(_body : IO) : Hash(String, JSON::Any) { raise Amber::Schema::MalformedBodyError.new("unexpected '<' at 1:1") }
       with_registered_parser("application/x-amber-strict-parser", parser) do
         request = registered_parser_request("application/x-amber-strict-parser", "<")
         error = expect_raises(Amber::Schema::RequestParseError, "Malformed request body (request ID ") do
@@ -407,6 +407,14 @@ describe Amber::Schema::Parser::ParserRegistry do
         error.http_status.should eq 400
         error.code.should eq "invalid_request_body"
         error.message.to_s.should_not contain("unexpected")
+      end
+    end
+
+    it "raises an exception that says nothing about the body as it is" do
+      parser = ->(_body : IO) : Hash(String, JSON::Any) { raise Exception.new("unexpected '<' at 1:1") }
+      with_registered_parser("application/x-amber-strict-parser", parser) do
+        request = registered_parser_request("application/x-amber-strict-parser", "<")
+        expect_raises(Exception, "unexpected '<' at 1:1") { Amber::Schema::Parser::ParserRegistry.parse_request(request) }
       end
     end
   end

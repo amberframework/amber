@@ -1,4 +1,5 @@
 require "../support/field_list"
+require "../support/logged_exception"
 require "../server/request_server_body"
 
 module Amber::HTTP2
@@ -118,7 +119,7 @@ module Amber::HTTP2
       rescue error : StreamClosedError
         Log.debug { "HTTP/2 stream #{@id}: #{error.message}" }
       rescue error
-        Log.error(exception: error) { "Unhandled exception on HTTP::Handler" }
+        Log.error(exception: Amber::Support::LoggedException.for(error)) { "Unhandled exception on HTTP::Handler" }
         if !response.closed? && !response.headers_sent?
           begin
             # Not while a fiber the handler started is still writing; the

@@ -132,8 +132,7 @@ module Amber::Router::Parsers
         body_copy.rewind
       rescue ex
         Amber::Router::File.discard(body_copy, body_copy_identity)
-        raise_unreadable_body(ex) if readable_body.raised?(ex)
-        raise ex
+        raise Amber::Support::RefusedBody.error_for(ex, readable_body)
       end
 
       if copied_length > declared_length
@@ -189,20 +188,18 @@ module Amber::Router::Parsers
         end
       rescue ex : ArgumentError
         # The stdlib header reader and `Part.new` (for `size=bogus`) raise
-        # `ArgumentError` for the client's malformed headers. One the
-        # caller's block raises, such as a fault while storing an upload, is
-        # the server's and is raised as it is.
-        raise ex if is_in_callers_block
-        raise Amber::Exceptions::BadRequest.new("The multipart body is malformed: #{ex.message}")
-      rescue ex : HTTP::FormData::Error | MIME::Multipart::Error | IO::EOFError
-        # Malformed framing or part metadata, or a body that ends early
-        # (also while the caller reads a part), is the client's error.
-        raise Amber::Exceptions::BadRequest.new("The multipart body is malformed: #{ex.message}")
-      rescue ex : IO::Error
-        # A failure to store an upload (a full disk, a missing directory) is
-        # the server's and is raised as it is.
-        raise_unreadable_body(ex) if bounded_body.raised?(ex)
-        raise ex
+        # `ArgumentError` for the client's malformed headers. One that the
+        # caller's block raises, such as a fault while storing an upload, or
+        # that reading the body raises is the server's and is raised as it is.
+        raise ex if is_in_callers_block || bounded_body.failure_behind(ex)
+        raise Amber::Exceptions::BadRequest.new(
+          Amber::Support::RefusedBody.text_for_client(Amber::Support::RefusedBody::MALFORMED_MULTIPART, ex)
+        )
+      rescue ex
+        # Malformed framing or metadata and a body that cannot be read, also
+        # while the caller reads a part, are the client's fault. A failure to
+        # store an upload (a full disk, a missing directory) is the server's.
+        raise Amber::Support::RefusedBody.error_for(ex, bounded_body, Amber::Support::RefusedBody::MALFORMED_MULTIPART)
       end
       bounded_body.end_segment
       skip_epilogue(bounded_body)
@@ -210,12 +207,8 @@ module Amber::Router::Parsers
 
     private def self.skip_epilogue(bounded_body : BoundedIO) : Nil
       bounded_body.skip_to_end
-    rescue ex : IO::Error
-      raise_unreadable_body(ex)
-    end
-
-    private def self.raise_unreadable_body(ex : Exception) : NoReturn
-      raise Amber::Exceptions::BadRequest.new(Amber::Support::RefusedBody.text_for_client(Amber::Support::RefusedBody::UNREADABLE, ex))
+    rescue ex
+      raise Amber::Support::RefusedBody.error_for(ex, bounded_body)
     end
   end
 end

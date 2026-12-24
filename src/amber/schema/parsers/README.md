@@ -128,8 +128,12 @@ another body format, such as XML, with one call at boot; see
 ```crystal
 ParserRegistry.register_body_parser("application/xml") do |body|
   MyXMLReader.read_fields(body) # => Hash(String, JSON::Any)
+rescue error : MyXMLReader::SyntaxError
+  raise Amber::Schema::MalformedBodyError.new(error.message, cause: error) # 400
 end
 ```
+
+Any exception that says nothing about the body is answered with 500.
 
 ## Edge Cases Handled
 

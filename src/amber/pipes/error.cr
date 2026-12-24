@@ -42,7 +42,7 @@ module Amber
         if exception.is_a?(Amber::Exceptions::Forbidden)
           context.response.status_code = 403
           context.response.print(error.forbidden)
-          Log.warn(exception: exception) { paint(error_msg(context, 403), :yellow) }
+          Log.warn(exception: Support::LoggedException.for(exception)) { paint(error_msg(context, 403), :yellow) }
         elsif exception.is_a?(Amber::Exceptions::BadRequest) || exception.is_a?(Amber::Exceptions::Controller::MalformedReferer)
           context.response.status_code = exception.status_code
           context.response.print(error.bad_request)
@@ -56,7 +56,7 @@ module Amber
         elsif exception.is_a?(Amber::Exceptions::RouteNotFound)
           context.response.status_code = 404
           context.response.print(error.not_found)
-          Log.warn(exception: exception) { paint(error_msg(context, 404), :yellow) }
+          Log.warn(exception: Support::LoggedException.for(exception)) { paint(error_msg(context, 404), :yellow) }
         end
       end
 
@@ -77,7 +77,7 @@ module Amber
       # log comes first, so the exception is on record when an application's
       # own error page raises too.
       private def render_server_fault(context : HTTP::Server::Context, exception : Exception, error : Amber::Controller::Error, status_code : Int32) : Nil
-        Log.error(exception: exception) { paint("#{error_msg(context, status_code)} - Request ID: #{error.request_id}", :red) }
+        Log.error(exception: Support::LoggedException.for(exception)) { paint("#{error_msg(context, status_code)} - Request ID: #{error.request_id}", :red) }
         context.response.status_code = status_code
         context.response.print(error.internal_server_error)
       end
@@ -86,9 +86,11 @@ module Amber
         Support::LogColor.paint(message, color, Amber.settings.logging.colorize)
       end
 
-      private def error_msg(context : HTTP::Server::Context, number : Int)
+      # The method can come from the `_method` field and the path from the
+      # client, so their control characters are written as escapes.
+      private def error_msg(context : HTTP::Server::Context, number : Int) : String
         request = context.request
-        "Error #{number} - #{request.method} #{request.path}"
+        Logger.escape_control_characters("Error #{number} - #{request.method} #{request.path}")
       end
     end
   end

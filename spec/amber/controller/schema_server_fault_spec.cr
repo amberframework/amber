@@ -67,6 +67,13 @@ describe "a server fault in a schema answer" do
     end
   end
 
+  it "raises a broken schema definition as it is, which the Error pipe answers with 500" do
+    exception = Amber::Schema::InvalidSchemaError.new("rules table on db.internal:5432 is missing")
+    Amber::Schema::Parser::ParserRegistry.register_body_parser("application/vnd.amber.server-fault") { |_body| raise exception }
+    controller, _output = controller_answering("x", "application/vnd.amber.server-fault")
+    expect_raises(Amber::Schema::InvalidSchemaError, "rules table on db.internal:5432 is missing") { controller.run_schema_validation(:create) }.should be exception
+  end
+
   context "at the boundary: a registered parser refuses the body with 499" do
     it "keeps the parser's message and adds no request id" do
       response = refuse_body_with(499)
@@ -86,7 +93,9 @@ describe "a server fault in a schema answer" do
           JSON.parse(response.body)["errors"][0]["field"].as_s.should eq "body"
           response.body.should contain("The server could not answer this request.")
           logs.check(:error, "Error #{status_code} - POST /pets - Request ID: #{request_id_of(response)} - The server could not answer this request. (key store 10.0.0.7 is down\\n)")
-          logs.entry.exception.should be_a(Amber::Schema::RequestParseError)
+          logged = logs.entry.exception.as(Amber::Support::LoggedException)
+          logged.original.should be_a(Amber::Schema::RequestParseError)
+          logged.message.should eq "key store 10.0.0.7 is down\\n"
         end
       end
     end
