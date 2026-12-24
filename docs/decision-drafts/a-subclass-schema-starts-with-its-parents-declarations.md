@@ -18,6 +18,8 @@ A copy keeps the parent safe from its subclasses. One shared list would let a su
 
 The declarations of a class are held by a constant of that class. A class variable in a method of the parent belongs to the subclass when `super` calls it, so the subclass could not read its parent's. Naming the parent in a macro would find the wrong class when a nested one has the same name.
 
+The constant, the class that it holds (`Amber::Schema::DeclaredBySchema`) and the class methods that read it have long names on purpose. A schema body finds a name of its ancestors before one of the application, so a short name such as `Declarations` would hide an application's own class.
+
 ## Evidence
 
 `spec/amber/schema/definition_spec.cr` ("A schema that inherits from another schema") holds each kind of declaration, inherited, added and replaced, three levels, two subclasses of one parent, and a parent that is reopened. `spec/amber/schema/open_api_spec.cr` holds the generated document.

@@ -1,7 +1,7 @@
 # Base schema definition class
 # Provides the foundation for defining request/response schemas
 require "json"
-require "./declarations"
+require "./declared_by_schema"
 
 module Amber::Schema
   class Definition
@@ -53,8 +53,8 @@ module Amber::Schema
     #
     # What this class declares, for reading. `Definition` itself declares
     # nothing, and a subclass answers for its parent until it has its own.
-    def self.declarations : Declarations
-      Declarations.new
+    def self.declared_by_schema : DeclaredBySchema
+      DeclaredBySchema.new
     end
 
     # Gives each subclass declarations of its own, filled from its parent's
@@ -66,76 +66,76 @@ module Amber::Schema
     # variable in the parent's method would be the subclass's.
     macro inherited
       # :nodoc:
-      OWN_DECLARATIONS = ::Amber::Schema::Definition::Declarations.new
+      DECLARED_BY_THIS_SCHEMA = ::Amber::Schema::DeclaredBySchema.new
 
       # :nodoc:
-      def self.declarations : ::Amber::Schema::Definition::Declarations
-        OWN_DECLARATIONS.started? ? OWN_DECLARATIONS : super
+      def self.declared_by_schema : ::Amber::Schema::DeclaredBySchema
+        DECLARED_BY_THIS_SCHEMA.started? ? DECLARED_BY_THIS_SCHEMA : super
       end
 
       # :nodoc:
       #
       # What this class declares, for adding to it.
-      def self.own_declarations : ::Amber::Schema::Definition::Declarations
-        OWN_DECLARATIONS.start_from(declarations) unless OWN_DECLARATIONS.started?
-        OWN_DECLARATIONS
+      def self.declared_by_this_schema : ::Amber::Schema::DeclaredBySchema
+        DECLARED_BY_THIS_SCHEMA.start_from(declared_by_schema) unless DECLARED_BY_THIS_SCHEMA.started?
+        DECLARED_BY_THIS_SCHEMA
       end
 
-      own_declarations
+      declared_by_this_schema
     end
 
     # The metadata that validation, the controllers and `OpenAPI` read. It holds
     # the inherited declarations and those of the class itself.
     def self.fields : Hash(String, FieldDef)
-      declarations.fields
+      declared_by_schema.fields
     end
 
     def self.required_fields : Array(String)
-      declarations.required_fields
+      declared_by_schema.required_fields
     end
 
     def self.validators : Array(Validator::Base)
-      declarations.validators
+      declared_by_schema.validators
     end
 
     def self.conditional_groups : Array(ConditionalGroup)
-      declarations.conditional_groups
+      declared_by_schema.conditional_groups
     end
 
     def self.source_blocks : Array(SourceBlock)
-      declarations.source_blocks
+      declared_by_schema.source_blocks
     end
 
     def self.success_type : String?
-      declarations.success_type
+      declared_by_schema.success_type
     end
 
     def self.failure_type : String?
-      declarations.failure_type
+      declared_by_schema.failure_type
     end
 
     def self.content_types : Array(String)
-      declarations.content_types
+      declared_by_schema.content_types
     end
 
     def self.additional_properties? : Bool
-      declarations.additional_properties?
+      declared_by_schema.additional_properties?
     end
 
     def self.nested_schemas : Hash(String, Definition.class)
-      declarations.nested_schemas
+      declared_by_schema.nested_schemas
     end
 
     def self.nested_array_schemas : Hash(String, Definition.class)
-      declarations.nested_array_schemas
+      declared_by_schema.nested_array_schemas
     end
 
     def self.requires_together_groups : Array(Array(String))
-      declarations.requires_together_groups
+      declared_by_schema.requires_together_groups
     end
 
     def self.requires_one_of_groups : Array(Array(String))
-      declarations.requires_one_of_groups
+      declared_by_schema.requires_one_of_groups
     end
 
     # Instance variables
@@ -272,8 +272,8 @@ module Amber::Schema
       {% end %}
 
       # Add to class storage
-      own_declarations.replace_inherited_field({{field_name}})
-      own_declarations.fields[{{field_name}}] = ::Amber::Schema::Definition::FieldDef.new(
+      declared_by_this_schema.replace_inherited_field({{field_name}})
+      declared_by_this_schema.fields[{{field_name}}] = ::Amber::Schema::Definition::FieldDef.new(
         {{field_name}},
         {{type_name}},
         {{required}},
@@ -282,13 +282,13 @@ module Amber::Schema
       )
 
       {% if required %}
-        own_declarations.required_fields << {{field_name}}
+        declared_by_this_schema.required_fields << {{field_name}}
       {% end %}
 
       # Store options in field definition
       {% for key, value in options %}
         {% unless key == :required || key == :default || key == :source %}
-          own_declarations.fields[{{field_name}}].options[{{key.stringify}}] = to_json_any({{value}})
+          declared_by_this_schema.fields[{{field_name}}].options[{{key.stringify}}] = to_json_any({{value}})
         {% end %}
       {% end %}
 
@@ -321,7 +321,7 @@ module Amber::Schema
       {% field_name = name.id.stringify %}
       
       field {{name}}, Hash(String, JSON::Any){% for key, value in options %}, {{key.id}}: {{value}}{% end %}
-      own_declarations.nested_schemas[{{field_name}}] = {{schema_class}}
+      declared_by_this_schema.nested_schemas[{{field_name}}] = {{schema_class}}
       
       # Create typed getter for nested schema
       def {{name.id}}_schema : {{schema_class}}?
@@ -329,7 +329,7 @@ module Amber::Schema
       end
       
       # Add nested schema validation
-      own_declarations.validators << ::Amber::Schema::Validator::NestedField.new({{field_name}}) do |context|
+      declared_by_this_schema.validators << ::Amber::Schema::Validator::NestedField.new({{field_name}}) do |context|
         if data = context.data[{{field_name}}]?
           if hash_data = data.as_h?
             nested_schema = {{schema_class}}.new(hash_data)
@@ -357,8 +357,8 @@ module Amber::Schema
 
     # Helper macro for defining multiple fields that must be present together
     macro requires_together(*fields)
-      own_declarations.requires_together_groups << {{fields.map { |field| field.id.stringify }}}.to_a
-      own_declarations.validators << ::Amber::Schema::Validator::Custom.new do |context|
+      declared_by_this_schema.requires_together_groups << {{fields.map { |field| field.id.stringify }}}.to_a
+      declared_by_this_schema.validators << ::Amber::Schema::Validator::Custom.new do |context|
         field_names = {{fields.map { |field| field.id.stringify }}}.to_a
         present_fields = field_names.select do |field_name|
           (value = context.field_value(field_name)) && !value.raw.nil?
@@ -377,8 +377,8 @@ module Amber::Schema
 
     # Helper macro for requiring exactly one of a set of fields
     macro requires_one_of(*fields)
-      own_declarations.requires_one_of_groups << {{fields.map { |field| field.id.stringify }}}.to_a
-      own_declarations.validators << ::Amber::Schema::Validator::Custom.new do |context|
+      declared_by_this_schema.requires_one_of_groups << {{fields.map { |field| field.id.stringify }}}.to_a
+      declared_by_this_schema.validators << ::Amber::Schema::Validator::Custom.new do |context|
         field_names = {{fields.map { |field| field.id.stringify }}}.to_a
         present_fields = field_names.select do |field_name|
           (value = context.field_value(field_name)) && !value.raw.nil?
@@ -402,21 +402,21 @@ module Amber::Schema
 
     # Define success and failure types
     macro validates_to(success_type, failure_type = ValidationError)
-      own_declarations.success_type = {{success_type.stringify}}
-      own_declarations.failure_type = {{failure_type.stringify}}
+      declared_by_this_schema.success_type = {{success_type.stringify}}
+      declared_by_this_schema.failure_type = {{failure_type.stringify}}
     end
 
     # Define supported content types
     macro content_type(*types)
       {% for type in types %}
-        own_declarations.content_types << {{type}} unless own_declarations.content_types.includes?({{type}})
+        declared_by_this_schema.content_types << {{type}} unless declared_by_this_schema.content_types.includes?({{type}})
       {% end %}
     end
 
     # Keep additional input fields for compatibility by default. API contracts
     # can opt into a closed object with `additional_properties false`.
     macro additional_properties(allowed)
-      own_declarations.additional_properties = {{allowed}}
+      declared_by_this_schema.additional_properties = {{allowed}}
     end
 
     # Define conditional field requirements. Conditional fields are regular
@@ -434,16 +434,16 @@ module Amber::Schema
         {% conditional_name = expression.args[0].id.stringify %}
         {% required_argument = expression.named_args ? expression.named_args.find { |argument| argument.name == "required" } : nil %}
         {% required = required_argument ? required_argument.value : false %}
-        own_declarations.required_fields.delete({{conditional_name}})
-        %conditional_field = own_declarations.fields[{{conditional_name}}]
+        declared_by_this_schema.required_fields.delete({{conditional_name}})
+        %conditional_field = declared_by_this_schema.fields[{{conditional_name}}]
         %conditional_field.required = false
-        own_declarations.fields[{{conditional_name}}] = %conditional_field
+        declared_by_this_schema.fields[{{conditional_name}}] = %conditional_field
         %current_conditional.fields << %conditional_field
         {% if required %}
           %current_conditional.required_fields << {{conditional_name}}
         {% end %}
       {% end %}
-      own_declarations.conditional_groups << %current_conditional
+      declared_by_this_schema.conditional_groups << %current_conditional
     end
 
     # Define conditional field requirements applied whenever *field* is present.
@@ -459,16 +459,16 @@ module Amber::Schema
         {% conditional_name = expression.args[0].id.stringify %}
         {% required_argument = expression.named_args ? expression.named_args.find { |argument| argument.name == "required" } : nil %}
         {% required = required_argument ? required_argument.value : false %}
-        own_declarations.required_fields.delete({{conditional_name}})
-        %conditional_field = own_declarations.fields[{{conditional_name}}]
+        declared_by_this_schema.required_fields.delete({{conditional_name}})
+        %conditional_field = declared_by_this_schema.fields[{{conditional_name}}]
         %conditional_field.required = false
-        own_declarations.fields[{{conditional_name}}] = %conditional_field
+        declared_by_this_schema.fields[{{conditional_name}}] = %conditional_field
         %current_conditional.fields << %conditional_field
         {% if required %}
           %current_conditional.required_fields << {{conditional_name}}
         {% end %}
       {% end %}
-      own_declarations.conditional_groups << %current_conditional
+      declared_by_this_schema.conditional_groups << %current_conditional
     end
 
     # :nodoc:
@@ -480,9 +480,9 @@ module Amber::Schema
           {% raise "#{block_name.id} blocks only support field declarations" %}
         {% end %}
         field {{expression.args[0]}}, {{expression.args[1]}}, source: {{param_source}}{% if expression.named_args %}{% for argument in expression.named_args %}{% unless argument.name == "source" %}, {{argument.name}}: {{argument.value}}{% end %}{% end %}{% end %}
-        %current_source.fields << own_declarations.fields[{{expression.args[0].id.stringify}}]
+        %current_source.fields << declared_by_this_schema.fields[{{expression.args[0].id.stringify}}]
       {% end %}
-      own_declarations.source_blocks << %current_source
+      declared_by_this_schema.source_blocks << %current_source
     end
 
     # Declares fields sourced from URL query parameters.
@@ -518,7 +518,7 @@ module Amber::Schema
       {% if method_name %}
         # For method-based validators, create a wrapper that calls the method
         # The method is expected to add errors to @errors directly
-        own_declarations.validators << ::Amber::Schema::Validator::Custom.new do |context|
+        declared_by_this_schema.validators << ::Amber::Schema::Validator::Custom.new do |context|
           # The context.schema is the actual instance being validated
           # We need to call the method on it, but since it adds to @errors
           # and those get transferred later, it should work
@@ -544,7 +544,7 @@ module Amber::Schema
           {% raise "validate requires a method name or a block" %}
         {% end %}
         {% block_argument = block.args.empty? ? nil : block.args.first %}
-        own_declarations.validators << ::Amber::Schema::Validator::Custom.new do |{% if block_argument %}{{block_argument.id}}{% else %}context{% end %}|
+        declared_by_this_schema.validators << ::Amber::Schema::Validator::Custom.new do |{% if block_argument %}{{block_argument.id}}{% else %}context{% end %}|
           {{block.body}}
         end
       {% end %}
@@ -872,15 +872,15 @@ module Amber::Schema
 
     # Class methods for introspection
     def self.has_field?(name : String) : Bool
-      declarations.fields.has_key?(name)
+      declared_by_schema.fields.has_key?(name)
     end
 
     def self.field_names : Array(String)
-      declarations.fields.keys
+      declared_by_schema.fields.keys
     end
 
     def self.required_field_names : Array(String)
-      declarations.required_fields
+      declared_by_schema.required_fields
     end
 
     # Returns whether any field or source block reads from route path parameters.
@@ -919,12 +919,12 @@ module Amber::Schema
 
     # Check if schema has conditionals
     def self.has_conditionals? : Bool
-      !declarations.conditional_groups.empty?
+      !declared_by_schema.conditional_groups.empty?
     end
 
     # Get all conditionals for introspection
     def self.conditionals : Array(ConditionalGroup)
-      declarations.conditional_groups
+      declared_by_schema.conditional_groups
     end
   end
 

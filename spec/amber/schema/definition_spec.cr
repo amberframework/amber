@@ -1559,6 +1559,34 @@ end
 private class InheritingPrivateSchema < InheritedPrivateSchema
 end
 
+# An application's own names, which a schema body finds although Amber keeps the
+# declarations of each schema in a class, a constant and two class methods.
+class Declarations < Amber::Schema::Definition
+  field :goods, String, required: true
+end
+
+OWN_DECLARATIONS = "^[a-z]+$"
+
+class SchemaWithNamesOfTheApplication < Amber::Schema::Definition
+  include Amber::Schema::DSL
+
+  nested :form, Declarations
+  embedded_array :earlier_forms, Declarations
+  field :declarations, String, pattern: OWN_DECLARATIONS
+
+  def self.declarations : Array(String)
+    ["of the application"]
+  end
+
+  def self.own_declarations : Int32
+    1
+  end
+end
+
+class InheritingNamesOfTheApplicationSchema < SchemaWithNamesOfTheApplication
+  field :port, String, required: true
+end
+
 private def messages_for(schema_class : Amber::Schema::Definition.class, body : String) : Array(String?)
   schema_class.new(JSON.parse(body).as_h).validate.errors.map(&.message)
 end
@@ -1852,6 +1880,26 @@ class InheritedAndReadEarlySchema
 end
 
 class InheritingAndReadEarlySchema < InheritedAndReadEarlySchema
+end
+
+describe "A schema body that uses an application's own names" do
+  it "validates a nested schema named Declarations, also through a subclass" do
+    messages_for(SchemaWithNamesOfTheApplication, %({"form":{"goods":"tea"},"earlier_forms":[{"goods":"tea"}]})).should be_empty
+    messages_for(SchemaWithNamesOfTheApplication, %({"form":{},"earlier_forms":[{}]})).should eq(["Field 'goods' is required", "Field 'goods' is required"])
+    messages_for(InheritingNamesOfTheApplicationSchema, %({"form":{}})).should eq(["Field 'port' is required", "Field 'goods' is required"])
+  end
+
+  it "reads a top-level constant named OWN_DECLARATIONS" do
+    SchemaWithNamesOfTheApplication.fields["declarations"].options["pattern"].should eq("^[a-z]+$")
+    messages_for(SchemaWithNamesOfTheApplication, %({"declarations":"tea"})).should be_empty
+    messages_for(SchemaWithNamesOfTheApplication, %({"declarations":"1"})).size.should eq(1)
+  end
+
+  it "keeps its own class methods named declarations and own_declarations" do
+    {SchemaWithNamesOfTheApplication.declarations, SchemaWithNamesOfTheApplication.own_declarations}.should eq({["of the application"], 1})
+    SchemaWithNamesOfTheApplication.fields.keys.should eq(["form", "earlier_forms", "declarations"])
+    InheritingNamesOfTheApplicationSchema.fields.keys.should eq(["form", "earlier_forms", "declarations", "port"])
+  end
 end
 
 describe "A subclass schema that is read before its definition runs" do
