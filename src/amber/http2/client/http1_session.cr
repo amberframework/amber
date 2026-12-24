@@ -24,6 +24,15 @@ module Amber::HTTP2
       # request on an endless stream of 1xx heads.
       MAX_INTERIM_RESPONSES = 5
 
+      # The optional whitespace around a field value: SP and HTAB (RFC 9110
+      # section 5.6.3).
+      private FIELD_VALUE_WHITESPACE = " \t"
+
+      # The fields this client reads to decide: how the body after a header
+      # section is framed (RFC 9112 section 6.3), and whether the connection
+      # is kept after it (RFC 9112 section 9.6).
+      private LIST_OF_DECIDING_FIELD_NAMES = {"Transfer-Encoding", "Content-Length", "Connection"}
+
       # The most bytes one status line may take, CRLF included. RFC 9112
       # section 4 sets no limit; a longer line raises `InvalidResponseError`
       # after at most this many bytes are read.
@@ -109,7 +118,7 @@ module Amber::HTTP2
       #   may have acted on it.
       #
       # A wait the clock does not allow raises `TimeoutError`, never retried;
-      # a malformed response head, `InvalidResponseError`; any other
+      # a response head it cannot read, `InvalidResponseError`; any other
       # transport failure, `ConnectionLostError`. Anything else (a request
       # body that does not match its `Content-Length`, for one) is raised as
       # it is.
@@ -134,11 +143,12 @@ module Amber::HTTP2
           raise failure_while_reading(error, request, is_reused && can_send_body_again && !clocked_io.has_received_response_bytes?)
         end
         unless response
+          failure = head_cut_off("The server closed the HTTP/1.1 connection before it answered")
           close
           if is_reused && can_send_body_again && !clocked_io.has_received_response_bytes? && self.class.idempotent?(request)
             raise UnusableConnectionError.new("The server had closed the reused HTTP/1.1 connection")
           end
-          raise ConnectionLostError.new("The server closed the HTTP/1.1 connection before it answered")
+          raise failure
         end
         # The head is in: each read of the body from here on takes the body
         # read timeout as its bound.
@@ -147,24 +157,38 @@ module Amber::HTTP2
       end
 
       # Reads response heads from *io* until the final one and returns it,
-      # or `nil` when the server closed the connection first, or the final
-      # head's header section did not parse (as `HTTP::Client::Response.from_io?`). An interim
-      # response (1xx other than 101, such as 100 Continue or 103 Early
+      # or `nil` when the connection ended before any byte of a response.
+      # A head the connection ends inside raises `ConnectionLostError`,
+      # with a message that says what had arrived: part of a status line,
+      # an interim response with no final one after it, or part of a header
+      # section
+      # (docs/decisions/0081-a-response-head-cut-off-by-the-server-is-a-lost-connection.md).
+      # A header section that cannot be read raises, as
+      # `#read_header_section` describes. An interim response (1xx other
+      # than 101, such as 100 Continue or 103 Early
       # Hints) carries no body and is followed by the final response on the
       # same connection (RFC 9110 section 15.2), so it is read and dropped. A
       # 101 Switching Protocols is returned as it is: the connection speaks
       # another protocol after it. More than `MAX_INTERIM_RESPONSES` interim
       # responses for one request, or a status line longer than
       # `STATUS_LINE_MAX_BYTES`, raise `InvalidResponseError`.
-      private def read_final_response_head(io : IO, request : ::HTTP::Request) : ::HTTP::Client::Response?
+      private def read_final_response_head(io : ClockedIO, request : ::HTTP::Request) : ::HTTP::Client::Response?
         count_of_interim_responses = 0
         loop do
           raw_status_line = io.gets(STATUS_LINE_MAX_BYTES, chomp: false)
-          return nil unless raw_status_line
-          # A line that fills the limit without ending is refused whole; read
-          # in pieces, its tail would pass for the header section.
-          if raw_status_line.bytesize >= STATUS_LINE_MAX_BYTES && !raw_status_line.ends_with?('\n')
-            raise InvalidResponseError.new("The HTTP/1.1 status line is longer than #{STATUS_LINE_MAX_BYTES} bytes")
+          unless raw_status_line
+            return nil if count_of_interim_responses == 0
+            raise head_cut_off("The server closed the HTTP/1.1 connection after an interim response and before its final response")
+          end
+          unless raw_status_line.ends_with?('\n')
+            # A line that fills the limit without ending is refused whole; read
+            # in pieces, its tail would pass for the header section.
+            if raw_status_line.bytesize >= STATUS_LINE_MAX_BYTES
+              raise InvalidResponseError.new("The HTTP/1.1 status line is longer than #{STATUS_LINE_MAX_BYTES} bytes")
+            end
+            # A shorter line without its LF ends where the input does: what
+            # arrived of it is not judged.
+            raise head_cut_off("The server closed the HTTP/1.1 connection before its response's status line ended")
           end
           status_line = raw_status_line.chomp
           pieces = status_line.split(3)
@@ -188,8 +212,7 @@ module Amber::HTTP2
             # An interim response ends at its header section, whatever its
             # header fields say (RFC 9112 section 6.3), so its fields are
             # read with no body.
-            read = ::HTTP.parse_headers_and_body(io, body_type: ::HTTP::BodyType::Prohibited, decompress: false) { }
-            raise InvalidResponseError.new("The HTTP/1.1 interim response's header section is malformed") if read.is_a?(::HTTP::Status)
+            read_header_section(io, ::HTTP::BodyType::Prohibited, "interim response") { }
             next
           end
 
@@ -197,11 +220,119 @@ module Amber::HTTP2
           body_type = ::HTTP::BodyType::OnDemand
           body_type = ::HTTP::BodyType::Mandatory if ::HTTP::Client::Response.mandatory_body?(status)
           body_type = ::HTTP::BodyType::Prohibited if request.ignore_body?
-          ::HTTP.parse_headers_and_body(io, body_type: body_type, decompress: false) do |headers, body|
+          read_header_section(io, body_type, "response") do |headers, body|
             return ::HTTP::Client::Response.new(status, nil, headers, status_message, http_version, body)
           end
-          return nil
         end
+      end
+
+      # Reads one header section from *io* and yields its fields and the
+      # reader of the body after it. *message_name* names the message in the
+      # errors: "response" or "interim response".
+      #
+      # Raises `InvalidResponseError` for a complete line that is no header
+      # field (a field name that is no token, a line folded onto the next
+      # one, a value with a control byte other than HTAB), for a section
+      # past the stdlib parser's limit, for a `Transfer-Encoding` other
+      # than the one coding `chunked`, in any letter case, and for a
+      # `Content-Length` that is no decimal number within `UInt64`. Raises
+      # `ConnectionLostError` when the connection ended before the empty
+      # line that ends the section
+      # (docs/decisions/0081-a-response-head-cut-off-by-the-server-is-a-lost-connection.md).
+      #
+      # The limit is `HTTP::MAX_HEADERS_SIZE`, 16,384 bytes of fields as the
+      # parser counts them: a line that one read holds whole counts with its
+      # line end, a line that spans reads counts without it and needs one
+      # byte of the limit left over, and the empty line at the end needs one
+      # more when its CR and LF come in separate reads. A section in one
+      # read is therefore read up to 16,384 bytes, and the longest one the
+      # parser takes is 32,765 bytes: 8,190 fields of two bytes and one of
+      # three, every line spanning reads.
+      #
+      # Crystal 1.22.1's parser also skips a VT, FF or CR at the start of a
+      # field value, where 1.22.3's raises for it
+      # (docs/contributing/defect-patterns.md, "stdlib parser version drift").
+      private def read_header_section(io : ClockedIO, body_type : ::HTTP::BodyType, message_name : String, & : ::HTTP::Headers, IO? ->) : Nil
+        # The parser reads the fields alone: it takes `Transfer-Encoding` in
+        # lowercase only, so `#body_reader` chooses the body's reader.
+        ::HTTP.parse_headers_and_body(io, body_type: ::HTTP::BodyType::Prohibited, decompress: false) do |headers, _|
+          # The parser drops the whitespace before a field value and keeps
+          # the whitespace after it. The fields this client decides by are
+          # stored without it here, once, so `#body_reader`, the stdlib's
+          # `keep_alive?` (which compares the whole `Connection` value up
+          # to Crystal 1.22.2) and the caller read the same value.
+          LIST_OF_DECIDING_FIELD_NAMES.each { |field_name| store_without_surrounding_whitespace(headers, field_name) }
+          yield headers, body_reader(io, headers, body_type, message_name)
+          return
+        end
+        # The parser reads no further than the line it refuses, so it meets the
+        # end of the input only when that line, or the next one, is cut off.
+        if io.has_reached_the_end?
+          raise head_cut_off("The server closed the HTTP/1.1 connection before its #{message_name}'s header section ended")
+        end
+        raise InvalidResponseError.new("The HTTP/1.1 #{message_name}'s header section is malformed")
+      end
+
+      # Stores each value of the field *field_name* in *headers* without the
+      # spaces and tabs around it, which are no part of a field value
+      # (RFC 9110 section 5.5). Headers that hold no such padded value are
+      # left as they are.
+      private def store_without_surrounding_whitespace(headers : ::HTTP::Headers, field_name : String) : Nil
+        list_of_values = headers.get?(field_name)
+        return unless list_of_values
+        return unless list_of_values.any? { |value| value.strip(FIELD_VALUE_WHITESPACE).bytesize != value.bytesize }
+        headers[field_name] = list_of_values.map(&.strip(FIELD_VALUE_WHITESPACE))
+      end
+
+      # The reader of the body that follows *headers* on *io*, or `nil` for
+      # a message without one, chosen as `HTTP.parse_headers_and_body`
+      # chooses it (RFC 9112 section 6.3), except that the coding name
+      # `chunked` is read in any letter case (RFC 9112 section 7). A
+      # `Transfer-Encoding` with any other value, the empty one included,
+      # raises `InvalidResponseError`: its last coding is not `chunked`, so
+      # the body's end is not marked (RFC 9112 section 6.3, item 4). The
+      # values are read as `#read_header_section` stored them, without the
+      # spaces and tabs around them.
+      private def body_reader(io : ClockedIO, headers : ::HTTP::Headers, body_type : ::HTTP::BodyType, message_name : String) : IO?
+        return nil if body_type.prohibited?
+        if transfer_encoding = headers["Transfer-Encoding"]?
+          unless Amber::Support::FieldList.same_token?(transfer_encoding.to_slice, "chunked")
+            raise InvalidResponseError.new("The HTTP/1.1 #{message_name}'s transfer coding is not supported")
+          end
+          return ::HTTP::ChunkedContent.new(io)
+        end
+        if content_length = content_length_of(headers, message_name)
+          return ::HTTP::FixedLengthContent.new(io, content_length)
+        end
+        ::HTTP::UnknownLengthContent.new(io) if body_type.mandatory?
+      end
+
+      # The `Content-Length` of *headers*, or `nil` without the field. Each
+      # value is `1*DIGIT` (RFC 9110 section 8.6) within `UInt64`, and
+      # values sent in several fields are the same text; anything else
+      # raises `InvalidResponseError`. Read here, so the result and its
+      # message are the same on every Crystal: `HTTP.content_length` words
+      # its refusal differently before Crystal 1.22.3.
+      private def content_length_of(headers : ::HTTP::Headers, message_name : String) : UInt64?
+        list_of_values = headers.get?("Content-Length")
+        return nil unless list_of_values
+        first_value = list_of_values[0]
+        is_all_digits = first_value.each_byte.all? { |byte| 0x30_u8 <= byte <= 0x39_u8 }
+        content_length = is_all_digits ? first_value.to_u64?(whitespace: false) : nil
+        if content_length.nil? || list_of_values.any? { |value| value != first_value }
+          raise InvalidResponseError.new("The HTTP/1.1 #{message_name}'s Content-Length is invalid")
+        end
+        content_length
+      end
+
+      # The error for a response head that the end of the input cut off.
+      # *message_of_a_server_close* says what had arrived when the server
+      # closed the connection; when this client shut the connection down
+      # (its `close`, or a request its caller abandoned), the message names
+      # the client. Called before the session is closed.
+      private def head_cut_off(message_of_a_server_close : String) : ConnectionLostError
+        return ConnectionLostError.new(message_of_a_server_close) if usable?
+        ConnectionLostError.new("The HTTP/1.1 connection was shut down by this client while the response head was read")
       end
 
       # Whether *status* is an interim response: 1xx other than 101.
@@ -272,7 +403,7 @@ module Amber::HTTP2
       # The error to raise for *error*, raised while the response head was
       # read.
       private def failure_while_reading(error : Exception, request : ::HTTP::Request, may_send_again : Bool) : Exception
-        return error if error.is_a?(TimeoutError) || error.is_a?(InvalidResponseError)
+        return error if error.is_a?(TimeoutError) || error.is_a?(InvalidResponseError) || error.is_a?(ConnectionLostError)
         unless error.is_a?(IO::Error)
           return InvalidResponseError.new("The HTTP/1.1 response head is malformed: #{error.message}", cause: error)
         end

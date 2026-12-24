@@ -42,7 +42,7 @@ private BODY = "b" * 65_536
 # Exposes the production reader to these specs; it is private to
 # `send_request`.
 class Amber::HTTP2::Client::HTTP1Session
-  def read_final_response_head_for_spec(io : IO, request : ::HTTP::Request) : ::HTTP::Client::Response?
+  def read_final_response_head_for_spec(io : Amber::HTTP2::Client::ClockedIO, request : ::HTTP::Request) : ::HTTP::Client::Response?
     read_final_response_head(io, request)
   end
 end
@@ -78,7 +78,7 @@ end
 
 # Reads the response head in *raw* as the client reads the answer to a GET.
 private def read_head(session : Amber::HTTP2::Client::HTTP1Session, raw : String) : ::HTTP::Client::Response?
-  session.read_final_response_head_for_spec(IO::Memory.new(raw), HTTP::Request.new("GET", "/"))
+  session.read_final_response_head_for_spec(Amber::HTTP2::Client::ClockedIO.new(IO::Memory.new(raw), Amber::HTTP2::Client::RequestClock.new(1.second, nil)), HTTP::Request.new("GET", "/"))
 end
 
 describe "HTTP/1.1 client status line allocation ceilings" do

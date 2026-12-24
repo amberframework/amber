@@ -4,6 +4,27 @@
 
 ### Changed
 
+- `Amber::HTTP2::Client` raises `InvalidResponseError` for an HTTP/1.1
+  response whose header section it cannot read: a malformed field, a section
+  past the stdlib parser's limit, or a `Transfer-Encoding` other than
+  `chunked`. It raised `ConnectionLostError` ("before it answered") before.
+  The limit is 16,384 bytes of fields as the parser counts them: a section
+  that arrives in one read is read up to 16,384 bytes, and one whose every
+  line spans reads up to 32,765 bytes. `Transfer-Encoding: Chunked` and
+  `CHUNKED` are decoded like `chunked` (RFC 9112 section 7); they were refused
+  before. So were a `Transfer-Encoding` and a `Content-Length` followed by
+  spaces or tabs, which are no part of the value (RFC 9110 section 5.5); both
+  are read now, and the response's headers hold them, and `Connection`, without
+  that whitespace. A `Content-Length` that is no decimal number within `UInt64`
+  raises `InvalidResponseError` with the message `The HTTP/1.1 response's
+  Content-Length is invalid` on every supported Crystal; the message was
+  `The HTTP/1.1 response head is malformed:` followed by the stdlib's own
+  words, which differ between Crystal versions. A response head the server cuts off raises `ConnectionLostError`
+  wherever the cut falls, also inside the status line (which raised
+  `InvalidResponseError`), and the message says what had arrived: part of a
+  status line, an interim response alone, or part of a header section. When
+  the client shut the connection down, by its own `close` or for an abandoned
+  request, the message names the client (#2354).
 - An app that installs Amber gets 1,827 files (19 MB) instead of 85,283
   (610 MB). Round 28's raw benchmark results left the repository for one
   archive on the `v2.0.0-beta.24` release, with its SHA-256 committed.
