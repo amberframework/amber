@@ -32,6 +32,14 @@
   back. Decision record 0079 (#2329).
 - CI fails when the repository tracks 5,000 files or more, or when the files a
   pull request adds total 20 MB or more.
+- A WebSocket over HTTP/2 touches less memory per message (#1616). On a
+  connection whose only stream is the WebSocket, a message that arrives in
+  one DATA frame goes straight from the read into the handler's view, with no
+  event. The messages sent after a first one leave on send credit that message
+  reserved, without the connection's lock, until something else needs the
+  connection: another stream, any other frame from the client, a larger
+  message, a drain or a close. Flow control, frame order, timeouts and errors
+  are unchanged.
 
 ## 2.0.0-beta.24 (2026-12-22)
 

@@ -240,7 +240,7 @@ describe Amber::Mailer::MimeBuilder do
       end
 
       it "accepts every RFC 2045 token character in the type and subtype" do
-        token = "!#$%&'*+-.^_`{|}~09AZaz"
+        token = "!#$%&'*+-.^_`{|}~09AZaz" # secret-scan-gate:allow (the RFC 2045 token characters)
         attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, "#{token}/#{token}")
         email = email_with(attachments: [attachment])
         Amber::Mailer::MimeBuilder.check_headers(email)
