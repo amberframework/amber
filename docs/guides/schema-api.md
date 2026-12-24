@@ -233,6 +233,10 @@ classes in the table. For a format that wraps JSON text,
 `Amber::Schema::Parser::JSONParser.parse_string(text)` returns the fields and
 raises `MalformedBodyError` itself.
 
+Inside a parser for a binary format, `InvalidByteSequenceError` counts as the
+client's when the body is not UTF-8, as binary bodies seldom are, so a parser
+that also converts text of its own rescues the error of that text itself.
+
 The same rule holds for the formats Amber reads itself. Amber's own messages
 about them, such as "Invalid JSON request document." or a limit, go to the
 client as they are. A JSON body that is not UTF-8 is malformed (RFC 8259
