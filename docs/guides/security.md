@@ -160,7 +160,7 @@ Other answers differ:
 
 While a body is read, only a fault known to come from the client's bytes is a 400. Every other exception, such as a database error or a failed key provider, is a 500 like any other ([spec/amber/schema/body_fault_spec.cr:509](../../spec/amber/schema/body_fault_spec.cr#L509 "answers 500 with the fixed text for #{described(exception)}, and logs it once with the id")). The [schema guide](schema-api.md#opt-in-request-body-parsers) lists the classes.
 
-Text from a request is written to the error log with its control characters escaped, so a line break in it cannot forge a log line ([spec/amber/support/logged_exception_spec.cr:118](../../spec/amber/support/logged_exception_spec.cr#L118 "holds #{control.inspect} from the message of a #{exception.class} as an escape")).
+Text from a request is written to the error log with its control characters escaped, so a line break in it cannot forge a log line ([spec/amber/support/logged_exception_spec.cr:119](../../spec/amber/support/logged_exception_spec.cr#L119 "holds #{control.inspect} from the message of a #{exception.class} as an escape")).
 
 Any other 4xx answer keeps the message of its exception ([spec/amber/pipes/error_server_fault_spec.cr:181](../../spec/amber/pipes/error_server_fault_spec.cr#L181 "keeps the messages of the refusals Amber answers with a 4xx")), so write the text of a `BadRequest`, `Forbidden` or `RequestParseError` for the visitor.
 

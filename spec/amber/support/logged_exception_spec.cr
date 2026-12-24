@@ -1,3 +1,4 @@
+require "log/spec"
 require "../../spec_helper"
 
 private class ErrorOfAParserForTheLog < Exception
