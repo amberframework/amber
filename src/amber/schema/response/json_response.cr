@@ -90,12 +90,16 @@ module Amber::Schema::ResponseFormatters
       response
     end
 
-    # Helper to create standard error responses
-    def error_response(status : Int32, message : String, code : String? = nil) : String
-      builder = ResponseBuilder.error(message, code || "error")
+    # Helper to create standard error responses. A *request_id* goes into the
+    # metadata, so that a client can quote it and the log line can be found.
+    # *field* names the part of the request the error is about.
+    def error_response(status : Int32, message : String, code : String? = nil, request_id : String? = nil, field : String = "") : String
+      builder = ResponseBuilder.new(ResponseBuilder::Status::Error)
+      builder.add_error(Error.new(field, message, code || "error"))
 
       # Add HTTP status to metadata
       builder.add_metadata("http_status", JSON::Any.new(status.to_i64))
+      builder.add_metadata("request_id", JSON::Any.new(request_id)) if request_id
 
       format(builder)
     end

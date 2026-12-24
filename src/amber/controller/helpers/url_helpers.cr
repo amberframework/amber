@@ -86,16 +86,22 @@ module Amber::Controller::Helpers
       result.to_s
     end
 
-    # Generates a link back to the previous page using the Referer header.
-    # Falls back to "#" if no referer is present.
+    # Generates a link back to the page in the `Referer` header, or to `"#"`
+    # when the header is missing, empty or refused.
+    #
+    # The header is held to the rules of `Redirect#redirect_to`: the page is on
+    # the request's own host and port. One on another host needs
+    # `allow_other_host: true`. Another scheme, such as `javascript:`, a
+    # control character and a malformed URL are refused with the option too.
     #
     # ```
-    # link_back                  # => "<a href=\"/previous\">Back</a>"
-    # link_back(text: "Go Back") # => "<a href=\"/previous\">Go Back</a>"
+    # link_back                         # => "<a href=\"/previous\">Back</a>"
+    # link_back(text: "Go Back")        # => "<a href=\"/previous\">Go Back</a>"
+    # link_back(allow_other_host: true) # => "<a href=\"https://partner.example/\">Back</a>"
     # ```
-    def link_back(text : String = "Back", **attrs) : String
-      referer = request.headers["Referer"]?
-      url = (referer && !referer.empty?) ? referer : "#"
+    def link_back(text : String = "Back", *, allow_other_host : Bool = false, **attrs) : String
+      referer = request.headers["Referer"]? || ""
+      url = RedirectReach.of(referer, request).accepted?(allow_other_host) ? referer : "#"
       link_to(text, url, **attrs)
     end
   end

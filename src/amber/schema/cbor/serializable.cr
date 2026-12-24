@@ -288,20 +288,21 @@ module Amber::Schema::CBOR
   # Decodes one CBOR document from *io* into *type*. With
   # *max_document_body_bytes*, a longer body raises
   # `Amber::Exceptions::ParameterLimitExceeded`.
-  # A fault in the client's bytes, or any `IO::Error` raised during the
-  # decode, raises `DecodeError`; that includes an `IO::Error` from the
-  # type's own `after_initialize`, which runs inside the decode. Any other
-  # error, such as an `ArgumentError` from `after_initialize`, is raised as
-  # it is. `HTTP::Server::ClientError` goes through untouched (see
+  # A fault in the client's bytes, or a body that cannot be read (see
+  # `Amber::Support::RefusedBody`), raises `DecodeError`. Any other error, such
+  # as one from the type's own `after_initialize`, is raised as it is.
+  # `HTTP::Server::ClientError` goes through untouched (see
   # `Amber::Pipe::Error#call`).
   def decode_typed(type : T.class, io : IO, max_document_body_bytes : Int32? = nil) : T forall T
-    reader = Reader.new(io, document_limit: max_document_body_bytes)
+    body = Amber::Router::Parsers::BoundedIO.new(io, Int64::MAX, "max_document_body_bytes")
+    reader = Reader.new(body, document_limit: max_document_body_bytes)
     value = read_typed(reader, T, reader.read_initial_byte, 0)
     reader.finish!
     value
-  rescue ex : IO::Error
-    # A failure reading the client's bytes (bad chunked framing, a body
-    # that ends early, a dropped connection) is the client's.
-    raise DecodeError.new(ex.message || "malformed document")
+  rescue ex
+    # Only what reading the body raised can be the client's; the type's own
+    # `after_initialize` runs in here too.
+    raise ex unless body && ex.same?(body.failure_behind(ex)) && Amber::Support::RefusedBody.read_failure?(ex, io)
+    raise DecodeError.new(Amber::Support::RefusedBody.text_for_client(Amber::Support::RefusedBody::UNREADABLE, ex))
   end
 end

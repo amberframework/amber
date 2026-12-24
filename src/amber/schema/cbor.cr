@@ -23,9 +23,9 @@ module Amber::Schema::CBOR
   # Decodes a CBOR map from *io*. With *max_document_body_bytes*, a body
   # longer than that raises `Amber::Exceptions::ParameterLimitExceeded`,
   # checked before any declared length is allocated.
-  # Every fault in the client's bytes, and an `IO::Error` while reading
-  # them, raises `DecodeError`; any other error is raised as it is, so it
-  # is answered as a server error rather than a 400.
+  # Every fault in the client's bytes, and a body that cannot be read (see
+  # `Amber::Support::RefusedBody`), raises `DecodeError`; any other error is
+  # raised as it is, so it is answered as a server error rather than a 400.
   # `HTTP::Server::ClientError` goes through untouched too (see
   # `Amber::Pipe::Error#call`).
   def decode_object(io : IO, max_document_body_bytes : Int32? = nil) : Hash(String, JSON::Any)
@@ -33,10 +33,9 @@ module Amber::Schema::CBOR
     value = reader.read_json
     reader.finish!
     value.as_h? || raise DecodeError.new("request body must be a map")
-  rescue ex : IO::Error
-    # A failure reading the client's bytes (bad chunked framing, a body
-    # that ends early, a dropped connection) is the client's.
-    raise DecodeError.new(ex.message || "malformed document")
+  rescue ex
+    raise ex unless Amber::Support::RefusedBody.read_failure?(ex, io)
+    raise DecodeError.new(Amber::Support::RefusedBody.text_for_client(Amber::Support::RefusedBody::UNREADABLE, ex))
   end
 
   def encode(data : Hash(String, JSON::Any)) : Bytes

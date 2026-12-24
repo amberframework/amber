@@ -1,9 +1,106 @@
 # Changelog
 
-## 2.0.0-beta.25 (unreleased)
+## 2.0.0-beta.25 (2026-12-24)
+
+A security release on top of beta.24, with the same compiler and dependency
+pins. Most apps on beta.24 change one line in `shard.yml`. An app with a schema
+that inherits from another of its schemas, a registered body parser, or a
+`link_back` to another host reads the upgrade notes first; see
+[the release notes](RELEASE_NOTES_V2_BETA25.md).
+
+### Security
+
+- Outside development, a 5xx error page holds a fixed text and a request id.
+  The exception's message and backtrace go to the log with the same id. Until
+  now the page showed the message of any unrescued exception, such as a
+  database driver's, as JSON, HTML or plain text (GHSA-r3rw-rqm2-g7fh).
+  Decision record 0082.
+- A 400 for a request body no longer shows the message of another library. It
+  says "Malformed request body", "The multipart body is malformed" or "The
+  request body could not be read" with a request id, and the log has the
+  exception. A database error of a registered body parser reached the client
+  this way.
+- While a request body is read, only a fault known to come from the client's
+  bytes is a 400: Amber's own parse and limit errors, a body that cannot be
+  read, and a syntax error of JSON, XML, multipart or a compressed body. Every
+  other exception is a logged 500 with the fixed text. That covers an upload
+  that cannot be stored, which was a 400 that named the path of the file, a
+  COSE key provider that fails, a broken schema definition, and any exception
+  of a registered body parser that says nothing about the body. Decision
+  record 0047.
+- A JSON body with a raw NUL is a 400 wherever the NUL stands. Crystal's reader
+  takes that byte for the end of the text, so `{}` followed by a NUL was
+  accepted, and a NUL alone, or white space alone, gave a schema route a 500.
+- A schema route refuses a JSON body that is not UTF-8 with a 400, as `params`
+  does (RFC 8259 section 8.1). Until now it accepted an invalid byte inside a
+  string, and in a field with a `pattern` that byte was a 500.
+- A schema that inherits from another schema starts with everything its parent
+  declares. Until now it started empty: it accepted a body without the parent's
+  required fields, ran none of its validators, and accepted unknown keys under
+  a closed parent. The typed getters were inherited, so it compiled.
+  Decision record 0084. Advisory: "Amber schemas that inherit from another
+  schema do not run the parent's checks", on the
+  [advisories page](https://github.com/amberframework/amber/security/advisories).
+- Text from a request is escaped before it reaches the error log. A line break
+  in the message of a parser or in `_method` could forge a log line, and an
+  escape sequence could steer the terminal of whoever read it.
+- `link_back` links to the page in the `Referer` header only when it is on the
+  request's own host, the rule `redirect_back` follows since beta.24. Until
+  now any `Referer` went into the link, one with a `javascript:` address
+  included. A refused page gives `#`. The redirect fix of beta.24
+  (GHSA-2rf3-3xfm-hcvj) did not cover this helper. Advisory: "Amber's
+  `link_back` links to a `Referer` on another site", on the
+  [advisories page](https://github.com/amberframework/amber/security/advisories).
+
+### Added
+
+- `link_back(allow_other_host: true)` links back to a page on another host.
+- `Amber::Schema::MalformedBodyError`, which a registered body parser raises
+  for a malformed body. The client gets 400 "Malformed request body" and a
+  request id. The message goes to the log.
+- `Amber::Support::LoggedException` is documented. Its `original` is the
+  exception that was raised; see the upgrade notes.
+- `Amber::Controller::Error#request_id` gives an application's own error page
+  the id that is in the log.
 
 ### Changed
 
+- The log line for a 5xx ends with `Request ID:` and the id. It is written
+  before the error page is made, so the exception is logged when an
+  application's own error page raises too.
+- A `BadRequest` or schema `RequestParseError` with a status of 500 or above
+  is answered and logged as a server error.
+- The schema API's own 500 answers (`response_schema_mismatch` and
+  `cose_not_configured`) carry `meta.request_id`, and the log says what was
+  wrong.
+- A body that cannot be read (broken chunks, a lost connection, corrupt
+  compressed bytes) answers 400 "The request body could not be read" with a
+  request id on every path. JSON, forms and uploads without a schema answered
+  500. A COSE body said "Encrypted request authentication failed" and left no
+  log line.
+- A server fault before the first pipe, such as an upload that cannot be
+  stored while routing looks for `_method`, or an exception of a route
+  constraint, gets the page with the fixed text and a request id. The HTTP
+  server answered it with "500 Internal Server Error".
+- `Amber::Schema::Parser::JSONParser.parse_string` and `create_parse_error` use
+  `Amber::Schema::MalformedBodyError` for malformed JSON, text that is not
+  UTF-8 included. The class was `SchemaDefinitionError`. Each member of the
+  document may hold 512 nested containers, as in a request body.
+- `InvalidByteSequenceError` from a registered body parser, which
+  `JSON.parse(body)` raises for a body that is not UTF-8, is a 400 when the
+  body is not UTF-8, and a 500 when it is.
+- An exception of the block given to `Amber::Router::Parsers::Multipart.each_part`
+  passes through unchanged, whatever its class. Only a failed read of the body
+  is still judged there.
+- `Amber::Schema::CBOR.decode_typed` raises an `IO::Error` of the type's
+  `after_initialize` as it is. It was a `DecodeError`, which is a 400.
+- `redirect_back` without a `fallback_location` answers 400 for a `Referer`
+  that RFC 9110 does not allow, such as one that is no URL, with the new
+  `Amber::Exceptions::Controller::MalformedReferer`, a subclass of `Redirect`.
+  A missing `Referer` and one on another host still answer 500, because the
+  client may send them. A `Referer` with user information gets a reason of its
+  own, and the answer never repeats the value, which can hold a password.
+  Decision record 0083.
 - `Amber::HTTP2::Client` raises `InvalidResponseError` for an HTTP/1.1
   response whose header section it cannot read: a malformed field, a section
   past the stdlib parser's limit, or a `Transfer-Encoding` other than
@@ -32,6 +129,82 @@
   back. Decision record 0079 (#2329).
 - CI fails when the repository tracks 5,000 files or more, or when the files a
   pull request adds total 20 MB or more.
+- The guides pin Grant 0.32.4, which repairs a fault that could lose saved rows
+  in a SQLite file.
+- New specs cover CSRF tokens, uploads, the HTTP/2-only listener and long
+  UNIX socket paths, and the [RFC map](docs/rfc-map.md) cites them (#2334,
+  #2335, #2337, #2342, #2345, #2346, #2348, #2351, #2368, #2376, #2377, #2379,
+  #2381, #2382, #2386). They change nothing in `src/`.
+
+### Upgrade notes
+
+- A schema that inherits from another schema now refuses what its parent
+  refuses. Look at each class that inherits from one of your own schemas:
+  - Lines that repeat the parent's fields can go. They still work.
+  - Repeated `validate`, `validates`, `requires_together` and
+    `requires_one_of` lines have to go: they run twice and report their error
+    twice.
+  - The rule holds for `response_schema` too. An answer that lacks a field the
+    parent requires, or has a key that a closed parent does not know, was a
+    200 and is now a 500 `response_schema_mismatch`.
+  - A field that the subclass may leave out is declared again without
+    `required: true`.
+  - A subclass that takes unknown keys under a closed parent says
+    `additional_properties true`.
+  - It serves the parent's content types too. A new `content_type` adds to them.
+  - Code that read a schema's class variables, such as `@@fields`, calls the
+    class method of the same name. The class variables are gone.
+
+  See the [schema guide](docs/guides/schema-api.md#inherit-from-another-schema).
+- A client or a test that reads the message of a 500 now gets "The server
+  could not answer this request." and a request id. Raise
+  `Amber::Exceptions::BadRequest` or `Forbidden` for a text the client should
+  see. Their messages are still sent.
+- The rule covers every environment except `development`, `test` included. A
+  spec that checked the message of a 500 checks the status, or the log with
+  `Log.capture`.
+- Set `AMBER_ENV` on every server that others can reach. Amber runs in
+  development without it, and development pages show the exception.
+- An application's own `internal_server_error` works as before. If it prints
+  `@ex.message`, show `request_id` in its place.
+- An application that replaced the private `response_format` of
+  `Amber::Controller::Error` for all its pages defines `internal_server_error`
+  as well. The 500 page no longer goes through `response_format`.
+- A schema answer to a request error of 500 or above, such as a COSE request
+  without a key provider (503), shows the fixed text in `errors[0].message`.
+  `code` and `field` stay, and `meta` is new.
+- A client that sends JSON in another encoding, such as Latin-1, to a schema
+  route gets a 400. JSON between systems is UTF-8.
+- A registered body parser says that a body is malformed. Until now any
+  exception of its library did, and now that is a 500. Rescue the library's
+  syntax error and raise `Amber::Schema::MalformedBodyError.new(error.message,
+  cause: error)`. For `Mica::XML::Fields.read`, rescue `Mica::Error`. To send
+  the client a text of your own, raise `Amber::Schema::RequestParseError` with
+  it. `JSON::ParseException`, `XML::Error` and the errors of
+  `Compress::Gzip`, `Compress::Zlib` and `Compress::Deflate` need no rescue.
+  See the [schema guide](docs/guides/schema-api.md#opt-in-request-body-parsers).
+- A parser that raises `ArgumentError` or `IO::EOFError` for a malformed body
+  does the same. An `IO::EOFError` from reading the body itself stays a 400.
+- `JSONParser.parse_string` needs no rescue in a registered body parser. Code
+  that rescues `Amber::Schema::SchemaDefinitionError` around it rescues
+  `Amber::Schema::MalformedBodyError` instead. The message starts with
+  "Invalid JSON:", without "Schema definition error:" before it.
+- A log backend that looks at the class of an exception can meet
+  `Amber::Support::LoggedException`. It stands in for an exception when its
+  message, or that of one of its causes, holds a control character, and shows
+  the messages with escapes. The exception that was raised is its `original`:
+  `exception = exception.original if exception.is_a?(Amber::Support::LoggedException)`.
+  Its `cause` stands for the original's cause in the same way. The messages of
+  `original` are as they were raised, so escape them before you write them.
+- The text of a 400 for a malformed multipart body ends in a request id. The
+  detail, such as "no name field", is in the log.
+- `link_back` links to `#` for a visitor who came from another host, a
+  subdomain included. Pass `allow_other_host: true` where a link back to other
+  sites is wanted. Behind a proxy, pass the public `Host` on to Amber.
+- `redirect_back` without a `fallback_location` answers 400 where it answered
+  500 for a `Referer` that RFC 9110 does not allow. A `rescue` of
+  `Amber::Exceptions::Controller::Redirect` still catches it. Give each
+  `redirect_back` a `fallback_location`, so that no visitor sees either.
 
 ## 2.0.0-beta.24 (2026-12-22)
 
