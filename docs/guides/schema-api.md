@@ -235,7 +235,8 @@ raises `MalformedBodyError` itself.
 
 The same rule holds for the formats Amber reads itself. Amber's own messages
 about them, such as "Invalid JSON request document." or a limit, go to the
-client as they are.
+client as they are. A JSON body that is not UTF-8 is malformed (RFC 8259
+section 8.1), so it gets 400 with "Invalid JSON request body".
 
 ## Field types and constraints
 

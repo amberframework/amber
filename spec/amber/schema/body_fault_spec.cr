@@ -141,6 +141,7 @@ end
 private class BodyFaultSchema < Amber::Schema::Definition
   content_type "application/json", "multipart/form-data", "application/x-www-form-urlencoded", "application/cbor", "application/cose", "application/x-body-fault"
   field :pet_name, String
+  field :tag, String, pattern: "^[^0-9]*$"
 end
 
 class BodyFaultController < Amber::Controller::Base
@@ -186,6 +187,19 @@ private def answer(path : String, content_type : String, body : IO, content_leng
   request.headers.delete("Content-Length")
   request.headers["Content-Length"] = content_length.to_s if content_length
   create_request_and_return_io(pipeline, request)
+end
+
+# A JSON body that is refused in memory and streamed: 400 with Amber's text,
+# and nothing in the error log.
+private def expect_invalid_json(path : String, text : String) : Nil
+  {IO::Memory.new(text), HTTP::UnknownLengthContent.new(IO::Memory.new(text)), BodyWithoutPeek.new(text)}.each do |body|
+    ::Log.capture("error", :error) do |logs|
+      response = answer(path, "application/json", body, body.is_a?(IO::Memory) ? text.bytesize : nil)
+      response.status_code.should eq 400
+      response.body.should contain("Invalid JSON request")
+      logs.empty
+    end
+  end
 end
 
 private def request_id_in(text : String) : String
@@ -379,14 +393,7 @@ describe "a request body that cannot be stored, read or parsed" do
     }.each do |description, text|
       {"/body-fault/schema", "/body-fault/params", "/body-fault/json"}.each do |path|
         it "answers 400 at #{path} for #{description}, in memory and streamed" do
-          {IO::Memory.new(text), HTTP::UnknownLengthContent.new(IO::Memory.new(text)), BodyWithoutPeek.new(text)}.each do |body|
-            ::Log.capture("error", :error) do |logs|
-              response = answer(path, "application/json", body, body.is_a?(IO::Memory) ? text.bytesize : nil)
-              response.status_code.should eq 400
-              response.body.should contain("Invalid JSON request")
-              logs.empty
-            end
-          end
+          expect_invalid_json(path, text)
         end
       end
     end
@@ -398,6 +405,58 @@ describe "a request body that cannot be stored, read or parsed" do
           response = answer(path, "application/json", io)
           {response.status_code, response.body}.should eq({200, text})
         end
+      end
+    end
+  end
+
+  # RFC 8259 section 8.1: JSON between systems is UTF-8.
+  describe "a JSON body that is not UTF-8" do
+    {
+      "in a string"                       => LATIN_1_TEXT,
+      "in a key"                          => %({"pet\xE9_name":"Rex"}),
+      "in a field with a pattern"         => %({"tag":"\xE9"}),
+      "in a list inside another member"   => %({"pet_name":"Rex","list":[{"a":"\xE9"}]}),
+      "that starts a character cut short" => %({"pet_name":"Ren\xC3"}),
+      "sequence of a surrogate"           => %({"pet_name":"\xED\xA0\x80"}),
+      "between tokens"                    => %({"pet_name":\xE9"Rex"}),
+      "after the document"                => %({"pet_name":"Rex"}\xE9),
+      "as the only byte"                  => "\xE9",
+    }.each do |description, text|
+      {"/body-fault/schema", "/body-fault/params", "/body-fault/json"}.each do |path|
+        it "refuses an invalid byte #{description} at #{path} with 400, in memory and streamed" do
+          expect_invalid_json(path, text)
+        end
+      end
+    end
+
+    # Amber reads a body in blocks of 8,192 bytes.
+    {"\u00E9", "\u20AC", "\u{1F600}"}.each do |character|
+      it "accepts a character of #{character.bytesize} bytes that the edge of a block cuts at any place" do
+        (1..character.bytesize).each do |bytes_before_the_edge|
+          start = %({"tag":")
+          text = "#{start}#{"a" * (8_192 - start.bytesize - bytes_before_the_edge)}#{character}\"}"
+          text.byte_index(character).should eq(8_192 - bytes_before_the_edge)
+          {IO::Memory.new(text), HTTP::UnknownLengthContent.new(IO::Memory.new(text)), BodyWithoutPeek.new(text)}.each do |body|
+            response = answer("/body-fault/schema", "application/json", body)
+            {response.status_code, response.body}.should eq({200, "created"})
+          end
+        end
+      end
+    end
+
+    it "judges the largest allowed body to its last character, and refuses one byte more by the limit" do
+      limit = Amber.settings.params.max_document_body_bytes
+      start = %({"pet_name":")
+      largest = "#{start}#{"a" * (limit - start.bytesize - 4)}\u00E9\"}"
+      largest.bytesize.should eq limit
+      expect_invalid_json("/body-fault/schema", largest.sub("\u00E9", "a\xE9"))
+      {IO::Memory.new(largest), HTTP::UnknownLengthContent.new(IO::Memory.new(largest))}.each do |body|
+        answer("/body-fault/schema", "application/json", body).status_code.should eq 200
+      end
+      {IO::Memory.new("#{largest} "), HTTP::UnknownLengthContent.new(IO::Memory.new("#{largest} "))}.each do |body|
+        response = answer("/body-fault/schema", "application/json", body)
+        response.status_code.should eq 400
+        response.body.should contain("parameter_limit_exceeded")
       end
     end
   end

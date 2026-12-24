@@ -25,6 +25,9 @@
 - A JSON body with a raw NUL is a 400 wherever the NUL stands. Crystal's reader
   takes that byte for the end of the text, so `{}` followed by a NUL was
   accepted, and a NUL alone, or white space alone, gave a schema route a 500.
+- A schema route refuses a JSON body that is not UTF-8 with a 400, as `params`
+  does (RFC 8259 section 8.1). Until now it accepted an invalid byte inside a
+  string, and in a field with a `pattern` that byte was a 500.
 - A schema that inherits from another schema starts with everything its parent
   declares. Until now it started empty: it accepted a body without the parent's
   required fields, ran none of its validators, and accepted unknown keys under
@@ -126,6 +129,8 @@
 - A schema answer to a request error of 500 or above, such as a COSE request
   without a key provider (503), shows the fixed text in `errors[0].message`.
   `code` and `field` stay, and `meta` is new.
+- A client that sends JSON in another encoding, such as Latin-1, to a schema
+  route gets a 400. JSON between systems is UTF-8.
 - A registered body parser says that a body is malformed. Until now any
   exception of its library did, and now that is a 500. Rescue the library's
   syntax error and raise `Amber::Schema::MalformedBodyError.new(error.message,

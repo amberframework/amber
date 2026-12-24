@@ -40,9 +40,12 @@ module Amber::Schema::Parser
       request.guard_body_read { parse_request_body(request.read_document_body) }
     end
 
-    # Reads a request body as `.parse_string` does. Invalid documents raise
-    # RequestParseError (400).
+    # Reads a request body as `.parse_string` does and refuses the same texts,
+    # one that is not UTF-8 included (RFC 8259 section 8.1), but raises
+    # `RequestParseError` (400) with a text for the client.
     def self.parse_request_body(body : String) : Hash(String, JSON::Any)
+      raise RequestParseError.new("Invalid JSON request body") unless body.valid_encoding?
+
       read_document(body)
     rescue JSON::ParseException
       raise RequestParseError.new("Invalid JSON request body")

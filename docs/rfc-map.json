@@ -3900,13 +3900,16 @@
   },
   {
     "rfc": "RFC 8259",
-    "section": "RFC 8259 2 JSON Grammar; 7 Strings",
-    "feature": "Parse of a JSON body, by a schema and by `params`: malformed JSON, a raw NUL anywhere and a body without a value answer 400",
+    "section": "RFC 8259 2 JSON Grammar; 7 Strings; 8.1 Character Encoding",
+    "feature": "Parse of a JSON body, by a schema and by `params`: malformed JSON, a raw NUL anywhere, text that is not UTF-8 and a body without a value answer 400",
     "status": "yes",
-    "spec": "spec/amber/schema/body_fault_spec.cr:381",
+    "spec": "spec/amber/schema/body_fault_spec.cr:395",
     "issue": null,
     "evidence": {
-      "spec/amber/schema/body_fault_spec.cr:381": "it \"answers 400 at #{path} for #{description}, in memory and streamed\" do",
+      "spec/amber/schema/body_fault_spec.cr:395": "it \"answers 400 at #{path} for #{description}, in memory and streamed\" do",
+      "spec/amber/schema/body_fault_spec.cr:426": "it \"refuses an invalid byte #{description} at #{path} with 400, in memory and streamed\" do",
+      "spec/amber/schema/body_fault_spec.cr:434": "it \"accepts a character of #{character.bytesize} bytes that the edge of a block cuts at any place\" do",
+      "spec/amber/schema/body_fault_spec.cr:447": "it \"judges the largest allowed body to its last character, and refuses one byte more by the limit\" do",
       "spec/amber/router/parsers/request_budget_spec.cr:538": "it \"keeps rejecting a malformed JSON body on a later schema parse\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:920": "it \"accepts a 16-byte JSON body and rejects a 17-byte one through ParserRegistry.parse_request\" do"
     },

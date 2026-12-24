@@ -17,6 +17,8 @@ Subclasses count. A cause does not, with one exception: when an exception was ca
 
 A raw NUL in a JSON body is a syntax error wherever it stands. Crystal's lexer takes it for the end of the input, so `JSONRequestObject.pull_parser`, which every JSON path uses, looks for it first.
 
+A JSON body that is not UTF-8 is malformed too (RFC 8259 section 8.1), wherever the invalid byte stands. Every JSON path refuses it before it parses. A schema route accepted such a byte inside a string until 2026-12-24, and a `pattern` then failed on it with a 500.
+
 The block of `Multipart.each_part` stands outside the rule: what it raises is its own and goes on unchanged, except a failed read of the body.
 
 Everything else is a fault of the server. It is raised as it is, and `Amber::Pipe::Error` answers it with 500, the fixed text and a request id, and logs it once. That covers a key provider that fails (`COSE::KeyProviderError`), every database error, a broken schema definition, an `IO::Error` of a type's `after_initialize`, and every other exception of a registered parser. `HTTP::Server::ClientError` passes through untouched.
