@@ -23,7 +23,8 @@ module Amber::HTTP2
     # The server sent an HTTP/1.1 response the client cannot read: a
     # malformed status line or header field, a header section past the
     # stdlib parser's limit, a `Transfer-Encoding` other than the one coding
-    # `chunked` (read in any letter case), or a body the stdlib reader
+    # `chunked` (read in any letter case, without the spaces and tabs around
+    # it), a `Content-Length` that is no number, or a body the stdlib reader
     # refused with an `ArgumentError` (Crystal 1.22.3 refuses an invalid
     # trailer that way; a malformed chunk size is reported as a failed read
     # and raises `ConnectionLostError`). The connection is closed.

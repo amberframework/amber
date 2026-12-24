@@ -11,7 +11,7 @@ When the server closes an HTTP/1.1 connection after the first byte of a response
 
 A line without its line end is not judged, whatever the part that arrived holds. A complete line that is no header field, and a section past the parser's limit, raise `InvalidResponseError`, also when the server closes the connection right after. So does a status line that fills its 4,096 bytes without a line end: no later byte can make it valid.
 
-When the client's own `close` ended the read, the class is the same and the message is `The HTTP/1.1 client was closed while the response head was read`.
+When this client shut the connection down, by its own `close` or for a request its caller abandoned, the class is the same and the message is `The HTTP/1.1 connection was shut down by this client while the response head was read`. An abandoned request raises `AbandonedError`, and this error is its cause.
 
 A header line folded onto the next one (obs-fold, RFC 9112 section 5.2) is a complete line that is no header field: it raises `InvalidResponseError`, as the stdlib parser refuses it.
 
@@ -21,7 +21,7 @@ The cause the caller can act on is the closed connection: the rest of the line n
 The messages differ from `The server closed the HTTP/1.1 connection before it answered`, which stays for a connection closed before any byte of a response, because the server may have acted on the request once it has begun to answer. An interim response is the beginning of an answer.
 
 ## Evidence
-`spec/amber/http2/client/http1_final_header_section_spec.cr` covers the end before the status line, at five places inside it, after one and after five interim responses, after the status line, between two fields, inside a field, and the client's own close at each stage.
+`spec/amber/http2/client/http1_final_header_section_spec.cr` covers the end before the status line, at five places inside it, after one and after five interim responses, after the status line, between two fields, inside a field, the client's own close at each stage, and a request abandoned inside the header section.
 
 ## Rejected
 - `InvalidResponseError` for a cut-off line: `Content-Le` or `HTTP/1.1 2` followed by the end of the connection would blame the server's head for a network failure.

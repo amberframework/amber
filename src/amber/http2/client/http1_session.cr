@@ -24,6 +24,14 @@ module Amber::HTTP2
       # request on an endless stream of 1xx heads.
       MAX_INTERIM_RESPONSES = 5
 
+      # The optional whitespace around a field value: SP and HTAB (RFC 9110
+      # section 5.6.3).
+      private FIELD_VALUE_WHITESPACE = " \t"
+
+      # The fields that decide how the body after a header section is
+      # framed (RFC 9112 section 6.3).
+      private LIST_OF_FRAMING_FIELD_NAMES = {"Transfer-Encoding", "Content-Length"}
+
       # The most bytes one status line may take, CRLF included. RFC 9112
       # section 4 sets no limit; a longer line raises `InvalidResponseError`
       # after at most this many bytes are read.
@@ -224,8 +232,9 @@ module Amber::HTTP2
       # Raises `InvalidResponseError` for a complete line that is no header
       # field (a field name that is no token, a line folded onto the next
       # one, a value with a control byte other than HTAB), for a section
-      # past the stdlib parser's limit, and for a `Transfer-Encoding` other
-      # than the one coding `chunked`, in any letter case. Raises
+      # past the stdlib parser's limit, for a `Transfer-Encoding` other
+      # than the one coding `chunked`, in any letter case, and for a
+      # `Content-Length` that is no number. Raises
       # `ConnectionLostError` when the connection ended before the empty
       # line that ends the section
       # (docs/decisions/0081-a-response-head-cut-off-by-the-server-is-a-lost-connection.md).
@@ -246,6 +255,11 @@ module Amber::HTTP2
         # The parser reads the fields alone: it takes `Transfer-Encoding` in
         # lowercase only, so `#body_reader` chooses the body's reader.
         ::HTTP.parse_headers_and_body(io, body_type: ::HTTP::BodyType::Prohibited, decompress: false) do |headers, _|
+          # The parser drops the whitespace before a field value and keeps
+          # the whitespace after it. The fields that frame the body are
+          # stored without it here, once, so `#body_reader` and the caller
+          # read the same value.
+          LIST_OF_FRAMING_FIELD_NAMES.each { |field_name| store_without_surrounding_whitespace(headers, field_name) }
           yield headers, body_reader(io, headers, body_type, message_name)
           return
         end
@@ -257,12 +271,26 @@ module Amber::HTTP2
         raise InvalidResponseError.new("The HTTP/1.1 #{message_name}'s header section is malformed")
       end
 
+      # Stores each value of the field *field_name* in *headers* without the
+      # spaces and tabs around it, which are no part of a field value
+      # (RFC 9110 section 5.5). Headers that hold no such padded value are
+      # left as they are.
+      private def store_without_surrounding_whitespace(headers : ::HTTP::Headers, field_name : String) : Nil
+        list_of_values = headers.get?(field_name)
+        return unless list_of_values
+        return unless list_of_values.any? { |value| value.strip(FIELD_VALUE_WHITESPACE).bytesize != value.bytesize }
+        headers[field_name] = list_of_values.map(&.strip(FIELD_VALUE_WHITESPACE))
+      end
+
       # The reader of the body that follows *headers* on *io*, or `nil` for
       # a message without one, chosen as `HTTP.parse_headers_and_body`
       # chooses it (RFC 9112 section 6.3), except that the coding name
       # `chunked` is read in any letter case (RFC 9112 section 7). A
-      # `Transfer-Encoding` with any other value raises
-      # `InvalidResponseError`.
+      # `Transfer-Encoding` with any other value, the empty one included,
+      # raises `InvalidResponseError`: its last coding is not `chunked`, so
+      # the body's end is not marked (RFC 9112 section 6.3, item 4). The
+      # values are read as `#read_header_section` stored them, without the
+      # spaces and tabs around them.
       private def body_reader(io : ClockedIO, headers : ::HTTP::Headers, body_type : ::HTTP::BodyType, message_name : String) : IO?
         return nil if body_type.prohibited?
         if transfer_encoding = headers["Transfer-Encoding"]?
@@ -279,11 +307,12 @@ module Amber::HTTP2
 
       # The error for a response head that the end of the input cut off.
       # *message_of_a_server_close* says what had arrived when the server
-      # closed the connection; when this client's `close` ended it, the
-      # message names the client. Called before the session is closed.
+      # closed the connection; when this client shut the connection down
+      # (its `close`, or a request its caller abandoned), the message names
+      # the client. Called before the session is closed.
       private def head_cut_off(message_of_a_server_close : String) : ConnectionLostError
         return ConnectionLostError.new(message_of_a_server_close) if usable?
-        ConnectionLostError.new("The HTTP/1.1 client was closed while the response head was read")
+        ConnectionLostError.new("The HTTP/1.1 connection was shut down by this client while the response head was read")
       end
 
       # Whether *status* is an interim response: 1xx other than 101.

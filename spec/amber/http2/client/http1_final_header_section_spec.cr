@@ -13,7 +13,8 @@ private CLOSED_INSIDE_THE_HEAD  = "The server closed the HTTP/1.1 connection bef
 private CLOSED_BEFORE_AN_ANSWER = "The server closed the HTTP/1.1 connection before it answered"
 private CLOSED_INSIDE_THE_LINE  = "The server closed the HTTP/1.1 connection before its response's status line ended"
 private CLOSED_AFTER_AN_INTERIM = "The server closed the HTTP/1.1 connection after an interim response and before its final response"
-private CLOSED_BY_THE_CLIENT    = "The HTTP/1.1 client was closed while the response head was read"
+private SHUT_DOWN_BY_THE_CLIENT = "The HTTP/1.1 connection was shut down by this client while the response head was read"
+private INVALID_CONTENT_LENGTH  = "The HTTP/1.1 response head is malformed: Invalid Content-Length: 2 x"
 
 # `HTTP::MAX_HEADERS_SIZE`, the bytes of header fields the parser accepts,
 # as it counts them.
@@ -158,6 +159,8 @@ end
 # request gets a 200 with the body `ok`.
 private class FirstAnswerServer
   getter accepted_count = Atomic(UInt8).new(0_u8)
+  # Holds one value once the first answer is written and flushed.
+  getter first_answer_sent = Channel(Nil).new(1)
 
   def initialize(@first_answer : String, @closes_after_it : Bool)
     @server = TCPServer.new("127.0.0.1", 0)
@@ -186,6 +189,7 @@ private class FirstAnswerServer
       while HTTP::Request.from_io(socket).is_a?(HTTP::Request)
         socket << (answers_first ? @first_answer : "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
         socket.flush
+        @first_answer_sent.send(nil) if answers_first
         break if answers_first && @closes_after_it
         answers_first = false
       end
@@ -376,9 +380,20 @@ describe Amber::HTTP2::Client::HTTP1Session do
       expect_refusal("HTTP/1.1 200 OK\r\nNoColon\r\n", Amber::HTTP2::Client::InvalidResponseError, MALFORMED_SECTION)
     end
 
-    {"chunked", "Chunked", "CHUNKED"}.each do |coding|
-      it "decodes the transfer coding spelled #{coding}, and keeps the session" do
-        head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: #{coding}\r\n\r\n2\r\nok\r\n0\r\n\r\n"
+    # The value as sent, and the field value the caller reads: the spaces and
+    # tabs around it are no part of it (RFC 9110 section 5.5).
+    {
+      "chunked"       => "chunked",
+      "Chunked"       => "Chunked",
+      "CHUNKED"       => "CHUNKED",
+      "chunked "      => "chunked",
+      "chunked\t"     => "chunked",
+      "chunked \t \t" => "chunked",
+      "Chunked "      => "Chunked",
+      " \tchunked"    => "chunked",
+    }.each do |sent, coding|
+      it "decodes the transfer coding sent as #{sent.inspect}, and keeps the session" do
+        head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: #{sent}\r\n\r\n2\r\nok\r\n0\r\n\r\n"
         {in_one_piece(head), byte_by_byte(head)}.each do |list_of_pieces|
           with_session_over(list_of_pieces) do |session|
             response = send_get(session)
@@ -390,9 +405,48 @@ describe Amber::HTTP2::Client::HTTP1Session do
       end
     end
 
-    {"gzip", "gzip, chunked", "chunke", "chunkedx", "chunked, chunked", "chunked;q=1", "\"chunked\""}.each do |coding|
-      it "raises InvalidResponseError for the transfer coding #{coding}, which it cannot decode" do
+    {"gzip", "gzip ", "gzip, chunked", "chunke", "chunkedx", "chunked x", "chunked, chunked", "chunked;q=1", "\"chunked\""}.each do |coding|
+      it "raises InvalidResponseError for the transfer coding sent as #{coding.inspect}, which it cannot decode" do
         expect_refusal("HTTP/1.1 200 OK\r\nTransfer-Encoding: #{coding}\r\n\r\n2\r\nok\r\n0\r\n\r\n", Amber::HTTP2::Client::InvalidResponseError, UNSUPPORTED_CODING)
+      end
+    end
+
+    it "raises InvalidResponseError for an empty Transfer-Encoding, which lists no coding and so does not end in chunked" do
+      expect_refusal("HTTP/1.1 200 OK\r\nTransfer-Encoding:\r\n#{LENGTH_FIELD}\r\nok", Amber::HTTP2::Client::InvalidResponseError, UNSUPPORTED_CODING)
+    end
+
+    it "raises InvalidResponseError for a Transfer-Encoding of spaces and tabs only, which is the empty value" do
+      expect_refusal("HTTP/1.1 200 OK\r\nTransfer-Encoding: \t \t\r\n#{LENGTH_FIELD}\r\nok", Amber::HTTP2::Client::InvalidResponseError, UNSUPPORTED_CODING)
+    end
+
+    {
+      "followed by a space and a tab"        => "Content-Length: 2 \t\r\n",
+      "sent twice, once followed by a space" => "Content-Length: 2\r\nContent-Length: 2 \r\n",
+      "between tabs and spaces"              => "Content-Length: \t 2\t \r\n",
+    }.each do |description, fields|
+      it "reads the two bytes of a Content-Length of 2 #{description}, and keeps the session" do
+        head = "HTTP/1.1 200 OK\r\n#{fields}\r\nok"
+        {in_one_piece(head), byte_by_byte(head)}.each do |list_of_pieces|
+          with_session_over(list_of_pieces) do |session|
+            response = send_get(session)
+            response.headers.get("Content-Length").uniq.should eq ["2"]
+            response.body_io.gets_to_end.should eq "ok"
+            session.usable?.should be_true
+          end
+        end
+      end
+    end
+
+    it "raises InvalidResponseError for the Content-Length 2 x, one step outside a number between spaces" do
+      expect_refusal("HTTP/1.1 200 OK\r\nContent-Length: 2 x\r\n\r\nok", Amber::HTTP2::Client::InvalidResponseError, INVALID_CONTENT_LENGTH)
+    end
+
+    it "keeps no idle session after Connection: close followed by a space, and answers the next request on a new connection" do
+      with_client_of("HTTP/1.1 200 OK\r\nConnection: close \r\n#{LENGTH_FIELD}\r\nok") do |client, server|
+        client.get("/").body.should eq "ok"
+        client.spec_has_an_idle_session?.should be_false
+        client.get("/next").body.should eq "ok"
+        server.accepted_count.get.should eq 2
       end
     end
 
@@ -486,11 +540,55 @@ describe Amber::HTTP2::Client::HTTP1Session do
           io = PiecewiseIO.new(in_one_piece(raw))
           with_session_over(io) do |session|
             io.session_shut_down_at_the_end = session
-            error = expect_raises(Amber::HTTP2::Client::ConnectionLostError, CLOSED_BY_THE_CLIENT) { send_get(session) }
+            error = expect_raises(Amber::HTTP2::Client::ConnectionLostError, SHUT_DOWN_BY_THE_CLIENT) { send_get(session) }
             error.class.should eq Amber::HTTP2::Client::ConnectionLostError
-            error.message.should eq CLOSED_BY_THE_CLIENT
+            error.message.should eq SHUT_DOWN_BY_THE_CLIENT
             error.message.should_not eq message_of_a_server_close
           end
+        end
+      end
+    end
+
+    context "the caller abandons the request while the head is read" do
+      it "raises AbandonedError whose cause is the ConnectionLostError that names this client's shutdown" do
+        with_client_of("HTTP/1.1 200 OK\r\nContent-Le") do |client, server|
+          abandon = Channel(Nil).new
+          outcome = Channel(Exception?).new(1)
+          spawn(name: "final header section spec abandoned request") do
+            client.exec(HTTP::Request.new("GET", "/"), abandon: abandon)
+            outcome.send(nil)
+          rescue error
+            outcome.send(error)
+          end
+          select
+          when server.first_answer_sent.receive
+          when timeout(5.seconds)
+            fail "the server did not send its part of a head within 5 seconds"
+          end
+          abandon.close
+          error = select
+          when received = outcome.receive
+            received
+          when timeout(5.seconds)
+            fail "the abandoned request did not end within 5 seconds"
+          end
+          error.class.should eq Amber::HTTP2::Client::AbandonedError
+          error.try(&.message).should eq "GET / was abandoned by its caller"
+          cause = error.try(&.cause)
+          cause.class.should eq Amber::HTTP2::Client::ConnectionLostError
+          cause.try(&.message).should eq SHUT_DOWN_BY_THE_CLIENT
+          client.spec_has_an_idle_session?.should be_false
+        end
+      end
+
+      it "raises UnusableConnectionError and writes nothing for a session shut down before the request is sent, as for a request abandoned before it took the session" do
+        io = PiecewiseIO.new(in_one_piece("HTTP/1.1 200 OK\r\n#{LENGTH_FIELD}\r\nok"))
+        with_session_over(io) do |session|
+          session.shut_down
+          error = expect_raises(Amber::HTTP2::Client::UnusableConnectionError, "The HTTP/1.1 connection is closed") { send_get(session) }
+          error.class.should eq Amber::HTTP2::Client::UnusableConnectionError
+          error.message.should eq "The HTTP/1.1 connection is closed"
+          io.count_of_bytes_written.should eq 0
         end
       end
     end

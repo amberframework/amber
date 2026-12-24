@@ -636,18 +636,18 @@
     "section": "RFC 9112 5 Field Syntax, 5.1 Field Line Parsing, 5.2 Obsolete Line Folding and 2.2 Message Parsing; RFC 9110 5.1 Field Names, 5.4 Field Limits and 5.5 Field Values",
     "feature": "Client: reads an HTTP/1.1 response's header section under the parser's limit and raises `InvalidResponseError` for a line that is no header field",
     "status": "yes",
-    "spec": "spec/amber/http2/client/http1_final_header_section_spec.cr:217",
+    "spec": "spec/amber/http2/client/http1_final_header_section_spec.cr:221",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:217": "it \"is read\" do",
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:241": "it \"is read in one piece\" do",
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:259": "it \"raises InvalidResponseError for 16,385 bytes in one piece\" do",
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:275": "it \"refuses 16,384 bytes in one piece when the CR and the LF of the empty line come in separate reads\" do",
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:285": "it \"reads 32,765 bytes of fields a byte at a time, the longest section it takes\" do",
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:296": "it \"raises InvalidResponseError for 32,766 bytes of fields a byte at a time\" do",
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:334": "it \"raises InvalidResponseError for #{description}\" do",
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:351": "it \"reads a field value that holds #{description}, byte for byte\" do",
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:364": "it \"reads lines that end in a bare LF\" do"
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:221": "it \"is read\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:245": "it \"is read in one piece\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:263": "it \"raises InvalidResponseError for 16,385 bytes in one piece\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:279": "it \"refuses 16,384 bytes in one piece when the CR and the LF of the empty line come in separate reads\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:289": "it \"reads 32,765 bytes of fields a byte at a time, the longest section it takes\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:300": "it \"raises InvalidResponseError for 32,766 bytes of fields a byte at a time\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:338": "it \"raises InvalidResponseError for #{description}\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:355": "it \"reads a field value that holds #{description}, byte for byte\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:368": "it \"reads lines that end in a bare LF\" do"
     },
     "source": "`src/amber/http2/client/http1_session.cr`<br>`<stdlib>/http/common.cr`",
     "limits": "`HTTP::MAX_HEADERS_SIZE` = 16,384 bytes of fields as the stdlib parser counts them; no Amber setting. A line that one read holds whole counts with its line end; a line that spans reads counts without it and needs one byte of the limit left over. A section in one read is read up to 16,384 bytes and refused at 16,385; the longest section the parser takes is 32,765 bytes (8,191 fields, every line spanning reads), and 32,766 is refused. A field value takes HTAB, 0x20 to 0x7E and 0x80 to 0xFF byte for byte; NUL, the other C0 controls, a bare CR and DEL are refused, as are a name that is no token, whitespace before the colon, a line without a colon and a folded line. A bare LF ends a line.",
@@ -656,17 +656,21 @@
   {
     "rfc": "RFC 9112",
     "section": "RFC 9112 6.1 Transfer-Encoding, 6.3 Message Body Length (items 1 and 4) and 7 Transfer Codings",
-    "feature": "Client: decodes a response body coded `chunked` in any letter case and raises `InvalidResponseError` for any other `Transfer-Encoding`",
+    "feature": "Client: decodes a response body coded `chunked` in any letter case, with or without spaces and tabs around the value, and raises `InvalidResponseError` for any other `Transfer-Encoding`",
     "status": "yes",
-    "spec": "spec/amber/http2/client/http1_final_header_section_spec.cr:380",
+    "spec": "spec/amber/http2/client/http1_final_header_section_spec.cr:395",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:380": "it \"decodes the transfer coding spelled #{coding}, and keeps the session\" do",
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:394": "it \"raises InvalidResponseError for the transfer coding #{coding}, which it cannot decode\" do",
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:409": "it \"reads a HEAD response's header section whatever its transfer coding, as it has no body\" do"
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:395": "it \"decodes the transfer coding sent as #{sent.inspect}, and keeps the session\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:409": "it \"raises InvalidResponseError for the transfer coding sent as #{coding.inspect}, which it cannot decode\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:463": "it \"reads a HEAD response's header section whatever its transfer coding, as it has no body\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:414": "it \"raises InvalidResponseError for an empty Transfer-Encoding, which lists no coding and so does not end in chunked\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:418": "it \"raises InvalidResponseError for a Transfer-Encoding of spaces and tabs only, which is the empty value\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:427": "it \"reads the two bytes of a Content-Length of 2 #{description}, and keeps the session\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:440": "it \"raises InvalidResponseError for the Content-Length 2 x, one step outside a number between spaces\" do"
     },
     "source": "`src/amber/http2/client/http1_session.cr`<br>`src/amber/support/field_list.cr`<br>`<stdlib>/http/content.cr`",
-    "limits": "The whole field value is the one coding `chunked`, `Chunked` or `CHUNKED`. `gzip`, `gzip, chunked`, `chunke`, `chunkedx`, `chunked, chunked`, a parameter and a quoted name are refused. A response without a body (to HEAD, or a 1xx) is read whatever the field says.",
+    "limits": "The whole field value is the one coding `chunked`, `Chunked` or `CHUNKED`, without the spaces and tabs around it (RFC 9110 5.5): `chunked` followed by a space, a tab or several of both is decoded, and the response's headers hold the value without them. `gzip`, `gzip` and a space, `gzip, chunked`, `chunke`, `chunkedx`, `chunked x`, `chunked, chunked`, a parameter, a quoted name, an empty value and a value of spaces and tabs only are refused. `Content-Length` is read the same way: `2` between spaces and tabs is 2, and `2 x` raises `InvalidResponseError` \"The HTTP/1.1 response head is malformed: Invalid Content-Length: 2 x\". A response without a body (to HEAD, or a 1xx) is read whatever the field says.",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
@@ -674,18 +678,19 @@
     "section": "RFC 9112 8 Handling Incomplete Messages; RFC 9110 15.2 Informational 1xx",
     "feature": "Client: reports an HTTP/1.1 response head the server cut off as `ConnectionLostError`, with a message that says what had arrived",
     "status": "yes",
-    "spec": "spec/amber/http2/client/http1_final_header_section_spec.cr:460",
+    "spec": "spec/amber/http2/client/http1_final_header_section_spec.cr:514",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:460": "it \"raises ConnectionLostError #{description}\" do",
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:472": "it \"raises ConnectionLostError #{description}\" do",
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:445": "it \"raises ConnectionLostError #{description}\" do",
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:516": "it \"raises ConnectionLostError with the message of an unanswered request\" do",
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:485": "it \"raises ConnectionLostError that names the client, #{description}\" do",
-      "spec/amber/http2/client/http1_final_header_section_spec.cr:375": "it \"raises InvalidResponseError for a complete malformed line the server closes after\" do"
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:514": "it \"raises ConnectionLostError #{description}\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:526": "it \"raises ConnectionLostError #{description}\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:499": "it \"raises ConnectionLostError #{description}\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:614": "it \"raises ConnectionLostError with the message of an unanswered request\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:539": "it \"raises ConnectionLostError that names the client, #{description}\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:379": "it \"raises InvalidResponseError for a complete malformed line the server closes after\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:553": "it \"raises AbandonedError whose cause is the ConnectionLostError that names this client's shutdown\" do"
     },
     "source": "`src/amber/http2/client/http1_session.cr`<br>`src/amber/http2/client/clocked_io.cr`",
-    "limits": "The cut may fall anywhere from the first byte of the status line to the CR of the empty line that ends the header section. Before the first byte the message is \"before it answered\"; a complete line that is no header field stays an `InvalidResponseError` when the server closes right after it (decision record `docs/decisions/0081-a-response-head-cut-off-by-the-server-is-a-lost-connection.md`).",
+    "limits": "The cut may fall anywhere from the first byte of the status line to the CR of the empty line that ends the header section. Before the first byte the message is \"before it answered\"; a complete line that is no header field stays an `InvalidResponseError` when the server closes right after it. When this client shut the connection down (its own `close`, or a request its caller abandoned), the message is \"The HTTP/1.1 connection was shut down by this client while the response head was read\"; an abandoned request raises `AbandonedError` with that error as its cause (decision record `docs/decisions/0081-a-response-head-cut-off-by-the-server-is-a-lost-connection.md`).",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
