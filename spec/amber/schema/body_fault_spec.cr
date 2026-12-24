@@ -73,6 +73,8 @@ private class ZlibErrorOfALibrary < Compress::Zlib::Error
 end
 
 private class DeflateErrorOfALibrary < Compress::Deflate::Error
+  def initialize(@message : String)
+  end
 end
 
 # And one of each class that is a fault of the server.
@@ -97,6 +99,15 @@ end
 # What reading a body over HTTPS raises when the connection breaks.
 private def broken_tls_connection : Beryl::TLS::ConnectionFailed
   Beryl::TLS::ConnectionFailed.new(Beryl::TLS::Error.new("secret"))
+end
+
+# What reading broken deflate data raises. Standard Crystal builds this error
+# from zlib's own state, so the spec takes it from a read that fails.
+private def broken_deflate_data : Compress::Deflate::Error
+  Compress::Deflate::Reader.open(IO::Memory.new(Bytes[0xff, 0xff]), &.gets_to_end)
+  raise "The broken deflate data was read"
+rescue error : Compress::Deflate::Error
+  error
 end
 
 # A request body that cannot be peeked and hands out three bytes at a time.
@@ -504,7 +515,7 @@ describe "a request body that cannot be stored, read or parsed" do
       GzipErrorOfALibrary.new("secret"),
       Compress::Zlib::Error.new("secret"),
       ZlibErrorOfALibrary.new("secret"),
-      Compress::Deflate::Error.new("secret"),
+      broken_deflate_data,
       DeflateErrorOfALibrary.new("secret"),
       Compress::Zip::Error.new("secret"),
     }.each do |exception|
@@ -720,7 +731,7 @@ describe "a request body that cannot be stored, read or parsed" do
           {
             IO::Error.new("secret"), IOErrorOfTheApplication.new("secret"), IO::EOFError.new("secret"), IO::TimeoutError.new("secret"),
             broken_tls_connection, Compress::Gzip::Error.new("secret"), GzipErrorOfALibrary.new("secret"),
-            Compress::Zlib::Error.new("secret"), Compress::Deflate::Error.new("secret"),
+            Compress::Zlib::Error.new("secret"), broken_deflate_data,
           }.each do |exception|
             it "answers 400 for #{described(exception)}, and logs it with the id" do
               with_parser(->parse_with_a_library_that_wraps(IO)) do
