@@ -5,11 +5,19 @@
 ### Changed
 
 - `Amber::HTTP2::Client` raises `InvalidResponseError` for an HTTP/1.1
-  response whose header section it cannot read: a malformed field, more than
-  16,384 bytes of fields, or a transfer coding other than `chunked`. It raised
-  `ConnectionLostError` ("before it answered") before. A connection the server
-  closes inside the header section still raises `ConnectionLostError`, now
-  with a message that says so (#2354).
+  response whose header section it cannot read: a malformed field, a section
+  past the stdlib parser's limit, or a `Transfer-Encoding` other than
+  `chunked`. It raised `ConnectionLostError` ("before it answered") before.
+  The limit is 16,384 bytes of fields as the parser counts them: a section
+  that arrives in one read is read up to 16,384 bytes, and one whose every
+  line spans reads up to 32,765 bytes. `Transfer-Encoding: Chunked` and
+  `CHUNKED` are decoded like `chunked` (RFC 9112 section 7); they were refused
+  before. A response head the server cuts off raises `ConnectionLostError`
+  wherever the cut falls, also inside the status line (which raised
+  `InvalidResponseError`), and the message says what had arrived: part of a
+  status line, an interim response alone, or part of a header section. When
+  the client's own `close` ended the read, the message names the client
+  (#2354).
 - An app that installs Amber gets 1,827 files (19 MB) instead of 85,283
   (610 MB). Round 28's raw benchmark results left the repository for one
   archive on the `v2.0.0-beta.24` release, with its SHA-256 committed.

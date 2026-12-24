@@ -134,11 +134,12 @@ module Amber::HTTP2
           raise failure_while_reading(error, request, is_reused && can_send_body_again && !clocked_io.has_received_response_bytes?)
         end
         unless response
+          failure = head_cut_off("The server closed the HTTP/1.1 connection before it answered")
           close
           if is_reused && can_send_body_again && !clocked_io.has_received_response_bytes? && self.class.idempotent?(request)
             raise UnusableConnectionError.new("The server had closed the reused HTTP/1.1 connection")
           end
-          raise ConnectionLostError.new("The server closed the HTTP/1.1 connection before it answered")
+          raise failure
         end
         # The head is in: each read of the body from here on takes the body
         # read timeout as its bound.
@@ -147,8 +148,13 @@ module Amber::HTTP2
       end
 
       # Reads response heads from *io* until the final one and returns it,
-      # or `nil` when the server closed the connection before its status
-      # line. A header section that cannot be read raises, as
+      # or `nil` when the connection ended before any byte of a response.
+      # A head the connection ends inside raises `ConnectionLostError`,
+      # with a message that says what had arrived: part of a status line,
+      # an interim response with no final one after it, or part of a header
+      # section
+      # (docs/decisions/0081-a-response-head-cut-off-by-the-server-is-a-lost-connection.md).
+      # A header section that cannot be read raises, as
       # `#read_header_section` describes. An interim response (1xx other
       # than 101, such as 100 Continue or 103 Early
       # Hints) carries no body and is followed by the final response on the
@@ -161,11 +167,19 @@ module Amber::HTTP2
         count_of_interim_responses = 0
         loop do
           raw_status_line = io.gets(STATUS_LINE_MAX_BYTES, chomp: false)
-          return nil unless raw_status_line
-          # A line that fills the limit without ending is refused whole; read
-          # in pieces, its tail would pass for the header section.
-          if raw_status_line.bytesize >= STATUS_LINE_MAX_BYTES && !raw_status_line.ends_with?('\n')
-            raise InvalidResponseError.new("The HTTP/1.1 status line is longer than #{STATUS_LINE_MAX_BYTES} bytes")
+          unless raw_status_line
+            return nil if count_of_interim_responses == 0
+            raise head_cut_off("The server closed the HTTP/1.1 connection after an interim response and before its final response")
+          end
+          unless raw_status_line.ends_with?('\n')
+            # A line that fills the limit without ending is refused whole; read
+            # in pieces, its tail would pass for the header section.
+            if raw_status_line.bytesize >= STATUS_LINE_MAX_BYTES
+              raise InvalidResponseError.new("The HTTP/1.1 status line is longer than #{STATUS_LINE_MAX_BYTES} bytes")
+            end
+            # A shorter line without its LF ends where the input does: what
+            # arrived of it is not judged.
+            raise head_cut_off("The server closed the HTTP/1.1 connection before its response's status line ended")
           end
           status_line = raw_status_line.chomp
           pieces = status_line.split(3)
@@ -208,25 +222,68 @@ module Amber::HTTP2
       # errors: "response" or "interim response".
       #
       # Raises `InvalidResponseError` for a complete line that is no header
-      # field, for more than `HTTP::MAX_HEADERS_SIZE` (16,384) bytes of
-      # fields, and for a `Transfer-Encoding` other than `chunked`. Raises
-      # `ConnectionLostError` when the server closed the connection before
-      # the empty line that ends the section
-      # (docs/decisions/0080-a-response-head-cut-off-by-the-server-is-a-lost-connection.md).
+      # field (a field name that is no token, a line folded onto the next
+      # one, a value with a control byte other than HTAB), for a section
+      # past the stdlib parser's limit, and for a `Transfer-Encoding` other
+      # than the one coding `chunked`, in any letter case. Raises
+      # `ConnectionLostError` when the connection ended before the empty
+      # line that ends the section
+      # (docs/decisions/0081-a-response-head-cut-off-by-the-server-is-a-lost-connection.md).
+      #
+      # The limit is `HTTP::MAX_HEADERS_SIZE`, 16,384 bytes of fields as the
+      # parser counts them: a line that one read holds whole counts with its
+      # line end, a line that spans reads counts without it and needs one
+      # byte of the limit left over, and the empty line at the end needs one
+      # more when its CR and LF come in separate reads. A section in one
+      # read is therefore read up to 16,384 bytes, and the longest one the
+      # parser takes is 32,765 bytes: 8,190 fields of two bytes and one of
+      # three, every line spanning reads.
+      #
+      # Crystal 1.22.1's parser also skips a VT, FF or CR at the start of a
+      # field value, where 1.22.3's raises for it
+      # (docs/contributing/defect-patterns.md, "stdlib parser version drift").
       private def read_header_section(io : ClockedIO, body_type : ::HTTP::BodyType, message_name : String, & : ::HTTP::Headers, IO? ->) : Nil
-        refusal = ::HTTP.parse_headers_and_body(io, body_type: body_type, decompress: false) do |headers, body|
-          yield headers, body
+        # The parser reads the fields alone: it takes `Transfer-Encoding` in
+        # lowercase only, so `#body_reader` chooses the body's reader.
+        ::HTTP.parse_headers_and_body(io, body_type: ::HTTP::BodyType::Prohibited, decompress: false) do |headers, _|
+          yield headers, body_reader(io, headers, body_type, message_name)
           return
         end
         # The parser reads no further than the line it refuses, so it meets the
         # end of the input only when that line, or the next one, is cut off.
         if io.has_reached_the_end?
-          raise ConnectionLostError.new("The server closed the HTTP/1.1 connection before its #{message_name}'s header section ended")
-        end
-        if refusal && refusal.not_implemented?
-          raise InvalidResponseError.new("The HTTP/1.1 #{message_name}'s transfer coding is not supported")
+          raise head_cut_off("The server closed the HTTP/1.1 connection before its #{message_name}'s header section ended")
         end
         raise InvalidResponseError.new("The HTTP/1.1 #{message_name}'s header section is malformed")
+      end
+
+      # The reader of the body that follows *headers* on *io*, or `nil` for
+      # a message without one, chosen as `HTTP.parse_headers_and_body`
+      # chooses it (RFC 9112 section 6.3), except that the coding name
+      # `chunked` is read in any letter case (RFC 9112 section 7). A
+      # `Transfer-Encoding` with any other value raises
+      # `InvalidResponseError`.
+      private def body_reader(io : ClockedIO, headers : ::HTTP::Headers, body_type : ::HTTP::BodyType, message_name : String) : IO?
+        return nil if body_type.prohibited?
+        if transfer_encoding = headers["Transfer-Encoding"]?
+          unless Amber::Support::FieldList.same_token?(transfer_encoding.to_slice, "chunked")
+            raise InvalidResponseError.new("The HTTP/1.1 #{message_name}'s transfer coding is not supported")
+          end
+          return ::HTTP::ChunkedContent.new(io)
+        end
+        if content_length = ::HTTP.content_length(headers)
+          return ::HTTP::FixedLengthContent.new(io, content_length)
+        end
+        ::HTTP::UnknownLengthContent.new(io) if body_type.mandatory?
+      end
+
+      # The error for a response head that the end of the input cut off.
+      # *message_of_a_server_close* says what had arrived when the server
+      # closed the connection; when this client's `close` ended it, the
+      # message names the client. Called before the session is closed.
+      private def head_cut_off(message_of_a_server_close : String) : ConnectionLostError
+        return ConnectionLostError.new(message_of_a_server_close) if usable?
+        ConnectionLostError.new("The HTTP/1.1 client was closed while the response head was read")
       end
 
       # Whether *status* is an interim response: 1xx other than 101.
