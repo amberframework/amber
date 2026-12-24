@@ -1,6 +1,6 @@
-# NNNN. A server error answers a fixed text and a request id
+# 0082. A server error answers a fixed text and a request id
 
-Date: 2026-12-23.
+Date: 2026-12-23. Advisory: GHSA-r3rw-rqm2-g7fh.
 
 ## What was chosen
 

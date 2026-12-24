@@ -1,4 +1,4 @@
-# NNNN. A subclass schema starts with its parent's declarations
+# 0084. A subclass schema starts with its parent's declarations
 
 Date: 2026-12-23.
 
@@ -23,3 +23,14 @@ The constant, the class that it holds (`Amber::Schema::DeclaredBySchema`) and th
 ## Evidence
 
 `spec/amber/schema/definition_spec.cr` ("A schema that inherits from another schema") holds each kind of declaration, inherited, added and replaced, three levels, two subclasses of one parent, and a parent that is reopened. `spec/amber/schema/open_api_spec.cr` holds the generated document.
+
+## Rejected
+
+- One list shared by the parent and its subclasses: a field of a subclass would appear in the parent.
+- A lookup in the parent on every request: a parent that is reopened later would change a contract already in use.
+- A field declared again that stands next to the parent's: the subclass could never make a required field optional.
+- Dropping the parent's validators when one of their fields is declared again: a validator can cover other fields too.
+
+## What would change it
+
+Revisit if an application needs a subclass that leaves out one of its parent's validators, groups or content types.

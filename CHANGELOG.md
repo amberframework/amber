@@ -1,6 +1,12 @@
 # Changelog
 
-## 2.0.0-beta.25 (unreleased)
+## 2.0.0-beta.25 (2026-12-24)
+
+A security release on top of beta.24, with the same compiler and dependency
+pins. Most apps on beta.24 change one line in `shard.yml`. An app with a schema
+that inherits from another of its schemas, a registered body parser, or a
+`link_back` to another host reads the upgrade notes first; see
+[the release notes](RELEASE_NOTES_V2_BETA25.md).
 
 ### Security
 
@@ -8,7 +14,7 @@
   The exception's message and backtrace go to the log with the same id. Until
   now the page showed the message of any unrescued exception, such as a
   database driver's, as JSON, HTML or plain text (GHSA-r3rw-rqm2-g7fh).
-  Decision record NNNN (a-server-error-answers-a-fixed-text-and-a-request-id).
+  Decision record 0082.
 - A 400 for a request body no longer shows the message of another library. It
   says "Malformed request body", "The multipart body is malformed" or "The
   request body could not be read" with a request id, and the log has the
@@ -32,14 +38,19 @@
   declares. Until now it started empty: it accepted a body without the parent's
   required fields, ran none of its validators, and accepted unknown keys under
   a closed parent. The typed getters were inherited, so it compiled.
-  Decision record NNNN (a-subclass-schema-starts-with-its-parents-declarations).
+  Decision record 0084. Advisory: "Amber schemas that inherit from another
+  schema do not run the parent's checks", on the
+  [advisories page](https://github.com/amberframework/amber/security/advisories).
 - Text from a request is escaped before it reaches the error log. A line break
   in the message of a parser or in `_method` could forge a log line, and an
   escape sequence could steer the terminal of whoever read it.
 - `link_back` links to the page in the `Referer` header only when it is on the
   request's own host, the rule `redirect_back` follows since beta.24. Until
   now any `Referer` went into the link, one with a `javascript:` address
-  included. A refused page gives `#`.
+  included. A refused page gives `#`. The redirect fix of beta.24
+  (GHSA-2rf3-3xfm-hcvj) did not cover this helper. Advisory: "Amber's
+  `link_back` links to a `Referer` on another site", on the
+  [advisories page](https://github.com/amberframework/amber/security/advisories).
 
 ### Added
 
@@ -89,7 +100,7 @@
   A missing `Referer` and one on another host still answer 500, because the
   client may send them. A `Referer` with user information gets a reason of its
   own, and the answer never repeats the value, which can hold a password.
-  Decision record NNNN (redirect-back-answers-400-only-for-a-malformed-referer).
+  Decision record 0083.
 - An app that installs Amber gets 1,827 files (19 MB) instead of 85,283
   (610 MB). Round 28's raw benchmark results left the repository for one
   archive on the `v2.0.0-beta.24` release, with its SHA-256 committed.
@@ -97,6 +108,12 @@
   back. Decision record 0079 (#2329).
 - CI fails when the repository tracks 5,000 files or more, or when the files a
   pull request adds total 20 MB or more.
+- The guides pin Grant 0.32.4, which repairs a fault that could lose saved rows
+  in a SQLite file.
+- New specs cover CSRF tokens, uploads, the HTTP/2-only listener and long
+  UNIX socket paths, and the [RFC map](docs/rfc-map.md) cites them (#2334,
+  #2335, #2337, #2342, #2345, #2346, #2348, #2351, #2368, #2376, #2377, #2379,
+  #2381, #2382, #2386). They change nothing in `src/`.
 
 ### Upgrade notes
 
