@@ -88,12 +88,30 @@ end
 private class EarlyEndOfAnotherStream < IO::EOFError
 end
 
+private class ByteSequenceErrorOfALibrary < InvalidByteSequenceError
+end
+
 private class RuleTableError < Amber::Schema::SchemaDefinitionError
 end
 
 # What reading a body over HTTPS raises when the connection breaks.
 private def broken_tls_connection : Beryl::TLS::ConnectionFailed
   Beryl::TLS::ConnectionFailed.new(Beryl::TLS::Error.new("secret"))
+end
+
+# A request body that cannot be peeked and hands out three bytes at a time.
+private class BodyWithoutPeek < IO
+  def initialize(text : String)
+    @text = IO::Memory.new(text)
+  end
+
+  def read(slice : Bytes) : Int32
+    @text.read(slice[0, Math.min(slice.size, 3)])
+  end
+
+  def write(slice : Bytes) : Nil
+    raise IO::Error.new("read-only")
+  end
 end
 
 # A request body that hands out *text* and then raises *exception*.
@@ -240,6 +258,15 @@ private def corrupt_gzip_of(text : String) : IO::Memory
   IO::Memory.new(bytes)
 end
 
+# Text in Latin-1, where the byte 0xE9 is an accented letter.
+private LATIN_1_TEXT = %({"pet_name":"Ren\xE9e"})
+
+# As `JSON.parse(body)` in a registered parser, and the typed reader.
+private LIST_OF_JSON_PARSERS = {
+  "JSON.parse(body)"     => ->(body : IO) : Hash(String, JSON::Any) { JSON.parse(body).as_h },
+  "Type.from_json(body)" => ->(body : IO) : Hash(String, JSON::Any) { {"pet_name" => JSON::Any.new(BodyFaultFields.from_json(body).pet_name)} },
+}
+
 private def uploaded_file_names : Array(String)
   Dir.children(Amber::Router::File.upload_directory).sort!
 end
@@ -292,6 +319,86 @@ describe "a request body that cannot be stored, read or parsed" do
     request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=b"}, multipart_body)
     expect_raises(IO::Error, "No space left on device") do
       Amber::Router::Parsers::Multipart.each_part(request, Amber.settings.params) { raise IO::Error.new("No space left on device") }
+    end
+  end
+
+  # Only what Amber reads itself is judged by the rule: the framing and the
+  # headers of each part, and a read of the body that fails.
+  describe "a block that reads the parts and raises an error of its own" do
+    {
+      JSON::ParseException.new("secret", 1, 2), ArgumentError.new("secret"), InvalidByteSequenceError.new("secret"), MIME::Multipart::Error.new("secret"),
+      Compress::Gzip::Error.new("secret"), Amber::Schema::MalformedBodyError.new("secret"), KeyError.new("secret"),
+    }.each do |exception|
+      it "gets #{described(exception)} back as it is, before and after it read the part, and nothing is logged" do
+        {true, false}.each do |reads_the_part|
+          request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=b"}, multipart_body)
+          ::Log.capture("error", :debug) do |logs|
+            error = expect_raises(Exception) do
+              Amber::Router::Parsers::Multipart.each_part(request, Amber.settings.params) do |part|
+                part.body.gets_to_end if reads_the_part
+                raise exception
+              end
+            end
+            error.should be exception
+            logs.empty
+          end
+        end
+      end
+    end
+  end
+
+  # A body that cannot be peeked, as one over HTTP/2, takes another way
+  # through the standard library's reader.
+  describe "a part header that is not UTF-8" do
+    {"name" => "--b\r\nContent-Disposition: form-data; name=\"a\"\r\nX\xE9y: z\r\n\r\nv\r\n--b--\r\n", "end" => "--b\r\n\xE9"}.each do |place, text|
+      {"/body-fault/schema", "/body-fault/params"}.each do |path|
+        it "answers 400 for the byte in the #{place} at #{path}, whether the body can be peeked or not" do
+          {IO::Memory.new(text), BodyWithoutPeek.new(text)}.each do |body|
+            expect_refusal(nil, "The multipart body is malformed") { answer(path, "multipart/form-data; boundary=b", body) }
+          end
+        end
+      end
+    end
+  end
+
+  # RFC 8259 allows the byte zero nowhere; only its escape stands in a string.
+  describe "a JSON body with a raw NUL or without a value" do
+    {
+      "NUL first"                  => %(\0{"pet_name":"Rex"}),
+      "NUL after white space"      => %( \n\0{"pet_name":"Rex"}),
+      "NUL inside a string"        => %({"pet_name":"R\0ex"}),
+      "NUL inside a key"           => %({"pet\0_name":"Rex"}),
+      "NUL inside a number"        => %({"pet_name":"Rex","age":1\0002}),
+      "NUL between tokens"         => %({"pet_name"\0:"Rex"}),
+      "NUL after the document"     => %({"pet_name":"Rex"}\0),
+      "NUL and more after it"      => %({"pet_name":"Rex"}\0{}),
+      "NUL after a plain value"    => "1\0",
+      "NUL after white space only" => " \0",
+      "NUL as the only byte"       => "\0",
+      "white space only"           => " \r\n\t",
+    }.each do |description, text|
+      {"/body-fault/schema", "/body-fault/params", "/body-fault/json"}.each do |path|
+        it "answers 400 at #{path} for #{description}, in memory and streamed" do
+          {IO::Memory.new(text), HTTP::UnknownLengthContent.new(IO::Memory.new(text)), BodyWithoutPeek.new(text)}.each do |body|
+            ::Log.capture("error", :error) do |logs|
+              response = answer(path, "application/json", body, body.is_a?(IO::Memory) ? text.bytesize : nil)
+              response.status_code.should eq 400
+              response.body.should contain("Invalid JSON request")
+              logs.empty
+            end
+          end
+        end
+      end
+    end
+
+    {"/body-fault/schema" => "created", "/body-fault/params" => "read a\0b", "/body-fault/json" => "a\0b"}.each do |path, text|
+      it "accepts the escape of a NUL in a string at #{path}, and white space around the document" do
+        body = %( {"pet_name":"a\\u0000b"}\n)
+        {IO::Memory.new(body), BodyWithoutPeek.new(body)}.each do |io|
+          response = answer(path, "application/json", io)
+          {response.status_code, response.body}.should eq({200, text})
+        end
+      end
     end
   end
 
@@ -391,6 +498,8 @@ describe "a request body that cannot be stored, read or parsed" do
       ::File::NotFoundError.new("secret", file: "secret"),
       Amber::Schema::SchemaDefinitionError.new("secret"),
       RuleTableError.new("secret"),
+      InvalidByteSequenceError.new("secret"),
+      ByteSequenceErrorOfALibrary.new("secret"),
       Amber::Schema::InvalidSchemaError.new("rules table on db.internal:5432 is missing: secret"),
       ErrorOfAParserLibrary.new("secret", cause: IO::Error.new("secret")),
       ErrorOfAParserLibrary.new("secret", cause: ShopStoreError.new("secret")),
@@ -417,14 +526,83 @@ describe "a request body that cannot be stored, read or parsed" do
       end
     end
 
+    LIST_OF_JSON_PARSERS.each do |name, parser|
+      it "answers 400 when #{name} meets a body that is not UTF-8, and 200 for a valid one" do
+        with_parser(parser) do
+          {LATIN_1_TEXT, %({"pet_name":"Ren\xC3), %({"pet_name":"\xED\xA0\x80"})}.each do |text|
+            {IO::Memory.new(text), BodyWithoutPeek.new(text)}.each do |body|
+              expect_refusal(nil, "Malformed request body") { answer("/body-fault/schema", "application/x-body-fault", body) }
+            end
+          end
+          text = %({"pet_name":"Ren\u00E9e \u20AC \u{1F600}"})
+          {IO::Memory.new(text), BodyWithoutPeek.new(text)}.each do |body|
+            answer("/body-fault/schema", "application/x-body-fault", body).status_code.should eq 200
+          end
+        end
+      end
+
+      it "answers 500 when #{name} meets such bytes in a file of the server while the body is valid" do
+        {true, false}.each do |reads_the_body|
+          server_parser = ->(body : IO) : Hash(String, JSON::Any) do
+            body.gets_to_end if reads_the_body
+            parser.call(IO::Memory.new(LATIN_1_TEXT))
+          end
+          with_parser(server_parser) do
+            {IO::Memory.new(%({"pet_name":"Ren\u00E9e"})), BodyWithoutPeek.new("\u{1F600}"), IO::Memory.new}.each do |body|
+              answer("/body-fault/schema", "application/x-body-fault", body).status_code.should eq 500
+            end
+          end
+        end
+      end
+    end
+
+    {InvalidByteSequenceError.new("secret"), ByteSequenceErrorOfALibrary.new("secret")}.each do |exception|
+      it "judges #{exception.class} by the whole body, also the part the parser left unread" do
+        with_parser(->(body : IO) : Hash(String, JSON::Any) { body.skip(1); raise exception }) do
+          expect_refusal(exception, "Malformed request body") { answer("/body-fault/schema", "application/x-body-fault", IO::Memory.new("ab\xE9")) }
+          expect_refusal(exception, "Malformed request body") { answer("/body-fault/schema", "application/x-body-fault", IO::Memory.new("\xE9ab")) }
+          expect_server_fault(exception, "/body-fault/schema") { answer("/body-fault/schema", "application/x-body-fault", IO::Memory.new("ab\u00E9")) }
+        end
+      end
+
+      it "answers 500 for #{exception.class} when the unread rest cannot be read, which proves nothing" do
+        with_parser(->(_body : IO) : Hash(String, JSON::Any) { raise exception }) do
+          expect_server_fault(exception, "/body-fault/schema") { answer("/body-fault/schema", "application/x-body-fault", BodyThatFails.new("ab", IO::Error.new("lost"))) }
+          text = "a" * (Amber.settings.params.max_document_body_bytes + 1)
+          expect_server_fault(exception, "/body-fault/schema") { answer("/body-fault/schema", "application/x-body-fault", IO::Memory.new(text)) }
+        end
+      end
+
+      it "answers 500 for an error of a library that #{exception.class} caused" do
+        wrapped = ErrorOfAParserLibrary.new("secret", cause: exception)
+        with_parser(->(_body : IO) : Hash(String, JSON::Any) { raise wrapped }) do
+          expect_server_fault(wrapped, "/body-fault/schema") { answer("/body-fault/schema", "application/x-body-fault", IO::Memory.new("\xE9")) }
+        end
+      end
+    end
+
+    it "answers 400 for text that JSONParser.parse_string refuses" do
+      parser = ->(body : IO) : Hash(String, JSON::Any) { Amber::Schema::Parser::JSONParser.parse_string(body.gets_to_end) }
+      with_parser(parser) do
+        {"{", " ", "\0", %({"pet_name":"Rex"}\0), LATIN_1_TEXT}.each do |text|
+          expect_refusal(nil, "Malformed request body") { answer("/body-fault/schema", "application/x-body-fault", IO::Memory.new(text)) }
+        end
+        answer("/body-fault/schema", "application/x-body-fault", IO::Memory.new(%({"pet_name":"Rex"}))).status_code.should eq 200
+      end
+    end
+
     it "answers with the limit when the library wraps it" do
       with_parser(->parse_with_a_library_that_wraps(IO)) do
         limit = Amber.settings.params.max_document_body_bytes
         answer("/body-fault/schema", "application/x-body-fault", IO::Memory.new("x" * limit)).status_code.should_not eq 400
-        response = answer("/body-fault/schema", "application/x-body-fault", IO::Memory.new("x" * (limit + 1)))
-        response.status_code.should eq 400
-        response.body.should contain("parameter_limit_exceeded")
-        response.body.should_not contain("secret")
+        ::Log.capture("error", :debug) do |logs|
+          response = answer("/body-fault/schema", "application/x-body-fault", IO::Memory.new("x" * (limit + 1)))
+          response.status_code.should eq 400
+          error = JSON.parse(response.body)["errors"][0]
+          {error["code"].as_s, error["message"].as_s}.should eq({"parameter_limit_exceeded", Amber::Exceptions::ParameterLimitExceeded.new("max_document_body_bytes", limit).message})
+          response.body[/[0-9a-f]{32}/]?.should be_nil
+          logs.empty
+        end
       end
     end
 

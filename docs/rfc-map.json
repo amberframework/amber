@@ -3424,12 +3424,12 @@
     "section": "WHATWG URL 5.1 (no rule; Rack-style keys)",
     "feature": "Builds nested hashes and arrays from bracket and dot keys (schema parse)",
     "status": "n/a",
-    "spec": "spec/amber/schema/parsers/json_parser_spec.cr:324",
+    "spec": "spec/amber/schema/parsers/json_parser_spec.cr:351",
     "issue": null,
     "evidence": {
-      "spec/amber/schema/parsers/json_parser_spec.cr:324": "it \"parses dot notation keys\" do",
-      "spec/amber/schema/parsers/json_parser_spec.cr:113": "it \"parses nested parameters with bracket notation\" do",
-      "spec/amber/schema/parsers/json_parser_spec.cr:106": "it \"parses array parameters with []\" do",
+      "spec/amber/schema/parsers/json_parser_spec.cr:351": "it \"parses dot notation keys\" do",
+      "spec/amber/schema/parsers/json_parser_spec.cr:140": "it \"parses nested parameters with bracket notation\" do",
+      "spec/amber/schema/parsers/json_parser_spec.cr:133": "it \"parses array parameters with []\" do",
       "spec/amber/schema/parsers/parameter_limits_spec.cr:185": "it \"builds objects inside indexed arrays\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:621": "it \"accepts index 4 and rejects index 5 in a schema parse of the query string (URI parsed first: #{uri_parsed})\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:647": "it \"accepts a gap of 2 and rejects a gap of 3 in a schema parse of the query string (URI parsed first: #{uri_parsed})\" do",
@@ -3510,8 +3510,8 @@
     "issue": null,
     "evidence": {
       "spec/amber/schema/parsers/json_parser_spec.cr:16": "it \"parses an empty object and 512 arrays and retains the full 513-level string\" do",
-      "spec/amber/schema/parsers/json_parser_spec.cr:129": "it \"parses boolean values\" do",
-      "spec/amber/schema/parsers/json_parser_spec.cr:137": "it \"keeps numbers as text for the declared field\" do"
+      "spec/amber/schema/parsers/json_parser_spec.cr:156": "it \"parses boolean values\" do",
+      "spec/amber/schema/parsers/json_parser_spec.cr:164": "it \"keeps numbers as text for the declared field\" do"
     },
     "source": "`src/amber/schema/parsers/query_parser.cr`<br>`src/amber/schema/parsers/json_parser.cr`",
     "limits": "Accept a field with 512 nested arrays. Preserve the full string at 513.",
@@ -3900,16 +3900,17 @@
   },
   {
     "rfc": "RFC 8259",
-    "section": "RFC 8259 2 JSON Grammar",
-    "feature": "Schema parse of a JSON body: malformed JSON answers 400 and stays rejected",
+    "section": "RFC 8259 2 JSON Grammar; 7 Strings",
+    "feature": "Parse of a JSON body, by a schema and by `params`: malformed JSON, a raw NUL anywhere and a body without a value answer 400",
     "status": "yes",
-    "spec": "spec/amber/router/parsers/request_budget_spec.cr:538",
+    "spec": "spec/amber/schema/body_fault_spec.cr:381",
     "issue": null,
     "evidence": {
+      "spec/amber/schema/body_fault_spec.cr:381": "it \"answers 400 at #{path} for #{description}, in memory and streamed\" do",
       "spec/amber/router/parsers/request_budget_spec.cr:538": "it \"keeps rejecting a malformed JSON body on a later schema parse\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:920": "it \"accepts a 16-byte JSON body and rejects a 17-byte one through ParserRegistry.parse_request\" do"
     },
-    "source": "`src/amber/schema/parsers/json_parser.cr`<br>`src/amber/router/request.cr`",
+    "source": "`src/amber/schema/parsers/json_parser.cr`<br>`src/amber/router/json_request_object.cr`<br>`src/amber/router/request.cr`",
     "limits": "`max_document_body_bytes` = 8,388,608",
     "group": "RFC 8259: The JavaScript Object Notation (JSON) Data Interchange Format"
   },

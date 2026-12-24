@@ -1,3 +1,5 @@
+require "./utf8_check"
+
 module Amber::Router::Parsers
   # Wraps an IO and raises `Amber::Exceptions::ParameterLimitExceeded` once
   # more than *limit* bytes have been consumed through it.
@@ -9,6 +11,9 @@ module Amber::Router::Parsers
   # It remembers the exception that ended a read, its own limit error
   # included. The code around it can then tell a body that cannot be read from
   # a failure elsewhere, such as a full disk, even when a library wrapped it.
+  #
+  # With *checks_utf8* it also checks that the bytes are UTF-8, for
+  # `#holds_invalid_utf8?`. The bytes themselves are handed out unchanged.
   class BoundedIO < IO
     getter bytes_read : Int64 = 0_i64
 
@@ -20,7 +25,10 @@ module Amber::Router::Parsers
     @segment_name : String = ""
     @segment_bytes : Int64 = 0_i64
 
-    def initialize(@wrapped_io : IO, @limit : Int64, @limit_name : String)
+    @utf8_check : UTF8Check?
+
+    def initialize(@wrapped_io : IO, @limit : Int64, @limit_name : String, checks_utf8 : Bool = false)
+      @utf8_check = checks_utf8 ? UTF8Check.new : nil
     end
 
     # Starts counting a segment that may consume at most *limit* bytes.
@@ -47,26 +55,46 @@ module Amber::Router::Parsers
       end
     end
 
+    # Whether the whole stream, whose rest is read for the answer, is something
+    # else than UTF-8. False when the stream was opened without *checks_utf8*.
+    # Also false when the rest cannot be read or passes the limit, since the
+    # bytes prove nothing then.
+    def holds_invalid_utf8? : Bool
+      utf8_check = @utf8_check
+      return false unless utf8_check
+
+      begin
+        skip_to_end unless utf8_check.broken?
+      rescue
+        # The caller holds the exception to answer and log; this one only
+        # leaves its question open.
+        return false
+      end
+      !utf8_check.valid?
+    end
+
     def read(slice : Bytes) : Int32
       remember_failure do
         count = @wrapped_io.read(slice)
         charge(count)
+        @utf8_check.try(&.feed(slice[0, count]))
         count
       end
     end
 
     # The three readers below raise `IO::EOFError` themselves when the stream
-    # ends too early for them.
+    # ends too early for them. What else they raise is about the bytes, such
+    # as `InvalidByteSequenceError`, or comes from `#read`, which remembers it.
     def read_fully(slice : Bytes) : Int32
-      remember_failure { super }
+      remember_early_end { super }
     end
 
     def read_line(*args, **options) : String
-      remember_failure { super }
+      remember_early_end { super }
     end
 
     def read_string(bytesize : Int) : String
-      remember_failure { super }
+      remember_early_end { super }
     end
 
     # Peeking does not consume, so it is not charged; `skip` is. The peeked
@@ -85,7 +113,10 @@ module Amber::Router::Parsers
       peeked[0, visible.to_i32]
     end
 
+    # Reads the bytes when they have to be checked, and skips them otherwise.
     def skip(bytes_count : Int) : Nil
+      return remember_early_end { super } if @utf8_check
+
       remember_failure do
         charge(bytes_count)
         @wrapped_io.skip(bytes_count)
@@ -99,6 +130,13 @@ module Amber::Router::Parsers
     private def remember_failure(& : -> T) : T forall T
       yield
     rescue ex
+      @read_failure = ex
+      raise ex
+    end
+
+    private def remember_early_end(& : -> T) : T forall T
+      yield
+    rescue ex : IO::EOFError
       @read_failure = ex
       raise ex
     end

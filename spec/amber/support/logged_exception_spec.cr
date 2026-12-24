@@ -81,6 +81,20 @@ describe LoggedException do
     end
   end
 
+  it "gives a log backend the exception that was raised, its class and its cause through original" do
+    cause = KeyError.new("b\nc")
+    exception = Amber::Schema::MalformedBodyError.new("a\nb", cause: cause)
+    ::Log.capture("error", :debug) do |logs|
+      registered_parser_answer(exception).status_code.should eq 400
+      logs.check(:warn, /\AMalformed request body/)
+      logged = logs.entry.exception.as(LoggedException)
+      logged.original.should be exception
+      logged.original.message.should eq "a\nb"
+      logged.original.cause.should be cause
+      logged.cause.as(LoggedException).original.should be cause
+    end
+  end
+
   it "prints one line for each message, with the class and the backtrace of the original" do
     exception = raised(ErrorOfAParserForTheLog.new("a\n2026-12-23T12:00:00Z  ERROR - forged", cause: raised(KeyError.new("b\r\nc"))))
     lines = LoggedException.for(exception).inspect_with_backtrace.lines

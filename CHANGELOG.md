@@ -22,6 +22,9 @@
   COSE key provider that fails, a broken schema definition, and any exception
   of a registered body parser that says nothing about the body. Decision
   record 0047.
+- A JSON body with a raw NUL is a 400 wherever the NUL stands. Crystal's reader
+  takes that byte for the end of the text, so `{}` followed by a NUL was
+  accepted, and a NUL alone, or white space alone, gave a schema route a 500.
 - Text from a request is escaped before it reaches the error log. A line break
   in the message of a parser or in `_method` could forge a log line, and an
   escape sequence could steer the terminal of whoever read it.
@@ -36,6 +39,8 @@
 - `Amber::Schema::MalformedBodyError`, which a registered body parser raises
   for a malformed body. The client gets 400 "Malformed request body" and a
   request id. The message goes to the log.
+- `Amber::Support::LoggedException` is documented. Its `original` is the
+  exception that was raised; see the upgrade notes.
 - `Amber::Controller::Error#request_id` gives an application's own error page
   the id that is in the log.
 
@@ -58,6 +63,16 @@
   stored while routing looks for `_method`, or an exception of a route
   constraint, gets the page with the fixed text and a request id. The HTTP
   server answered it with "500 Internal Server Error".
+- `Amber::Schema::Parser::JSONParser.parse_string` and `create_parse_error` use
+  `Amber::Schema::MalformedBodyError` for malformed JSON, text that is not
+  UTF-8 included. The class was `SchemaDefinitionError`. Each member of the
+  document may hold 512 nested containers, as in a request body.
+- `InvalidByteSequenceError` from a registered body parser, which
+  `JSON.parse(body)` raises for a body that is not UTF-8, is a 400 when the
+  body is not UTF-8, and a 500 when it is.
+- An exception of the block given to `Amber::Router::Parsers::Multipart.each_part`
+  passes through unchanged, whatever its class. Only a failed read of the body
+  is still judged there.
 - `Amber::Schema::CBOR.decode_typed` raises an `IO::Error` of the type's
   `after_initialize` as it is. It was a `DecodeError`, which is a 400.
 - `redirect_back` without a `fallback_location` answers 400 for a `Referer`
@@ -104,6 +119,17 @@
   See the [schema guide](docs/guides/schema-api.md#opt-in-request-body-parsers).
 - A parser that raises `ArgumentError` or `IO::EOFError` for a malformed body
   does the same. An `IO::EOFError` from reading the body itself stays a 400.
+- `JSONParser.parse_string` needs no rescue in a registered body parser. Code
+  that rescues `Amber::Schema::SchemaDefinitionError` around it rescues
+  `Amber::Schema::MalformedBodyError` instead. The message starts with
+  "Invalid JSON:", without "Schema definition error:" before it.
+- A log backend that looks at the class of an exception can meet
+  `Amber::Support::LoggedException`. It stands in for an exception when its
+  message, or that of one of its causes, holds a control character, and shows
+  the messages with escapes. The exception that was raised is its `original`:
+  `exception = exception.original if exception.is_a?(Amber::Support::LoggedException)`.
+  Its `cause` stands for the original's cause in the same way. The messages of
+  `original` are as they were raised, so escape them before you write them.
 - The text of a 400 for a malformed multipart body ends in a request id. The
   detail, such as "no name field", is in the log.
 - `link_back` links to `#` for a visitor who came from another host, a

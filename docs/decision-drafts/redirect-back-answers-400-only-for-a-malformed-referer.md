@@ -12,6 +12,8 @@ Date: 2026-12-23.
 | A URL that `redirect_back` does not follow: another host, a step down to `http`, another scheme | 500 |
 | Not allowed by the standard: a space, a control character, a byte outside ASCII, a `%` without two hexadecimal digits, a port that is not a number, broken brackets around the host, an `http` address without a host, a fragment, user information (`user@`) | 400 |
 
+The 400 is for a `Referer` that `redirect_back` cannot use. One on the application's own host is followed (302) even with a fragment, although a browser leaves the fragment out.
+
 A host in the form RFC 3986 section 3.2.2 keeps for later address versions (`[v1.a]`) is well formed. It is another host, so it is a 500.
 
 The 400 for user information says "The Referer header holds user information, which a client may not send". It never repeats the value, and neither does the 400 for any other value with an `@`, because either can hold a password. Other malformed values are quoted, up to 100 characters.

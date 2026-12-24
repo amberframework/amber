@@ -1,14 +1,22 @@
 require "./control_characters"
 
 module Amber::Support
-  # :nodoc:
-  #
   # Stands in for an exception in the log when its message, or that of one of
   # its causes, holds a control character. Such a message can quote a request,
   # and a line break or an escape sequence in it would forge log lines. This
   # one prints like the original with those characters written as escapes.
+  #
+  # A log backend that sorts entries by class meets this one instead of the
+  # class that was raised, and reads that from `#original`. Its `#cause` stands
+  # for the original's cause and has its own `#original`:
+  #
+  # ```
+  # exception = entry.exception
+  # exception = exception.original if exception.is_a?(Amber::Support::LoggedException)
+  # ```
   class LoggedException < Exception
-    # The exception that was raised.
+    # The exception that was raised, with its message as it was. Escape its
+    # control characters before writing it to a log.
     getter original : Exception
 
     # Returns *exception* itself when nothing in it needs an escape, so a log
@@ -17,6 +25,7 @@ module Amber::Support
       needs_escapes?(exception) ? new(exception) : exception
     end
 
+    # :nodoc:
     def initialize(@original : Exception)
       message = @original.message
       cause = @original.cause

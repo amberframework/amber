@@ -9,6 +9,9 @@ module Amber::Support
   # * a body that cannot be read: `.read_failure?`
   # * a syntax error of a format Amber reads, or the class a registered parser
   #   raises: `.syntax_error?`
+  # * `InvalidByteSequenceError` from a registered parser, when the body it was
+  #   given is not UTF-8. The class alone says nothing: the parser may have
+  #   read other text that is broken
   #
   # Every other exception is a fault of the server. It is raised on as it is
   # and answered with 500, a fixed text and a request id (decision record 0047).
@@ -23,18 +26,28 @@ module Amber::Support
 
     # Returns what to raise for *exception*, raised while something read a
     # body through *source*: a `BadRequest` for a fault in the client's bytes,
-    # with *malformed* as its text for a syntax error, and otherwise the
+    # with *text* for a syntax error, and otherwise the
     # exception itself. A library may wrap the failure of a read in an error
     # of its own; the failure *source* remembers decides then.
-    def self.error_for(exception : Exception, source : Router::Parsers::BoundedIO, malformed : String = MALFORMED) : Exception
+    def self.error_for(exception : Exception, source : Router::Parsers::BoundedIO, text : String = MALFORMED) : Exception
       return exception if an_answer?(exception)
+
+      if exception.is_a?(InvalidByteSequenceError)
+        return source.holds_invalid_utf8? ? malformed(text, exception) : exception
+      end
 
       if failure = source.failure_behind(exception)
         return failure if an_answer?(failure)
         return read_failure?(failure, source) ? unreadable(exception) : exception
       end
 
-      syntax_error?(exception) ? Exceptions::BadRequest.new(text_for_client(malformed, exception)) : exception
+      syntax_error?(exception) ? malformed(text, exception) : exception
+    end
+
+    # Returns the 400 for a body that breaks the syntax of its format, with
+    # *text*, one of the texts above.
+    def self.malformed(text : String, exception : Exception) : Exceptions::BadRequest
+      Exceptions::BadRequest.new(text_for_client(text, exception))
     end
 
     # Returns the 400 for a body that could not be read because of *exception*.

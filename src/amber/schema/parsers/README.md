@@ -11,6 +11,7 @@ The JSON parser is a production-ready parser for the Amber Schema system that ha
 - Handles nested objects and arrays
 - Wraps root arrays in a `data` key for consistency
 - Wraps primitive values in a `value` key
+- Raises `Amber::Schema::MalformedBodyError` for text that is not JSON, so a registered body parser may call it without a `rescue`: the client gets 400
 
 ### 2. Form Data Parsing
 - Parses `HTTP::Params` into nested JSON structures
@@ -138,8 +139,8 @@ Any exception that says nothing about the body is answered with 500.
 ## Edge Cases Handled
 
 1. **Empty Bodies**: Returns empty hash
-2. **Invalid JSON**: Raises `SchemaDefinitionError` with details
+2. **Invalid JSON**: `parse_string` raises `Amber::Schema::MalformedBodyError` with the line and the column, for a raw NUL and for text that is not UTF-8 too
 3. **Mixed Content**: Attempts JSON parsing for ambiguous content
 4. **Unicode**: Full support for UTF-8 characters
 5. **Large Numbers**: Handles scientific notation
-6. **Deep Nesting**: No artificial depth limits
+6. **Deep Nesting**: Each member of the document may hold 512 nested containers

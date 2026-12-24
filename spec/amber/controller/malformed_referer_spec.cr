@@ -200,6 +200,13 @@ describe Amber::Controller::Helpers::Redirect do
       end
     end
 
+    it "follows a Referer on the application's own host, also with a fragment" do
+      {"https://ours.example/a", "https://ours.example/a#top"}.each do |referer|
+        response = answer("/back", referer)
+        {response.status_code, response.headers["Location"]?}.should eq({302, referer})
+      end
+    end
+
     it "answers 500 for a missing and an empty Referer" do
       {nil, ""}.each { |referer| answer("/back", referer).status_code.should eq 500 }
     end

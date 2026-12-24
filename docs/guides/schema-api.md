@@ -222,12 +222,16 @@ fields the schema validates. What it raises decides the answer:
 | `Amber::Schema::MalformedBodyError` | 400 `invalid_request_body`, "Malformed request body" and a request id | The exception and the id |
 | `Amber::Schema::RequestParseError`, or `Amber::Exceptions::BadRequest` | 400 with the message of the exception, so write it for the client | No exception |
 | `JSON::ParseException`, `XML::Error`, a multipart error of the standard library, or a `Compress::*::Error` | The same as for `MalformedBodyError` | The exception and the id |
-| What reading `body` raised, also as the `cause` of another exception | 400 "The request body could not be read" and a request id, or the limit the body passed | The exception and the id |
+| `InvalidByteSequenceError`, as `JSON.parse(body)` does for a body that is not UTF-8 | The same as for `MalformedBodyError` when the body is not UTF-8. With a valid body the broken text came from elsewhere: 500 with a fixed text and a request id | The exception and the id |
+| What a failed read of `body` raised, also as the `cause` of another exception | 400 "The request body could not be read" and a request id | The exception and the id |
+| The limit that `body` passed, also as the `cause` of another exception | 400 `parameter_limit_exceeded` with Amber's text, which names the limit, and no request id | No exception |
 | Anything else, such as a database error, an `ArgumentError`, an I/O error of a file or a service, or a failed key provider | 500 with a fixed text and a request id | The exception and the id |
 
 So rescue the syntax error of your parser's library, as above, and raise
 `MalformedBodyError`. Its message goes to the log. Subclasses count like the
-classes in the table.
+classes in the table. For a format that wraps JSON text,
+`Amber::Schema::Parser::JSONParser.parse_string(text)` returns the fields and
+raises `MalformedBodyError` itself.
 
 The same rule holds for the formats Amber reads itself. Amber's own messages
 about them, such as "Invalid JSON request document." or a limit, go to the

@@ -45,7 +45,10 @@ module Amber::Schema
       # exception goes to the log with the request id that the answer shows.
       # The standard library's syntax errors (`JSON::ParseException`,
       # `XML::Error`, multipart and `Compress::*::Error`) and a body that
-      # cannot be read are answered the same way. Any other exception is a
+      # cannot be read are answered the same way. So is
+      # `InvalidByteSequenceError`, which `JSON.parse(body)` raises for a body
+      # that is not UTF-8: Amber checks the body, and with a valid one the
+      # same class is a fault of the server. Any other exception is a
       # fault of the server, answered with 500, so a parser rescues its
       # library's syntax error and raises one of the two classes above:
       #
@@ -226,7 +229,7 @@ module Amber::Schema
         return {} of String => JSON::Any unless request_body
 
         max_bytes = max_document_body_bytes(request).to_i64
-        bounded_body = Amber::Router::Parsers::BoundedIO.new(request_body, max_bytes, "max_document_body_bytes")
+        bounded_body = Amber::Router::Parsers::BoundedIO.new(request_body, max_bytes, "max_document_body_bytes", checks_utf8: true)
         begin
           fields = request_body_parser.call(bounded_body)
           bounded_body.skip_to_end

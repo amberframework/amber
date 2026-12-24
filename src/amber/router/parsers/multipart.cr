@@ -160,7 +160,9 @@ module Amber::Router::Parsers
     # `BoundedIO` capped at `max_multipart_body_bytes`, each part's boundary
     # and headers are capped at `max_part_header_bytes`, and any epilogue
     # after the closing boundary is drained within the body cap. The block
-    # must consume each part's body.
+    # must consume each part's body. An exception of the block's own passes
+    # through unchanged; malformed framing or headers and a body that cannot
+    # be read, also while the block reads a part, raise `BadRequest`.
     def self.each_part(request : HTTP::Request, limits : Amber::Configuration::ParamsConfig, & : Part ->) : Nil
       body = request.body
       raise Amber::Exceptions::BadRequest.new("The multipart request has no body.") unless body
@@ -186,19 +188,19 @@ module Amber::Router::Parsers
           is_in_callers_block = false
           bounded_body.begin_segment(limits.max_part_header_bytes, "max_part_header_bytes")
         end
-      rescue ex : ArgumentError
-        # The stdlib header reader and `Part.new` (for `size=bogus`) raise
-        # `ArgumentError` for the client's malformed headers. One that the
-        # caller's block raises, such as a fault while storing an upload, or
-        # that reading the body raises is the server's and is raised as it is.
-        raise ex if is_in_callers_block || bounded_body.failure_behind(ex)
-        raise Amber::Exceptions::BadRequest.new(
-          Amber::Support::RefusedBody.text_for_client(Amber::Support::RefusedBody::MALFORMED_MULTIPART, ex)
-        )
       rescue ex
-        # Malformed framing or metadata and a body that cannot be read, also
-        # while the caller reads a part, are the client's fault. A failure to
-        # store an upload (a full disk, a missing directory) is the server's.
+        is_a_failed_read = !bounded_body.failure_behind(ex).nil?
+        # What the caller's block raises is its own, whatever the class (a
+        # failure to store an upload, a `JSON::ParseException` of a file it
+        # reads), unless reading the client's body raised it.
+        raise ex if is_in_callers_block && !is_a_failed_read
+
+        # The stdlib header reader and `Part.new` raise the first for a
+        # malformed header, such as `size=bogus`, and the second for one that
+        # is not UTF-8.
+        if !is_a_failed_read && (ex.is_a?(ArgumentError) || ex.is_a?(InvalidByteSequenceError))
+          raise Amber::Support::RefusedBody.malformed(Amber::Support::RefusedBody::MALFORMED_MULTIPART, ex)
+        end
         raise Amber::Support::RefusedBody.error_for(ex, bounded_body, Amber::Support::RefusedBody::MALFORMED_MULTIPART)
       end
       bounded_body.end_segment

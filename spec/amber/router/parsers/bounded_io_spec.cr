@@ -25,6 +25,20 @@ private class IOThatFailsAfter < IO
   end
 end
 
+private class IOWithoutPeek < IO
+  def initialize(text : String)
+    @text = IO::Memory.new(text)
+  end
+
+  def read(slice : Bytes) : Int32
+    @text.read(slice)
+  end
+
+  def write(slice : Bytes) : Nil
+    raise IO::Error.new("read-only")
+  end
+end
+
 private def caught(& : ->) : Exception
   yield
   fail "nothing was raised"
@@ -100,6 +114,56 @@ describe BoundedIO do
       error.should be_a(Amber::Exceptions::ParameterLimitExceeded)
       io.failure_behind(error).should be error
     end
+  end
+end
+
+describe BoundedIO do
+  describe "#holds_invalid_utf8?" do
+    {
+      "read"       => ->(io : BoundedIO) { io.read(Bytes.new(2)); nil },
+      "read_byte"  => ->(io : BoundedIO) { 2.times { io.read_byte }; nil },
+      "read_fully" => ->(io : BoundedIO) { io.read_fully(Bytes.new(2)); nil },
+      "skip"       => ->(io : BoundedIO) { io.skip(2); nil },
+      "gets"       => ->(io : BoundedIO) { io.gets(2); nil },
+      "no read"    => ->(_io : BoundedIO) { nil },
+    }.each do |name, read|
+      it "judges the bytes that ##{name} took and the ones after them" do
+        {"\xE9abc" => true, "abc\xE9" => true, "abc\xC3" => true, "\u00E9bc" => false, "abc\u{1F600}" => false}.each do |text, is_invalid|
+          io = BoundedIO.new(IO::Memory.new(text), 100_i64, "max_bytes", checks_utf8: true)
+          read.call(io)
+          io.holds_invalid_utf8?.should eq is_invalid
+          io.holds_invalid_utf8?.should eq is_invalid
+          BoundedIO.new(IO::Memory.new(text), 100_i64, "max_bytes").tap { |unchecked| read.call(unchecked) }.holds_invalid_utf8?.should be_false
+        end
+      end
+    end
+
+    it "leaves the question open when the rest passes the limit, one byte past it" do
+      BoundedIO.new(IO::Memory.new("abc\xE9"), 4_i64, "max_bytes", checks_utf8: true).holds_invalid_utf8?.should be_true
+      BoundedIO.new(IO::Memory.new("abcd\xE9"), 4_i64, "max_bytes", checks_utf8: true).holds_invalid_utf8?.should be_false
+      BoundedIO.new(IOThatFailsAfter.new("ab", KeyError.new), 4_i64, "max_bytes", checks_utf8: true).holds_invalid_utf8?.should be_false
+    end
+  end
+
+  it "counts what a checked stream skips, and remembers its early end and its limit" do
+    io = BoundedIO.new(IO::Memory.new("abcde"), 4_i64, "max_bytes", checks_utf8: true)
+    io.skip(4)
+    io.bytes_read.should eq 4
+    error = caught { io.skip(1) }
+    error.should be_a(Amber::Exceptions::ParameterLimitExceeded)
+    io.failure_behind(error).should be error
+
+    io = BoundedIO.new(IO::Memory.new("ab"), 4_i64, "max_bytes", checks_utf8: true)
+    error = caught { io.skip(3) }
+    error.should be_a(IO::EOFError)
+    io.failure_behind(error).should be error
+  end
+
+  it "takes a line that is not UTF-8 for no failure of a read" do
+    io = BoundedIO.new(IOWithoutPeek.new("a\xE9b\n"), 10_i64, "max_bytes")
+    error = caught { io.read_line }
+    error.should be_a(InvalidByteSequenceError)
+    io.failure_behind(error).should be_nil
   end
 end
 
