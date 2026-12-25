@@ -2661,6 +2661,9 @@ describe "HTTP/2 request field checks before dispatch (RFC 9113 §§8.2.1 and 8.
       {"no :method", complete_request.reject { |name, _| name == ":method" }},
       {"no :scheme", complete_request.reject { |name, _| name == ":scheme" }},
       {"no :path", complete_request.reject { |name, _| name == ":path" }},
+      {":method twice", complete_request + [{":method", "GET"}]},
+      {":scheme twice", complete_request + [{":scheme", "http"}]},
+      {":authority twice", complete_request + [{":authority", "example.test"}]},
       {":path twice", complete_request + [{":path", "/counted"}]},
       {"a regular field first", [{"accept", "*/*"}] + complete_request},
     }.each do |description, list_of_fields|
@@ -2708,6 +2711,49 @@ describe "HTTP/2 request field checks before dispatch (RFC 9113 §§8.2.1 and 8.
             sibling.status.should eq 200
             sibling.body_text.should eq "POST ping"
             handler.counted_calls.get.should eq 0
+            client.list_of_goaways.should be_empty
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+  end
+
+  context "at the boundary: a field name with 0x21 and 0x7e, the first and last visible bytes" do
+    it "gives the handler the field" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        begin
+          list_of_fields = complete_request.first(3) + [{":path", "/request_fields"}, {"x!~note", "a"}]
+          result = client.response(send_header_block(client, standalone_header_block(list_of_fields)))
+          result.status.should eq 200
+          result.body_text.lines.sort.should eq ["Host=example.test", "x!~note=a"]
+        ensure
+          client.close
+        end
+      end
+    end
+  end
+
+  context "just past the boundary: a field name with one byte HTTP/2 refuses" do
+    {
+      {"a NUL", "x\u0000note"}, {"a space", "x note"}, {"the byte 0x7f", "x\u007Fnote"},
+      {"the byte 0x80", "x\x80note"}, {"the byte 0xff", "x\xFFnote"}, {"a colon after the first byte", "x:note"},
+    }.each do |description, name|
+      it "resets a request whose field name has #{description} before any handler runs, and serves the next stream" do
+        handler = HTTP2SpecHandler.new
+        serving_http2(handler) do |_server, port|
+          client = h2c_client(port)
+          begin
+            refused = client.response(send_header_block(client, standalone_header_block(complete_request + [{name, "a"}])))
+            refused.reset_code.should eq Mica::HTTP2::ErrorCode::ProtocolError.value
+            refused.header(":status").should be_nil
+            handler.counted_calls.get.should eq 0
+
+            accepted = client.response(send_header_block(client, standalone_header_block(complete_request)))
+            accepted.status.should eq 200
+            handler.counted_calls.get.should eq 1
             client.list_of_goaways.should be_empty
           ensure
             client.close

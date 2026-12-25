@@ -710,6 +710,24 @@ module Amber::Configuration
   end
 end
 
+# Runs the block with a settings file of its own for the `test` environment,
+# and loads the suite's settings again afterward. The block writes the file.
+private def with_test_settings_file(&) : Nil
+  earlier_path = Amber.path
+  directory = File.tempname("amber-http2-settings")
+  settings_file = File.join(directory, "test.yml")
+  Dir.mkdir_p(directory)
+  begin
+    Amber.path = directory
+    yield settings_file
+  ensure
+    Amber.path = earlier_path
+    Amber.env = :test
+    File.delete?(settings_file)
+    Dir.delete?(directory)
+  end
+end
+
 module Amber::Configuration
   describe HTTP2Config do
     describe "#max_streams_per_connection" do
@@ -740,14 +758,16 @@ module Amber::Configuration
         end
 
         it "raises YAML::ParseException for 2147483648 and keeps the settings already in place" do
-          config = AppConfig.new
-          config.server = ServerConfig.from_yaml("http2:\n  max_streams_per_connection: 3")
-          error = expect_raises(YAML::ParseException) do
-            config.server = ServerConfig.from_yaml("http2:\n  max_streams_per_connection: 2147483648")
+          with_test_settings_file do |settings_file|
+            File.write(settings_file, "server:\n  http2:\n    max_streams_per_connection: 3\n")
+            Amber.env = :test
+
+            File.write(settings_file, "server:\n  http2:\n    max_streams_per_connection: 2147483648\n")
+            error = expect_raises(YAML::ParseException) { Amber.env = :test }
+            error.message.should eq "Couldn't parse (Int32 | Nil) at line 3, column 33"
+
+            Amber::HTTP2::ConnectionPolicy.new(Amber.settings.server.http2).limits.max_streams_per_connection.should eq 3
           end
-          error.message.should eq "Couldn't parse (Int32 | Nil) at line 2, column 31"
-          config.server.http2.validate!
-          Amber::HTTP2::ConnectionPolicy.new(config.server.http2).limits.max_streams_per_connection.should eq 3
         end
       end
     end

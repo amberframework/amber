@@ -1737,10 +1737,10 @@
     "evidence": {
       "spec/amber/http2/dual_protocol_server_spec.cr:1499": "it \"refuses max_streams_per_connection at 0 before binding\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1820": "it \"sends GOAWAY at request #{limit} and ignores the next stream (§6.8)\" do",
-      "spec/amber/configuration/http2_config_spec.cr:716": "it \"takes 10,000 streams from the public preset and 1,000,000 from the internal one when unset\" do",
-      "spec/amber/configuration/http2_config_spec.cr:726": "it \"validate! accepts both, and Mica's limits take them\" do",
-      "spec/amber/configuration/http2_config_spec.cr:736": "it \"validate! raises ConfigurationError for 0, naming the setting\" do",
-      "spec/amber/configuration/http2_config_spec.cr:742": "it \"raises YAML::ParseException for 2147483648 and keeps the settings already in place\" do"
+      "spec/amber/configuration/http2_config_spec.cr:734": "it \"takes 10,000 streams from the public preset and 1,000,000 from the internal one when unset\" do",
+      "spec/amber/configuration/http2_config_spec.cr:744": "it \"validate! accepts both, and Mica's limits take them\" do",
+      "spec/amber/configuration/http2_config_spec.cr:754": "it \"validate! raises ConfigurationError for 0, naming the setting\" do",
+      "spec/amber/configuration/http2_config_spec.cr:760": "it \"raises YAML::ParseException for 2147483648 and keeps the settings already in place\" do"
     },
     "source": "`src/amber/configuration/http2_config.cr`<br>`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
     "limits": "The optional setting takes 1–2,147,483,647. The validator refuses 0, and YAML refuses 2,147,483,648 with the earlier settings kept. Unset, it is 10,000 streams for the public preset and 1,000,000 for the internal one. Limits of 1 and 3 select the final stream.",
@@ -1942,10 +1942,10 @@
       "spec/amber/http2/dual_protocol_server_spec.cr:480": "it \"gives the handler Host from :authority, joined cookies and the peer address\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1237": "it \"keeps every value of a repeated field in order, and :authority as Host\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2644": "it \"gives the handler Host from :authority\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2667": "it \"resets a request with #{description} before any handler runs, and serves the next stream\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2670": "it \"resets a request with #{description} before any handler runs, and serves the next stream\" do"
     },
     "source": "`src/amber/http2/stream.cr`<br>`lib/mica/src/mica/http2/field_rules.cr`",
-    "limits": "Ordinary requests require one each of method, scheme and path before regular fields. A request without one of them, with two paths, or with a regular field first is reset with PROTOCOL_ERROR before any handler runs. The handler gets Host from :authority when Host is absent.",
+    "limits": "Ordinary requests require one each of method, scheme and path before regular fields. A request without one of them, with a second method, scheme, authority or path, or with a regular field first is reset with PROTOCOL_ERROR before any handler runs. The handler gets Host from :authority when Host is absent.",
     "group": "RFC 9113: HTTP/2"
   },
   {
@@ -1959,10 +1959,12 @@
       "spec/amber/http2/dual_protocol_server_spec.cr:1335": "it \"accepts empty and visible fields, trailers and the exact declared length\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1393": "it \"refuses #{field.inspect} with PROTOCOL_ERROR and keeps serving\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1269": "it \"refuses a field HTTP/2 allows exactly when HTTP::Headers#add refuses it, as before\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2696": "it \"resets a request whose value has #{description} before any handler runs, and serves the stream beside it\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2699": "it \"resets a request whose value has #{description} before any handler runs, and serves the stream beside it\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2724": "it \"gives the handler the field\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2744": "it \"resets a request whose field name has #{description} before any handler runs, and serves the next stream\" do"
     },
     "source": "`src/amber/http2/stream.cr`<br>`src/amber/http2/checked_header_fields.cr`<br>`lib/mica/src/mica/hpack/header.cr`<br>`lib/mica/src/mica/http2/field_rules.cr`",
-    "limits": "Lowercase names, no NUL, CR or LF, and no outer SP or HTAB. Examples send NUL, CR, LF, and a space or tab at either end; each resets its stream before any handler runs, and the stream beside it is served. Others cover uppercase names, empty and visible values, and the separate standard library value check.",
+    "limits": "Lowercase names, no NUL, CR or LF, and no outer SP or HTAB. Examples send NUL, CR, LF, and a space or tab at either end; each resets its stream before any handler runs, and the stream beside it is served. Names with 0x21 and 0x7e are served; names with NUL, a space, 0x7f, 0x80, 0xff or a colon after the first byte are reset too. Others cover uppercase names, empty and visible values, and the separate standard library value check.",
     "group": "RFC 9113: HTTP/2"
   },
   {
