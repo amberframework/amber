@@ -578,18 +578,16 @@ module Amber::Controller
 
         it "redirects from a proc" do
           context.response.status_code = 200
-          expected_result = "302"
           context.request.headers["Accept"] = "text/html"
-          ResponsesController.new(context).proc_redirect.should eq expected_result
+          ResponsesController.new(context).proc_redirect.should eq "Redirecting to /some_path"
           context.response.headers["Location"].should eq "/some_path"
           context.response.status_code.should eq 302
         end
 
         it "redirects with flash from a proc" do
           context.response.status_code = 200
-          expected_result = "302"
           context.request.headers["Accept"] = "text/html"
-          ResponsesController.new(context).proc_redirect_flash.should eq expected_result
+          ResponsesController.new(context).proc_redirect_flash.should eq "Redirecting to /some_path"
           context.flash["success"].should eq "amber is the bizness"
           context.response.headers["Location"].should eq "/some_path"
           context.response.status_code.should eq 302
@@ -597,9 +595,8 @@ module Amber::Controller
 
         it "redirects with a status code from a proc" do
           context.response.status_code = 200
-          expected_result = "301"
           context.request.headers["Accept"] = "text/html"
-          ResponsesController.new(context).proc_perm_redirect.should eq expected_result
+          ResponsesController.new(context).proc_perm_redirect.should eq "Redirecting to /some_path"
           context.response.headers["Location"].should eq "/some_path"
           context.response.status_code.should eq 301
         end

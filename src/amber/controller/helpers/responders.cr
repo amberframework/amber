@@ -277,13 +277,43 @@ module Amber::Controller::Helpers
       accept unless accept.nil? || accept.empty?
     end
 
-    # collar: none, Protected helper called from controller actions. respond_with_spec.cr drives the HTML-first and 406 cases through ResponsesController.
-    protected def respond_with(status_code = 200, &block)
+    # Answers with the block's format the request accepts most and with
+    # *status_code*, or with 406 when the request accepts none of them.
+    #
+    # After a `halt!` or `redirect_to`, inside the block or before it, the
+    # halt's status stands and *status_code* does not apply. A halt inside the
+    # accepted format's block is the whole answer: its body and its `text/plain`
+    # are sent, whatever the block returns. After a halt before or beside the
+    # formats, the body is the accepted format's own result; when no format is
+    # acceptable, the halt's body stands.
+    #
+    # Returns the body, or an empty text when a halt gave none.
+    #
+    # Any other status than 200 that is already set, by `response.status_code=`,
+    # `set_response` or a nested `respond_with`, stays as well and logs an
+    # error, because *status_code* cannot apply.
+    #
+    # ```
+    # respond_with do
+    #   html { redirect_to "/login" }
+    #   json { %({"redirect_url": "/login"}) }
+    # end
+    # ```
+    # collar: none, Protected helper called from controller actions. respond_with_spec.cr drives the HTML-first and 406 cases, respond_with_halt_spec.cr a halt inside the block.
+    protected def respond_with(status_code : Int32 = 200, &) : String
       extension = extension_request_type
       Amber::Support::AcceptHeader.vary_by_accept(context.response.headers) unless extension
       content = with Content.new(extension || accepts_request_type) yield
-      if content.body
-        set_response(body: content.body.to_s, status_code: status_code, content_type: content.type)
+      # Runs the accepted format's block. A halt inside it is the whole answer.
+      body = nil
+      return context.content.to_s if context.halts_inside? { body = content.body }
+
+      if context.halted?
+        return context.content.to_s unless body
+        context.response.content_type = content.type
+        context.content = body.to_s
+      elsif body
+        set_response(body: body.to_s, status_code: status_code, content_type: content.type)
       else
         set_response(body: "Response Not Acceptable.", status_code: 406, content_type: Content::TYPE[:text])
       end

@@ -477,3 +477,62 @@ module Amber::Pipe
     end
   end
 end
+
+describe "Amber::Pipe::CORS with an origin rule" do
+  it "echoes the origin the rule accepts, refuses its neighbor and passes on a request without one" do
+    list_of_paths_reached = [] of String
+    rule = Amber::Pipe::CORS::OriginRule.new { |origin| origin == APP_ORIGIN }
+    cors = Amber::Pipe::CORS.new(origins: [rule])
+    cors.next = ->(context : HTTP::Server::Context) { list_of_paths_reached << context.request.path; nil }
+    accepted = context_for(HTTP::Request.new("GET", "/accepted", HTTP::Headers{"Origin" => APP_ORIGIN}))
+    neighbor = context_for(HTTP::Request.new("GET", "/neighbor", HTTP::Headers{"Origin" => "#{APP_ORIGIN}:8443"}))
+    without_origin = context_for(HTTP::Request.new("GET", "/without-origin"))
+
+    {accepted, neighbor, without_origin}.each { |context| cors.call(context) }
+
+    accepted.response.status_code.should eq 200
+    allow_origin(accepted).should eq APP_ORIGIN
+    neighbor.response.status_code.should eq 403
+    neighbor.response.headers.map(&.first).select(&.starts_with?("Access-Control-")).should be_empty
+    without_origin.response.status_code.should eq 200
+    allow_origin(without_origin).should be_nil
+    list_of_paths_reached.should eq ["/accepted", "/without-origin"]
+  end
+end
+
+describe "Amber::Pipe::CORS after a setter refused credentials for an open origin" do
+  {
+    "*"    => "Amber::Pipe::CORS cannot allow credentials for any origin (\"*\"): list the origins that may send credentials, for example origins: [\"https://app.example\"]",
+    "null" => "Amber::Pipe::CORS cannot allow credentials for the origin \"null\": any page can send it, so list the origins that may send credentials, for example origins: [\"https://app.example\"]",
+  }.each do |open_origin, refusal|
+    it "leaves credentials off while #{open_origin.inspect} is listed, and turns them on for a named origin" do
+      cors = cors_for_app(origins: [open_origin])
+      error = expect_raises(ArgumentError, refusal) { cors.credentials = true }
+      error.message.should eq refusal
+      cors.credentials.should be_false
+      open_answer = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => "null"}))
+      cors.call(open_answer)
+      allow_origin(open_answer).should eq open_origin
+      open_answer.response.headers["Access-Control-Allow-Credentials"]?.should be_nil
+
+      cors.origins = [APP_ORIGIN]
+      cors.credentials = true
+      named_answer = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => APP_ORIGIN}))
+      cors.call(named_answer)
+      allow_origin(named_answer).should eq APP_ORIGIN
+      named_answer.response.headers["Access-Control-Allow-Credentials"].should eq "true"
+    end
+
+    it "keeps the named origin when #{open_origin.inspect} is refused beside credentials" do
+      cors = cors_for_app(origins: [APP_ORIGIN], credentials: true)
+      error = expect_raises(ArgumentError, refusal) { cors.origins = [open_origin] }
+      error.message.should eq refusal
+      cors.origins.should eq Amber::Pipe::CORS::OriginList{APP_ORIGIN}
+      cors.credentials.should be_true
+      refused = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => "null"}))
+      cors.call(refused)
+      refused.response.status_code.should eq 403
+      allow_origin(refused).should be_nil
+    end
+  end
+end
