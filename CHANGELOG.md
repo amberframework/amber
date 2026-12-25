@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0-beta.26 (unreleased)
+
+### Fixed
+
+- A stored job whose `scheduled_at` or `created_at` is not an RFC 3339
+  date-time raises `JSON::SerializableError`, which names the field, from
+  `Amber::Jobs::JobEnvelope.from_json`. It raised `Time::Format::Error` or
+  `ArgumentError`, which a queue adapter that rescues `JSON::ParseException`
+  does not catch. Text after the zone, a missing `T`, hour 24 and an offset
+  without its colon (`+0530`) were accepted and are now refused. Every time
+  that Amber writes is read as before (#2409).
+
 ## 2.0.0-beta.25 (2026-12-24)
 
 A security release on top of beta.24, with the same compiler and dependency

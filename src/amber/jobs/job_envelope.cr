@@ -1,5 +1,6 @@
 require "json"
 require "uuid"
+require "../support/text_formats"
 
 module Amber::Jobs
   # Wraps a job with metadata for queue management.
@@ -20,6 +21,10 @@ module Amber::Jobs
   # - `created_at` - When the job was originally enqueued
   # - `status` - Current lifecycle status of the job
   # - `last_error` - The error message from the most recent failed attempt, if any
+  #
+  # `JobEnvelope.from_json` reads each time as an RFC 3339 date-time such as
+  # `2026-12-31T23:59:59Z`. Any other text raises `JSON::SerializableError`, which
+  # names the field.
   struct JobEnvelope
     include JSON::Serializable
 
@@ -31,14 +36,44 @@ module Amber::Jobs
       Dead
     end
 
+    # :nodoc:
+    #
+    # Reads and writes a time as an RFC 3339 date-time (section 5.6). Public because
+    # the code that `JSON::Serializable` generates refers to it by its full name.
+    module DateTimeConverter
+      def self.from_json(pull : JSON::PullParser) : Time
+        line_number = pull.line_number
+        column_number = pull.column_number
+        text = pull.read_string
+        time = parse?(text) if Support::TextFormats.iso8601_datetime?(text)
+
+        time || raise JSON::ParseException.new("Expected an RFC 3339 date-time", line_number, column_number)
+      end
+
+      def self.to_json(value : Time, json : JSON::Builder) : Nil
+        value.to_json(json)
+      end
+
+      private def self.parse?(text : String) : Time?
+        Time.parse_rfc3339(text)
+      rescue Time::Format::Error | ArgumentError
+        nil
+      end
+    end
+
     property id : String
     property job_class : String
     property payload : String
     property queue : String
     property attempts : Int32
     property max_retries : Int32
+
+    @[JSON::Field(converter: Amber::Jobs::JobEnvelope::DateTimeConverter)]
     property scheduled_at : Time
+
+    @[JSON::Field(converter: Amber::Jobs::JobEnvelope::DateTimeConverter)]
     property created_at : Time
+
     property status : Status
     property last_error : String?
 

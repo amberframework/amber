@@ -224,15 +224,43 @@ describe Amber::Jobs::JobEnvelope do
       end
 
       {"scheduled_at", "created_at"}.each do |field|
-        it "refuses a malformed #{field} and reads the next envelope" do
-          json = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}", scheduled_at: Time.utc(2026, 12, 31, 23, 59, 59)).to_json
-          malformed = json.sub(/"#{field}":"[^"]+"/, %("#{field}":"2026-12-31 at noon"))
-          malformed.should_not eq json
+        {
+          "words"                       => "nope",
+          "a date with a word"          => "2026-12-31 at noon",
+          "text after the zone"         => "2026-12-31T23:59:59Zjunk",
+          "no T"                        => "2026-12-3123:59:59Z",
+          "no zone"                     => "2026-12-31T23:59:59",
+          "an offset without its colon" => "2026-12-31T23:59:59+0530",
+          "second 60"                   => "2026-12-31T23:59:60Z",
+          "hour 24"                     => "2026-12-31T24:00:00Z",
+          "February 29 of a short year" => "2026-02-29T12:00:00Z",
+          "an empty text"               => "",
+        }.each do |description, text|
+          it "refuses #{description} as #{field} with a JSON error that names the field, and reads the next envelope" do
+            json = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}", scheduled_at: Time.utc(2026, 12, 31, 23, 59, 59)).to_json
+            malformed = json.sub(/"#{field}":"[^"]+"/, %("#{field}":"#{text}"))
+            malformed.should_not eq json
 
-          message = %(Invalid number at 10: "2026-12-31>> at noon")
-          error = expect_raises(Time::Format::Error, message) { Amber::Jobs::JobEnvelope.from_json(malformed) }
-          error.message.should eq message
-          Amber::Jobs::JobEnvelope.from_json(json).scheduled_at.should eq Time.utc(2026, 12, 31, 23, 59, 59)
+            error = expect_raises(JSON::SerializableError, "Expected an RFC 3339 date-time") { Amber::Jobs::JobEnvelope.from_json(malformed) }
+            error.klass.should eq "Amber::Jobs::JobEnvelope"
+            error.attribute.should eq field
+            Amber::Jobs::JobEnvelope.from_json(json).scheduled_at.should eq Time.utc(2026, 12, 31, 23, 59, 59)
+          end
+        end
+
+        {
+          "the last second of a day" => {"2026-12-31T23:59:59Z", Time.utc(2026, 12, 31, 23, 59, 59)},
+          "a leap day"               => {"2024-02-29T00:00:00Z", Time.utc(2024, 2, 29)},
+          "an offset"                => {"2027-01-01T05:29:59+05:30", Time.utc(2026, 12, 31, 23, 59, 59)},
+          "a fraction"               => {"2026-12-31T23:59:59.123456789Z", Time.utc(2026, 12, 31, 23, 59, 59, nanosecond: 123_456_789)},
+          "lowercase t and z"        => {"2026-12-31t23:59:59z", Time.utc(2026, 12, 31, 23, 59, 59)},
+        }.each do |description, (text, instant)|
+          it "reads #{description} as #{field}" do
+            json = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}").to_json
+            restored = Amber::Jobs::JobEnvelope.from_json(json.sub(/"#{field}":"[^"]+"/, %("#{field}":"#{text}")))
+
+            {"scheduled_at" => restored.scheduled_at, "created_at" => restored.created_at}[field].should eq instant
+          end
         end
       end
     end

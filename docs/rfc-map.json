@@ -4072,9 +4072,9 @@
     "rfc": "RFC 3339",
     "section": "RFC 3339 5.6 Internet Date/Time Format",
     "feature": "Initializes, writes and reads scheduled_at and created_at on job envelopes",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/jobs/job_envelope_spec.cr:171",
-    "issue": 2409,
+    "issue": null,
     "evidence": {
       "spec/amber/jobs/job_envelope_spec.cr:171": "it \"serializes and deserializes an envelope\" do",
       "spec/amber/jobs/job_envelope_spec.cr:5": "it \"creates an envelope with default values\" do",
@@ -4083,10 +4083,11 @@
       "spec/amber/jobs/job_envelope_spec.cr:204": "it \"rolls the second over into the next year\" do",
       "spec/amber/jobs/job_envelope_spec.cr:211": "it \"writes whole seconds, so a fraction is dropped\" do",
       "spec/amber/jobs/job_envelope_spec.cr:218": "it \"schedules an envelope for its creation when no time is given\" do",
-      "spec/amber/jobs/job_envelope_spec.cr:227": "it \"refuses a malformed #{field} and reads the next envelope\" do"
+      "spec/amber/jobs/job_envelope_spec.cr:239": "it \"refuses #{description} as #{field} with a JSON error that names the field, and reads the next envelope\" do",
+      "spec/amber/jobs/job_envelope_spec.cr:258": "it \"reads #{description} as #{field}\" do"
     },
     "source": "`src/amber/jobs/job_envelope.cr`",
-    "limits": "The envelope delegates RFC 3339 serialization of its Time fields to Crystal JSON. Two distinct instants are written as exact UTC text and restored, also across a year rollover. A fraction of a second is dropped. The text `2026-12-31 at noon` raises `Time::Format::Error` and the next envelope is read. Crystal's ISO 8601 reader ignores text after the zone, so `2026-12-31T23:59:59Zjunk` is accepted.",
+    "limits": "Two distinct instants are written as exact UTC text and restored, also across a year rollover. A fraction of a second is dropped when written and kept when read. An offset, a leap day and lowercase `t` and `z` are read. Ten malformed texts, such as text after the zone, no `T`, second 60 and February 29 of a short year, raise `JSON::SerializableError` that names the field, and the next envelope is read.",
     "group": "RFC 3339: Date and Time on the Internet: Timestamps"
   },
   {
