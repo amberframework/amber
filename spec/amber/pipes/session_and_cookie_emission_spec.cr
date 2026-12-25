@@ -299,3 +299,140 @@ describe "a pipeline with no Session pipe" do
     list_of_set_cookies(context).map(&.partition(';').first).should eq ["theme=dark"]
   end
 end
+
+# Runs the block in *environment* with *store* and the framework's default
+# session key, then returns to the test environment.
+private def with_default_session_key(environment : Symbol, store : String, & : ->) : Nil
+  Amber.env = environment
+  Amber.settings.session = Amber::Environment::Settings.new.session_config.merge({"store" => store})
+  yield
+ensure
+  Amber.env = :test
+end
+
+# The `Set-Cookie` fields of a sign-in that the trusted proxy received over *scheme*.
+private def set_cookies_of_sign_in_over(scheme : String) : Array(String)
+  request = HTTP::Request.new("GET", "/", HTTP::Headers{"X-Forwarded-Proto" => scheme})
+  request.remote_address = Socket::IPAddress.new("127.0.0.1", 54_321)
+  context = create_context(request)
+  context.session[:user_id] = "42"
+  Amber::Pipe::Session.new.call(context)
+  list_of_set_cookies(context)
+end
+
+describe "the session cookie with no key configured" do
+  %w[signed_cookie encrypted_cookie adapter].each do |store|
+    {
+      {:development, "http", ["path=/", "HttpOnly", "SameSite=Lax"]},
+      {:test, "http", ["path=/", "HttpOnly", "SameSite=Lax"]},
+      {:production, "https", ["path=/", "Secure", "HttpOnly", "SameSite=Lax"]},
+    }.each do |environment, scheme, sent_attributes|
+      it "is amber.session with #{sent_attributes.join("; ")} for #{store} over #{scheme} in #{environment}" do
+        with_default_session_key(environment, store) do
+          set_cookies = set_cookies_of_sign_in_over(scheme)
+          set_cookies.map(&.partition('=')[0]).should eq ["amber.session"]
+          set_cookies.map { |field| set_cookie_attributes(field) }.should eq [sent_attributes]
+        end
+      end
+    end
+
+    it "is withheld for #{store} over http in production" do
+      with_default_session_key(:production, store) do
+        set_cookies_of_sign_in_over("http").should be_empty
+      end
+    end
+  end
+end
+
+# The context of a request that sends *headers*.
+private def context_of_request(headers : HTTP::Headers = HTTP::Headers.new) : HTTP::Server::Context
+  create_context(HTTP::Request.new("GET", "/", headers))
+end
+
+# The browser's cookies after the session pipe finishes *context*.
+private def browser_headers_after_session_pipe(context : HTTP::Server::Context) : HTTP::Headers
+  Amber::Pipe::Session.new.call(context)
+  browser_headers_after(context.response.headers)
+end
+
+describe "regenerate_session! with the session in the cookie" do
+  # The revoked list in this process, and one in an adapter other processes share.
+  shared_adapter = Amber::Adapters::MemorySessionAdapter.new
+  Amber::Adapters::AdapterFactory.register_session_adapter("spec_shared_revocations") { shared_adapter.as(Amber::Adapters::SessionAdapter) }
+
+  %w[signed_cookie encrypted_cookie].each do |store|
+    it "gives an empty #{store} session its first id and adds no data" do
+      with_session_store(store) do
+        sign_in = context_of_request
+        sign_in.session["id"].should be_nil
+        new_id = sign_in.regenerate_session!
+
+        signed_in = context_of_request(browser_headers_after_session_pipe(sign_in)).session.as(Amber::Router::Session::CookieStore)
+        signed_in.id_from_request.should eq new_id
+        signed_in.keys.sort.should eq ["_issued_at", "_signed_in", "id"]
+      end
+    end
+
+    it "gives a populated #{store} session a new id and keeps its data" do
+      with_session_store(store) do
+        visit = context_of_request
+        visit.session[:cart] = "3 items"
+        headers_before_sign_in = browser_headers_after_session_pipe(visit)
+        id_before_sign_in = visit.session["id"]
+
+        sign_in = context_of_request(headers_before_sign_in)
+        sign_in.session["id"].should eq id_before_sign_in
+        new_id = sign_in.regenerate_session!
+        new_id.should_not eq id_before_sign_in
+
+        signed_in = context_of_request(browser_headers_after_session_pipe(sign_in))
+        signed_in.session["id"].should eq new_id
+        signed_in.session[:cart].should eq "3 items"
+      end
+    end
+
+    %w[memory spec_shared_revocations].each do |adapter|
+      context "with #{store} and the revoked list in #{adapter}" do
+        # The adapter store refuses the old cookie at once. A cookie store
+        # holds nothing on the server until a sign-out lists the id.
+        it "still reads an anonymous visitor's old cookie after sign-in and after a later sign-out, which refuses the new one" do
+          with_session_store(store) do
+            Amber.settings.session_config["adapter"] = adapter
+            visit = context_of_request
+            visit.session[:cart] = "3 items"
+            headers_before_sign_in = browser_headers_after_session_pipe(visit)
+            sign_in = context_of_request(headers_before_sign_in)
+            sign_in.regenerate_session!
+            sign_in.session[:user_id] = "42"
+            headers_after_sign_in = browser_headers_after_session_pipe(sign_in)
+
+            old_cookie_session = context_of_request(headers_before_sign_in).session
+            old_cookie_session["id"].should eq visit.session["id"]
+            old_cookie_session[:cart].should eq "3 items"
+            old_cookie_session[:user_id].should be_nil
+
+            context_of_request(headers_after_sign_in).session[:user_id].should eq "42"
+            context_of_request(headers_after_sign_in).session.destroy
+            context_of_request(headers_after_sign_in).session.empty?.should be_true
+            context_of_request(headers_before_sign_in).session[:cart].should eq "3 items"
+          end
+        end
+
+        it "refuses the old cookie once a sign-out follows in the same request" do
+          with_session_store(store) do
+            Amber.settings.session_config["adapter"] = adapter
+            visit = context_of_request
+            visit.session[:cart] = "3 items"
+            headers_before_sign_in = browser_headers_after_session_pipe(visit)
+            context_of_request(headers_before_sign_in).session[:cart].should eq "3 items"
+
+            sign_in = context_of_request(headers_before_sign_in)
+            sign_in.regenerate_session!
+            sign_in.session.destroy
+            context_of_request(headers_before_sign_in).session.empty?.should be_true
+          end
+        end
+      end
+    end
+  end
+end
