@@ -796,6 +796,36 @@ module Amber::Configuration
           end
         end
       end
+
+      it "accepts http2.max_concurrent_streams left out, at 1 and at 1,000,000" do
+        {"{}", "{max_concurrent_streams: 1}", "{max_concurrent_streams: 1000000}"}.each do |section|
+          ServerConfig.from_yaml("http2: #{section}").check_connection_settings!.should be_nil
+        end
+      end
+
+      {0, 1_000_001}.each do |count|
+        it "refuses http2.max_concurrent_streams #{count} as validate! does, naming it once" do
+          config = ServerConfig.from_yaml("http2:\n  max_concurrent_streams: #{count}\n")
+          message = "Configuration errors:\n" \
+                    "  - server.http2.max_concurrent_streams must be between 1 and 1000000, got #{count}"
+          at_startup = expect_raises(Amber::Exceptions::ConfigurationError) { config.check_connection_settings! }
+          at_startup.message.should eq message
+          validated = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+          validated.message.should eq message
+        end
+      end
+
+      it "names a connection setting first and each refused HTTP/2 setting after it" do
+        config = ServerConfig.new
+        config.write_timeout_seconds = -1
+        config.http2.max_concurrent_streams = 0
+        config.http2.max_streams_per_connection = 0
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.check_connection_settings! }
+        error.message.should eq "Configuration errors:\n" \
+                                "  - server.write_timeout_seconds must be 0 (none) or more, got -1\n" \
+                                "  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0\n" \
+                                "  - server.http2.max_streams_per_connection must be positive, got 0"
+      end
     end
   end
 

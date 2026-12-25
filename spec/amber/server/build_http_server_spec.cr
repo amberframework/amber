@@ -383,3 +383,18 @@ describe "listeners sharing one connection limit" do
     end
   end
 end
+
+describe Amber::Server::BuildHTTPServer do
+  it "refuses an HTTP/2 setting changed after the settings loaded, and builds once it is corrected" do
+    server_settings = Amber::Configuration::ServerConfig.from_yaml("http2:\n  max_concurrent_streams: 1\n")
+    server_settings.http2.max_concurrent_streams = 0
+    build = Amber::Server::BuildHTTPServer.new(AnsweringOkForBuild.new, server_settings)
+    error = expect_raises(Amber::Exceptions::ConfigurationError) { build.perform }
+    error.message.should eq "Configuration errors:\n" \
+                            "  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0"
+    server_settings.http2.max_concurrent_streams = 1
+    server = build.perform
+    server.policy.limits.max_concurrent_streams.should eq 1
+    server.close
+  end
+end
