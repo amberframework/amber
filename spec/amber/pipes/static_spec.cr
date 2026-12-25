@@ -1122,13 +1122,13 @@ private def answer_static(public_directory : String, path : String, headers : HT
   create_request_and_return_io(pipe, HTTP::Request.new(method, path, headers))
 end
 
-# Writes `page.txt` with a Brotli and a gzip copy, all of the same age. The
-# original file's time makes the entity tag.
+# Writes `page.txt` with a gzip copy one minute newer and a Brotli copy two
+# minutes newer. The original file's time makes the entity tag.
 private def write_page_with_copies(public_directory : String) : Nil
-  {"page.txt" => "identity", "page.txt.gz" => "gzip copy", "page.txt.br" => "brotli copy"}.each do |name, content|
+  {"page.txt" => "identity", "page.txt.gz" => "gzip copy", "page.txt.br" => "brotli copy"}.each_with_index do |(name, content), minute|
     file = File.join(public_directory, name)
     File.write(file, content)
-    File.touch(file, Time.utc(2026, 1, 1, 12, 0, 0))
+    File.touch(file, Time.utc(2026, 1, 1, 12, minute, 0))
   end
 end
 
@@ -1143,14 +1143,14 @@ describe "the methods a static file answers (RFC 9110 section 15.5.6)" do
     it "serves the file to GET and HEAD with the same status and fields when fallthrough is #{fallthrough}" do
       with_public_directory do |public_directory|
         write_page_with_copies(public_directory)
-        {"GET", "HEAD"}.each do |method|
-          response = answer_static(public_directory, "/page.txt", method: method, fallthrough: fallthrough)
-          response.status_code.should eq 200
-          response.headers["Content-Length"].should eq "8"
-          response.headers["Content-Type"].should eq "text/plain; charset=utf-8"
-          response.headers["Allow"]?.should be_nil
-        end
-        answer_static(public_directory, "/page.txt", fallthrough: fallthrough).body.should eq "identity"
+        get, head = {"GET", "HEAD"}.map { |method| answer_static(public_directory, "/page.txt", method: method, fallthrough: fallthrough) }
+        head.status_code.should eq 200
+        head.headers.should eq get.headers
+        get.status_code.should eq 200
+        get.headers["Content-Length"].should eq "8"
+        get.headers["Content-Type"].should eq "text/plain; charset=utf-8"
+        get.headers["Allow"]?.should be_nil
+        get.body.should eq "identity"
       end
     end
   end
