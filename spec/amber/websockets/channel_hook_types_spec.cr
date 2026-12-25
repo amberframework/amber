@@ -94,7 +94,8 @@ describe Amber::WebSockets::Channel do
 
     it "compiles the same app without a flag that breaks a hook" do
       compiled, output = type_check_channel_hook("no_broken_hook")
-      output.should eq ""
+      # A compiler run from its source tree names itself in the first line.
+      output.lines.reject(&.starts_with?("Using compiled compiler at ")).should eq [] of String
       compiled.should be_true
     end
   end
