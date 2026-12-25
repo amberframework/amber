@@ -219,4 +219,98 @@ module Amber::Router
       end
     end
   end
+
+  private def self.finds_segment?(router : Router, segment : String) : Bool
+    router.match("GET", "/items/#{segment}").found?
+  end
+
+  describe "RFC 3986 segment rules at their edges" do
+    # The first and last character of each run, then the bytes next to them.
+    {
+      {:numeric, ["0", "9", "09"], ["/", ":"]},
+      {:alpha, ["A", "Z", "a", "z", "AZaz"], ["@", "[", "`", "{"]},
+      {:alnum, ["0", "9", "A", "Z", "a", "z", "09AZaz"], ["/", ":", "@", "[", "`", "{"]},
+      {:hex, ["0", "9", "A", "F", "a", "f", "09AFaf"], ["/", ":", "@", "G", "`", "g"]},
+    }.each do |preset, list_of_accepted, list_of_neighbors|
+      rule = ParamConstraints::PRESETS[preset]
+
+      context "at the boundary: both ends of each :#{preset} run" do
+        it "routes #{list_of_accepted.join(", ")}" do
+          router = Router.new
+          router.add route_with(preset)
+          list_of_accepted.each do |segment|
+            rule.matches?(segment).should be_true, segment
+            finds_segment?(router, segment).should be_true, segment
+          end
+        end
+      end
+
+      context "just past the boundary: the bytes beside each :#{preset} run, no bytes and non-ASCII text" do
+        it "refuses each alone and after an accepted character, then routes #{list_of_accepted.last}" do
+          router = Router.new
+          router.add route_with(preset)
+          (["", "\u{E9}", "\u{663}"] + list_of_neighbors).each do |segment|
+            rule.matches?(segment).should be_false, segment
+            finds_segment?(router, segment).should be_false, segment
+            next if segment.empty?
+            rule.matches?(list_of_accepted.first + segment).should be_false, list_of_accepted.first + segment
+          end
+          finds_segment?(router, list_of_accepted.last).should be_true
+        end
+      end
+    end
+
+    context "at the boundary: hex of 2 to 4 characters" do
+      {"a0", "a0F9"}.each do |segment|
+        it "routes the #{segment.size} characters #{segment}" do
+          router_finds?(ParamConstraints::HEX.with_length(2, 4), segment).should be_true
+        end
+      end
+    end
+
+    context "just past the boundary: hex of 1 or 5 characters" do
+      {"a", "a0F9b"}.each do |segment|
+        it "refuses #{segment}, then routes a0" do
+          router = Router.new
+          router.add route_with(ParamConstraints::HEX.with_length(2, 4))
+          finds_segment?(router, segment).should be_false
+          finds_segment?(router, "a0").should be_true
+        end
+      end
+    end
+  end
+
+  # RFC 9562 sections 5.9 and 5.10 define the all-zero and all-F values, which
+  # carry no version or variant.
+  describe "RFC 9562 UUID segments" do
+    context "at the boundary: 36 characters with any version and variant bits" do
+      {
+        "00000000-0000-0000-0000-000000000000",
+        "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF",
+        "ffffffff-ffff-ffff-ffff-ffffffffffff",
+      }.each do |segment|
+        it "routes #{segment}" do
+          router_finds?(:uuid, segment).should be_true
+        end
+      end
+    end
+
+    context "just past the boundary: another length, no segment or a misplaced character" do
+      {
+        "35 characters"               => "00000000-0000-0000-0000-00000000000",
+        "37 characters"               => "00000000-0000-0000-0000-0000000000000",
+        "an empty segment"            => "",
+        "G where hex belongs"         => "00000000-0000-0000-0000-00000000000G",
+        "a digit in the first hyphen" => "000000000-000-0000-0000-000000000000",
+        "a digit in the last hyphen"  => "00000000-0000-0000-000000000-0000000",
+      }.each do |description, segment|
+        it "refuses #{description}, then routes a canonical UUID" do
+          router = Router.new
+          router.add route_with(:uuid)
+          finds_segment?(router, segment).should be_false
+          finds_segment?(router, "550e8400-e29b-41d4-a716-446655440000").should be_true
+        end
+      end
+    end
+  end
 end

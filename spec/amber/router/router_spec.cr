@@ -497,3 +497,44 @@ describe "RFC 3986 dot segments in the routing pipeline" do
     end
   end
 end
+
+# Sends *method* on the wire, through the processor of a server whose pipeline
+# holds no route, and returns the status line.
+private def status_line_for_method(method : String) : String
+  server = Amber::HTTP2::DualProtocolServer.new(Amber::Pipe::Pipeline.new, Amber::Configuration::HTTP2Config.new)
+  output = IO::Memory.new
+  server.@processor.process(IO::Memory.new("#{method} /method-spelling HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"), output)
+  output.to_s.lines.first
+end
+
+describe "Method spelling (RFC 9110 section 9.1)" do
+  context "at the boundary: the first and last uppercase letters" do
+    {"A", "Z", "AZ"}.each do |method|
+      it "lets #{method} reach route lookup" do
+        Amber::Router::Router.new.names_a_routable_method?(method).should be_true
+      end
+    end
+  end
+
+  context "just past the boundary: no letters, a neighboring byte or a lowercase letter" do
+    {"", "@", "[", "A@", "Z[", "a", "z", "Az"}.each do |method|
+      it "keeps #{method.inspect} out of route lookup" do
+        Amber::Router::Router.new.names_a_routable_method?(method).should be_false
+      end
+    end
+  end
+
+  context "on the wire" do
+    {"A", "Z", "a", "z", "get"}.each do |method|
+      it "answers the unsupported token #{method} with 501" do
+        status_line_for_method(method).should eq "HTTP/1.1 501 Not Implemented"
+      end
+    end
+
+    {"", "@", "["}.each do |method|
+      it "answers #{method.inspect}, which is not a token, with 400" do
+        status_line_for_method(method).should eq "HTTP/1.1 400 Bad Request"
+      end
+    end
+  end
+end
