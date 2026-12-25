@@ -281,9 +281,13 @@ module Amber::Controller::Helpers
     # *status_code*, or with 406 when the request accepts none of them.
     #
     # After a `halt!` or `redirect_to`, inside the block or before it, the
-    # halt's status stands and *status_code* does not apply. The body is still
-    # the accepted format's own result; when no format is acceptable, the
-    # halt's body stands too.
+    # halt's status stands and *status_code* does not apply. A halt inside the
+    # accepted format's block is the whole answer: its body and its `text/plain`
+    # are sent, whatever the block returns. After a halt before or beside the
+    # formats, the body is the accepted format's own result; when no format is
+    # acceptable, the halt's body stands.
+    #
+    # Returns the body, or an empty text when a halt gave none.
     #
     # Any other status than 200 that is already set, by `response.status_code=`,
     # `set_response` or a nested `respond_with`, stays as well and logs an
@@ -296,14 +300,17 @@ module Amber::Controller::Helpers
     # end
     # ```
     # collar: none, Protected helper called from controller actions. respond_with_spec.cr drives the HTML-first and 406 cases, respond_with_halt_spec.cr a halt inside the block.
-    protected def respond_with(status_code : Int32 = 200, &) : String?
+    protected def respond_with(status_code : Int32 = 200, &) : String
       extension = extension_request_type
       Amber::Support::AcceptHeader.vary_by_accept(context.response.headers) unless extension
       content = with Content.new(extension || accepts_request_type) yield
+      halts_before_the_format = context.halt_count
       # Runs the accepted format's block, so a halt inside it counts below.
       body = content.body
+      return context.content.to_s if context.halt_count > halts_before_the_format
+
       if context.halted?
-        return context.content unless body
+        return context.content.to_s unless body
         context.response.content_type = content.type
         context.content = body.to_s
       elsif body

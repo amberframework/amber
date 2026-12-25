@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.0.0-beta.26 (unreleased)
+
+### Upgrade notes
+
+- An app that calls `halt!` or `redirect_to` inside a format's block of
+  `respond_with` sends another body now. `html { halt!(403, "Forbidden") }`
+  sent the text `403` as `text/html`; it sends `Forbidden` as `text/plain`. A
+  redirect sends `Redirecting to` and the address, where it sent `302`. Text
+  that the block returns after the halt is no longer sent. Update a test that
+  compares this body. To send a page with the status of a halt, call `halt!`
+  before `respond_with` or beside its formats.
+
+### Fixed
+
+- A `halt!` or `redirect_to` inside the accepted format's block of
+  `respond_with` is the whole answer: its status, its body and `text/plain`.
+  The body was the status as text, such as `403` (#2389).
+- `redirect_to` or `halt!` with `respond_with` no longer logs
+  `Setting response status_code would overwrite previous value`, and the halt's
+  status always stands: `halt!(200)` inside `respond_with(201)` answers 200,
+  where it answered 201 before. When the request accepts none of the formats,
+  the halt's own body stands too, where the body was "Response Not
+  Acceptable." before. `context.halted?` tells whether `halt!` has answered. A
+  status set without a halt, then `respond_with`, still logs the line (#2389).
+
 ## 2.0.0-beta.25 (2026-12-24)
 
 A security release on top of beta.24, with the same compiler and dependency
@@ -205,16 +230,6 @@ that inherits from another of its schemas, a registered body parser, or a
   500 for a `Referer` that RFC 9110 does not allow. A `rescue` of
   `Amber::Exceptions::Controller::Redirect` still catches it. Give each
   `redirect_back` a `fallback_location`, so that no visitor sees either.
-
-### Fixed
-
-- `redirect_to` or `halt!` with `respond_with` no longer logs
-  `Setting response status_code would overwrite previous value`, and the halt's
-  status always stands: `halt!(200)` inside `respond_with(201)` answers 200,
-  where it answered 201 before. When the request accepts none of the formats,
-  the halt's own body stands too, where the body was "Response Not
-  Acceptable." before. `context.halted?` tells whether `halt!` has answered. A
-  status set without a halt, then `respond_with`, still logs the line (#2389).
 
 ## 2.0.0-beta.24 (2026-12-22)
 

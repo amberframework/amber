@@ -15,9 +15,16 @@ class HTTP::Server::Context
   setter session : Amber::Router::Session::AbstractStore?
   property content : String?
 
+  # :nodoc:
+  # How often `halt!` has answered this request. `respond_with` compares it
+  # before and after the accepted format's block, to know a halt inside it.
+  getter halt_count : UInt32 = 0_u32
+
   # Whether `halt!` has answered this request, whatever status and body it was
   # given. A redirect counts too, because `redirect_to` halts.
-  getter? halted : Bool = false
+  def halted? : Bool
+    @halt_count > 0
+  end
 
   def initialize(@request : HTTP::Request, @response : HTTP::Server::Response)
   end
@@ -123,7 +130,7 @@ class HTTP::Server::Context
   end
 
   def halt!(status_code : Int32 = 200, @content = "")
-    @halted = true
+    @halt_count += 1
     response.headers[CONTENT_TYPE] = "text/plain"
     response.status_code = status_code
   end

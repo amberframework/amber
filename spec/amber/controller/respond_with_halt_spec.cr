@@ -26,6 +26,36 @@ private class HaltingResponsesController < Amber::Controller::Base
     end
   end
 
+  def halt_with_text_in_the_block(status : Int32, text : String?)
+    respond_with(201) do
+      html { halt!(status, text) }
+    end
+  end
+
+  def halt_then_return_text
+    respond_with(201) do
+      html do
+        halt!(403, "halted")
+        "<h1>Pet</h1>"
+      end
+    end
+  end
+
+  def halt_beside_and_inside_the_formats
+    respond_with do
+      halt!(401, "beside")
+      html { halt!(403, "inside") }
+    end
+  end
+
+  def halt_in_a_nested_answer
+    respond_with(201) do
+      html do
+        respond_with(202) { html { halt!(403, "halted") } }
+      end
+    end
+  end
+
   def halt_beside_the_formats
     respond_with do
       halt!(401, "halted")
@@ -161,7 +191,8 @@ describe "a halt inside a respond_with block" do
     logged_lines { controller.sign_in }.should be_empty
     controller.response.status_code.should eq 302
     controller.response.headers["Location"]?.should eq "/login"
-    controller.response.headers["Content-Type"]?.should eq "text/html"
+    controller.response.headers["Content-Type"]?.should eq "text/plain"
+    controller.written_body.should eq "Redirecting to /login"
   end
 
   it "answers the other format with its own status and logs nothing" do
@@ -203,6 +234,40 @@ describe "a halt inside a respond_with block" do
     controller = halting_controller
     logged_lines { controller.halt_with(403, declared_status: 201) }.should be_empty
     controller.response.status_code.should eq 403
+  end
+
+  it "sends the halt's own body over the text the block returns" do
+    controller = halting_controller
+    logged_lines { controller.halt_then_return_text.should eq "halted" }.should be_empty
+    controller.response.status_code.should eq 403
+    controller.response.headers["Content-Type"]?.should eq "text/plain"
+    controller.written_body.should eq "halted"
+  end
+
+  it "sends the halt inside the block when another one came before it" do
+    controller = halting_controller
+    logged_lines { controller.halt_beside_and_inside_the_formats }.should be_empty
+    controller.response.status_code.should eq 403
+    controller.written_body.should eq "inside"
+  end
+
+  it "sends the halt of a nested respond_with" do
+    controller = halting_controller
+    logged_lines { controller.halt_in_a_nested_answer }.should be_empty
+    controller.response.status_code.should eq 403
+    controller.response.headers["Content-Type"]?.should eq "text/plain"
+    controller.written_body.should eq "halted"
+  end
+
+  context "at the boundary: a halt! in the block with an empty body or none" do
+    {"", nil}.each do |text|
+      it "sends #{text.inspect} and keeps the status" do
+        controller = halting_controller
+        logged_lines { controller.halt_with_text_in_the_block(204, text) }.should be_empty
+        controller.response.status_code.should eq 204
+        controller.written_body.should eq text
+      end
+    end
   end
 
   it "keeps a 200 that halt! chose over the one respond_with was given" do
@@ -247,18 +312,19 @@ describe "a halt inside a respond_with block" do
   end
 
   {
-    "text/html"        => {".html", "text/html"},
-    "application/json" => {".json", "application/json; charset=utf-8"},
-    "application/xml"  => {".xml", "application/xml"},
-    "text/javascript"  => {".js", "text/javascript"},
-    "text/plain"       => {".text", "text/plain"},
-    "text/markdown"    => {".md", "text/markdown; charset=utf-8"},
-  }.each do |media_type, (extension, content_type)|
-    it "keeps the status in the #{media_type} block, chosen by Accept or by #{extension}" do
+    "text/html"        => ".html",
+    "application/json" => ".json",
+    "application/xml"  => ".xml",
+    "text/javascript"  => ".js",
+    "text/plain"       => ".text",
+    "text/markdown"    => ".md",
+  }.each do |media_type, extension|
+    it "sends the halt's status and body in the #{media_type} block, chosen by Accept or by #{extension}" do
       {halting_controller(media_type), halting_controller("image/png", "/session#{extension}")}.each do |controller|
         logged_lines { controller.halt_in_every_format }.should be_empty
         controller.response.status_code.should eq 403
-        controller.response.headers["Content-Type"]?.should eq content_type
+        controller.response.headers["Content-Type"]?.should eq "text/plain"
+        controller.written_body.should eq "halted"
       end
     end
   end
