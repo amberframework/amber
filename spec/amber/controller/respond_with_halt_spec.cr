@@ -77,11 +77,11 @@ private class HaltingResponsesController < Amber::Controller::Base
     end
   end
 
-  def halt_then_set_response(halted_status : Int32)
+  def halt_then_set_response(halted_status : Int32, answer_status : Int32 = 200)
     respond_with(201) do
       html do
         halt!(halted_status, "halted")
-        set_response("<h1>Sign in</h1>")
+        set_response("<h1>Sign in</h1>", answer_status)
         "unused"
       end
     end
@@ -294,6 +294,13 @@ describe "a halt inside a respond_with block" do
     logged_lines { controller.halt_then_set_response(200) }.should be_empty
     controller.response.status_code.should eq 200
     controller.response.headers["Content-Type"]?.should eq "text/html"
+    controller.written_body.should eq "<h1>Sign in</h1>"
+  end
+
+  it "sends the status of a set_response after a halt with status 200 and logs nothing" do
+    controller = halting_controller
+    logged_lines { controller.halt_then_set_response(200, answer_status: 410) }.should be_empty
+    controller.response.status_code.should eq 410
     controller.written_body.should eq "<h1>Sign in</h1>"
   end
 

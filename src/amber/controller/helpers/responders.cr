@@ -288,8 +288,9 @@ module Amber::Controller::Helpers
     # acceptable, the halt's body stands.
     #
     # A `set_response` after a halt in the same block replaces the halt's body
-    # and type. A halt's status other than 200 stays and logs an error, because
-    # the status of `set_response` cannot apply.
+    # and type. A halt's status of 200 gives way to the status of
+    # `set_response`; any other stays and logs an error, because the status of
+    # `set_response` cannot apply.
     #
     # Returns the body, or an empty text when a halt gave none.
     #
