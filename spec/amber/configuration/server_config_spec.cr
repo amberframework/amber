@@ -572,23 +572,25 @@ module Amber::Configuration
       it "raises on empty secret_key_base in production" do
         config = ServerConfig.new
         config.secret_key_base = ""
-        prod_env = Amber::Environment::Env.new("production")
-        expect_raises(Amber::Exceptions::ConfigurationError, /secret_key_base/) do
-          config.validate!(prod_env)
-        end
+        expect_refusal_in_production(config, "server.secret_key_base must be set in production")
       end
 
       it "raises on a secret_key_base of 32 spaces in production" do
-        # `Env.new` writes `AMBER_ENV`.
-        earlier_environment = ENV["AMBER_ENV"]?
         config = ServerConfig.new
         config.secret_key_base = " " * 32
-        begin
-          expect_raises(Amber::Exceptions::ConfigurationError, "server.secret_key_base must be set in production") do
-            config.validate!(Amber::Environment::Env.new("production"))
+        expect_refusal_in_production(config, "server.secret_key_base must be set in production")
+      end
+
+      {"development", nil}.each do |environment|
+        it "leaves AMBER_ENV #{environment || "unset"} after a production check" do
+          earlier_environment = ENV["AMBER_ENV"]?
+          begin
+            ENV["AMBER_ENV"] = environment
+            expect_refusal_in_production(ServerConfig.new, "server.secret_key_base must be set in production")
+            ENV["AMBER_ENV"]?.should eq environment
+          ensure
+            ENV["AMBER_ENV"] = earlier_environment
           end
-        ensure
-          ENV["AMBER_ENV"] = earlier_environment
         end
       end
 

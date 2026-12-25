@@ -25,6 +25,7 @@
 
 require "http/server"
 require "../http_authority"
+require "../support/logged_exception"
 require "./slot_response"
 require "./connection_with_deadlines"
 require "./retirable_request_body"
@@ -174,7 +175,7 @@ module Amber
                 rescue ex : HTTP::Server::ClientError
                   Log.debug(exception: ex.cause) { ex.message }
                 rescue ex
-                  Log.error(exception: ex) { "Unhandled exception on HTTP::Handler" }
+                  Log.error(exception: Amber::Support::LoggedException.for(ex)) { "Unhandled exception on HTTP::Handler" }
                   # Not while a fiber the handler started is still writing:
                   # the connection ends below either way.
                   response.slot_output.try_synchronize_calls do

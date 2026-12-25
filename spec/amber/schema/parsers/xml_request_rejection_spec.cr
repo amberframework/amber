@@ -1,4 +1,5 @@
 require "../../../spec_helper"
+require "mica/xml/fields"
 
 private def xml_request(content_type : String, body : String = %(<user><name>Amber</name></user>)) : HTTP::Request
   request = HTTP::Request.new("POST", "/test")
@@ -49,18 +50,59 @@ describe Amber::Schema::Parser::ParserRegistry do
       Amber::Schema::Parser::ParserRegistry.request_body_parsers.delete("application/xml")
     end
 
-    it "answers a failing registered parser with 400 invalid_request_body" do
+    it "answers a body the registered parser calls malformed with 400 invalid_request_body" do
       Amber::Schema::Parser::ParserRegistry.register_body_parser("application/xml") do |_body|
-        raise ArgumentError.new("unclosed element")
+        raise Amber::Schema::MalformedBodyError.new("unclosed element")
       end
 
-      error = expect_raises(Amber::Schema::RequestParseError, /unclosed element/) do
+      error = expect_raises(Amber::Schema::RequestParseError, "Malformed request body (request ID ") do
         Amber::Schema::Parser::ParserRegistry.parse_request(xml_request("application/xml"))
       end
       error.http_status.should eq(400)
       error.code.should eq("invalid_request_body")
     ensure
       Amber::Schema::Parser::ParserRegistry.request_body_parsers.delete("application/xml")
+    end
+
+    # The parser of docs/guides/schema-api.md, "Opt-in request body parsers".
+    context "with the Mica parser of the schema guide" do
+      around_each do |example|
+        Amber::Schema::Parser::ParserRegistry.register_body_parser("application/xml") do |body|
+          Mica::XML::Fields.read(body)
+        rescue error : Mica::Error
+          raise Amber::Schema::MalformedBodyError.new(error.message, cause: error)
+        end
+        example.run
+      ensure
+        Amber::Schema::Parser::ParserRegistry.request_body_parsers.delete("application/xml")
+      end
+
+      it "reads a well-formed body" do
+        result = Amber::Schema::Parser::ParserRegistry.parse_request(xml_request("application/xml"))
+        result["name"].as_s.should eq("Amber")
+      end
+
+      { {"an element that is not closed", "<user><name>Amber</user>"},
+       {"a document type declaration", "<!DOCTYPE user><user/>"},
+       {"an empty body", ""} }.each do |description, body|
+        it "answers 400 with Amber's text for #{description}" do
+          error = expect_raises(Amber::Schema::RequestParseError) do
+            Amber::Schema::Parser::ParserRegistry.parse_request(xml_request("application/xml", body))
+          end
+          error.http_status.should eq(400)
+          error.message.to_s.should match(/\AMalformed request body \(request ID [^ ]+\)\z/)
+        end
+      end
+
+      it "says that a body with broken chunks could not be read" do
+        request = xml_request("application/xml")
+        request.body = HTTP::ChunkedContent.new(IO::Memory.new("6\r\n<user>\r\nzz\r\n"))
+
+        error = expect_raises(Amber::Schema::RequestParseError, "The request body could not be read (request ID ") do
+          Amber::Schema::Parser::ParserRegistry.parse_request(request)
+        end
+        error.http_status.should eq(400)
+      end
     end
 
     it "still parses a JSON body" do

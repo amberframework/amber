@@ -58,6 +58,124 @@ module Amber::Controller::Helpers
       end
     end
 
+    # Whether *referer* is one that RFC 9110 section 10.1.3 does not let a
+    # client send, so that the client is at fault for a refusal: it is no
+    # absolute or relative URI (RFC 3986), or it holds a fragment or user
+    # information. An empty value is a relative URI. The characters
+    # `\ ^ ` { | } [ ]` are let through after the host: RFC 3986 leaves them
+    # out, and browsers send them in a query.
+    # collar: none, the checker does not index enum methods; malformed_referer_spec.cr has the golden and both boundary cases
+    def self.malformed_referer?(referer : String) : Bool
+      return false if referer.empty?
+      return true unless referer.each_byte.all? { |byte| referer_byte?(byte) } && whole_percent_escapes?(referer)
+      return true if referer.starts_with?('\\') || referer.starts_with?("/\\")
+      return !well_formed_authority?(referer, 2_u32, true) if referer.starts_with?("//")
+
+      scheme_bytesize = scheme_bytesize_of(referer)
+      return false unless scheme_bytesize
+      scheme = referer.byte_slice(0_u32, scheme_bytesize).downcase(:ascii)
+      return true unless scheme_name?(scheme)
+      needs_a_host = scheme.in?("http", "https")
+      return needs_a_host unless referer.byte_slice?(scheme_bytesize, 3_u32) == "://"
+
+      !well_formed_authority?(referer, scheme_bytesize + 3_u32, needs_a_host)
+    end
+
+    # Whether the authority of *referer* holds user information, the part
+    # before an `@` (RFC 3986 section 3.2.1).
+    # collar: none, the checker does not index enum methods; malformed_referer_spec.cr user information rows
+    def self.holds_user_information?(referer : String) : Bool
+      return !!authority_at(referer, 2_u32).try(&.includes?('@')) if referer.starts_with?("//")
+
+      scheme_bytesize = scheme_bytesize_of(referer)
+      return false unless scheme_bytesize && referer.byte_slice?(scheme_bytesize, 3_u32) == "://"
+      !!authority_at(referer, scheme_bytesize + 3_u32).try(&.includes?('@'))
+    end
+
+    # Whether *byte* is visible ASCII and may stand in a URI without a fragment.
+    # collar: none, private; reached through .malformed_referer? (malformed_referer_spec.cr character rows)
+    private def self.referer_byte?(byte : UInt8) : Bool
+      0x21_u8 <= byte <= 0x7e_u8 && !byte.unsafe_chr.in?('"', '#', '<', '>')
+    end
+
+    # Whether two hexadecimal digits follow each `%` (RFC 3986 section 2.1).
+    # collar: none, private; reached through .malformed_referer? (malformed_referer_spec.cr percent rows)
+    private def self.whole_percent_escapes?(referer : String) : Bool
+      index = 0_u32
+      while byte = referer.byte_at?(index)
+        if byte === '%'
+          2_u32.times do |offset|
+            digit = referer.byte_at?(index + 1_u32 + offset)
+            return false unless digit && digit.unsafe_chr.hex?
+          end
+        end
+        index += 1_u32
+      end
+      true
+    end
+
+    # Whether *scheme*, in lowercase, is a scheme name (RFC 3986 section 3.1).
+    # collar: none, private; reached through .malformed_referer? (malformed_referer_spec.cr scheme rows)
+    private def self.scheme_name?(scheme : String) : Bool
+      first = scheme[0]?
+      return false unless first && first.ascii_lowercase?
+      scheme.each_char.all? { |char| char.ascii_alphanumeric? || char.in?('+', '-', '.') }
+    end
+
+    # Whether the authority at byte *start* is a host and perhaps a port
+    # (RFC 3986 section 3.2), without user information. An empty host is
+    # refused when *needs_a_host* (RFC 9110 section 4.2.1).
+    # collar: none, private; reached through .malformed_referer? (malformed_referer_spec.cr host and port rows)
+    private def self.well_formed_authority?(location : String, start : UInt32, needs_a_host : Bool) : Bool
+      authority = authority_at(location, start)
+      return !needs_a_host && ends_without_authority?(location, start) unless authority
+
+      host, port = split_authority(authority)
+      return false unless host && port.each_char.all?(&.ascii_number?)
+      return !needs_a_host if host.empty?
+      return true if host.starts_with?('[')
+      host.each_char.none?(&.in?('@', '[', ']', '^', '`', '{', '|', '}'))
+    end
+
+    # An authority is also nil at a `\`; only an empty one is well-formed.
+    # collar: none, private; reached through .malformed_referer? (malformed_referer_spec.cr "an address without a host" row)
+    private def self.ends_without_authority?(location : String, start : UInt32) : Bool
+      byte = location.byte_at?(start)
+      byte.nil? || byte.unsafe_chr.in?('/', '?')
+    end
+
+    # Splits *authority* into its host and the digits after the `:`. The host
+    # is nil when it starts with a `[` that opens neither an IPv6 address nor
+    # an address of a later version (RFC 3986 section 3.2.2, `IP-literal`).
+    # collar: none, private; reached through .malformed_referer? (malformed_referer_spec.cr IPv6 rows)
+    private def self.split_authority(authority : String) : {String?, String}
+      unless authority.starts_with?('[')
+        host, _, port = authority.partition(':')
+        return {host, port}
+      end
+
+      address, _, rest = authority.lchop.partition(']')
+      closes = authority.includes?(']') && (rest.empty? || rest.starts_with?(':'))
+      return {nil, ""} unless closes && (ipv6_address?(address) || later_version_address?(address))
+      {"[#{address}]", rest.lchop(':')}
+    end
+
+    # collar: none, private; reached through .malformed_referer? (malformed_referer_spec.cr IPv6 rows)
+    private def self.ipv6_address?(address : String) : Bool
+      !address.includes?('%') && !Socket::IPAddress.parse_v6_fields?(address).nil?
+    end
+
+    # Whether *address* is an `IPvFuture`: `v`, hexadecimal digits, a `.` and
+    # at least one unreserved character, sub-delimiter or `:`.
+    # collar: none, private; reached through .malformed_referer? (malformed_referer_spec.cr IPvFuture rows)
+    private def self.later_version_address?(address : String) : Bool
+      return false unless address.starts_with?('v') || address.starts_with?('V')
+
+      version, _, rest = address.lchop.partition('.')
+      return false if version.empty? || rest.empty? || !version.each_char.all?(&.hex?)
+      rest.each_char.all? { |char| char.ascii_alphanumeric? || "-._~!$&'()*+,;=:".includes?(char) }
+    end
+
     # Whether *authority* is the request's own host and port. An `https`
     # location is compared over `https` whatever the request's scheme, so a
     # step up passes on the same `Host`, and an `http` location is compared

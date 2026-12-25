@@ -158,7 +158,7 @@ module Amber::Pipe
           )
           cors_add_next(CORS.new(origins: origins)).call(context)
 
-          context.response.status_code = 200
+          context.response.status_code.should eq 200
           context.response.headers["Content-Length"].should eq "0"
         end
 
@@ -171,7 +171,7 @@ module Amber::Pipe
           )
           cors_add_next(CORS.new(origins: origins)).call(context)
 
-          context.response.status_code = 200
+          context.response.status_code.should eq 200
           context.response.headers["Access-Control-Allow-Methods"].should eq "PUT"
           context.response.headers["Access-Control-Allow-Headers"].should eq "CoNtEnT-TyPe"
           context.response.headers["Access-Control-Allow-Origin"].should eq "example.com"
@@ -197,7 +197,7 @@ module Amber::Pipe
             )
             cors.call(context)
 
-            context.response.status_code = 200
+            context.response.status_code.should eq 200
             context.response.headers["Access-Control-Allow-Methods"].should eq "PUT"
             context.response.headers["Access-Control-Allow-Headers"].should eq "CoNtEnT-TyPe"
             context.response.headers["Access-Control-Allow-Origin"].should eq "example.com"

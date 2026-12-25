@@ -131,6 +131,29 @@ module Amber::Schema
     end
   end
 
+  # Raised by a parser registered with
+  # `Parser::ParserRegistry.register_body_parser` to say that the body breaks
+  # the syntax of its format. The request is answered with 400
+  # `invalid_request_body` and a text Amber wrote; *message* and the cause go
+  # to the log only. An application may subclass it.
+  #
+  # Anywhere else it is an ordinary exception, answered with 500. A parser that
+  # has a text for the client raises `RequestParseError`.
+  #
+  # ```
+  # Amber::Schema::Parser::ParserRegistry.register_body_parser("application/xml") do |body|
+  #   MyXMLReader.read_fields(body)
+  # rescue error : MyXMLReader::SyntaxError
+  #   raise Amber::Schema::MalformedBodyError.new(error.message, cause: error)
+  # end
+  # ```
+  class MalformedBodyError < Exception
+    # *message* and *cause* go to the log. The client gets a text Amber wrote.
+    def initialize(message : String? = nil, cause : Exception? = nil)
+      super(message, cause)
+    end
+  end
+
   # Schema definition errors (compile-time/setup errors)
   class SchemaDefinitionError < Exception
     def initialize(message : String)

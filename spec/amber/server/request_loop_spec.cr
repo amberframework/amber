@@ -1640,6 +1640,16 @@ require "log/spec"
         logs.entry.context[:foo].should eq "bar"
       end
 
+      it "logs a line break in the message of a handler's exception as an escape" do
+        processor = request_loop(slots) { raise "OH\nNO" }
+        logs = Log.capture("http.server") do
+          processor.process(IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n"), IO::Memory.new)
+        end
+
+        logs.check(:error, "Unhandled exception on HTTP::Handler")
+        logs.entry.exception.try(&.message).should eq "OH\\nNO"
+      end
+
       it "doesn't respond with error when headers were already sent" do
         processor = request_loop(slots) do |context|
           context.response.content_type = "text/plain"

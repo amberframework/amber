@@ -444,7 +444,7 @@ class CiChangesTest < Minitest::Test
     # The split jobs add ", part N of M" on a pull request and nothing otherwise.
     names = ["Crystal 1.22.1 on ubuntu-24.04${{ matrix.part.label }}", "Crystal 1.22.1 on macos-15",
              "Crystal 1.22.0 on ubuntu-24.04", "Crystal 1.22.0 builds the library on ubuntu-24.04",
-             "crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04${{ matrix.part.label }}",
+             "crystal-alpha 1.22.3-incremental-12 on ubuntu-24.04${{ matrix.part.label }}",
              "#{linkage} ubuntu-24.04", "#{linkage} macos-15", "Every regex runs on Mica",
              "shard.lock checksums verified by Minecart"]
     assert_equal JOB_GROUPS.keys.sort, (JOBS.keys - %w[changes macos]).sort

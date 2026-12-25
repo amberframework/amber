@@ -78,10 +78,37 @@ module Amber::Schema::Parser
         result["value"].as_s.should eq("hello")
       end
 
-      it "raises SchemaDefinitionError for invalid JSON" do
-        expect_raises(SchemaDefinitionError, "Invalid JSON") do
-          JSONParser.parse_string("{invalid json}")
+      it "raises MalformedBodyError with the reason, the place and the cause for text that is not JSON" do
+        {"{invalid json}", "{", " ", "1 2", "{}\0", %({"a":"\0"}), "\0"}.each do |text|
+          error = expect_raises(MalformedBodyError, /\AInvalid JSON: .+ at line 1, column \d+/) { JSONParser.parse_string(text) }
+          error.cause.should be_a(JSON::ParseException)
         end
+      end
+
+      it "runs the examples of the README" do
+        readme = File.read(File.join(__DIR__, "../../../../src/amber/schema/parsers/README.md"))
+        readme.should contain(<<-CRYSTAL)
+          json_string = %({"name": "John", "age": 30})
+          data = Amber::Schema::Parser::JSONParser.parse_string(json_string)
+          # => {"name" => JSON::Any("John"), "age" => JSON::Any(30)}
+          CRYSTAL
+        json_string = %({"name": "John", "age": 30})
+        data = Amber::Schema::Parser::JSONParser.parse_string(json_string)
+        data.inspect.should eq %({"name" => JSON::Any("John"), "age" => JSON::Any(30)})
+
+        readme.should contain("**Invalid JSON**: `parse_string` raises `Amber::Schema::MalformedBodyError` with the line and the column")
+        error = expect_raises(MalformedBodyError) { Amber::Schema::Parser::JSONParser.parse_string(json_string.rchop) }
+        error.message.should eq "Invalid JSON: Unexpected token: <EOF> at line 1, column 27"
+      end
+
+      it "raises MalformedBodyError for text that is not UTF-8" do
+        expect_raises(MalformedBodyError, "Invalid JSON: the text is not valid UTF-8") { JSONParser.parse_string(%({"a":"\xE9"})) }
+        JSONParser.parse_string(%({"a":"\u00E9"}))["a"].as_s.should eq "\u00E9"
+      end
+
+      it "reads 512 containers inside a member and refuses 513, as the request reader does" do
+        JSONParser.parse_string(%({"a":#{"[" * 512}#{"]" * 512}})).has_key?("a").should be_true
+        expect_raises(MalformedBodyError, "is too deep") { JSONParser.parse_string(%({"a":#{"[" * 513}#{"]" * 513}})) }
       end
     end
 
@@ -381,7 +408,7 @@ module Amber::Schema::Parser
           "invalid": true,
         })
 
-        expect_raises(SchemaDefinitionError, "Schema definition error: Invalid JSON: unexpected token '}' at line 5, column 9") do
+        expect_raises(MalformedBodyError, "Invalid JSON: Unexpected token: } at line 5, column 9") do
           JSONParser.parse_string(json)
         end
       end

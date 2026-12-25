@@ -316,7 +316,7 @@ describe HTTP::Request do
           message = if content_type == FORM_TYPE
                       "Request parameters exceed the max_value_bytes limit of 1048576."
                     else
-                      "The multipart body is malformed: Failed to parse multipart message: EOF reading delimiter"
+                      "The multipart body is malformed (request ID "
                     end
           expect_raises(Amber::Exceptions::BadRequest, message) { request.params.override_method?("a") }
           request.delete_uploaded_files

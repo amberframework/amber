@@ -1,3 +1,5 @@
+require "../support/control_characters"
+
 module Amber
   module Pipe
     class Logger < Base
@@ -54,51 +56,7 @@ module Amber
       # Amber::Pipe::Logger.escape_control_characters("caf\u00E9")   # => "caf\u00E9"
       # ```
       def self.escape_control_characters(value : String) : String
-        return value unless holds_control_character?(value)
-
-        String.build(value.bytesize + 16) do |line|
-          reader = Char::Reader.new(value)
-          while reader.has_next?
-            if invalid_byte = reader.error
-              line << "\\x"
-              invalid_byte.to_s(line, 16, precision: 2, upcase: true)
-            else
-              write_escaped(line, reader.current_char)
-            end
-            reader.next_char
-          end
-        end
-      end
-
-      # Whether *value* holds a byte `escape_control_characters` rewrites.
-      # Text in ASCII without controls is returned at once; any other byte at
-      # or above 0x80 sends the value through the full check.
-      private def self.holds_control_character?(value : String) : Bool
-        if value.ascii_only?
-          value.each_byte.any? { |byte| byte < 0x20_u8 || byte == 0x7F_u8 }
-        else
-          !value.valid_encoding? || value.each_char.any? { |char| control_character?(char) }
-        end
-      end
-
-      private def self.control_character?(char : Char) : Bool
-        char.ord < 0x20 || (0x7F..0x9F).includes?(char.ord)
-      end
-
-      private def self.write_escaped(line : IO, char : Char) : Nil
-        case char
-        when '\r' then line << "\\r"
-        when '\n' then line << "\\n"
-        when '\t' then line << "\\t"
-        when '\e' then line << "\\e"
-        else
-          if control_character?(char)
-            line << "\\u"
-            char.ord.to_s(line, 16, precision: 4, upcase: true)
-          else
-            line << char
-          end
-        end
+        Support::ControlCharacters.escape(value)
       end
 
       # Returns `true` when *log* would write a debug line.

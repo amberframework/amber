@@ -503,7 +503,7 @@ jobs:
       fail-fast: false
       matrix:
         part: ${{ fromJSON(needs.changes.outputs.alpha_parts || '[{"label":"","files":"","steps":"|contract|h2spec|format|http2-mt|"}]') }}
-    name: crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04${{ matrix.part.label }}
+    name: crystal-alpha 1.22.3-incremental-12 on ubuntu-24.04${{ matrix.part.label }}
     runs-on: ubuntu-24.04
     # About twice the measured time (decision 0042): the whole job took 31
     # minutes with the compiler build; a part about 12 (14 for the part that
@@ -513,8 +513,8 @@ jobs:
     container:
       image: crystallang/crystal:1.22.1-build@sha256:037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2
     env:
-      CRYSTAL_ALPHA_COMMIT: 4dfa742dbdb623b89a1d8f8cd7da0c5df4be90ae # tag v1.22.3-incremental-11
-      CRYSTAL_ALPHA_TREE: 4581bb2a9c91157f9c682e28b147af84cbaa5c5e
+      CRYSTAL_ALPHA_COMMIT: add764b787a6a1af0f31003e0e1c1cf263382b0e # tag v1.22.3-incremental-12
+      CRYSTAL_ALPHA_TREE: 89ff97860677a0a1b06d872898df1f51f5742f49
       SPEC_FILES: ${{ matrix.part.files }}
       SPEC_STEPS: ${{ matrix.part.steps }}
     defaults:
@@ -531,7 +531,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: crimson-knight/crystal
-          ref: 4dfa742dbdb623b89a1d8f8cd7da0c5df4be90ae # v1.22.3-incremental-11
+          ref: add764b787a6a1af0f31003e0e1c1cf263382b0e # v1.22.3-incremental-12
           path: crystal-alpha
           persist-credentials: false
 
@@ -578,7 +578,7 @@ jobs:
         run: |
           set -euo pipefail
           crystal --version
-          crystal --version | grep -q '^Crystal 1\.22\.3 \[4dfa742\]'
+          crystal --version | grep -q '^Crystal 1\.22\.3 \[add764b\]'
 
       - name: Install dependencies
         working-directory: amber

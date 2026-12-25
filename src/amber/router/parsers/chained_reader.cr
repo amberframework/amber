@@ -19,6 +19,11 @@ module Amber::Router::Parsers
       0
     end
 
+    # The reader the next byte comes from, or nil at the end.
+    def current_reader? : IO?
+      @list_of_readers[@index]?
+    end
+
     def write(slice : Bytes) : Nil
       raise IO::Error.new("ChainedReader is read-only")
     end
