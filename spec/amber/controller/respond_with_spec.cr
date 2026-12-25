@@ -619,7 +619,8 @@ private def negotiate_path(action : String, path : String, accept : String) : {I
          when "index"    then controller.index
          when "markdown" then controller.markdown_response
          when "json"     then controller.custom_status_code
-         else                 controller.html_only
+         when "html"     then controller.html_only
+         else                 raise ArgumentError.new("negotiate_path has no action #{action}")
          end
   {context.response.status_code, context.response.headers["Content-Type"]?, body.to_s}
 end
