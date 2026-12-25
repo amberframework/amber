@@ -453,6 +453,29 @@ describe "regenerate_session! with the session in the cookie" do
             context_of_request(headers_before_sign_in).session.empty?.should be_true
           end
         end
+
+        it "sends no session cookie to a parallel request with the replaced cookie, unless that request writes to its session" do
+          with_session_store(store) do
+            Amber.settings.session_config["adapter"] = adapter
+            sign_in = context_of_request
+            sign_in.regenerate_session!
+            sign_in.session[:user_id] = "42"
+            headers_after_sign_in = browser_headers_after_session_pipe(sign_in)
+            context_of_request(headers_after_sign_in).regenerate_session!
+
+            reading = context_of_request(headers_after_sign_in)
+            reading.session[:user_id].should be_nil
+            Amber::Pipe::Session.new.call(reading)
+            list_of_set_cookies(reading).should be_empty
+
+            writing = context_of_request(headers_after_sign_in)
+            writing.session[:cart] = "3 items"
+            headers_after_writing = browser_headers_after_session_pipe(writing)
+            list_of_set_cookies(writing).size.should eq 1
+            context_of_request(headers_after_writing).session[:cart].should eq "3 items"
+            context_of_request(headers_after_writing).session[:user_id].should be_nil
+          end
+        end
       end
     end
   end

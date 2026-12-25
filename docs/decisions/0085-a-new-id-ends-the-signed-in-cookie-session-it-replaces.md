@@ -4,13 +4,19 @@ Date: 2026-12-25.
 
 ## What was chosen
 
-`CookieStore#regenerate_id` lists the ids of a session that is signed in already in `RevokedSessionList`, until that session's own end, before it gives the session a new id. `destroy` lists ids the same way (decision record 0009). A session that is not signed in is not listed.
+`CookieStore#regenerate_id` lists the ids of a session that is signed in already in `RevokedSessionList`, until that session's own end, before it gives the session a new id. `destroy` lists ids the same way (decision record 0009). A session that is not signed in, meaning that `regenerate_id` never marked it, is not listed. An id that is listed twice keeps the later of its two ends.
+
+A session whose id is listed is read as empty, and the response replaces its cookie only when the request writes to the session. An expired session's cookie is still replaced.
 
 ## Why
 
 An app calls `regenerate_session!` again when a person changes a password or gains rights. The adapter store deletes the earlier session then. The cookie stores listed nothing, and a later sign-out knew only the newest id. A copy of the earlier cookie stayed signed in for up to `max_age_seconds`.
 
 Listing the id when it is replaced is the one moment at which the server knows it. The list is written before the session changes, so a shared adapter that cannot be reached raises and leaves the session as it was.
+
+A browser can send a request with the earlier cookie beside the one that gives the session a new id. An empty cookie in that answer, arriving last, would replace the new cookie and sign the person out.
+
+Record 0009 says that filling the list takes `session.max_memory_sessions` sign-ins, which the sign-in rate limit governs. Now one signed-in person can also fill it by renewing the session that often, so the guides tell authors to limit those actions too.
 
 ## Evidence
 

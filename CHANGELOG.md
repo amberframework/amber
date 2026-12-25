@@ -10,6 +10,11 @@
   until `max_age_seconds`, also after `session.destroy`, which listed only the
   newest id. An app is affected when it calls `regenerate_session!` more than
   once in a session, for example at a password change. Decision record 0085.
+  The server learns of replaced sessions from this version on. A cookie that
+  was replaced before the upgrade stays signed in until `max_age_seconds`; to
+  end those too, change the app's secret, which signs everyone out.
+- An action that calls `regenerate_session!` on signed-in sessions adds one id
+  to the revoked list each time, so limit how often one person can call it.
 
 ### Upgrade notes
 

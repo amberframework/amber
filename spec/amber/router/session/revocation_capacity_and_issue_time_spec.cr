@@ -156,82 +156,6 @@ describe "sign-outs of sessions that never signed in" do
   end
 end
 
-# Decision record 0085: a second `regenerate_id`, at a password change or
-# another step up, ends the signed-in session it replaces.
-describe "a signed-in session that is given a new id" do
-  it "is refused from that moment and after a later sign-out" do
-    now = Time.utc
-    in_process, list = revoked_list(10)
-    earlier_copy = bound_session({"user_id" => "42", "id" => "earlier", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
-    store = cookie_store(earlier_copy, list, now)
-    store["user_id"].should eq("42")
-
-    new_id = store.regenerate_id
-
-    store["user_id"].should eq("42")
-    in_process.size.should eq(1)
-    list.revoked?(new_id, now.to_unix, now).should be_false
-    cookie_store(earlier_copy, list, now).empty?.should be_true
-
-    renewed = bound_session({"user_id" => "42", "id" => new_id, "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
-    cookie_store(renewed, list, now)["user_id"].should eq("42")
-    cookie_store(renewed, list, now).destroy
-    cookie_store(renewed, list, now).empty?.should be_true
-    cookie_store(earlier_copy, list, now).empty?.should be_true
-  end
-
-  it "stays listed until its own end, not the new session's" do
-    now = Time.utc
-    _, list = revoked_list(10)
-    issued_at = now.to_unix - MAX_AGE + 60
-    earlier_copy = bound_session({"user_id" => "42", "id" => "earlier", "_issued_at" => issued_at.to_s, "_signed_in" => "1"})
-    cookie_store(earlier_copy, list, now).regenerate_id
-
-    list.revoked?("earlier", issued_at, now + 60.seconds).should be_true
-    list.revoked?("earlier", issued_at, now + 61.seconds).should be_false
-    cookie_store(earlier_copy, list, now + 60.seconds).empty?.should be_true
-    cookie_store(earlier_copy, list, now + 61.seconds).empty?.should be_true
-  end
-
-  it "adds nothing to the list when the session was anonymous" do
-    now = Time.utc
-    in_process, list = revoked_list(10)
-    anonymous = bound_session({"cart" => "3 items", "id" => "anonymous", "_issued_at" => now.to_unix.to_s})
-    cookie_store(anonymous, list, now).regenerate_id
-
-    in_process.size.should eq(0)
-    cookie_store(anonymous, list, now)["cart"].should eq("3 items")
-  end
-
-  context "at the boundary: the list has room for one more id" do
-    it "lists the earlier id and refuses no other session" do
-      now = Time.utc
-      in_process, list = revoked_list(2)
-      list.revoke("other", 60, now)
-      earlier_copy = bound_session({"user_id" => "42", "id" => "earlier", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
-      cookie_store(earlier_copy, list, now).regenerate_id
-
-      in_process.size.should eq(2)
-      in_process.revoked_before.should be_nil
-      list.revoked?("someone else", now.to_unix, now).should be_false
-    end
-  end
-
-  context "one past the boundary: the list is full" do
-    it "refuses every session issued up to then, the earlier one included" do
-      now = Time.utc
-      in_process, list = revoked_list(1)
-      list.revoke("other", 60, now)
-      earlier_copy = bound_session({"user_id" => "42", "id" => "earlier", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
-      cookie_store(earlier_copy, list, now).regenerate_id
-
-      in_process.revoked_before.should eq(now.to_unix)
-      cookie_store(earlier_copy, list, now).empty?.should be_true
-      list.revoked?("someone later", now.to_unix + 1, now).should be_false
-    end
-  end
-end
-
 describe "a signed-out session issued ahead of the clock" do
   it "stays refused until its own end, CLOCK_SKEW_SECONDS past max_age_seconds from now" do
     now = Time.utc
@@ -350,5 +274,116 @@ describe "a session cookie in the form written by 2.0.0-beta.21 (signed with no 
     current_store = Amber::Router::Session::AdapterSessionStore.new(adapter, jar_holding("ses", current_value), "ses", 0,
       max_age_seconds: MAX_AGE, now: now)
     current_store["user_id"].should eq("7")
+  end
+end
+
+# Decision record 0085: a second `regenerate_id`, at a password change or
+# another step up, ends the signed-in session it replaces.
+describe "a signed-in session that is given a new id" do
+  it "is refused from that moment and after a later sign-out" do
+    now = Time.utc
+    in_process, list = revoked_list(10)
+    earlier_copy = bound_session({"user_id" => "42", "id" => "earlier", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
+    store = cookie_store(earlier_copy, list, now)
+    store["user_id"].should eq("42")
+
+    new_id = store.regenerate_id
+
+    store["user_id"].should eq("42")
+    in_process.size.should eq(1)
+    list.revoked?(new_id, now.to_unix, now).should be_false
+    cookie_store(earlier_copy, list, now).empty?.should be_true
+
+    renewed = bound_session({"user_id" => "42", "id" => new_id, "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
+    cookie_store(renewed, list, now)["user_id"].should eq("42")
+    cookie_store(renewed, list, now).destroy
+    cookie_store(renewed, list, now).empty?.should be_true
+    cookie_store(earlier_copy, list, now).empty?.should be_true
+  end
+
+  it "stays listed until its own end, not the new session's" do
+    now = Time.utc
+    _, list = revoked_list(10)
+    issued_at = now.to_unix - MAX_AGE + 60
+    earlier_copy = bound_session({"user_id" => "42", "id" => "earlier", "_issued_at" => issued_at.to_s, "_signed_in" => "1"})
+    cookie_store(earlier_copy, list, now).regenerate_id
+
+    list.revoked?("earlier", issued_at, now + 60.seconds).should be_true
+    list.revoked?("earlier", issued_at, now + 61.seconds).should be_false
+    cookie_store(earlier_copy, list, now + 60.seconds).empty?.should be_true
+    cookie_store(earlier_copy, list, now + 61.seconds).empty?.should be_true
+  end
+
+  it "adds nothing to the list when the session was anonymous" do
+    now = Time.utc
+    in_process, list = revoked_list(10)
+    anonymous = bound_session({"cart" => "3 items", "id" => "anonymous", "_issued_at" => now.to_unix.to_s})
+    cookie_store(anonymous, list, now).regenerate_id
+
+    in_process.size.should eq(0)
+    cookie_store(anonymous, list, now)["cart"].should eq("3 items")
+  end
+
+  context "at the boundary: the list has room for one more id" do
+    it "lists the earlier id and refuses no other session" do
+      now = Time.utc
+      in_process, list = revoked_list(2)
+      list.revoke("other", 60, now)
+      earlier_copy = bound_session({"user_id" => "42", "id" => "earlier", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
+      cookie_store(earlier_copy, list, now).regenerate_id
+
+      in_process.size.should eq(2)
+      in_process.revoked_before.should be_nil
+      list.revoked?("someone else", now.to_unix, now).should be_false
+    end
+  end
+
+  context "one past the boundary: the list is full" do
+    it "refuses every session issued up to then, the earlier one included" do
+      now = Time.utc
+      in_process, list = revoked_list(1)
+      list.revoke("other", 60, now)
+      earlier_copy = bound_session({"user_id" => "42", "id" => "earlier", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
+      new_id = cookie_store(earlier_copy, list, now).regenerate_id
+
+      in_process.revoked_before.should eq(now.to_unix)
+      list.revoked?(new_id, now.to_unix, now).should be_true
+      list.revoked?(new_id, now.to_unix + 1, now).should be_false
+      cookie_store(earlier_copy, list, now).empty?.should be_true
+      list.revoked?("someone later", now.to_unix + 1, now).should be_false
+    end
+  end
+
+  {"issued now" => 0_i64, "issued CLOCK_SKEW_SECONDS ahead" => SKEW.to_i64}.each do |title, seconds_ahead|
+    {"a second new id" => false, "a sign-out" => true}.each do |second_step, signs_out|
+      it "keeps the first id (#{title}) listed to its own end when #{second_step} follows in the same request" do
+        now = Time.utc
+        in_process, list = revoked_list(10)
+        issued_at = now.to_unix + seconds_ahead
+        earlier_copy = bound_session({"user_id" => "42", "id" => "earlier", "_issued_at" => issued_at.to_s, "_signed_in" => "1"})
+        store = cookie_store(earlier_copy, list, now)
+        second_id = store.regenerate_id
+        signs_out ? store.destroy : store.regenerate_id
+
+        in_process.size.should eq(2)
+        list.revoked?(second_id, now.to_unix, now).should be_true
+        last_second = Time.unix(issued_at + MAX_AGE)
+        cookie_store(earlier_copy, list, last_second)["user_id"].should be_nil
+        cookie_store(earlier_copy, list, last_second + 1.second)["user_id"].should be_nil
+      end
+    end
+  end
+
+  it "keeps the later end of an id that is listed twice, in either order" do
+    now = Time.utc
+    [[60, 10], [10, 60], [60, 60]].each do |lifetimes|
+      in_process = Amber::Router::Session::RevokedSessionsInProcess.new(1)
+      lifetimes.each { |seconds| in_process.revoke("s", seconds, now) }
+
+      in_process.size.should eq(1)
+      in_process.revoked_before.should be_nil
+      in_process.revoked?("s", now.to_unix, now + 59.seconds).should be_true
+      in_process.revoked?("s", now.to_unix, now + 60.seconds).should be_false
+    end
   end
 end
