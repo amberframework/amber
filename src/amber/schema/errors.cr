@@ -6,8 +6,12 @@ module Amber::Schema
     getter code : String
     getter details : Hash(String, JSON::Any)?
 
-    def initialize(@field : String, @message : String, @code : String, @details : Hash(String, JSON::Any)? = nil)
-      super(@message)
+    # *field* and *message* can repeat text the client sent. They reach the
+    # client in a JSON body, which is UTF-8 (RFC 8259 section 8.1), so each
+    # invalid byte sequence becomes U+FFFD.
+    def initialize(field : String, message : String, @code : String, @details : Hash(String, JSON::Any)? = nil)
+      @field = field.scrub
+      super(message.scrub)
     end
 
     def to_h
@@ -58,7 +62,7 @@ module Amber::Schema
         field,
         "Field '#{field}' has invalid format. Expected #{format}",
         "invalid_format",
-        {"format" => JSON::Any.new(format), "value" => JSON::Any.new(value)} of String => JSON::Any
+        {"format" => JSON::Any.new(format), "value" => JSON::Any.new(value.scrub)} of String => JSON::Any
       )
     end
   end

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.0-beta.26 (unreleased)
+
+### Fixed
+
+- Text that is not valid UTF-8 fails a schema field's `pattern:`, a custom
+  `format:`, `filename_pattern:` and the validators built from a `Regex`, like
+  any other text that does not match. A request with such a header got a 500,
+  because the regex engine raised `ArgumentError` (#2408).
+- A schema error that repeats text the client sent is valid UTF-8, as RFC 8259
+  section 8.1 asks of JSON. Each invalid byte sequence shows as U+FFFD (#2408).
+
 ## 2.0.0-beta.25 (2026-12-24)
 
 A security release on top of beta.24, with the same compiler and dependency
