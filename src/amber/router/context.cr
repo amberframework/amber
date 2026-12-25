@@ -24,14 +24,14 @@ class HTTP::Server::Context
   # :nodoc:
   # Runs the block and tells whether `halt!` answered inside it. Calls nest: a
   # halt in the inner block counts for the outer one too, and one before the
-  # inner block counts for the outer one only.
+  # inner block counts for the outer one only, also when the inner one raises.
   def halts_inside?(&) : Bool
     halted_in_the_outer_block = @halted_inside_the_block
     @halted_inside_the_block = false
     yield
-    halted = @halted_inside_the_block
-    @halted_inside_the_block = halted || halted_in_the_outer_block
-    halted
+    @halted_inside_the_block
+  ensure
+    @halted_inside_the_block = true if halted_in_the_outer_block
   end
 
   def initialize(@request : HTTP::Request, @response : HTTP::Server::Response)

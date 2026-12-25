@@ -176,6 +176,19 @@ private class HaltingResponsesController < Amber::Controller::Base
       end
     end
   end
+
+  def halt_then_rescue_a_nested_answer
+    respond_with(201) do
+      html do
+        halt!(401, "halted")
+        begin
+          respond_with { html { failing_body } }
+        rescue
+          "unused"
+        end
+      end
+    end
+  end
 end
 
 private def halting_controller(accept : String = "text/html", path : String = "/session") : HaltingResponsesController
@@ -274,6 +287,14 @@ describe "a halt inside a respond_with block" do
     logged_lines { controller.halt_then_nest }.should be_empty
     controller.response.status_code.should eq 401
     controller.written_body.should eq %(<a href="/login">Sign in</a>)
+  end
+
+  it "sends the halt when the block rescues a nested answer that raised" do
+    controller = halting_controller
+    logged_lines { controller.halt_then_rescue_a_nested_answer }.should be_empty
+    controller.response.status_code.should eq 401
+    controller.response.headers["Content-Type"]?.should eq "text/plain"
+    controller.written_body.should eq "halted"
   end
 
   context "at the boundary: a halt! in the block with an empty body or none" do
