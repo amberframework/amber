@@ -2431,3 +2431,289 @@ describe "Amber::HTTP2::DualProtocolServer#bind_http2_only_tcp after a valid pre
     end
   end
 end
+
+# Opens the client's next stream with *block* as its whole header block and
+# END_STREAM; returns the stream id. A spec that uses this sends every
+# request with it: the client's own encoder counts on the server having
+# seen each block it encoded.
+private def send_header_block(client : HTTP2TestClient, block : Bytes) : Int32
+  stream_id, _ = client.encode_request("GET", "/")
+  client.write_frame(Mica::HTTP2::HeadersFrame.new(stream_id.to_u32, block, end_stream: true, end_headers: true))
+  stream_id
+end
+
+# Encodes *list_of_fields* in order as a header block that leaves the
+# server's header table unchanged.
+private def standalone_header_block(list_of_fields : Array({String, String})) : Bytes
+  Mica::HPACK::Encoder.new.encode(list_of_fields.map { |name, value| Mica::HPACK::Header.new(name, value, never_indexed: true) })
+end
+
+# Serves the internal-server preset and sends one GET whose header block is
+# 131,072 encoded bytes in HEADERS and 64 CONTINUATION frames, for the
+# block, which gets the client and the stream id. *added_bytes* end the 64th
+# CONTINUATION frame; an empty 65th ends the header block when *has_a_65th_frame*.
+private def with_internal_preset_header_block(added_bytes : Bytes, has_a_65th_frame : Bool, &) : Nil
+  config = http2_config(&.limits=(Amber::Configuration::HTTP2Config::LIMITS_INTERNAL_SERVER))
+  serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
+    client = h2c_client(port)
+    begin
+      wait_for_initial_http2_settings(client)
+      stream_id, _ = client.encode_request("GET", "/")
+      # GET, http, / and the authority a, then the field x with a
+      # 131,059-byte value.
+      block = Bytes[0x82, 0x86, 0x84, 0x01, 0x01, 0x61, 0x00, 0x01, 0x78, 0x7f, 0xf4, 0xfe, 0x07] + Bytes.new(131_059, 0x61_u8)
+      block.size.should eq 131_072
+      client.write_frame(Mica::HTTP2::HeadersFrame.new(stream_id.to_u32, block[0, 16_384], end_stream: true, end_headers: false))
+      64.times do |index|
+        is_64th_frame = index == 63
+        part = block[16_384 + index * 1_792, 1_792]
+        part += added_bytes if is_64th_frame
+        client.write_frame(Mica::HTTP2::ContinuationFrame.new(stream_id.to_u32, part, end_headers: is_64th_frame && !has_a_65th_frame))
+      end
+      client.write_frame(Mica::HTTP2::ContinuationFrame.new(stream_id.to_u32, Bytes.empty, end_headers: true)) if has_a_65th_frame
+      yield client, stream_id
+    ensure
+      client.close
+    end
+  end
+end
+
+describe "HTTP/2 header blocks under the internal-server preset (RFC 9113 §§6.10 and 10.5)" do
+  context "at the boundary: 131,072 encoded bytes in HEADERS and 64 CONTINUATION frames" do
+    it "takes the block, answers 431 for its decoded size and keeps serving the connection" do
+      with_internal_preset_header_block(Bytes.empty, has_a_65th_frame: false) do |client, stream_id|
+        client.response(stream_id).status.should eq 431
+        client.response(send_header_block(client, Bytes[0x82, 0x86, 0x84])).body_text.should eq "hello"
+        client.list_of_goaways.should be_empty
+      end
+    end
+  end
+
+  context "just past the boundary: one more encoded byte, or one more CONTINUATION frame" do
+    { {"131,073 bytes in 64 CONTINUATION frames", Bytes[0x82], false},
+     {"131,072 bytes in 65 CONTINUATION frames", Bytes.empty, true} }.each do |description, added_bytes, has_a_65th_frame|
+      it "ends the connection with GOAWAY ENHANCE_YOUR_CALM for #{description}" do
+        with_internal_preset_header_block(added_bytes, has_a_65th_frame) do |client, stream_id|
+          client.wait_until_closed(5.seconds).should be_true
+          client.list_of_goaways.map(&.error_code).should eq [Mica::HTTP2::ErrorCode::EnhanceYourCalm]
+          client.stream(stream_id).header(":status").should be_nil
+        end
+      end
+    end
+  end
+end
+
+# Hands each request body to the spec, waits for a release, then answers
+# with the count of the bytes left to read. A request with no body gets
+# "hello".
+private class HeldRequestBodySpecHandler
+  include HTTP::Handler
+
+  getter held_bodies = Channel(Amber::HTTP2::RequestBody).new(2)
+  getter release = Channel(Nil).new(2)
+
+  def call(context : HTTP::Server::Context) : Nil
+    body = context.request.body
+    if body.is_a?(Amber::HTTP2::RequestBody)
+      held_bodies.send(body)
+      release.receive?
+      context.response.print body.gets_to_end.bytesize
+    else
+      context.response.print "hello"
+    end
+  end
+end
+
+# Spends a 65,535-byte connection window on two streams whose own windows
+# are 40,000 bytes, 32,768 bytes on the first and 32,767 on the second, while
+# both handlers hold their bodies unread; then runs the block, which gets
+# the client, the handler and both stream ids.
+private def with_a_spent_connection_window(&) : Nil
+  config = http2_config do |settings|
+    settings.initial_window_size = 40_000
+    settings.connection_window_size = 65_535
+  end
+  handler = HeldRequestBodySpecHandler.new
+  serving_http2(handler, config) do |_server, port|
+    client = h2c_client(port)
+    begin
+      wait_for_initial_http2_settings(client)
+      first_id = client.send_request("POST", "/held", sends_body_later: true)
+      second_id = client.send_request("POST", "/held", sends_body_later: true)
+      2.times { SpecSignal.receive_or_fail(handler.held_bodies, "a held request body") }
+      client.send_body(first_id, Bytes.new(32_768, 0x61_u8), ends_stream: false)
+      client.send_body(second_id, Bytes.new(32_767, 0x62_u8), ends_stream: false)
+      # The answer shows that the server has read every DATA frame before it.
+      client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+      yield client, handler, first_id, second_id
+    ensure
+      handler.release.close
+      client.close
+    end
+  end
+end
+
+private def connection_send_window(client : HTTP2TestClient) : Int64
+  client.@window_lock.synchronize { client.@connection_send_window }
+end
+
+describe "HTTP/2 connection window shared by two streams (RFC 9113 §§5.2 and 6.9.1)" do
+  context "at the boundary: 65,535 unread bytes, the whole connection window" do
+    it "keeps both streams open with no connection credit, and returns all of it once the handlers have read" do
+      with_a_spent_connection_window do |client, handler, first_id, second_id|
+        connection_send_window(client).should eq 0
+        client.stream_send_window(first_id).should eq 7_232
+        client.stream_send_window(second_id).should eq 7_233
+        client.count_of_window_updates_received.get.should eq 0
+        client.list_of_goaways.should be_empty
+
+        # Both streams are still open, so the credit comes from the reads.
+        2.times { handler.release.send(nil) }
+        eventually { connection_send_window(client) == 65_535 }.should be_true
+
+        {first_id, second_id}.each { |stream_id| client.write_frame(Mica::HTTP2::DataFrame.new(stream_id.to_u32, Bytes.empty, end_stream: true)) }
+        client.response(first_id).body_text.should eq "32768"
+        client.response(second_id).body_text.should eq "32767"
+      end
+    end
+  end
+
+  context "just past the boundary: one more byte, which the stream's own window still allows" do
+    it "ends the connection with GOAWAY FLOW_CONTROL_ERROR and resets neither stream" do
+      with_a_spent_connection_window do |client, _handler, first_id, second_id|
+        client.write_frame(Mica::HTTP2::DataFrame.new(first_id.to_u32, Bytes[0x61], end_stream: false))
+        client.wait_until_closed(5.seconds).should be_true
+        client.list_of_goaways.map(&.error_code).should eq [Mica::HTTP2::ErrorCode::FlowControlError]
+        {first_id, second_id}.each do |stream_id|
+          client.stream(stream_id).reset_code.should be_nil
+          client.stream(stream_id).header(":status").should be_nil
+        end
+      end
+    end
+  end
+end
+
+describe "HTTP/2 flow credit for a DATA frame the handler has begun to read (RFC 9113 §6.9)" do
+  it "credits the whole frame at its first byte, keeps the rest in the view, and counts only the next frame as pending" do
+    # Half of this window is one 16,384-byte frame, so each frame's credit
+    # goes out at once.
+    config = http2_config(&.initial_window_size=(32_768_u32))
+    handler = HeldRequestBodySpecHandler.new
+    serving_http2(handler, config) do |_server, port|
+      client = h2c_client(port)
+      begin
+        wait_for_initial_http2_settings(client)
+        stream_id = client.send_request("POST", "/held", sends_body_later: true)
+        body = SpecSignal.receive_or_fail(handler.held_bodies, "the held request body")
+        client.send_body(stream_id, Bytes.new(32_768, 0x61_u8), ends_stream: false)
+        client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+        # The connection copies the frames out of its read buffer before it
+        # reads the socket again.
+        eventually { body.@lent_chunk_count == 0 }.should be_true
+        {body.@view.size, body.@buffered_bytesize}.should eq({0, 32_768})
+        client.stream_send_window(stream_id).should eq 0
+
+        # The handler waits, so this fiber is the body's only reader.
+        body.read_byte.should eq 0x61_u8
+        {body.@view.size, body.@buffered_bytesize}.should eq({16_383, 16_384})
+        eventually { client.stream_send_window(stream_id) == 16_384 }.should be_true
+
+        body.read_fully(Bytes.new(16_383))
+        {body.@view.size, body.@buffered_bytesize}.should eq({0, 16_384})
+        client.stream_send_window(stream_id).should eq 16_384
+
+        body.read_fully(Bytes.new(16_384))
+        {body.@view.size, body.@buffered_bytesize}.should eq({0, 0})
+        eventually { client.stream_send_window(stream_id) == 32_768 }.should be_true
+
+        client.write_frame(Mica::HTTP2::DataFrame.new(stream_id.to_u32, Bytes.empty, end_stream: true))
+        handler.release.send(nil)
+        client.response(stream_id).body_text.should eq "0"
+      ensure
+        handler.release.close
+        client.close
+      end
+    end
+  end
+end
+
+describe "HTTP/2 request field checks before dispatch (RFC 9113 §§8.2.1 and 8.3.1)" do
+  complete_request = [{":method", "GET"}, {":scheme", "http"}, {":authority", "example.test"}, {":path", "/counted"}]
+
+  context "at the boundary: method, scheme and path before the first regular field" do
+    it "gives the handler Host from :authority" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        begin
+          list_of_fields = complete_request.first(3) + [{":path", "/request_fields"}, {"accept", "*/*"}]
+          result = client.response(send_header_block(client, standalone_header_block(list_of_fields)))
+          result.status.should eq 200
+          result.body_text.lines.sort.should eq ["Host=example.test", "accept=*/*"]
+        ensure
+          client.close
+        end
+      end
+    end
+  end
+
+  context "just past the boundary: one pseudo-field missing, repeated or late" do
+    {
+      {"no :method", complete_request.reject { |name, _| name == ":method" }},
+      {"no :scheme", complete_request.reject { |name, _| name == ":scheme" }},
+      {"no :path", complete_request.reject { |name, _| name == ":path" }},
+      {":path twice", complete_request + [{":path", "/counted"}]},
+      {"a regular field first", [{"accept", "*/*"}] + complete_request},
+    }.each do |description, list_of_fields|
+      it "resets a request with #{description} before any handler runs, and serves the next stream" do
+        handler = HTTP2SpecHandler.new
+        serving_http2(handler) do |_server, port|
+          client = h2c_client(port)
+          begin
+            refused = client.response(send_header_block(client, standalone_header_block(list_of_fields)))
+            refused.reset_code.should eq Mica::HTTP2::ErrorCode::ProtocolError.value
+            refused.header(":status").should be_nil
+            handler.counted_calls.get.should eq 0
+
+            accepted = client.response(send_header_block(client, standalone_header_block(complete_request)))
+            accepted.status.should eq 200
+            accepted.body_text.should eq "counted"
+            handler.counted_calls.get.should eq 1
+            client.list_of_goaways.should be_empty
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+  end
+
+  context "just past the boundary: a field value with one byte HTTP/2 refuses" do
+    {
+      {"a NUL", "a\u0000b"}, {"a CR", "a\rb"}, {"an LF", "a\nb"},
+      {"a leading space", " a"}, {"a leading tab", "\ta"},
+      {"a trailing space", "a "}, {"a trailing tab", "a\t"},
+    }.each do |description, value|
+      it "resets a request whose value has #{description} before any handler runs, and serves the stream beside it" do
+        handler = HTTP2SpecHandler.new
+        serving_http2(handler) do |_server, port|
+          client = h2c_client(port)
+          begin
+            sibling_id = client.send_request("POST", "/echo", sends_body_later: true)
+            refused = client.response(client.send_request("GET", "/counted", [{"x-note", value}]))
+            refused.reset_code.should eq Mica::HTTP2::ErrorCode::ProtocolError.value
+            refused.header(":status").should be_nil
+
+            client.send_body(sibling_id, "ping".to_slice)
+            sibling = client.response(sibling_id)
+            sibling.status.should eq 200
+            sibling.body_text.should eq "POST ping"
+            handler.counted_calls.get.should eq 0
+            client.list_of_goaways.should be_empty
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+  end
+end

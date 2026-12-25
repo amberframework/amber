@@ -709,3 +709,47 @@ module Amber::Configuration
     end
   end
 end
+
+module Amber::Configuration
+  describe HTTP2Config do
+    describe "#max_streams_per_connection" do
+      it "takes 10,000 streams from the public preset and 1,000,000 from the internal one when unset" do
+        { {HTTP2Config::LIMITS_PUBLIC_SERVER, 10_000}, {HTTP2Config::LIMITS_INTERNAL_SERVER, 1_000_000} }.each do |preset, stream_count|
+          config = HTTP2Config.from_yaml("limits: #{preset}")
+          config.max_streams_per_connection.should be_nil
+          config.validate!
+          Amber::HTTP2::ConnectionPolicy.new(config).limits.max_streams_per_connection.should eq stream_count
+        end
+      end
+
+      context "at the boundary: 1 and 2147483647" do
+        it "validate! accepts both, and Mica's limits take them" do
+          {1, Int32::MAX}.each do |stream_count|
+            config = HTTP2Config.from_yaml("max_streams_per_connection: #{stream_count}")
+            config.validate!
+            Amber::HTTP2::ConnectionPolicy.new(config).limits.max_streams_per_connection.should eq stream_count
+          end
+        end
+      end
+
+      context "just past the boundary: 0 and 2147483648" do
+        it "validate! raises ConfigurationError for 0, naming the setting" do
+          config = HTTP2Config.from_yaml("max_streams_per_connection: 0")
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+          error.message.should eq "Configuration errors:\n  - server.http2.max_streams_per_connection must be positive, got 0"
+        end
+
+        it "raises YAML::ParseException for 2147483648 and keeps the settings already in place" do
+          config = AppConfig.new
+          config.server = ServerConfig.from_yaml("http2:\n  max_streams_per_connection: 3")
+          error = expect_raises(YAML::ParseException) do
+            config.server = ServerConfig.from_yaml("http2:\n  max_streams_per_connection: 2147483648")
+          end
+          error.message.should eq "Couldn't parse (Int32 | Nil) at line 2, column 31"
+          config.server.http2.validate!
+          Amber::HTTP2::ConnectionPolicy.new(config.server.http2).limits.max_streams_per_connection.should eq 3
+        end
+      end
+    end
+  end
+end
