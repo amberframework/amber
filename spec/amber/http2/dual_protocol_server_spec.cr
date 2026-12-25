@@ -2107,8 +2107,7 @@ describe "HTTP/2 header block accounting (RFC 9113 §10.5)" do
       serving_http2(HTTP2SpecHandler.new) do |_server, port|
         client = h2c_client(port)
         begin
-          # Finish the SETTINGS acknowledgment before the uninterrupted
-          # HEADERS and CONTINUATION sequence (RFC 9113 §4.3).
+          # Finish SETTINGS before the uninterrupted header sequence (RFC 9113 §4.3).
           wait_for_initial_http2_settings(client)
           stream_id, _ = client.encode_request("GET", "/")
           # Six pseudo-header bytes, seven literal-prefix bytes and a
@@ -2128,6 +2127,7 @@ describe "HTTP/2 header block accounting (RFC 9113 §10.5)" do
           if continuations == 16 && bytesize == 32_768
             client.response(stream_id).status.should eq 431
             client.list_of_goaways.should be_empty
+            client.response(send_header_block(client, Bytes[0x82, 0x86, 0x84])).body_text.should eq "hello"
           else
             client.wait_until_closed(3.seconds).should be_true
             client.list_of_goaways.last.error_code.should eq Mica::HTTP2::ErrorCode::EnhanceYourCalm
