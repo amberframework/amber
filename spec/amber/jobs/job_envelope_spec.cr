@@ -219,6 +219,8 @@ describe Amber::Jobs::JobEnvelope do
         "half an hour east"                          => {Time.local(2027, 1, 1, 5, 29, 59, location: Time::Location.fixed(19_800)), "2027-01-01T05:29:59+05:30"},
         "the last second of 9999, west of UTC"       => {Time.local(9999, 12, 31, 23, 59, 59, location: Time::Location.fixed(-3_600)), "9999-12-31T23:59:59-01:00"},
         "the first second of year 0001, east of UTC" => {Time.local(1, 1, 1, 0, 0, 0, location: Time::Location.fixed(3_600)), "0001-01-01T00:00:00+01:00"},
+        "23:59 east"                                 => {Time.local(2027, 1, 1, 23, 58, 59, location: Time::Location.fixed(86_340)), "2027-01-01T23:58:59+23:59"},
+        "23:59 west"                                 => {Time.local(2026, 12, 31, 0, 0, 59, location: Time::Location.fixed(-86_340)), "2026-12-31T00:00:59-23:59"},
       }.each do |description, (time, text)|
         it "writes a time in its own zone and reads it again: #{description}" do
           envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}", scheduled_at: time)
@@ -235,8 +237,11 @@ describe Amber::Jobs::JobEnvelope do
         "an ordinary time"             => {Time.local(2026, 12, 31, 20, 29, 44, location: Time::Location.fixed(-12_615)), "2026-12-31T23:59:59Z"},
         "the last second of 9999 UTC"  => {Time.local(9999, 12, 31, 20, 29, 44, location: Time::Location.fixed(-12_615)), "9999-12-31T23:59:59Z"},
         "the first second of 0001 UTC" => {Time.local(1, 1, 1, 3, 30, 15, location: Time::Location.fixed(12_615)), "0001-01-01T00:00:00Z"},
+        "30 seconds"                   => {Time.local(2027, 1, 1, 0, 0, 29, location: Time::Location.fixed(30)), "2026-12-31T23:59:59Z"},
+        "24 hours east"                => {Time.local(2027, 1, 1, 23, 59, 59, location: Time::Location.fixed(86_400)), "2026-12-31T23:59:59Z"},
+        "24 hours west"                => {Time.local(2026, 12, 30, 23, 59, 59, location: Time::Location.fixed(-86_400)), "2026-12-31T23:59:59Z"},
       }.each do |description, (time, text)|
-        it "writes a time whose offset has seconds in UTC: #{description}" do
+        it "writes a time whose offset RFC 3339 does not have in UTC: #{description}" do
           envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}", scheduled_at: time)
           envelope.created_at = time
 
