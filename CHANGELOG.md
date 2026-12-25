@@ -13,8 +13,9 @@ upgrade notes first; see [the release notes](RELEASE_NOTES_V2_BETA26.md).
   earlier session in the `signed_cookie` and `encrypted_cookie` stores, as it
   did in the `adapter` store. On beta.22 to beta.25 the earlier cookie stayed
   signed in until `max_age_seconds`, also after `session.destroy`, which listed
-  only the newest id; beta.21 and earlier ended no copied cookie at all. An app is affected when it calls `regenerate_session!` more than
-  once in a session, for example at a password change. Decision record 0085.
+  only the newest id; beta.21 and earlier ended no copied cookie at all. An app
+  is affected when it calls `regenerate_session!` more than once in a session,
+  for example at a password change. Decision record 0085.
   The server learns of replaced sessions from this version on. A cookie that
   was replaced before the upgrade stays signed in until `max_age_seconds`; to
   end those too, change the app's secret, which signs everyone out.
