@@ -4,7 +4,7 @@ Date: 2026-12-25.
 
 ## What was chosen
 
-`CookieStore#regenerate_id` lists the ids of a session that is signed in already in `RevokedSessionList`, until that session's own end, before it gives the session a new id. `destroy` lists ids the same way (decision record 0009). A session that is not signed in, meaning that `regenerate_id` never marked it, is not listed. An id that is listed twice keeps the later of its two ends.
+`CookieStore#regenerate_id` lists the ids of a session that is signed in already in `RevokedSessionList`, until that session's own end, before it gives the session a new id. `destroy` lists ids the same way (decision record 0009). A session that is not signed in, meaning that `regenerate_id` never marked it, is not listed. An id that is listed twice stays listed until the later of its two ends. The list in the process keeps that end; an entry in a shared adapter is written again, and its padding of twice the clock skew reaches past the first end.
 
 A session whose id is listed is read as empty, and the response replaces its cookie only when the request writes to the session. An expired session's cookie is still replaced.
 
@@ -20,7 +20,7 @@ Record 0009 says that filling the list takes `session.max_memory_sessions` sign-
 
 ## Evidence
 
-`spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr` ("a signed-in session that is given a new id") and `spec/amber/pipes/session_and_cookie_emission_spec.cr`, for both cookie stores with the list in the process and in a shared adapter.
+`spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr` ("a signed-in session that is given a new id"), `spec/amber/router/session/shared_revocation_clock_skew_spec.cr` ("an id that is listed twice in a shared adapter") and `spec/amber/pipes/session_and_cookie_emission_spec.cr`, for both cookie stores with the list in the process and in a shared adapter.
 
 ## Rejected
 

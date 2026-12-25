@@ -4764,7 +4764,10 @@
       "spec/amber/pipes/session_and_cookie_emission_spec.cr:442": "it \"refuses the old cookie once a sign-out follows in the same request\" do",
       "spec/amber/pipes/session_and_cookie_emission_spec.cr:457": "it \"sends no session cookie to a parallel request with the replaced cookie, unless that request writes to its session\" do",
       "spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr:283": "it \"is refused from that moment and after a later sign-out\" do",
-      "spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr:317": "it \"adds nothing to the list when the session was anonymous\" do"
+      "spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr:317": "it \"adds nothing to the list when the session was anonymous\" do",
+      "spec/amber/router/session/session_security_spec.cr:97": "it \"handles regeneration with empty session\" do",
+      "spec/amber/router/session/session_lifetime_and_sign_out_spec.cr:37": "it \"is read\" do",
+      "spec/amber/router/session/session_lifetime_and_sign_out_spec.cr:48": "it \"is read as empty, and the empty session replaces the cookie\" do"
     },
     "source": "`src/amber/router/context.cr`<br>`src/amber/router/session/adapter_session_store.cr`<br>`src/amber/router/session/cookie_store.cr`",
     "limits": "An explicit regenerate_session! call gives an empty or populated session a new ID in every store, keeps its other values and drops the CSRF token, so a token from before sign-in gets 403. The adapter store refuses the old ID at once. A cookie store refuses the old cookie of a signed-in session at once, with the list in the process or in a shared adapter. The old cookie of an anonymous session is still read, with the data it held, until its lifetime ends, unless a sign-out follows in the same request",

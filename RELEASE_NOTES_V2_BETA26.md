@@ -19,16 +19,22 @@ This release fixes one security issue of medium severity in the Amber V2 betas. 
 default, or `encrypted_cookie`) and call `regenerate_session!` more than once in a session, for example
 at sign-in and again when the person changes a password. The `adapter` store was not affected.
 
-The browser got a new session, but the earlier cookie stayed valid. Someone who held a copy of it stayed
-signed in until `session.max_age_seconds`. Signing out did not end it either.
+On beta.22 to beta.25 the browser got a new session, but the earlier cookie stayed valid. Someone who
+held a copy of it stayed signed in until `session.max_age_seconds`. Signing out did not end it either.
 
-Replacing a signed-in session now ends the earlier one at once. An app with several processes needs a
-shared `session.adapter` for that, as it does for sign-outs.
+Beta.21 and earlier had no `session.max_age_seconds` and no list of ended sessions, so a copy of any cookie
+session stayed valid, also after a sign-out. Before beta.19 `regenerate_session!` left a cookie session as
+it was.
+
+Replacing a signed-in session now ends the earlier one at once. As for sign-outs, use a shared
+`session.adapter` when the app has several processes, or when this must last through a restart: the default
+list is in memory, and a restart empties it.
 
 **After you update,** the server knows only the sessions that are replaced from then on. To end the ones
 replaced before, change the app's secret. That signs everyone out.
 
-**If you can't update yet,** use the `adapter` session store, or shorten `session.max_age_seconds`.
+**If you can't update yet,** use the `adapter` session store. On beta.22 to beta.25 a shorter
+`session.max_age_seconds` also helps.
 
 Advisory: "A cookie session stays signed in after `regenerate_session!` replaces it", on the
 [advisories page](https://github.com/amberframework/amber/security/advisories).
