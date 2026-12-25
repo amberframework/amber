@@ -35,7 +35,7 @@ class Amber::HTTP2::Client
     @connection_lock.synchronize { @list_of_idle_sessions.size }
   end
 
-  private def dial_transport(dial : PendingDial, settings : SettingsSnapshot) : Connection | HTTP1Session
+  private def start_dial(dial : PendingDial, settings : SettingsSnapshot) : Nil
     if spec_closes_before_dial?
       self.spec_closes_before_dial = false
       close

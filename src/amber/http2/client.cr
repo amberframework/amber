@@ -146,8 +146,9 @@ module Amber::HTTP2
     getter deflate_decode_limits : DeflateLimits
     # The limits Brotli responses are decoded under.
     getter brotli_decode_limits : BrotliLimits
-    # How long opening a connection (TCP and TLS) may take. Set before the
-    # first request.
+    # How long opening a connection (TCP and TLS) may take. A request with a
+    # `request_timeout` stops waiting for the connection when that runs out
+    # first. Set before the first request.
     property connect_timeout : Time::Span
     # How long each wait of a request may take: for a free stream or
     # flow-control window, for the response's header block, for each read
@@ -178,8 +179,11 @@ module Amber::HTTP2
     # request.
     property body_read_timeout : Time::Span?
     # How long a whole request may take, from its start through the last
-    # read of its body; nil (the default) bounds only each wait, by
-    # `read_timeout`. Set before the first request.
+    # read of its body, the wait for its connection to open included; nil
+    # (the default) bounds only each wait, by `read_timeout`. A request that
+    # runs out while the connection opens raises `TimeoutError`; other
+    # requests that wait for the same connection still get it. Set before
+    # the first request.
     property request_timeout : Time::Span?
     # How long an HTTP/2 connection with no open request stays open. Set
     # before the first request.
@@ -306,13 +310,15 @@ module Amber::HTTP2
     #
     # *abandon*, when given, lets the caller give the request up from
     # another fiber by closing it. Whatever the request waits on then ends
-    # at once (a free HTTP/1.1 connection, the server's answer, the next
-    # piece of the body), its connection is closed and never kept for
-    # another request, its place under `max_http1_connections` is given
-    # back, an HTTP/2 stream is reset with CANCEL, and `exec` raises
-    # `AbandonedError`. A proxy passes a signal that fires when its visitor
-    # has gone (`Amber::Server::PeerPresence#watch`, which closes it). A
-    # signal after the request finished changes nothing.
+    # at once (a connection being opened, a free HTTP/1.1 connection, the
+    # server's answer, the next piece of the body), its connection is closed
+    # and never kept for another request, its place under
+    # `max_http1_connections` is given back, an HTTP/2 stream is reset with
+    # CANCEL, and `exec` raises `AbandonedError`. A connection being opened
+    # that other requests wait for too goes on for them. A proxy passes a
+    # signal that fires when its visitor has gone
+    # (`Amber::Server::PeerPresence#watch`, which closes it). A signal after
+    # the request finished changes nothing.
     #
     # Close the channel, which never waits, or send on it once only when it
     # is buffered (`Channel(Nil).new(1)`): once the request has finished
@@ -582,7 +588,9 @@ module Amber::HTTP2
     # Returns a connection to send the next request on: the HTTP/2
     # connection while it takes streams, an idle HTTP/1.1 connection, or a
     # new one. A connection being opened is shared while the protocol is
-    # unknown or HTTP/2. Over HTTP/1.1, a request that finds
+    # unknown or HTTP/2, and each request that waits for one stops waiting
+    # when its own *clock* or *abandonment* says so (`#take_from_dial`).
+    # Over HTTP/1.1, a request that finds
     # `max_http1_connections` in use waits in line for one, until one
     # deadline set when it first asks (see `RequestClock#next_wait`). The
     # connection lock is never held while a connection opens.
@@ -635,8 +643,9 @@ module Amber::HTTP2
             grant_free_http1_places unless list_of_sessions_to_close.empty?
           end
           next if reused_session
-          pending = @pending_dial
-          unless pending
+          if pending = @pending_dial
+            pending.add_caller
+          else
             is_http1 = @protocol.try(&.http1_1?) || false
             if is_http1 && (!@list_of_http1_waiters.empty? || http1_connection_count >= settings.max_http1_connections)
               waiter = Channel(HTTP1Session?).new(1)
@@ -660,9 +669,8 @@ module Amber::HTTP2
           return found_session
         end
         if pending
-          pending.wait
-          if failure = pending.failure
-            raise error_for_waiter(failure)
+          if transport = take_from_dial(pending, clock, abandonment, has_started_the_dial: false)
+            return transport
           end
         elsif http1_waiter = waiter
           if session = wait_for_http1_connection(http1_waiter, deadline, clock, settings, abandonment)
@@ -676,9 +684,13 @@ module Amber::HTTP2
             session.close
           end
           # A free place under the cap, already counted for this request.
-          return dial_transport(PendingDial.new(@connection_lock.synchronize { @generation }, is_counted_toward_http1_cap: true), settings)
-        elsif new_dial = dial
-          return dial_transport(new_dial, settings)
+          dial = PendingDial.new(@connection_lock.synchronize { @generation }, is_counted_toward_http1_cap: true)
+        end
+        if new_dial = dial
+          start_dial(new_dial, settings)
+          if transport = take_from_dial(new_dial, clock, abandonment, has_started_the_dial: true)
+            return transport
+          end
         end
       end
     end
@@ -772,43 +784,123 @@ module Amber::HTTP2
       end
     end
 
-    # Opens a connection for *dial*, outside the connection lock, and
-    # records it: an HTTP/2 connection becomes the shared one, an HTTP/1.1
-    # connection belongs to the request that opened it.
-    private def dial_transport(dial : PendingDial, settings : SettingsSnapshot) : Connection | HTTP1Session
+    # Opens the connection of *dial* in a fiber of its own, so every request
+    # that waits for it, the one that started it included, can stop waiting.
+    private def start_dial(dial : PendingDial, settings : SettingsSnapshot) : Nil
+      spawn(name: "HTTP/2 client dial") { run_dial(dial, settings) }
+    end
+
+    # Opens the connection of *dial*, outside the connection lock, and
+    # records it, or why it failed, for the callers. When they have all left
+    # meanwhile, whatever came of it is dropped: an open connection is
+    # closed, and a failure is the closed socket's.
+    private def run_dial(dial : PendingDial, settings : SettingsSnapshot) : Nil
       transport = begin
-        open_transport(dial.generation, settings)
+        open_transport(dial, settings)
       rescue error
         @connection_lock.synchronize do
-          @pending_dial = nil if @pending_dial.same?(dial)
-          finish_http1_dial(dial)
-        end
-        dial.finish(error)
-        raise error
-      end
-      is_current = @connection_lock.synchronize do
-        @pending_dial = nil if @pending_dial.same?(dial)
-        is_kept = dial.generation == @generation
-        if is_kept
-          if transport.is_a?(Connection)
-            @connection = transport
-            @protocol = Protocol::HTTP2
-          else
-            @list_of_busy_sessions << transport
-            @protocol = Protocol::HTTP1_1
+          if dial.state.opening?
+            forget_dial(dial)
+            dial.fail(error)
           end
         end
-        finish_http1_dial(dial)
-        is_kept
+        Log.debug { "HTTP/2 client could not connect to #{@host}:#{@port}: #{error.message}" }
+        return
       end
-      unless is_current
-        transport.close
-        error = ConnectionLostError.new("The HTTP/2 client was closed while it connected")
-        dial.finish(error)
-        raise error
+      is_wanted = @connection_lock.synchronize { dial.open(transport) }
+      transport.close unless is_wanted
+    end
+
+    # Waits for *dial* and returns its connection to the first caller that
+    # gets here: an HTTP/2 connection becomes the shared one, an HTTP/1.1
+    # connection belongs to that request. Returns nil to every other caller,
+    # which then looks for a connection again. A dial that failed raises its
+    # own error in the request that started it (*has_started_the_dial*) and
+    # `#error_for_waiter` in the others. Raises as `#wait_for_dial` does.
+    private def take_from_dial(dial : PendingDial, clock : RequestClock, abandonment : RequestAbandonment?, *,
+                               has_started_the_dial : Bool) : Connection | HTTP1Session | Nil
+      wait_for_dial(dial, clock, abandonment)
+      overtaken_transport = nil
+      transport = @connection_lock.synchronize do
+        dial.remove_caller
+        opened_transport = dial.take
+        next nil unless opened_transport
+        if dial.generation == @generation
+          if opened_transport.is_a?(Connection)
+            @connection = opened_transport
+            @protocol = Protocol::HTTP2
+          else
+            @list_of_busy_sessions << opened_transport
+            @protocol = Protocol::HTTP1_1
+          end
+        else
+          overtaken_transport = opened_transport
+          dial.fail(ConnectionLostError.new("The HTTP/2 client was closed while it connected"))
+          opened_transport = nil
+        end
+        forget_dial(dial)
+        opened_transport
       end
-      dial.finish
+      overtaken_transport.try &.close
+      if failure = dial.failure
+        raise has_started_the_dial ? failure : error_for_waiter(failure)
+      end
       transport
+    end
+
+    # Waits until *dial* has finished. Leaves it once *abandonment* fires,
+    # raising `ConnectionLostError`, which `exec` turns into
+    # `AbandonedError`, and at the request timeout, raising `TimeoutError`;
+    # both also when the connection opened at that very moment. The connect
+    # timeout is the dial's own and bounds no caller's wait.
+    private def wait_for_dial(dial : PendingDial, clock : RequestClock, abandonment : RequestAbandonment?) : Nil
+      abandoned_signal = abandonment ? abandonment.abandoned_signal : NEVER_SIGNALED
+      loop do
+        select
+        when dial.finished_signal.receive?
+        when abandoned_signal.receive?
+        when timeout(Math.min(clock.time_left_of_request || MAX_READ_TIMEOUT, MAX_READ_TIMEOUT))
+        end
+        if abandonment && abandonment.abandoned?
+          leave_dial(dial)
+          raise ConnectionLostError.new("The request was abandoned while its connection was being opened")
+        end
+        return if dial.failure
+        if clock.expired?
+          leave_dial(dial)
+          raise clock.timeout_error("Connecting to #{@host}:#{@port}")
+        end
+        return if dial.finished_signal.closed?
+      end
+    end
+
+    # Takes one caller away from *dial*. The last one to leave ends a dial
+    # no caller took anything from: its place under the cap is given back at
+    # once and its socket is closed, or the connection when it opened at
+    # that very moment.
+    private def leave_dial(dial : PendingDial) : Nil
+      transport = nil
+      has_ended = @connection_lock.synchronize do
+        dial.remove_caller
+        next false unless dial.count_of_callers == 0 && (dial.state.opening? || dial.state.opened?)
+        forget_dial(dial)
+        transport = dial.end_without_callers
+        true
+      end
+      return unless has_ended
+      if opened_transport = transport
+        opened_transport.close
+      else
+        dial.close_socket
+      end
+    end
+
+    # Lets later requests open a connection of their own instead of joining
+    # *dial*, and takes it off the HTTP/1.1 count. Runs under the connection
+    # lock.
+    private def forget_dial(dial : PendingDial) : Nil
+      @pending_dial = nil if @pending_dial.same?(dial)
+      finish_http1_dial(dial)
     end
 
     # Takes a finished dial off the HTTP/1.1 count, when it counted toward
@@ -819,9 +911,9 @@ module Amber::HTTP2
       grant_free_http1_places
     end
 
-    # Opens a connection and picks its protocol.
-    private def open_transport(generation : Int32, settings : SettingsSnapshot) : Connection | HTTP1Session
-      tcp_socket = connect_tcp(settings.connect_timeout)
+    # Opens the connection of *dial* and picks its protocol.
+    private def open_transport(dial : PendingDial, settings : SettingsSnapshot) : Connection | HTTP1Session
+      tcp_socket = connect_tcp(dial, settings.connect_timeout)
       socket, protocol = if uses_tls?
                            open_tls(tcp_socket)
                          else
@@ -833,12 +925,12 @@ module Amber::HTTP2
         connection.start
         connection
       else
-        HTTP1Session.new(socket, tcp_socket, generation, settings.ping_timeout)
+        HTTP1Session.new(socket, tcp_socket, dial.generation, settings.ping_timeout)
       end
     end
 
-    private def connect_tcp(connect_timeout : Time::Span) : UpstreamSocket
-      tcp_socket = UpstreamSocket.new(dns_host, @port, connect_timeout: connect_timeout)
+    private def connect_tcp(dial : PendingDial, connect_timeout : Time::Span) : UpstreamSocket
+      tcp_socket = UpstreamSocket.new(dns_host, @port, connect_timeout, dial)
       tcp_socket.tcp_nodelay = true
       tcp_socket.sync = false
       tcp_socket
