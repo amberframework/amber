@@ -5,7 +5,7 @@ module Amber::Schema::Validator
 
     # Compiles only in an app that builds this validator from a `Regex`.
     def initialize(@field_name : String, pattern : Regex, @message : String? = nil)
-      @pattern_matches = ->(text : String) { pattern.matches?(text) }
+      @pattern_matches = ->(text : String) { PatternEngine.matches?(pattern, text) }
     end
 
     def validate(context : Context) : Nil

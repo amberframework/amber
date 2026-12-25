@@ -4130,9 +4130,9 @@
     "rfc": "RFC 3339",
     "section": "RFC 3339 5.6 Internet Date/Time Format",
     "feature": "Initializes, writes and reads scheduled_at and created_at on job envelopes",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/jobs/job_envelope_spec.cr:171",
-    "issue": null,
+    "issue": "docs/decisions/0075-rfc3339-year-zero-and-leap-seconds.md",
     "evidence": {
       "spec/amber/jobs/job_envelope_spec.cr:171": "it \"serializes and deserializes an envelope\" do",
       "spec/amber/jobs/job_envelope_spec.cr:5": "it \"creates an envelope with default values\" do",
@@ -4140,11 +4140,15 @@
       "spec/amber/jobs/job_envelope_spec.cr:191": "it \"writes each as its own UTC date-time and restores both\" do",
       "spec/amber/jobs/job_envelope_spec.cr:204": "it \"rolls the second over into the next year\" do",
       "spec/amber/jobs/job_envelope_spec.cr:211": "it \"writes whole seconds, so a fraction is dropped\" do",
-      "spec/amber/jobs/job_envelope_spec.cr:218": "it \"schedules an envelope for its creation when no time is given\" do",
-      "spec/amber/jobs/job_envelope_spec.cr:227": "it \"refuses a malformed #{field} and reads the next envelope\" do"
+      "spec/amber/jobs/job_envelope_spec.cr:225": "it \"writes a time in its own zone and reads it again: #{description}\" do",
+      "spec/amber/jobs/job_envelope_spec.cr:244": "it \"writes a time whose offset RFC 3339 does not have in UTC: #{description}\" do",
+      "spec/amber/jobs/job_envelope_spec.cr:259": "it \"raises for a time whose offset has seconds and whose UTC year has no four digits: #{description}\" do",
+      "spec/amber/jobs/job_envelope_spec.cr:266": "it \"schedules an envelope for its creation when no time is given\" do",
+      "spec/amber/jobs/job_envelope_spec.cr:288": "it \"refuses #{description} as #{field} with a JSON error that names the field, and reads the next envelope\" do",
+      "spec/amber/jobs/job_envelope_spec.cr:310": "it \"reads #{description} as #{field}\" do"
     },
     "source": "`src/amber/jobs/job_envelope.cr`",
-    "limits": "The envelope delegates RFC 3339 serialization of its Time fields to Crystal JSON. Two distinct instants are written as exact UTC text and restored, also across a year rollover. A fraction of a second is dropped. Malformed time text raises `Time::Format::Error` and the next envelope is read.",
+    "limits": "Two distinct instants are written as exact text and restored, also across a year rollover. A time at +05:30 keeps its offset; a time with an offset of -03:30:15 or of 24 hours is written in UTC, because an offset has no seconds and ends at 23:59, and raises `ArgumentError` when its UTC year is outside 0001 to 9999. A fraction of a second is dropped when written; nine digits are kept when read and later ones are dropped. An offset, a leap day, year 0001 and lowercase `t` and `z` are read. Nine malformed texts, such as text after the zone, no `T`, hour 24 and February 29 of a short year, raise `JSON::SerializableError` that names the field, and the next envelope is read. Second 60 and year 0000 are valid and get the same error, because `Time` cannot represent them.",
     "group": "RFC 3339: Date and Time on the Internet: Timestamps"
   },
   {
@@ -5252,15 +5256,15 @@
     "section": "RFC 5321 3.3 Mail Transactions; 4.1.1 Command Semantics and Syntax",
     "feature": "Runs an SMTP delivery from greeting through QUIT",
     "status": "yes",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:216",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:221",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:216": "it \"writes one command per recipient and nothing else\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:221": "it \"writes one command per recipient and nothing else\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:205": "it \"sends RCPT TO for all recipients including cc and bcc\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:299": "it \"names in the headers exactly the recipients it names in the envelope, apart from Bcc\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:334": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:780": "it \"delivers with EHLO, the sender, To, Cc and Bcc in order, the message, its dot and QUIT\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:807": "it \"sends no command, says why, and delivers on the next connection\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:304": "it \"names in the headers exactly the recipients it names in the envelope, apart from Bcc\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:339": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:828": "it \"delivers with EHLO, the sender, To, Cc and Bcc in order, the message, its dot and QUIT\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:855": "it \"sends no command, says why, and delivers on the next connection\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "A greeting of 220 alone, with text or on three lines is followed by EHLO, MAIL FROM, one RCPT TO for each of To, Cc and Bcc in order, DATA, the message, its dot and one QUIT. After 554, 221, 250, a two-line 554, or a connection closed before the greeting ends, the client sends no command, reports the reason and delivers on the next connection. Amber sets no recipient count limit here.",
@@ -5271,12 +5275,12 @@
     "section": "RFC 5321 4.1.1.1 Extended HELLO (EHLO); 4.1.2 Command Argument Syntax",
     "feature": "Checks the EHLO domain (domain name or address literal) before connecting",
     "status": "yes",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:564",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:612",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:564": "it \"traces the shortest sender and EHLO command\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:573": "it \"sends the longest domain and recipient in complete commands\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:640": "it \"rejects the domain or credential before opening a socket\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:612": "it \"traces the shortest sender and EHLO command\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:621": "it \"sends the longest domain and recipient in complete commands\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:688": "it \"rejects the domain or credential before opening a socket\" do",
       "spec/amber/mailer/header_field_spec.cr:307": "it \"preserves an address literal\" do",
       "spec/amber/mailer/header_field_spec.cr:321": "it \"identifies the exact refused domain\" do",
       "spec/amber/mailer/header_field_spec.cr:312": "it \"allows four full labels\" do",
@@ -5291,13 +5295,13 @@
     "section": "RFC 5321 4.5.3.1.4 Command Line",
     "feature": "Writes SMTP command lines ending in CRLF",
     "status": "yes",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:216",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:221",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:216": "it \"writes one command per recipient and nothing else\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:564": "it \"traces the shortest sender and EHLO command\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:573": "it \"sends the longest domain and recipient in complete commands\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:588": "it \"passes a 9213-byte username and password through the line size check\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:221": "it \"writes one command per recipient and nothing else\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:612": "it \"traces the shortest sender and EHLO command\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:621": "it \"sends the longest domain and recipient in complete commands\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:636": "it \"passes a 9213-byte username and password through the line size check\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:244": "it \"sends dQ== and cA== for one-byte values and accepts the last complete Base64 group\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:255": "it \"uses the protected EHLO offer to send the RFC 4616 PLAIN response\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:265": "it \"counts the username and two separators in a PLAIN response\" do",
@@ -5313,16 +5317,18 @@
   {
     "rfc": "RFC 5321",
     "section": "RFC 5321 4.2 SMTP Replies; 4.2.1 Reply Code Severities and Theory",
-    "feature": "Parses replies: three digits, then \"-\" (more lines) or space or nothing; fails on a code outside 200-559, a second digit above 5, a code that changes between lines, or a code other than the one expected",
+    "feature": "Parses replies: three digits, then \"-\" (more lines) or space or nothing; fails on a code outside 200-559, a second digit above 5, a code that changes between lines, a code other than the one expected, or a last line without its line end",
     "status": "partial",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:442",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:447",
     "issue": 2328,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:442": "it \"accepts a reply that is three digits alone\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:452": "it \"accepts a reply of several lines\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:495": "it \"fails on a line that is not a reply line\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:601": "it \"accepts 200 and 559 as valid codes before checking the expected reply\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:662": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:447": "it \"accepts a reply that is three digits alone\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:457": "it \"accepts a reply of several lines\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:483": "it \"fails and sends nothing more when the connection closes inside #{reply_name}, after #{cut.inspect}\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:507": "it \"names the closed connection for a cut line of 4095 bytes, and the limit for one of 4096\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:543": "it \"fails on a line that is not a reply line\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:649": "it \"accepts 200 and 559 as valid codes before checking the expected reply\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:710": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "Code 200-559 with a second digit 0-5 (`smtp_adapter.cr`); every line of a reply carries the same code (`smtp_adapter.cr`) No example checks refusal of 560, the first code above 559.",
@@ -5333,12 +5339,12 @@
     "section": "RFC 5321 4.5.3.1.5 Reply Line",
     "feature": "Refuses a reply line longer than the cap, read as one line",
     "status": "yes",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:517",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:565",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:517": "it \"fails on a reply line longer than the limit, read as one line\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:612": "it \"accepts the final allowed line and byte of a reply\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:662": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:565": "it \"fails on a reply line longer than the limit, read as one line\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:660": "it \"accepts the final allowed line and byte of a reply\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:710": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "`REPLY_LINE_MAX_BYTES = 4096` (`smtp_adapter.cr`), counted with the LF; RFC: 512 octets including CRLF (a SHOULD-accept size for the client; Amber chooses 4096)",
@@ -5349,12 +5355,12 @@
     "section": "RFC 5321 4.2.1 (multiline replies); the RFC sets no number",
     "feature": "Refuses a reply with too many lines",
     "status": "yes",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:506",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:554",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:506": "it \"fails on a reply with more lines than the limit\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:612": "it \"accepts the final allowed line and byte of a reply\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:662": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:554": "it \"fails on a reply with more lines than the limit\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:660": "it \"accepts the final allowed line and byte of a reply\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:710": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "`REPLY_MAX_LINES = 256_u16` (`smtp_adapter.cr`)",
@@ -5365,12 +5371,12 @@
     "section": "RFC 5321 4.5.3.2 and 4.5.3.2.6",
     "feature": "Connect, read, write and DATA termination timeouts",
     "status": "yes",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:363",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:368",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:363": "describe \"SMTP reply deadlines from MailerConfig\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:391": "it \"accepts a one-second DATA reply with a two-second deadline and restores the QUIT deadline\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:425": "it \"ends a slow RCPT at the ordinary read timeout before DATA\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:368": "describe \"SMTP reply deadlines from MailerConfig\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:396": "it \"accepts a one-second DATA reply with a two-second deadline and restores the QUIT deadline\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:430": "it \"ends a slow RCPT at the ordinary read timeout before DATA\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:130": "it \"creates an adapter with default values\" do",
       "spec/amber/configuration/smtp_timeout_spec.cr:5": "describe \"#validate!\" do"
     },
@@ -5383,10 +5389,10 @@
     "section": "RFC 5321 4.5.2 Transparency",
     "feature": "Dot-stuffs every message line that starts with \".\"",
     "status": "n/a",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:334",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:339",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:334": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:339": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:346": "it \"doubles a leading dot so a body line of one dot does not end DATA\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
@@ -5398,10 +5404,10 @@
     "section": "RFC 5321 2.3.8 Lines; 4.1.1.4 DATA",
     "feature": "Rewrites every line break in DATA as CRLF and ends DATA with CRLF \".\" CRLF",
     "status": "n/a",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:334",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:339",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:334": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:339": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "none",
@@ -5458,11 +5464,11 @@
     "section": "RFC 5321 4.1.1.4 DATA; 4.1.1.10 QUIT",
     "feature": "Counts the delivery as done once the server answers 250 to the end of DATA, whatever QUIT does",
     "status": "n/a",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:545",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:593",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:545": "it \"counts the delivery as successful when the server accepted the message and then refuses QUIT\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:553": "it \"counts the delivery as successful when the server accepted the message and then closes the connection\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:593": "it \"counts the delivery as successful when the server accepted the message and then refuses QUIT\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:601": "it \"counts the delivery as successful when the server accepted the message and then closes the connection\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "none",
@@ -5541,7 +5547,7 @@
       "spec/amber/mailer/smtp_adapter_spec.cr:277": "it \"refuses a stale offer and a partial mechanism name before the envelope\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:285": "it \"checks credentials before opening a connection and never sends them in the clear\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:237": "it \"authenticates with AUTH LOGIN over TLS and sends both encoded credentials\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:588": "it \"passes a 9213-byte username and password through the line size check\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:636": "it \"passes a 9213-byte username and password through the line size check\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:316": "it \"sends the MIME message as DATA content\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
@@ -5577,7 +5583,7 @@
       "spec/amber/mailer/header_field_spec.cr:478": "it \"includes the field prefix and angle brackets in its byte budget\" do",
       "spec/amber/mailer/header_field_spec.cr:494": "it \"folds a long encoded display name between its encoded words instead\" do",
       "spec/amber/mailer/header_field_spec.cr:500": "it \"counts the comma left on the first line when the second mailbox folds\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:299": "it \"names in the headers exactly the recipients it names in the envelope, apart from Bcc\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:304": "it \"names in the headers exactly the recipients it names in the envelope, apart from Bcc\" do",
       "spec/amber/mailer/mime_spec.cr:46": "it \"generates headers for a basic email\" do",
       "spec/amber/mailer/mime_spec.cr:73": "it \"includes Cc header when cc recipients are present\" do",
       "spec/amber/mailer/mime_spec.cr:96": "it \"includes Reply-To header when set\" do"

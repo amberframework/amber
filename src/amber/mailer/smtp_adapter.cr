@@ -318,8 +318,9 @@ module Amber::Mailer
     # optional text. The last line may also be the three digits alone, as in
     # `250`.
     #
-    # Raises `SMTPError` when the server closes the connection, sends a line
-    # that is not a reply line or is longer than `REPLY_LINE_MAX_BYTES`,
+    # Raises `SMTPError` when the server closes the connection before the line
+    # end of the last line, sends a line that is not a reply line or is longer
+    # than `REPLY_LINE_MAX_BYTES`,
     # sends a code outside 200 to 559 or with a second digit above 5,
     # changes the code between the lines of one reply, sends more than
     # `REPLY_MAX_LINES` lines, or replies with a code other than
@@ -337,6 +338,9 @@ module Amber::Mailer
           if raw_line.bytesize >= REPLY_LINE_MAX_BYTES && !raw_line.ends_with?('\n')
             raise SMTPError.new("SMTP reply line is longer than #{REPLY_LINE_MAX_BYTES} bytes")
           end
+          # `IO#gets` also returns the rest of a stream that ends inside a line.
+          # Without its line end the reply is not complete (RFC 5321 section 4.2).
+          raise SMTPError.new("SMTP server closed connection unexpectedly") unless raw_line.ends_with?('\n')
           line = raw_line.chomp
           line_count += 1_u16
           raise SMTPError.new("SMTP reply has more than #{REPLY_MAX_LINES} lines") if line_count > REPLY_MAX_LINES
