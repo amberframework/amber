@@ -14,7 +14,7 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 
 <!-- RFC counts -->
 
-**350 features** · 177 of 266 applicable rows labeled `yes` (66.5%). Excludes `n/a`.
+**350 features** · 194 of 266 applicable rows labeled `yes` (72.9%). Excludes `n/a`.
 
 | Standard | Rows | yes | partial | no | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -38,12 +38,12 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 | RFC 7578: Returning Values from Forms: multipart/form-data | 15 | 8 | 4 | 0 | 3 |
 | RFC 6266: Use of the Content-Disposition Header Field in HTTP | 1 | 0 | 0 | 0 | 1 |
 | RFC 8259: The JavaScript Object Notation (JSON) Data Interchange Format | 4 | 2 | 2 | 0 | 0 |
-| RFC 3339: Date and Time on the Internet: Timestamps | 5 | 2 | 2 | 0 | 1 |
+| RFC 3339: Date and Time on the Internet: Timestamps | 5 | 3 | 1 | 0 | 1 |
 | RFC 9562: Universally Unique IDentifiers (UUIDs) | 2 | 2 | 0 | 0 | 0 |
-| RFC 6265: HTTP State Management Mechanism | 15 | 1 | 6 | 0 | 8 |
-| draft-ietf-httpbis-rfc6265bis-22: Cookies: HTTP State Management Mechanism | 4 | 1 | 2 | 0 | 1 |
-| RFC 2104: HMAC (with SHA-2 per FIPS 180-4) | 5 | 1 | 1 | 0 | 3 |
-| RFC 4648: The Base16, Base32, and Base64 Data Encodings | 3 | 2 | 1 | 0 | 0 |
+| RFC 6265: HTTP State Management Mechanism | 15 | 7 | 0 | 0 | 8 |
+| draft-ietf-httpbis-rfc6265bis-22: Cookies: HTTP State Management Mechanism | 4 | 3 | 0 | 0 | 1 |
+| RFC 2104: HMAC (with SHA-2 per FIPS 180-4) | 5 | 2 | 0 | 0 | 3 |
+| RFC 4648: The Base16, Base32, and Base64 Data Encodings | 3 | 3 | 0 | 0 | 0 |
 | RFC 8439: ChaCha20 and Poly1305 (with draft-irtf-cfrg-xchacha-03, XChaCha20-Poly1305) | 3 | 1 | 0 | 0 | 2 |
 | RFC 5869: HKDF | 1 | 0 | 0 | 0 | 1 |
 | NIST SP 800-38A: AES-CBC (MessageEncryptor format 1, read only) | 2 | 1 | 0 | 0 | 1 |
@@ -67,7 +67,7 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 | RFC 8949: Concise Binary Object Representation (CBOR) | 17 | 5 | 8 | 0 | 4 |
 | RFC 9052: CBOR Object Signing and Encryption (COSE): Structures and Process | 7 | 4 | 1 | 0 | 2 |
 | RFC 9053: CBOR Object Signing and Encryption (COSE): Initial Algorithms | 3 | 3 | 0 | 0 | 0 |
-| Total | 350 | 177 | 87 | 2 | 84 |
+| Total | 350 | 194 | 70 | 2 | 84 |
 
 <!-- End RFC counts -->
 
@@ -568,7 +568,7 @@ See the [file uploads guide](guides/uploads.md) for multipart limits and tempora
 
 | Feature | RFC section | Source | Specs | Limits | Boundary-tested | Gap issue |
 |---|---|---|---|---|---|---|
-| Writes standard Base64 data and tags for signed messages and rejects invalid Base64 data | RFC 4648 4 Base 64 Encoding; 5 Base 64 Encoding with URL and Filename Safe Alphabet | `src/amber/support/message_verifier.cr`<br>`<stdlib>/base64.cr` | [spec/amber/support/message_formats_spec.cr:232](../spec/amber/support/message_formats_spec.cr#L232)<br>[spec/amber/support/message_verifier_token_shape_spec.cr:16](../spec/amber/support/message_verifier_token_shape_spec.cr#L16)<br>[spec/amber/support/message_verifier_token_shape_spec.cr:179](../spec/amber/support/message_verifier_token_shape_spec.cr#L179) | Writes use the standard alphabet with padding and a dot marker for empty data. Authenticated data goes through Crystal Base64.decode, which accepts both alphabets. The examples check standard output and reject malformed data. The tag comparison uses the generated spelling. A successful read using the alternate alphabet still needs an example. | partial | [#2375](https://github.com/amberframework/amber/issues/2375) |
+| Writes standard Base64 data and tags for signed messages and rejects invalid Base64 data | RFC 4648 4 Base 64 Encoding; 5 Base 64 Encoding with URL and Filename Safe Alphabet | `src/amber/support/message_verifier.cr`<br>`<stdlib>/base64.cr` | [spec/amber/support/message_formats_spec.cr:232](../spec/amber/support/message_formats_spec.cr#L232)<br>[spec/amber/support/message_verifier_token_shape_spec.cr:16](../spec/amber/support/message_verifier_token_shape_spec.cr#L16)<br>[spec/amber/support/message_verifier_token_shape_spec.cr:179](../spec/amber/support/message_verifier_token_shape_spec.cr#L179)<br>[spec/amber/support/message_verifier_token_shape_spec.cr:242](../spec/amber/support/message_verifier_token_shape_spec.cr#L242)<br>[spec/amber/support/message_verifier_token_shape_spec.cr:252](../spec/amber/support/message_verifier_token_shape_spec.cr#L252)<br>[spec/amber/support/message_verifier_token_shape_spec.cr:261](../spec/amber/support/message_verifier_token_shape_spec.cr#L261)<br>[spec/amber/support/message_verifier_token_shape_spec.cr:275](../spec/amber/support/message_verifier_token_shape_spec.cr#L275) | Writes use the standard alphabet with padding and a dot marker for empty data. Authenticated data goes through Crystal Base64.decode, which accepts both alphabets. The examples check standard output and reject malformed data. Data signed in the URL-safe spelling is read as the same bytes, with none, one and two padding characters. The tag comparison uses the generated spelling, so a URL-safe tag is refused. | yes | - |
 | Encrypted cookie value is standard Base64 of the sealed bytes | RFC 4648 4 Base 64 Encoding | `src/amber/router/cookies/encrypted_store.cr` | [spec/amber/router/cookies/cookie_security_spec.cr:74](../spec/amber/router/cookies/cookie_security_spec.cr#L74)<br>[spec/amber/support/message_formats_spec.cr:113](../spec/amber/support/message_formats_spec.cr#L113)<br>[spec/amber/router/cookies_spec.cr:562](../spec/amber/router/cookies_spec.cr#L562) | Values sent by `encrypted.set` for messages of 0, 1, 2 and 300 bytes re-encode to the same padded text and hold 44 bytes more than the message, starting with `AMB2`. Each reads back. A value one byte short and a missing cookie read as nil | yes | - |
 | Encodes the session and masked CSRF tokens and recovers the session bytes | RFC 4648 5 Base 64 Encoding with URL and Filename Safe Alphabet | `src/amber/pipes/csrf.cr` | [spec/amber/pipes/csrf_spec.cr:638](../spec/amber/pipes/csrf_spec.cr#L638)<br>[spec/amber/pipes/csrf_spec.cr:652](../spec/amber/pipes/csrf_spec.cr#L652)<br>[spec/amber/pipes/csrf_spec.cr:254](../spec/amber/pipes/csrf_spec.cr#L254)<br>[spec/amber/pipes/csrf_spec.cr:462](../spec/amber/pipes/csrf_spec.cr#L462) | The session token is exactly 43 URL-safe characters without padding. The masked token is exactly 86 URL-safe characters followed by `==`. The examples check both strings before decoding and unmask to the session bytes, including a session token that contains `-` and `_`. | yes | - |
 
