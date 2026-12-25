@@ -10,14 +10,26 @@ struct HookSocket < Amber::WebSockets::ClientSocket
   end
 end
 
-abstract class HookBaseChannel < Amber::WebSockets::Channel
-  {% if flag?(:joined_in_a_parent) %}
+module HookFromAModule
+  {% if flag?(:joined_in_a_module) %}
     def handle_joined(client_socket, message : String) : Nil
     end
   {% end %}
 end
 
+abstract class HookBaseChannel < Amber::WebSockets::Channel
+  {% if flag?(:joined_in_a_parent) %}
+    def handle_joined(client_socket, message : String) : Nil
+    end
+  {% elsif flag?(:joined_takes_a_string_below_a_good_parent) %}
+    def handle_joined(client_socket, message) : Nil
+    end
+  {% end %}
+end
+
 class HookChannel < HookBaseChannel
+  include HookFromAModule
+
   {% if flag?(:message_takes_a_string) %}
     def handle_message(client_socket, msg : String) : Nil
     end
@@ -32,7 +44,7 @@ class HookChannel < HookBaseChannel
     end
   {% end %}
 
-  {% if flag?(:joined_takes_a_string) %}
+  {% if flag?(:joined_takes_a_string) || flag?(:joined_takes_a_string_below_a_good_parent) %}
     def handle_joined(client_socket, message : String) : Nil
     end
   {% elsif flag?(:joined_takes_one_socket_class) %}
@@ -44,7 +56,65 @@ class HookChannel < HookBaseChannel
   {% elsif flag?(:joined_needs_a_third_parameter) %}
     def handle_joined(client_socket, message, topic) : Nil
     end
+  {% elsif flag?(:joined_needs_a_third_parameter_before_a_splat) %}
+    def handle_joined(client_socket, message, topic, *rest) : Nil
+    end
+  {% elsif flag?(:joined_needs_a_named_argument) %}
+    def handle_joined(client_socket, message, *, strict) : Nil
+    end
+  {% elsif flag?(:joined_needs_a_named_argument_after_a_splat) %}
+    def handle_joined(*arguments, strict) : Nil
+    end
+  {% elsif flag?(:joined_takes_one_positional_argument) %}
+    def handle_joined(client_socket, *, message = nil) : Nil
+    end
+  {% elsif flag?(:joined_takes_a_splat_of_strings) %}
+    def handle_joined(client_socket, *messages : String) : Nil
+    end
+  {% elsif flag?(:joined_needs_a_block) %}
+    def handle_joined(client_socket, message, &) : Nil
+    end
+  {% elsif flag?(:joined_takes_a_union_without_message) %}
+    def handle_joined(client_socket, message : String | Nil) : Nil
+    end
+  {% elsif flag?(:joined_takes_a_generic) %}
+    def handle_joined(client_socket, message : Array(String)) : Nil
+    end
   {% end %}
+end
+
+# The app's own names for its types, which Amber's namespace knows differently
+# or not at all.
+module Chat
+  class Request
+  end
+
+  class Message
+  end
+
+  struct Guest < Amber::WebSockets::ClientSocket
+    channel "chat:*", Channel
+
+    def on_connect : Bool
+      true
+    end
+  end
+
+  class Channel < Amber::WebSockets::Channel
+    def handle_message(client_socket, msg) : Nil
+    end
+
+    {% if flag?(:joined_takes_an_app_request) %}
+      def handle_joined(client_socket, message : Request) : Nil
+      end
+    {% elsif flag?(:joined_takes_an_app_message) %}
+      def handle_joined(client_socket, message : Message) : Nil
+      end
+    {% elsif flag?(:joined_takes_an_app_socket) %}
+      def handle_joined(client_socket : Guest, message) : Nil
+      end
+    {% end %}
+  end
 end
 
 Amber::Server.configure { }

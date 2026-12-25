@@ -40,6 +40,35 @@ private class SplatJoinChannel < CountingJoinChannel
   end
 end
 
+private class SplatAfterJoinChannel < CountingJoinChannel
+  def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, *messages, strict : Bool = false) : Nil
+    list_of_joins << messages[0].topic
+  end
+end
+
+private class SplatPastJoinChannel < CountingJoinChannel
+  def handle_joined(client_socket, message, *rest) : Nil
+    list_of_joins << message.topic
+  end
+end
+
+private module JoinCheck
+  def handle_joined(client_socket, message) : Nil
+    list_of_joins << message.topic
+  end
+end
+
+private class IncludedJoinChannel < CountingJoinChannel
+  include JoinCheck
+end
+
+private class SuperJoinChannel < CountingJoinChannel
+  def handle_joined(client_socket, message) : Nil
+    super
+    list_of_joins << message.topic
+  end
+end
+
 private class OverloadedJoinChannel < CountingJoinChannel
   def handle_joined(client_socket, message : String) : Nil
     list_of_joins << "text"
@@ -62,6 +91,10 @@ describe Amber::WebSockets::Channel do
       "ClientSocket and Message"       => TypedJoinChannel,
       "wider types and a default"      => WiderJoinChannel,
       "a splat"                        => SplatJoinChannel,
+      "a splat for the message"        => SplatAfterJoinChannel,
+      "a splat after both"             => SplatPastJoinChannel,
+      "an included module's hook"      => IncludedJoinChannel,
+      "a call of the default"          => SuperJoinChannel,
       "one overload that takes them"   => OverloadedJoinChannel,
       "a parent's typed handle_joined" => InheritedJoinChannel,
     }.each do |description, channel_class|
@@ -73,16 +106,29 @@ describe Amber::WebSockets::Channel do
       end
     end
 
-    context "just past the boundary: a hook Amber could not call" do
+    context "just past the boundary: a hook that would leave a join unchecked" do
       {
-        "joined_takes_a_string"          => "HookChannel#handle_joined must accept (client_socket : Amber::WebSockets::ClientSocket, message : Amber::WebSockets::Message)",
-        "joined_takes_one_socket_class"  => "HookChannel#handle_joined must accept",
-        "joined_takes_one_parameter"     => "HookChannel#handle_joined must accept",
-        "joined_needs_a_third_parameter" => "HookChannel#handle_joined must accept",
-        "joined_in_a_parent"             => "HookBaseChannel#handle_joined must accept",
-        "message_takes_a_string"         => "abstract `def Amber::WebSockets::Channel#handle_message(client_socket : ClientSocket, msg : Message)` must be implemented by HookChannel",
-        "message_takes_one_socket_class" => "abstract `def Amber::WebSockets::Channel#handle_message(client_socket : ClientSocket, msg : Message)` must be implemented by HookChannel",
-        "message_without_nil"            => "this method overrides Amber::WebSockets::Channel#handle_message(client_socket : ClientSocket, msg : Message) which has an explicit return type of Nil",
+        "joined_takes_a_string"                         => "HookChannel#handle_joined must accept every (client_socket : Amber::WebSockets::ClientSocket, message : Amber::WebSockets::Message): leave both untyped or write these full names; a join that it does not take would be accepted without its check",
+        "joined_takes_one_socket_class"                 => "HookChannel#handle_joined must accept",
+        "joined_takes_one_parameter"                    => "HookChannel#handle_joined must accept",
+        "joined_needs_a_third_parameter"                => "HookChannel#handle_joined must accept",
+        "joined_in_a_parent"                            => "HookBaseChannel#handle_joined must accept",
+        "joined_needs_a_third_parameter_before_a_splat" => "HookChannel#handle_joined must accept",
+        "joined_needs_a_named_argument"                 => "HookChannel#handle_joined must accept",
+        "joined_needs_a_named_argument_after_a_splat"   => "HookChannel#handle_joined must accept",
+        "joined_takes_one_positional_argument"          => "HookChannel#handle_joined must accept",
+        "joined_takes_a_splat_of_strings"               => "HookChannel#handle_joined must accept",
+        "joined_needs_a_block"                          => "HookChannel#handle_joined must accept",
+        "joined_takes_a_union_without_message"          => "HookChannel#handle_joined must accept",
+        "joined_takes_a_generic"                        => "HookChannel#handle_joined must accept",
+        "joined_takes_a_string_below_a_good_parent"     => "HookChannel#handle_joined must accept",
+        "joined_in_a_module"                            => "HookFromAModule#handle_joined must accept",
+        "joined_takes_an_app_request"                   => "Chat::Channel#handle_joined must accept",
+        "joined_takes_an_app_message"                   => "Chat::Channel#handle_joined must accept",
+        "joined_takes_an_app_socket"                    => "Chat::Channel#handle_joined must accept",
+        "message_takes_a_string"                        => "abstract `def Amber::WebSockets::Channel#handle_message(client_socket : ClientSocket, msg : Message)` must be implemented by HookChannel",
+        "message_takes_one_socket_class"                => "abstract `def Amber::WebSockets::Channel#handle_message(client_socket : ClientSocket, msg : Message)` must be implemented by HookChannel",
+        "message_without_nil"                           => "this method overrides Amber::WebSockets::Channel#handle_message(client_socket : ClientSocket, msg : Message) which has an explicit return type of Nil",
       }.each do |flag, reason|
         it "fails to compile with #{flag}" do
           compiled, output = type_check_channel_hook(flag)

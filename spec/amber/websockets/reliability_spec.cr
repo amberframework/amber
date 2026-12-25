@@ -52,7 +52,7 @@ module Amber::WebSockets
   # Keeps the controlled adapter's registration separate from other bindings.
   class RetryChannel < ReliabilityChannel
     # Records the original application payload separately from messages.
-    def handle_joined(client_socket : ClientSocket, message : Message) : Nil
+    def handle_joined(client_socket : Amber::WebSockets::ClientSocket, message : Amber::WebSockets::Message) : Nil
       if client_socket.is_a?(ReliabilitySocket)
         client_socket.list_of_joins << message.to_json
       end

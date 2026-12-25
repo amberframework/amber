@@ -54,8 +54,9 @@ one above accepts everyone.
 
 Channels handle the communication logic for a specific topic. Each channel class inherits from `Amber::WebSockets::Channel` and must implement `handle_message`.
 Both `handle_message` and `handle_joined` return `Nil`. Their parameters may stay
-untyped; a type on one must accept every `Amber::WebSockets::ClientSocket` or
-`Amber::WebSockets::Message`, and a hook that does not fails to compile.
+untyped, or name `Amber::WebSockets::ClientSocket` and `Amber::WebSockets::Message`
+in full. A hook that takes one socket class only, or another message type, fails
+to compile; narrow a socket inside the hook with `client_socket.is_a?(UserSocket)`.
 
 ### Lifecycle Callbacks
 

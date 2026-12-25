@@ -11,9 +11,14 @@
   and asks for the return type. `handle_joined` returns `Nil` too; an override
   that leaves the return type out still compiles.
 - A channel whose `handle_joined` does not accept every `ClientSocket` and
-  every `Message` no longer compiles (#2206). Amber never called such a
-  method, so a join check written in it did not run. Leave its parameters
-  untyped, or use those two types.
+  every `Message` no longer compiles (#2206). Its join check did not run for
+  every join: with another message type, such as `message : String`, Amber
+  never called it, and with one socket class, such as
+  `client_socket : UserSocket`, Amber called it for that class only. Every
+  other join was accepted. Leave both parameters untyped, or write
+  `Amber::WebSockets::ClientSocket` and `Amber::WebSockets::Message` in full,
+  and narrow a socket inside with `client_socket.is_a?(UserSocket)`. The same
+  holds for a `handle_joined` in a parent class or an included module.
 - `Channel#subscribe_to_channel` takes a `ClientSocket` and a `Message`. A
   test that passed `"{}"` passes
   `Amber::WebSockets::Message.new("join", "room:1")` (#2206).
