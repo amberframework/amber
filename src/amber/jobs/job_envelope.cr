@@ -27,7 +27,9 @@ module Amber::Jobs
   # text raises `JSON::SerializableError`, which names the field. So do second 60 and
   # year 0000: RFC 3339 allows both, and `Time` cannot represent them.
   #
-  # `#to_json` writes each time in UTC with whole seconds.
+  # `#to_json` writes each time in its own zone, with whole seconds. RFC 3339 has no
+  # offset with seconds, so a time with such an offset is written in UTC, and raises
+  # `ArgumentError` when its UTC year is outside 0001 to 9999.
   struct JobEnvelope
     include JSON::Serializable
 
@@ -57,7 +59,8 @@ module Amber::Jobs
       end
 
       def self.to_json(value : Time, json : JSON::Builder) : Nil
-        value.to_utc.to_json(json)
+        writable = value.offset.divisible_by?(60) ? value : value.to_utc
+        writable.to_json(json)
       end
 
       private def self.parse?(text : String) : Time?

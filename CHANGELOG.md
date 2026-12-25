@@ -11,8 +11,9 @@
   does not catch. Text after the zone, a missing `T`, hour 24 and an offset
   without its colon (`+0530`) were accepted and are now refused. Second 60 and
   year 0000 are valid in RFC 3339 and refused too, because `Time` cannot
-  represent them. The envelope now writes both times in UTC; it wrote the zone
-  of the given `Time` (#2409).
+  represent them. A time whose offset has seconds, such as `-03:30:15`, is now
+  written in UTC, and that offset is refused when read, because RFC 3339 has
+  none with seconds (#2409).
 
 ## 2.0.0-beta.25 (2026-12-24)
 

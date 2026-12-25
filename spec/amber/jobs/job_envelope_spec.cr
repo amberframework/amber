@@ -215,16 +215,46 @@ describe Amber::Jobs::JobEnvelope do
         Amber::Jobs::JobEnvelope.from_json(envelope.to_json).scheduled_at.should eq Time.utc(2026, 12, 31, 23, 59, 59)
       end
 
-      it "writes a time from another zone in UTC, also when its offset has seconds" do
-        {5 * 3600 + 30 * 60, -(3 * 3600 + 30 * 60 + 15)}.each do |offset|
-          local = Time.utc(2026, 12, 31, 23, 59, 59).in(Time::Location.fixed(offset))
-          envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}", scheduled_at: local)
-          envelope.created_at = local
+      {
+        "half an hour east"                          => {Time.local(2027, 1, 1, 5, 29, 59, location: Time::Location.fixed(19_800)), "2027-01-01T05:29:59+05:30"},
+        "the last second of 9999, west of UTC"       => {Time.local(9999, 12, 31, 23, 59, 59, location: Time::Location.fixed(-3_600)), "9999-12-31T23:59:59-01:00"},
+        "the first second of year 0001, east of UTC" => {Time.local(1, 1, 1, 0, 0, 0, location: Time::Location.fixed(3_600)), "0001-01-01T00:00:00+01:00"},
+      }.each do |description, (time, text)|
+        it "writes a time in its own zone and reads it again: #{description}" do
+          envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}", scheduled_at: time)
+          envelope.created_at = time
 
           written = Hash(String, String | Int32 | Nil).from_json(envelope.to_json)
-          written["scheduled_at"].should eq "2026-12-31T23:59:59Z"
-          written["created_at"].should eq "2026-12-31T23:59:59Z"
-          Amber::Jobs::JobEnvelope.from_json(envelope.to_json).scheduled_at.should eq local
+          written["scheduled_at"].should eq text
+          written["created_at"].should eq text
+          Amber::Jobs::JobEnvelope.from_json(envelope.to_json).scheduled_at.should eq time
+        end
+      end
+
+      {
+        "an ordinary time"             => {Time.local(2026, 12, 31, 20, 29, 44, location: Time::Location.fixed(-12_615)), "2026-12-31T23:59:59Z"},
+        "the last second of 9999 UTC"  => {Time.local(9999, 12, 31, 20, 29, 44, location: Time::Location.fixed(-12_615)), "9999-12-31T23:59:59Z"},
+        "the first second of 0001 UTC" => {Time.local(1, 1, 1, 3, 30, 15, location: Time::Location.fixed(12_615)), "0001-01-01T00:00:00Z"},
+      }.each do |description, (time, text)|
+        it "writes a time whose offset has seconds in UTC: #{description}" do
+          envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}", scheduled_at: time)
+          envelope.created_at = time
+
+          written = Hash(String, String | Int32 | Nil).from_json(envelope.to_json)
+          written["scheduled_at"].should eq text
+          written["created_at"].should eq text
+          Amber::Jobs::JobEnvelope.from_json(envelope.to_json).scheduled_at.should eq time
+        end
+      end
+
+      {
+        "one second after 9999 UTC"  => Time.local(9999, 12, 31, 20, 29, 45, location: Time::Location.fixed(-12_615)),
+        "one second before 0001 UTC" => Time.local(1, 1, 1, 3, 30, 14, location: Time::Location.fixed(12_615)),
+      }.each do |description, time|
+        it "raises for a time whose offset has seconds and whose UTC year has no four digits: #{description}" do
+          envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}", scheduled_at: time)
+
+          expect_raises(ArgumentError, "Invalid time: seconds out of range") { envelope.to_json }
         end
       end
 
@@ -267,7 +297,7 @@ describe Amber::Jobs::JobEnvelope do
           "a leap day"               => {"2024-02-29T00:00:00Z", Time.utc(2024, 2, 29)},
           "an offset"                => {"2027-01-01T05:29:59+05:30", Time.utc(2026, 12, 31, 23, 59, 59)},
           "a fraction"               => {"2026-12-31T23:59:59.123456789Z", Time.utc(2026, 12, 31, 23, 59, 59, nanosecond: 123_456_789)},
-          "a tenth fraction digit"   => {"2026-12-31T23:59:59.9999999999Z", Time.utc(2026, 12, 31, 23, 59, 59, nanosecond: 999_999_999)},
+          "twelve fraction digits"   => {"2026-12-31T23:59:59.999999999999Z", Time.utc(2026, 12, 31, 23, 59, 59, nanosecond: 999_999_999)},
           "ten digits and an offset" => {"2027-01-01T05:29:59.1234567891+05:30", Time.utc(2026, 12, 31, 23, 59, 59, nanosecond: 123_456_789)},
           "the first year"           => {"0001-01-01T00:00:00Z", Time.utc(1, 1, 1)},
           "lowercase t and z"        => {"2026-12-31t23:59:59z", Time.utc(2026, 12, 31, 23, 59, 59)},
