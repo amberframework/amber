@@ -29,6 +29,11 @@
   `"*"` or `"null"` but kept the refused value, so an app that rescued the error
   sent `Access-Control-Allow-Credentials: true` to the origin `null`, which any
   page can send (#2369).
+- An SMTP reply that ends without a line end, because the server closed the
+  connection inside it, fails the delivery with `SMTP server closed connection
+  unexpectedly`. A cut reply to the final dot, such as `250 2.0.0 Que`, counted
+  as delivered. The server may have accepted that mail, so sending it again can
+  deliver it twice; RFC 5321 section 4.5.3.2.6 accepts that risk (#2415).
 - A stored job whose `scheduled_at` or `created_at` is not an RFC 3339
   date-time raises `JSON::SerializableError`, which names the field, from
   `Amber::Jobs::JobEnvelope.from_json`. It raised `Time::Format::Error` or
