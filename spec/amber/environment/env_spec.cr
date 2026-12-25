@@ -2,6 +2,16 @@ require "../../spec_helper"
 
 module Amber::Environment
   describe Env do
+    # `Env.new` writes `AMBER_ENV`, so each example puts back what it found.
+    around_each do |example|
+      earlier_environment = ENV["AMBER_ENV"]?
+      begin
+        example.run
+      ensure
+        ENV["AMBER_ENV"] = earlier_environment
+      end
+    end
+
     {% for env in %w(development staging test sandbox production) %}
     describe ".{{env.id}}?" do
       it "returns true when the environment is {{env.id}}" do

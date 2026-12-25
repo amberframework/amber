@@ -5,6 +5,14 @@ struct UserSocket < Amber::WebSockets::ClientSocket; end
 struct RoomSocket < Amber::WebSockets::ClientSocket; end
 
 describe Amber do
+  # `Amber.env=` writes `AMBER_ENV` and loads that environment's settings, and
+  # every spec file runs in the same process. Each example gives both back.
+  around_each do |example|
+    example.run
+  ensure
+    Amber.env = :test
+  end
+
   describe ".env" do
     it "should return test" do
       Amber.env.test?.should be_truthy
@@ -27,6 +35,11 @@ describe Amber do
       it "sets Amber environment from yaml settings file" do
         Amber.env = :development
         Amber.settings.name.should eq "development_settings"
+      end
+
+      it "gives the environment and its settings back after an example that switches them" do
+        ENV["AMBER_ENV"].should eq "test"
+        Amber.settings.name.should eq "test_settings"
       end
     end
   end
@@ -123,5 +136,13 @@ describe Amber::Server do
         Amber.settings.name = original_name
       end
     end
+  end
+end
+
+describe Amber::Server do
+  it "leaves the test environment and its settings to the next spec file" do
+    ENV["AMBER_ENV"].should eq "test"
+    Amber.settings.name.should eq "test_settings"
+    Amber.settings.port.should eq 3000
   end
 end

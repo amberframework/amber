@@ -14,7 +14,7 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 
 <!-- RFC counts -->
 
-**350 features** · 197 of 266 applicable rows labeled `yes` (74.1%). Excludes `n/a`.
+**350 features** · 196 of 266 applicable rows labeled `yes` (73.7%). Excludes `n/a`.
 
 | Standard | Rows | yes | partial | no | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -38,7 +38,7 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 | RFC 7578: Returning Values from Forms: multipart/form-data | 15 | 8 | 4 | 0 | 3 |
 | RFC 6266: Use of the Content-Disposition Header Field in HTTP | 1 | 0 | 0 | 0 | 1 |
 | RFC 8259: The JavaScript Object Notation (JSON) Data Interchange Format | 4 | 2 | 2 | 0 | 0 |
-| RFC 3339: Date and Time on the Internet: Timestamps | 5 | 3 | 1 | 0 | 1 |
+| RFC 3339: Date and Time on the Internet: Timestamps | 5 | 2 | 2 | 0 | 1 |
 | RFC 9562: Universally Unique IDentifiers (UUIDs) | 2 | 2 | 0 | 0 | 0 |
 | RFC 6265: HTTP State Management Mechanism | 15 | 7 | 0 | 0 | 8 |
 | draft-ietf-httpbis-rfc6265bis-22: Cookies: HTTP State Management Mechanism | 4 | 3 | 0 | 0 | 1 |
@@ -67,7 +67,7 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 | RFC 8949: Concise Binary Object Representation (CBOR) | 17 | 5 | 8 | 0 | 4 |
 | RFC 9052: CBOR Object Signing and Encryption (COSE): Structures and Process | 7 | 4 | 1 | 0 | 2 |
 | RFC 9053: CBOR Object Signing and Encryption (COSE): Initial Algorithms | 3 | 3 | 0 | 0 | 0 |
-| Total | 350 | 197 | 67 | 2 | 84 |
+| Total | 350 | 196 | 68 | 2 | 84 |
 
 <!-- End RFC counts -->
 
@@ -516,7 +516,7 @@ See the [file uploads guide](guides/uploads.md) for multipart limits and tempora
 | Reads a date-time with no zone (including `datetime-local`'s minute form) as UTC | RFC 3339 4.3 Unknown Local Offset Convention | `src/amber/schema/type_coercion.cr` | [spec/amber/schema/type_coercion_spec.cr:424](../spec/amber/schema/type_coercion_spec.cr#L424)<br>[spec/amber/schema/type_coercion_spec.cr:430](../spec/amber/schema/type_coercion_spec.cr#L430) | none | n/a | - |
 | Parses additional date layouts only when the entire string matches | RFC 3339 5.6 (Amber extension beyond the RFC) | `src/amber/schema/type_coercion.cr` | [spec/amber/schema/type_coercion_spec.cr:146](../spec/amber/schema/type_coercion_spec.cr#L146)<br>[spec/amber/schema/type_coercion_spec.cr:224](../spec/amber/schema/type_coercion_spec.cr#L224)<br>[spec/amber/schema/type_coercion_spec.cr:249](../spec/amber/schema/type_coercion_spec.cr#L249)<br>[spec/amber/schema/type_coercion_spec.cr:438](../spec/amber/schema/type_coercion_spec.cr#L438)<br>[spec/amber/schema/type_coercion_spec.cr:444](../spec/amber/schema/type_coercion_spec.cr#L444) | TIME_FORMATS lists 12 layouts. The examples exercise selected layouts, full consumption, years 1000–9999 and offsets below 24 hours. | yes | - |
 | Coerces Unix seconds to an RFC 3339 time | RFC 3339 5.6 (output) | `src/amber/schema/type_coercion.cr`<br>`<stdlib>/time.cr` | [spec/amber/schema/type_coercion_spec.cr:411](../spec/amber/schema/type_coercion_spec.cr#L411)<br>[spec/amber/schema/type_coercion_spec.cr:416](../spec/amber/schema/type_coercion_spec.cr#L416) | -62,135,596,800 to 253,402,300,799 (years 0001-9999, stdlib `Time.unix`) | yes | - |
-| Initializes, writes and reads scheduled_at and created_at on job envelopes | RFC 3339 5.6 Internet Date/Time Format | `src/amber/jobs/job_envelope.cr` | [spec/amber/jobs/job_envelope_spec.cr:171](../spec/amber/jobs/job_envelope_spec.cr#L171)<br>[spec/amber/jobs/job_envelope_spec.cr:5](../spec/amber/jobs/job_envelope_spec.cr#L5)<br>[spec/amber/jobs/job_envelope_spec.cr:23](../spec/amber/jobs/job_envelope_spec.cr#L23)<br>[spec/amber/jobs/job_envelope_spec.cr:191](../spec/amber/jobs/job_envelope_spec.cr#L191)<br>[spec/amber/jobs/job_envelope_spec.cr:204](../spec/amber/jobs/job_envelope_spec.cr#L204)<br>[spec/amber/jobs/job_envelope_spec.cr:211](../spec/amber/jobs/job_envelope_spec.cr#L211)<br>[spec/amber/jobs/job_envelope_spec.cr:218](../spec/amber/jobs/job_envelope_spec.cr#L218)<br>[spec/amber/jobs/job_envelope_spec.cr:227](../spec/amber/jobs/job_envelope_spec.cr#L227) | The envelope delegates RFC 3339 serialization of its Time fields to Crystal JSON. Two distinct instants are written as exact UTC text and restored, also across a year rollover. A fraction of a second is dropped. Malformed time text raises `Time::Format::Error` and the next envelope is read. | yes | - |
+| Initializes, writes and reads scheduled_at and created_at on job envelopes | RFC 3339 5.6 Internet Date/Time Format | `src/amber/jobs/job_envelope.cr` | [spec/amber/jobs/job_envelope_spec.cr:171](../spec/amber/jobs/job_envelope_spec.cr#L171)<br>[spec/amber/jobs/job_envelope_spec.cr:5](../spec/amber/jobs/job_envelope_spec.cr#L5)<br>[spec/amber/jobs/job_envelope_spec.cr:23](../spec/amber/jobs/job_envelope_spec.cr#L23)<br>[spec/amber/jobs/job_envelope_spec.cr:191](../spec/amber/jobs/job_envelope_spec.cr#L191)<br>[spec/amber/jobs/job_envelope_spec.cr:204](../spec/amber/jobs/job_envelope_spec.cr#L204)<br>[spec/amber/jobs/job_envelope_spec.cr:211](../spec/amber/jobs/job_envelope_spec.cr#L211)<br>[spec/amber/jobs/job_envelope_spec.cr:225](../spec/amber/jobs/job_envelope_spec.cr#L225)<br>[spec/amber/jobs/job_envelope_spec.cr:244](../spec/amber/jobs/job_envelope_spec.cr#L244)<br>[spec/amber/jobs/job_envelope_spec.cr:259](../spec/amber/jobs/job_envelope_spec.cr#L259)<br>[spec/amber/jobs/job_envelope_spec.cr:266](../spec/amber/jobs/job_envelope_spec.cr#L266)<br>[spec/amber/jobs/job_envelope_spec.cr:288](../spec/amber/jobs/job_envelope_spec.cr#L288)<br>[spec/amber/jobs/job_envelope_spec.cr:310](../spec/amber/jobs/job_envelope_spec.cr#L310) | Two distinct instants are written as exact text and restored, also across a year rollover. A time at +05:30 keeps its offset; a time with an offset of -03:30:15 or of 24 hours is written in UTC, because an offset has no seconds and ends at 23:59, and raises `ArgumentError` when its UTC year is outside 0001 to 9999. A fraction of a second is dropped when written; nine digits are kept when read and later ones are dropped. An offset, a leap day, year 0001 and lowercase `t` and `z` are read. Nine malformed texts, such as text after the zone, no `T`, hour 24 and February 29 of a short year, raise `JSON::SerializableError` that names the field, and the next envelope is read. Second 60 and year 0000 are valid and get the same error, because `Time` cannot represent them. | partial | [Leap seconds](decisions/0075-rfc3339-year-zero-and-leap-seconds.md) |
 
 ## RFC 9562: Universally Unique IDentifiers (UUIDs)
 
