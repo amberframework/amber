@@ -809,8 +809,9 @@ Valid `store` values: `"signed_cookie"`, `"encrypted_cookie"`, `"adapter"`, `"re
 - `session.destroy` (sign-out) also ends a cookie session for every copy of
   its cookie when the session was signed in with `regenerate_session!`, so
   call it at sign-in: the session id is listed as revoked until the session
-  would have expired. With `adapter: memory` the list lives in each process and
-  holds up to `max_memory_sessions` ids; when a sign-out finds it full, every
+  would have expired. Calling `regenerate_session!` on a session that is
+  signed in already lists its earlier id the same way. With `adapter: memory` the list lives in each process and
+  holds up to `max_memory_sessions` ids; when one more finds it full, every
   cookie session issued up to then is refused and those visitors sign in
   again. An app that runs more than one process uses a shared adapter for
   sign-outs to reach every process (the server warns at startup otherwise);

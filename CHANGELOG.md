@@ -2,6 +2,15 @@
 
 ## 2.0.0-beta.26 (unreleased)
 
+### Security
+
+- `regenerate_session!` on a session that is signed in already ends the
+  earlier session in the `signed_cookie` and `encrypted_cookie` stores, as it
+  did in the `adapter` store. Until now the earlier cookie stayed signed in
+  until `max_age_seconds`, also after `session.destroy`, which listed only the
+  newest id. An app is affected when it calls `regenerate_session!` more than
+  once in a session, for example at a password change. Decision record 0085.
+
 ### Upgrade notes
 
 - An app that calls `halt!` or `redirect_to` inside a format's block of

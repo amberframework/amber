@@ -418,6 +418,27 @@ describe "regenerate_session! with the session in the cookie" do
           end
         end
 
+        it "refuses a signed-in session's old cookie once it has a new id, and still after a sign-out" do
+          with_session_store(store) do
+            Amber.settings.session_config["adapter"] = adapter
+            sign_in = context_of_request
+            sign_in.regenerate_session!
+            sign_in.session[:user_id] = "42"
+            headers_after_sign_in = browser_headers_after_session_pipe(sign_in)
+            context_of_request(headers_after_sign_in).session[:user_id].should eq "42"
+
+            step_up = context_of_request(headers_after_sign_in)
+            step_up.regenerate_session!
+            headers_after_step_up = browser_headers_after_session_pipe(step_up)
+
+            context_of_request(headers_after_step_up).session[:user_id].should eq "42"
+            context_of_request(headers_after_sign_in).session.empty?.should be_true
+            context_of_request(headers_after_step_up).session.destroy
+            context_of_request(headers_after_step_up).session.empty?.should be_true
+            context_of_request(headers_after_sign_in).session.empty?.should be_true
+          end
+        end
+
         it "refuses the old cookie once a sign-out follows in the same request" do
           with_session_store(store) do
             Amber.settings.session_config["adapter"] = adapter

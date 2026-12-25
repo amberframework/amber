@@ -1,0 +1,26 @@
+# 0085. A new id ends the signed-in cookie session it replaces
+
+Date: 2026-12-25.
+
+## What was chosen
+
+`CookieStore#regenerate_id` lists the ids of a session that is signed in already in `RevokedSessionList`, until that session's own end, before it gives the session a new id. `destroy` lists ids the same way (decision record 0009). A session that is not signed in is not listed.
+
+## Why
+
+An app calls `regenerate_session!` again when a person changes a password or gains rights. The adapter store deletes the earlier session then. The cookie stores listed nothing, and a later sign-out knew only the newest id. A copy of the earlier cookie stayed signed in for up to `max_age_seconds`.
+
+Listing the id when it is replaced is the one moment at which the server knows it. The list is written before the session changes, so a shared adapter that cannot be reached raises and leaves the session as it was.
+
+## Evidence
+
+`spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr` ("a signed-in session that is given a new id") and `spec/amber/pipes/session_and_cookie_emission_spec.cr`, for both cookie stores with the list in the process and in a shared adapter.
+
+## Rejected
+
+- Keeping the earlier ids inside the cookie and listing them at sign-out: the earlier copy would work until then, and the cookie would grow with each new id.
+- Listing anonymous sessions too: any visitor could fill the list, which record 0009 rules out, and the anonymous copy holds nothing of the signed-in person.
+
+## What would change it
+
+A full list refuses every session issued up to that second, the renewed one included. An app that renews signed-in sessions often reaches `session.max_memory_sessions` sooner; a report of that reopens the capacity setting.
