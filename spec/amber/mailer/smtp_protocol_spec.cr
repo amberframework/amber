@@ -7,7 +7,7 @@ private class RecordingSMTPServer
   getter received = IO::Memory.new
   # Everything the server wrote before the client's first line, by connection.
   getter list_of_greetings_sent = [] of String
-  # When true the server closes the connection after its greeting.
+  # When true the server sends nothing after its greeting and reads on.
   property? closes_after_greeting = false
   # How long `close` and `wait_for_conversation_to_end` wait.
   CLOSE_WAIT = 5.seconds
@@ -152,7 +152,7 @@ private class RecordingSMTPServer
     client.read_timeout = 2.seconds
     answer(client, greeting)
     list_of_greetings_sent << greeting
-    return if closes_after_greeting?
+    client.close_write if closes_after_greeting?
     is_reading_message = false
     while line = client.gets(chomp: false)
       received << line
