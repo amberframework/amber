@@ -199,3 +199,21 @@ describe Amber::Router::Cookies::Store do
     fields.first.should_not contain("path=/a")
   end
 end
+
+# draft-ietf-httpbis-rfc6265bis-22 section 4.1.2.7
+describe "the SameSite attribute" do
+  %w[plain signed encrypted permanent].each do |kind|
+    {
+      "Lax"         => {HTTP::Cookie::SameSite::Lax, false, ["path=/", "SameSite=Lax"]},
+      "Strict"      => {HTTP::Cookie::SameSite::Strict, false, ["path=/", "SameSite=Strict"]},
+      "secure None" => {HTTP::Cookie::SameSite::None, true, ["path=/", "Secure", "SameSite=None"]},
+      "absent"      => {nil, false, ["path=/"]},
+    }.each do |description, (samesite, secure, sent_attributes)|
+      it "is #{description} on a cookie from the #{kind} store" do
+        jar = Amber::Router::Cookies::Store.new(secure: true)
+        cookie_store_of_kind(jar, kind).set("k", "v", secure: secure, samesite: samesite)
+        set_cookie_fields_of(jar).map { |field| set_cookie_attributes(field) }.should eq [sent_attributes]
+      end
+    end
+  end
+end

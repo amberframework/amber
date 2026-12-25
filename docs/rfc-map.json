@@ -4161,32 +4161,35 @@
     "rfc": "RFC 6265",
     "section": "RFC 6265 4.1.1 Syntax (cookie-name = token)",
     "feature": "Accepts a cookie name only when it is an RFC 9110 token",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies/header_parser_spec.cr:30",
-    "issue": 2365,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies/header_parser_spec.cr:30": "it \"takes exactly the single-byte names the cookie type takes\" do",
-      "spec/amber/router/cookies/header_parser_spec.cr:44": "it \"skips a pair with an invalid name for no more memory than a valid pair takes\" do"
+      "spec/amber/router/cookies/header_parser_spec.cr:44": "it \"skips a pair with an invalid name for no more memory than a valid pair takes\" do",
+      "spec/amber/router/cookies/header_parser_spec.cr:135": "it \"leaves out only the pair with #{description}\" do",
+      "spec/amber/router/cookies/header_parser_spec.cr:140": "it \"may be one byte long\" do"
     },
     "source": "`src/amber/router/cookies/header_parser.cr`",
-    "limits": "The parser requires a nonempty token. The byte matrix checks every byte within a name. A missing name still needs a direct example.",
+    "limits": "The byte matrix checks every byte within a name. Between two valid pairs, a pair with no name, a separator or a space in its name is left out alone. One-byte names `a`, `!` and `~` are read",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
     "rfc": "RFC 6265",
     "section": "RFC 6265 4.1.1 Syntax (cookie-value, cookie-octet)",
     "feature": "Reads a quoted cookie value or the initial run of permitted bytes",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies/header_parser_spec.cr:10",
-    "issue": 2365,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies/header_parser_spec.cr:10": "it \"reads pairs, trims whitespace and unwraps quotes\" do",
       "spec/amber/router/cookies/header_parser_spec.cr:14": "it \"keeps an equals sign inside a value\" do",
       "spec/amber/router/cookies/header_parser_spec.cr:93": "it \"stops at the first invalid octet and keeps adjacent pairs\" do",
-      "spec/amber/router/cookies/header_parser_spec.cr:22": "it \"keeps the first of two cookies joined by a bare semicolon, as request.cookies does\" do"
+      "spec/amber/router/cookies/header_parser_spec.cr:22": "it \"keeps the first of two cookies joined by a bare semicolon, as request.cookies does\" do",
+      "spec/amber/router/cookies/header_parser_spec.cr:153": "it \"#{outcome}, and the next pair is read\" do"
     },
     "source": "`src/amber/router/cookies/header_parser.cr`",
-    "limits": "Amber accepts visible ASCII and internal SP except double quote, comma, semicolon and backslash. It trims unquoted edges. A leading quote takes text through the first closing quote. An unmatched opening quote gives an empty value by inspection.",
+    "limits": "Amber accepts visible ASCII and internal SP except double quote, comma, semicolon and backslash, and trims unquoted edges. Examples cover a quoted value with a space, `\"\"`, and an opening quote without its closing quote, which gives an empty value. Each keeps the next pair",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
@@ -4222,15 +4225,18 @@
     "rfc": "RFC 6265",
     "section": "RFC 6265 5.4 The Cookie Header; RFC 9113 8.2.3 Compressing the Cookie Header Field",
     "feature": "Reads every `Cookie` field (HTTP/2 may split the header)",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies/store_spec.cr:42",
-    "issue": 2365,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies/store_spec.cr:42": "it \"reads every cookie in the Cookie header, by name\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:480": "it \"gives the handler Host from :authority, joined cookies and the peer address\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:480": "it \"gives the handler Host from :authority, joined cookies and the peer address\" do",
+      "spec/amber/router/cookies/store_spec.cr:56": "it \"returns no cookies\" do",
+      "spec/amber/router/cookies/store_spec.cr:377": "it \"are all read, as the one joined field is\" do",
+      "spec/amber/router/cookies/store_spec.cr:389": "it \"give the later value of a repeated name, as the one joined field does\" do"
     },
     "source": "`src/amber/router/cookies/store.cr`",
-    "limits": "The HTTP/2 handler receives one joined value. A direct Store call with two distinct Cookie fields remains unverified.",
+    "limits": "Examples pass no field, one and two to `Store.from_headers`. Two fields read as the one field HTTP/2 joins with `; `, and the later value of a repeated name wins across fields",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
@@ -4253,9 +4259,9 @@
     "rfc": "RFC 6265",
     "section": "RFC 6265 4.1.1 Syntax",
     "feature": "Plain and permanent cookie values use URI form encoding. The `plain_value` reader and permanent store decode once.",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies/permanent_store_spec.cr:20",
-    "issue": 2365,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies/permanent_store_spec.cr:20": "it \"keeps plain values and distinguishes spaces, literal plus signs and escapes\" do",
       "spec/amber/router/cookies/permanent_store_spec.cr:26": "it \"round-trips separators and UTF-8 through a request\" do",
@@ -4268,24 +4274,28 @@
       "spec/amber/router/cookies_spec.cr:238": "it \"checks the plain value after encoding and retains the last accepted write\" do",
       "spec/amber/router/cookies_spec.cr:341": "it \"checks wrapper names before queuing and encodes permanent value octets\" do",
       "spec/amber/router/cookies/store_spec.cr:134": "it \"decodes plain values and preserves literal plus signs in the raw indexer\" do",
-      "spec/amber/router/cookies/store_spec.cr:149": "it \"distinguishes the empty string from absence\" do"
+      "spec/amber/router/cookies/store_spec.cr:149": "it \"distinguishes the empty string from absence\" do",
+      "spec/amber/router/cookies/store_spec.cr:407": "it \"is decoded once: #{sent_value.inspect} reads as #{value.inspect}, and the raw value stays\" do",
+      "spec/amber/router/cookies/store_spec.cr:416": "it \"is nil from both readers when the cookie is missing\" do"
     },
     "source": "`src/amber/router/cookies/store.cr`<br>`src/amber/router/cookies/permanent_store.cr`",
-    "limits": "The raw indexer retains form encoding. The permanent helper recovers literal +%20 from %2B%2520. Plain reads recover spaces, plus, percent and UTF-8. A nested escape through plain_value still needs a direct check.",
+    "limits": "The raw indexer retains form encoding. Both readers decode once: `%2520` reads as `%20`, `%20` as a space, an empty value as empty and a missing cookie as nil. Examples also cover plus, percent and UTF-8",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
     "rfc": "RFC 6265",
     "section": "RFC 6265 4.1.1 Syntax",
     "feature": "Signed, encrypted and permanent stores pass the name unencoded to `HTTP::Cookie`, which validates name and value",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies_spec.cr:341",
-    "issue": 2366,
+    "issue": null,
     "evidence": {
-      "spec/amber/router/cookies_spec.cr:341": "it \"checks wrapper names before queuing and encodes permanent value octets\" do"
+      "spec/amber/router/cookies_spec.cr:341": "it \"checks wrapper names before queuing and encodes permanent value octets\" do",
+      "spec/amber/router/cookies_spec.cr:438": "it \"is #{name.inspect}, unencoded, from the #{kind} store\" do",
+      "spec/amber/router/cookies_spec.cr:449": "it \"is refused by the #{kind} store when it is #{name.inspect}, and the queue stays\" do"
     },
     "source": "`src/amber/router/cookies/signed_store.cr`<br>`src/amber/router/cookies/encrypted_store.cr`<br>`src/amber/router/cookies/permanent_store.cr`",
-    "limits": "Space in a name fails before queueing. The wrappers pass the supplied name to HTTP::Cookie in source. Empty names and legal punctuation across all wrappers lack direct checks.",
+    "limits": "Each wrapper sends the names `a` and `a+b` as given. An empty name and one with a space raise `IO::Error` (`Invalid cookie name`) and leave the queue unchanged",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
@@ -4351,9 +4361,9 @@
     "rfc": "RFC 6265",
     "section": "RFC 6265 6.1 Limits (\"at least 4096 bytes per cookie (as measured by the sum of the length of the cookie's name, value, and attributes)\"); rfc6265bis-22 5.6 step 5 (name + value over 4096 octets: cookie ignored)",
     "feature": "Limits cookie writes to 4,096 bytes of name plus final encoded value",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies_spec.cr:238",
-    "issue": 2366,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies_spec.cr:238": "it \"checks the plain value after encoding and retains the last accepted write\" do",
       "spec/amber/router/cookies_spec.cr:253": "it \"counts the cookie name: amber.session holds 4083 value bytes, and a name alone holds 4096\" do",
@@ -4361,10 +4371,12 @@
       "spec/amber/router/cookies_spec.cr:278": "it \"checks the final sizes of signed, encrypted and permanent values\" do",
       "spec/amber/router/cookies_spec.cr:298": "it \"recomputes the signed and encrypted input edges for the amber.session name\" do",
       "spec/amber/router/cookies/permanent_store_spec.cr:48": "it \"distinguishes an empty value from absence and fills the encoded budget\" do",
-      "spec/amber/router/cookies/permanent_store_spec.cr:55": "it \"retains the accepted queue and its 400-day expiration on overflow\" do"
+      "spec/amber/router/cookies/permanent_store_spec.cr:55": "it \"retains the accepted queue and its 400-day expiration on overflow\" do",
+      "spec/amber/router/cookies_spec.cr:468": "it \"is sent whole and reads back\" do",
+      "spec/amber/router/cookies_spec.cr:483": "it \"raises CookieOverflow and keeps the cookie queued before\" do"
     },
     "source": "`src/amber/router/cookies.cr`<br>`src/amber/router/cookies/store.cr`<br>`src/amber/router/cookies/signed_store.cr`<br>`src/amber/router/cookies/encrypted_store.cr`<br>`src/amber/router/cookies/permanent_store.cr`<br>`src/amber/exceptions/exceptions.cr`",
-    "limits": "Plain and permanent writes test 4,096 and 4,097 bytes. For a one-byte name the last measured signed and encrypted totals are 4,095 and 4,093. The next plaintext byte overflows and preserves the prior value. The exact 4,096/4,097 pair for those stores remains open. Deletion can expire a longer name.",
+    "limits": "Every store accepts 4,096 bytes of name plus encoded value and refuses 4,097, keeping the cookie queued before. The signed and encrypted pairs hold the sealed value at 4,094 and 4,092 bytes and add one byte of name. Deletion can expire a longer name",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
@@ -4387,9 +4399,9 @@
     "rfc": "draft-ietf-httpbis-rfc6265bis-22",
     "section": "rfc6265bis-22 4.1.2.7 The SameSite Attribute",
     "feature": "Passes `SameSite` (None, Strict, Lax or absent) through every store",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies/cookie_security_spec.cr:6",
-    "issue": 2366,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies/cookie_security_spec.cr:6": "it \"sets a cookie with SameSite=Lax\" do",
       "spec/amber/router/cookies/cookie_security_spec.cr:14": "it \"sets a cookie with SameSite=Strict\" do",
@@ -4397,10 +4409,11 @@
       "spec/amber/router/cookies/cookie_security_spec.cr:31": "it \"does not include SameSite when nil\" do",
       "spec/amber/router/cookies/cookie_security_spec.cr:39": "it \"sets SameSite on encrypted cookies\" do",
       "spec/amber/router/cookies/cookie_security_spec.cr:47": "it \"sets SameSite on signed cookies\" do",
-      "spec/amber/router/cookies/cookie_security_spec.cr:55": "it \"sets SameSite on permanent cookies\" do"
+      "spec/amber/router/cookies/cookie_security_spec.cr:55": "it \"sets SameSite on permanent cookies\" do",
+      "spec/amber/router/cookies/cookie_security_spec.cr:212": "it \"is #{description} on a cookie from the #{kind} store\" do"
     },
     "source": "`src/amber/router/cookies/abstract_store.cr`<br>`src/amber/router/cookies/store.cr`<br>`src/amber/router/cookies/signed_store.cr`<br>`src/amber/router/cookies/encrypted_store.cr`<br>`src/amber/router/cookies/permanent_store.cr`",
-    "limits": "Plain covers omitted, Lax, Strict and secure None. The wrapper examples cover signed Strict and encrypted and permanent Lax. The full wrapper matrix is open.",
+    "limits": "Examples check Lax, Strict, secure None and no attribute on the `Set-Cookie` field of each of the four stores. None without Secure is the next row",
     "group": "draft-ietf-httpbis-rfc6265bis-22: Cookies: HTTP State Management Mechanism"
   },
   {
@@ -4436,15 +4449,18 @@
     "rfc": "draft-ietf-httpbis-rfc6265bis-22",
     "section": "rfc6265bis-22 5.6 unparsed-attributes step 6 (attribute-value over 1024 octets ignored); 5.7 steps 7 and 11",
     "feature": "Refuses a Path, Domain or extension attribute value over 1024 octets in every store",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies_spec.cr:358",
-    "issue": 2366,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies_spec.cr:358": "it \"bounds each supplied attribute at 1024 octets and rejects unchanged-value retries\" do",
-      "spec/amber/router/cookies_spec.cr:379": "it \"bounds each extension attribute value at 1024 octets in every store\" do"
+      "spec/amber/router/cookies_spec.cr:379": "it \"bounds each extension attribute value at 1024 octets in every store\" do",
+      "spec/amber/router/cookies_spec.cr:516": "it \"is Path=/ alone from the #{kind} store when none is given\" do",
+      "spec/amber/router/cookies_spec.cr:528": "it \"is sent whole\" do",
+      "spec/amber/router/cookies_spec.cr:536": "it \"is refused, keeps the queued cookie and leaves the next write free\" do"
     },
     "source": "`src/amber/router/cookies/store.cr`",
-    "limits": "The shared check limits each attribute to 1,024 octets. Examples check plain Path, Domain across plain and permanent and extensions across stores. Each wrapper still needs both edges of each attribute.",
+    "limits": "Each of the four stores sends a Path, Domain and extension value of 1,024 octets whole and refuses 1,025 with an `ArgumentError` that names the attribute. The queued cookie stays and the next write succeeds. With none given, the field has `path=/` alone",
     "group": "draft-ietf-httpbis-rfc6265bis-22: Cookies: HTTP State Management Mechanism"
   },
   {
@@ -4561,15 +4577,16 @@
     "rfc": "RFC 4648",
     "section": "RFC 4648 4 Base 64 Encoding",
     "feature": "Encrypted cookie value is standard Base64 of the sealed bytes",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies/cookie_security_spec.cr:74",
-    "issue": 2366,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies/cookie_security_spec.cr:74": "it \"returns nil for corrupted base64 in encrypted cookie\" do",
-      "spec/amber/support/message_formats_spec.cr:113": "it \"reads a missing or truncated cookie as nil and a complete cookie as empty\" do"
+      "spec/amber/support/message_formats_spec.cr:113": "it \"reads a missing or truncated cookie as nil and a complete cookie as empty\" do",
+      "spec/amber/router/cookies_spec.cr:562": "it \"is padded standard Base64 of the sealed bytes for a message of #{value.bytesize} bytes\" do"
     },
     "source": "`src/amber/router/cookies/encrypted_store.cr`",
-    "limits": "Source passes the sealed bytes through Base64.strict_encode. The fixtures cover reading, including missing and truncated input. Emission through encrypted.set remains unverified.",
+    "limits": "Values sent by `encrypted.set` for messages of 0, 1, 2 and 300 bytes re-encode to the same padded text and hold 44 bytes more than the message, starting with `AMB2`. Each reads back. A value one byte short and a missing cookie read as nil",
     "group": "RFC 4648: The Base16, Base32, and Base64 Data Encodings"
   },
   {
