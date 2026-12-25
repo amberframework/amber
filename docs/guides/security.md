@@ -136,10 +136,45 @@ class PetsController < Amber::Controller::Base
 end
 ```
 
-The fallback is checked too ([spec/amber/controller/redirect_back_fallback_spec.cr:71](../../spec/amber/controller/redirect_back_fallback_spec.cr#L71 "refuses an unsafe fallback")). `allow_other_host: true` covers both the `Referer` and the fallback ([spec/amber/controller/redirect_back_fallback_spec.cr:95](../../spec/amber/controller/redirect_back_fallback_spec.cr#L95 "returns to a Referer on another host"), [spec/amber/controller/redirect_back_fallback_spec.cr:102](../../spec/amber/controller/redirect_back_fallback_spec.cr#L102 "accepts a fallback on another host")). Without a fallback, a refused `Referer` raises.
+The fallback is checked too ([spec/amber/controller/redirect_back_fallback_spec.cr:71](../../spec/amber/controller/redirect_back_fallback_spec.cr#L71 "refuses an unsafe fallback")). `allow_other_host: true` covers both the `Referer` and the fallback ([spec/amber/controller/redirect_back_fallback_spec.cr:95](../../spec/amber/controller/redirect_back_fallback_spec.cr#L95 "returns to a Referer on another host"), [spec/amber/controller/redirect_back_fallback_spec.cr:102](../../spec/amber/controller/redirect_back_fallback_spec.cr#L102 "accepts a fallback on another host")). Without a fallback, a refused `Referer` raises. A `Referer` that the standard does not allow, such as one that is no URL or holds a user name, then answers `400` ([spec/amber/controller/malformed_referer_spec.cr:165](../../spec/amber/controller/malformed_referer_spec.cr#L165 "answers 400 for a Referer with #{description}: #{referer.inspect}")). One that is missing, or that names a page on another host, answers `500`, because an ordinary visitor can send it and the action needs a page for them ([spec/amber/controller/malformed_referer_spec.cr:195](../../spec/amber/controller/malformed_referer_spec.cr#L195 "answers 500 for #{description}, which the client may send: #{referer.inspect}"), [spec/amber/controller/malformed_referer_spec.cr:210](../../spec/amber/controller/malformed_referer_spec.cr#L210 "answers 500 for a missing and an empty Referer")).
+
+`link_back` holds the `Referer` to the same rules and links to `#` when the page is refused ([spec/amber/controller/helpers/link_back_spec.cr:66](../../spec/amber/controller/helpers/link_back_spec.cr#L66 "links nowhere"), [spec/amber/controller/helpers/link_back_spec.cr:82](../../spec/amber/controller/helpers/link_back_spec.cr#L82 "links to a page on another host")). Pass `allow_other_host: true` to link back to other sites.
 
 Behind a proxy, Amber takes the scheme from `request.scheme` and the host from `Host`. `X-Forwarded-Host` is not read ([spec/amber/controller/redirect_location_spec.cr:271](../../spec/amber/controller/redirect_location_spec.cr#L271 "compares with the scheme a trusted proxy reported and with Host, never X-Forwarded-Host")).
 
 A proxy that ends TLS must do two things. It passes the public `Host` on, and it sends `X-Forwarded-Proto` from an address listed in `server.trusted_proxies`. The list starts with the loopback addresses, so add a proxy that runs on another machine. From an unlisted proxy Amber sees `http` on every request. `https://app.example/x` and `https://app.example:443/x` are still accepted ([spec/amber/controller/redirect_location_spec.cr:289](../../spec/amber/controller/redirect_location_spec.cr#L289 "accepts the public https URL when the proxy ends TLS and reports no scheme")), but so is the step down to `http://app.example/x`, which Amber refuses once it knows the visitor used `https` ([spec/amber/controller/redirect_location_spec.cr:281](../../spec/amber/controller/redirect_location_spec.cr#L281 "disregards the scheme an untrusted peer reported"), [spec/amber/controller/redirect_location_spec.cr:155](../../spec/amber/controller/redirect_location_spec.cr#L155 "refuses the step down from https to http on the same host")).
 
 A proxy that rewrites `Host` hides the public name, so your own public URLs are refused, and so is `redirect_back` ([spec/amber/controller/redirect_location_spec.cr:307](../../spec/amber/controller/redirect_location_spec.cr#L307 "refuses the public URL when the proxy rewrites Host, and accepts its path")). Set the proxy to pass the original `Host` on, for example with `proxy_set_header Host $http_host;` in nginx. The CSRF origin check needs the same setting. Until then, redirect to paths and keep a `fallback_location` in each `redirect_back`.
+
+## Keep error details in the log
+
+Plug `Amber::Pipe::Error` first in each pipeline. Outside development, its 5xx page holds a fixed text and a request id, as JSON, HTML or plain text ([spec/amber/pipes/error_server_fault_spec.cr:68](../../spec/amber/pipes/error_server_fault_spec.cr#L68 "answers a fixed text and a request id in every format in #{environment}")). The log has the exception, its backtrace and the same id ([spec/amber/pipes/error_server_fault_spec.cr:121](../../spec/amber/pipes/error_server_fault_spec.cr#L121 "logs the whole exception once, with the id of the page and the cause")). Search the log for the id a visitor sends you.
+
+Other answers differ:
+
+| Answer | What the client gets | What the log has |
+|---|---|---|
+| A schema's own 5xx, such as `response_schema_mismatch` | JSON with a `code`, a text Amber wrote and `meta.request_id` ([spec/amber/controller/schema_server_fault_spec.cr:46](../../spec/amber/controller/schema_server_fault_spec.cr#L46 "gives a response outside its contract a request id and logs the broken rules with it")) | The id and what was wrong. There is an exception only when a parser raised one. |
+| An exception that a pipe or an action raises when no `Error` pipe is plugged ([spec/amber/pipes/error_server_fault_spec.cr:291](../../spec/amber/pipes/error_server_fault_spec.cr#L291 "leaves the fault of a pipe, after routing, to whoever is outside the pipeline")) | "500 Internal Server Error", without an id | The exception and its backtrace, without an id |
+| A request body that cannot be read, or that another library or a registered parser calls malformed | 400 with a text Amber wrote and a request id ([spec/amber/schema/body_fault_spec.cr:522](../../spec/amber/schema/body_fault_spec.cr#L522 "answers 400 with Amber's text for #{described(exception)}, and logs it with the id")) | A warning with the exception and the id |
+
+While a body is read, only a fault known to come from the client's bytes is a 400. Every other exception, such as a database error or a failed key provider, is a 500 like any other ([spec/amber/schema/body_fault_spec.cr:579](../../spec/amber/schema/body_fault_spec.cr#L579 "answers 500 with the fixed text for #{described(exception)}, and logs it once with the id")). The [schema guide](schema-api.md#opt-in-request-body-parsers) lists the classes.
+
+Text from a request is written to the error log with its control characters escaped, so a line break in it cannot forge a log line ([spec/amber/support/logged_exception_spec.cr:119](../../spec/amber/support/logged_exception_spec.cr#L119 "holds #{control.inspect} from the message of a #{exception.class} as an escape")).
+
+Any other 4xx answer keeps the message of its exception ([spec/amber/pipes/error_server_fault_spec.cr:181](../../spec/amber/pipes/error_server_fault_spec.cr#L181 "keeps the messages of the refusals Amber answers with a 4xx")), so write the text of a `BadRequest`, `Forbidden` or `RequestParseError` for the visitor.
+
+`AMBER_ENV` decides which answer goes out. Without it Amber runs in development and shows the exception, so set it on every server that others can reach.
+
+To show a page of your own, define `internal_server_error`. `request_id` is the id in the log ([spec/amber/pipes/error_server_fault_spec.cr:388](../../spec/amber/pipes/error_server_fault_spec.cr#L388 "gives an application's own page the request id, the same one at every call")):
+
+```crystal
+require "amber"
+
+class Amber::Controller::Error
+  def internal_server_error
+    response.content_type = "text/html"
+    "<h1>Something went wrong</h1><p>Please quote #{request_id} when you write to us.</p>"
+  end
+end
+```

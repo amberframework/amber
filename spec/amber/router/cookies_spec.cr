@@ -140,7 +140,7 @@ module Amber::Router
       it "ignores unset encrypted cookies" do
         cookies = new_cookie_store
 
-        cookies.encrypted["invalid"].should eq nil
+        cookies.encrypted["invalid"].should be_nil
       end
     end
 
@@ -183,10 +183,10 @@ module Amber::Router
         cookies.signed["user_name"].should be_nil
       end
 
-      it "ignores unset encrypted cookies" do
+      it "ignores unset signed cookies" do
         cookies = new_cookie_store
 
-        cookies.signed["invalid"].should eq nil
+        cookies.signed["invalid"].should be_nil
       end
     end
 
@@ -219,7 +219,7 @@ module Amber::Router
 
       cookies.delete "user_name"
 
-      cookies.deleted?("user_name").should eq true
+      cookies.deleted?("user_name").should be_true
     end
   end
 end

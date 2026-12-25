@@ -2,9 +2,9 @@ require "../../spec_helper"
 require "file_utils"
 require "log/spec"
 
-private def build_upload(content : String) : Amber::Router::File
+private def build_upload(content : String, filename : String = "a.txt") : Amber::Router::File
   boundary = "FileSpecBoundary"
-  body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"a.txt\"\r\n\r\n#{content}\r\n--#{boundary}--\r\n"
+  body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"#{filename}\"\r\n\r\n#{content}\r\n--#{boundary}--\r\n"
   parser = HTTP::FormData::Parser.new(IO::Memory.new(body), boundary)
   attachment = nil
   parser.next { |part| attachment = Amber::Router::File.new(upload: part) }
@@ -468,6 +468,48 @@ describe Amber::Router::File do
       it "drops the entire suffix" do
         {nil, "a", "a.", "a.1234567890abcdefg", "a.é", "a.-"}.each do |input|
           Amber::Router::File.safe_extension(input).should be_empty
+        end
+      end
+    end
+  end
+end
+
+describe Amber::Router::File do
+  # RFC 7578 section 4.2: a supplied filename is information about the upload,
+  # and its directory components never choose where the upload is stored.
+  describe "a relative filename with parent directory components" do
+    it "keeps the name as metadata and stores the payload inside the upload directory" do
+      attachment = build_upload("synthetic notes", filename: "../notes/example.txt")
+      neighbor = build_upload("another upload")
+      begin
+        attachment.filename.should eq "../notes/example.txt"
+        attachment.open_tempfile(&.gets_to_end).should eq "synthetic notes"
+        ::File.dirname(attachment.path).should eq Amber::Router::File.upload_directory
+        ::File.basename(attachment.path).should start_with "amber-upload"
+        ::File.basename(attachment.path).should end_with ".txt"
+        ::File.exists?(attachment.path).should be_true
+
+        attachment.delete_tempfile
+
+        ::File.exists?(attachment.path).should be_false
+        neighbor.open_tempfile(&.gets_to_end).should eq "another upload"
+      ensure
+        attachment.delete_tempfile
+        neighbor.delete_tempfile
+      end
+    end
+
+    context "at the boundary: a filename that is only the parent directory" do
+      it "keeps the name as metadata and adds no suffix to the tempfile" do
+        attachment = build_upload("synthetic notes", filename: "..")
+        begin
+          attachment.filename.should eq ".."
+          attachment.open_tempfile(&.gets_to_end).should eq "synthetic notes"
+          ::File.dirname(attachment.path).should eq Amber::Router::File.upload_directory
+          ::File.basename(attachment.path).should start_with "amber-upload"
+          ::File.extname(attachment.path).should be_empty
+        ensure
+          attachment.delete_tempfile
         end
       end
     end

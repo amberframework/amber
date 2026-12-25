@@ -372,7 +372,7 @@ describe Amber::Controller::Helpers::Redirect do
       it "refuses a host with a byte that is not valid UTF-8 and escapes it in the message" do
         controller = controller_at(OUR_HOST, referer: "//\xFF")
         failure = expect_raises(Amber::Exceptions::Controller::Redirect) { controller.redirect_back }
-        failure.message.should eq "Cannot redirect to this location: //\\xFF#{NEEDS_OPTION}"
+        failure.message.should eq "The Referer header is not a well-formed URL: //\\xFF"
         controller.response.headers.has_key?("Location").should be_false
       end
 

@@ -90,14 +90,14 @@ module Amber::Controller::Helpers
 
     describe "#link_back" do
       it "generates a back link from referer header" do
-        controller = build_controller(referer: "http://example.com/previous")
+        controller = build_controller(referer: "/previous")
         result = controller.link_back
-        result.should contain "href=\"http://example.com/previous\""
+        result.should contain "href=\"/previous\""
         result.should contain ">Back</a>"
       end
 
       it "uses custom text" do
-        controller = build_controller(referer: "http://example.com/previous")
+        controller = build_controller(referer: "/previous")
         result = controller.link_back(text: "Go Back")
         result.should contain ">Go Back</a>"
       end
@@ -109,7 +109,7 @@ module Amber::Controller::Helpers
       end
 
       it "includes additional attributes" do
-        controller = build_controller(referer: "http://example.com")
+        controller = build_controller(referer: "/")
         result = controller.link_back(class: "back-btn")
         result.should contain "class=\"back-btn\""
       end

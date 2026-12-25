@@ -32,19 +32,19 @@ module Amber::Schema
 
     macro validates_length(field, min = nil, max = nil)
       {% unless min.is_a?(NilLiteral) %}
-        @@fields[{{field.id.stringify}}].options["min_length"] = JSON::Any.new({{min}})
+        declared_by_this_schema.fields[{{field.id.stringify}}].options["min_length"] = JSON::Any.new({{min}})
       {% end %}
       {% unless max.is_a?(NilLiteral) %}
-        @@fields[{{field.id.stringify}}].options["max_length"] = JSON::Any.new({{max}})
+        declared_by_this_schema.fields[{{field.id.stringify}}].options["max_length"] = JSON::Any.new({{max}})
       {% end %}
     end
 
     macro validates_range(field, min = nil, max = nil)
       {% unless min.is_a?(NilLiteral) %}
-        @@fields[{{field.id.stringify}}].options["min"] = JSON::Any.new({{min}})
+        declared_by_this_schema.fields[{{field.id.stringify}}].options["min"] = JSON::Any.new({{min}})
       {% end %}
       {% unless max.is_a?(NilLiteral) %}
-        @@fields[{{field.id.stringify}}].options["max"] = JSON::Any.new({{max}})
+        declared_by_this_schema.fields[{{field.id.stringify}}].options["max"] = JSON::Any.new({{max}})
       {% end %}
     end
 
@@ -53,16 +53,16 @@ module Amber::Schema
       {% unless %w(email url uri uuid iso8601 datetime date time ipv4 ipv6 hostname).includes?(format_value) %}
         ::Amber::Schema::PatternEngine.use_regex
       {% end %}
-      @@fields[{{field.id.stringify}}].options["format"] = JSON::Any.new({{format_value}})
+      declared_by_this_schema.fields[{{field.id.stringify}}].options["format"] = JSON::Any.new({{format_value}})
     end
 
     macro validates_pattern(field, pattern, message = nil)
       ::Amber::Schema::PatternEngine.use_regex
-      @@fields[{{field.id.stringify}}].options["pattern"] = JSON::Any.new({{pattern}})
+      declared_by_this_schema.fields[{{field.id.stringify}}].options["pattern"] = JSON::Any.new({{pattern}})
     end
 
     macro validates_enum(field, values)
-      @@fields[{{field.id.stringify}}].options["enum"] = JSON::Any.new([
+      declared_by_this_schema.fields[{{field.id.stringify}}].options["enum"] = JSON::Any.new([
         {% for value in values %}
           JSON::Any.new({{value}}),
         {% end %}
@@ -93,7 +93,7 @@ module Amber::Schema
       {% end %}
       {% block_argument = block.args.empty? ? nil : block.args.first %}
       {% if field %}
-        @@validators << ::Amber::Schema::Validator::Custom.new do |%context|
+        declared_by_this_schema.validators << ::Amber::Schema::Validator::Custom.new do |%context|
           if %value = %context.field_value({{field.id.stringify}})
             {% if block_argument %}
               {{block_argument.id}} = %value
@@ -110,7 +110,7 @@ module Amber::Schema
           end
         end
       {% else %}
-        @@validators << ::Amber::Schema::Validator::Custom.new do |{% if block_argument %}{{block_argument.id}}{% else %}context{% end %}|
+        declared_by_this_schema.validators << ::Amber::Schema::Validator::Custom.new do |{% if block_argument %}{{block_argument.id}}{% else %}context{% end %}|
           {{block.body}}
         end
       {% end %}
@@ -123,9 +123,9 @@ module Amber::Schema
     macro embedded_array(name, schema_class, required = false, **options)
       {% field_name = name.id.stringify %}
       field {{name}}, Array(Hash(String, JSON::Any)), required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
-      @@nested_array_schemas[{{field_name}}] = {{schema_class}}
+      declared_by_this_schema.nested_array_schemas[{{field_name}}] = {{schema_class}}
 
-      @@validators << ::Amber::Schema::Validator::Custom.new do |context|
+      declared_by_this_schema.validators << ::Amber::Schema::Validator::NestedField.new({{field_name}}) do |context|
         if array_data = context.field_value({{field_name}})
           if array = array_data.as_a?
             array.each_with_index do |item, index|
@@ -148,7 +148,7 @@ module Amber::Schema
 
     macro validates_if(condition, &block)
       {% block_argument = block.args.empty? ? nil : block.args.first %}
-      @@validators << ::Amber::Schema::Validator::Conditional.new(
+      declared_by_this_schema.validators << ::Amber::Schema::Validator::Conditional.new(
         ->(context : ::Amber::Schema::Validator::Context) { {{condition}} },
         ::Amber::Schema::Validator::Custom.new do |{% if block_argument %}{{block_argument.id}}{% else %}context{% end %}|
           {{block.body}}

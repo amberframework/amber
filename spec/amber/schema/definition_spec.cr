@@ -1396,3 +1396,515 @@ describe Amber::Schema::Definition do
     end
   end
 end
+
+class InheritedNoteSchema < Amber::Schema::Definition
+  content_type "application/json"
+  additional_properties false
+  field :title, String, required: true
+end
+
+class InheritingNothingSchema < InheritedNoteSchema
+end
+
+class InheritingFieldSchema < InheritedNoteSchema
+  field :_csrf, String
+end
+
+class InheritingOpenSchema < InheritedNoteSchema
+  additional_properties true
+end
+
+class InheritingRedeclaredSchema < InheritedNoteSchema
+  field :title, String, max_length: 3
+end
+
+class InheritingRetypedSchema < InheritedNoteSchema
+  field :title, Int32, required: true
+end
+
+class InheritedCitySchema < Amber::Schema::Definition
+  field :city, String, required: true
+end
+
+class InheritedCityAndZipSchema < InheritedCitySchema
+  field :zip, String, required: true
+end
+
+# Fills every store.
+class InheritedFullSchema < Amber::Schema::Definition
+  include Amber::Schema::DSL
+
+  content_type "application/json"
+  validates_to InheritedNote, InheritedNoteFailure
+  field :kind, String
+  field :code, String, min_length: 2
+  field :latitude, Float64
+  field :longitude, Float64
+  field :email, String, default: "a@example.test"
+  field :phone, String
+  requires_together :latitude, :longitude
+  requires_one_of :email, :phone
+  nested :address, InheritedCitySchema
+  embedded_array :stops, InheritedCitySchema
+  when_field :kind, "business" do
+    field :company_name, String, required: true
+  end
+  from_query do
+    field :page, Int32
+  end
+  validates :code do |value|
+    value.as_s != "zz"
+  end
+  validate :check_phone
+
+  def check_phone
+    @errors << Amber::Schema::CustomValidationError.new("phone", "The phone is #{reason_against_the_phone}") if phone == "0"
+  end
+
+  def reason_against_the_phone : String
+    "zero"
+  end
+end
+
+class InheritingFullSchema < InheritedFullSchema
+end
+
+# Adds one declaration to every store.
+class InheritingAndAddingSchema < InheritedFullSchema
+  content_type "application/cbor", "application/json"
+  additional_properties false
+  validates_to InheritingNote, InheritingNoteFailure
+  field :nickname, String
+  field :width, Int32
+  field :height, Int32
+  requires_together :width, :height
+  requires_one_of :nickname, :width
+  nested :billing, InheritedCitySchema
+  embedded_array :visits, InheritedCitySchema
+  when_present :nickname do
+    field :reason, String, required: true
+  end
+  from_header do
+    field :trace, String
+  end
+  validates_length :code, max: 4
+  validates_length :company_name, max: 5
+  validates_range :page, max: 9
+
+  def reason_against_the_phone : String
+    "nought"
+  end
+end
+
+# Declares each kind of inherited field again.
+class InheritingAndReplacingSchema < InheritedFullSchema
+  nested :address, InheritedCityAndZipSchema
+  field :stops, Array(Hash(String, JSON::Any))
+  field :company_name, String
+  field :page, Int32
+  field :code, String, max_length: 4
+end
+
+class InheritedFirstLevelSchema < Amber::Schema::Definition
+  additional_properties false
+  field :first, String, required: true
+end
+
+class InheritingSecondLevelSchema < InheritedFirstLevelSchema
+  field :second, String, required: true
+end
+
+class InheritingThirdLevelSchema < InheritingSecondLevelSchema
+  field :third, String, required: true
+end
+
+class InheritingThirdLevelReplacingSchema < InheritingSecondLevelSchema
+  field :first, String
+end
+
+class InheritedAndReopenedSchema < Amber::Schema::Definition
+  field :early, String, required: true
+end
+
+class InheritingBeforeReopeningSchema < InheritedAndReopenedSchema
+end
+
+class InheritedAndReopenedSchema
+  additional_properties false
+  field :late, String, required: true
+end
+
+class InheritingAfterReopeningSchema < InheritedAndReopenedSchema
+end
+
+class InheritingBeforeReopeningSchema
+  field :own, String, required: true
+end
+
+abstract class InheritedHookSchema < Amber::Schema::Definition
+  macro inherited
+    field :tenant, String, required: true
+  end
+
+  field :locale, String, required: true
+end
+
+class InheritingHookSchema < InheritedHookSchema
+end
+
+private class InheritedPrivateSchema < Amber::Schema::Definition
+  field :secret, String, required: true
+end
+
+private class InheritingPrivateSchema < InheritedPrivateSchema
+end
+
+# An application's own names, which a schema body finds although Amber keeps the
+# declarations of each schema in a class, a constant and two class methods.
+class Declarations < Amber::Schema::Definition
+  field :goods, String, required: true
+end
+
+OWN_DECLARATIONS = "^[a-z]+$"
+
+class SchemaWithNamesOfTheApplication < Amber::Schema::Definition
+  include Amber::Schema::DSL
+
+  nested :form, Declarations
+  embedded_array :earlier_forms, Declarations
+  field :declarations, String, pattern: OWN_DECLARATIONS
+
+  def self.declarations : Array(String)
+    ["of the application"]
+  end
+
+  def self.own_declarations : Int32
+    1
+  end
+end
+
+class InheritingNamesOfTheApplicationSchema < SchemaWithNamesOfTheApplication
+  field :port, String, required: true
+end
+
+private def messages_for(schema_class : Amber::Schema::Definition.class, body : String) : Array(String?)
+  schema_class.new(JSON.parse(body).as_h).validate.errors.map(&.message)
+end
+
+describe "A schema that inherits from another schema" do
+  describe "that declares nothing" do
+    it "declares what its parent declares" do
+      InheritingNothingSchema.fields.keys.should eq(["title"])
+      InheritingNothingSchema.required_fields.should eq(["title"])
+      InheritingNothingSchema.content_types.should eq(["application/json"])
+      InheritingNothingSchema.additional_properties?.should be_false
+      InheritingNothingSchema.validators.should eq(InheritedNoteSchema.validators)
+    end
+
+    it "accepts and refuses what its parent does" do
+      messages_for(InheritingNothingSchema, "{}").should eq(["Field 'title' is required"])
+      messages_for(InheritingNothingSchema, %({"title":"a"})).should be_empty
+      messages_for(InheritingNothingSchema, %({"title":"a","x":1})).should eq(["Field 'x' is not declared by this schema"])
+    end
+  end
+
+  describe "that declares one more field" do
+    it "has the parent's declarations and that field" do
+      InheritingFieldSchema.fields.keys.should eq(["title", "_csrf"])
+      InheritingFieldSchema.required_fields.should eq(["title"])
+      InheritingFieldSchema.content_types.should eq(["application/json"])
+      InheritingFieldSchema.additional_properties?.should be_false
+    end
+
+    it "still requires the parent's field" do
+      messages_for(InheritingFieldSchema, "{}").should eq(["Field 'title' is required"])
+      messages_for(InheritingFieldSchema, %({"_csrf":"t"})).should eq(["Field 'title' is required"])
+      messages_for(InheritingFieldSchema, %({"title":"a"})).should be_empty
+      messages_for(InheritingFieldSchema, %({"title":"a","_csrf":"t"})).should be_empty
+    end
+
+    it "still refuses an unknown key" do
+      messages_for(InheritingFieldSchema, %({"title":"a","x":1})).should eq(["Field 'x' is not declared by this schema"])
+    end
+  end
+
+  describe "that opens a closed parent" do
+    it "accepts an unknown key and keeps the rest" do
+      InheritingOpenSchema.additional_properties?.should be_true
+      messages_for(InheritingOpenSchema, "{}").should eq(["Field 'title' is required"])
+      messages_for(InheritingOpenSchema, %({"title":"a","x":1})).should be_empty
+    end
+
+    it "leaves the parent closed" do
+      InheritedNoteSchema.additional_properties?.should be_false
+      messages_for(InheritedNoteSchema, %({"title":"a","x":1})).should eq(["Field 'x' is not declared by this schema"])
+    end
+  end
+
+  describe "that declares a field of its parent again" do
+    it "follows its own rule for that field" do
+      InheritingRedeclaredSchema.fields.keys.should eq(["title"])
+      InheritingRedeclaredSchema.required_fields.should be_empty
+      messages_for(InheritingRedeclaredSchema, "{}").should be_empty
+      messages_for(InheritingRedeclaredSchema, %({"title":"abc"})).should be_empty
+      messages_for(InheritingRedeclaredSchema, %({"title":"abcd"})).should eq(["Field 'title' must be at most 3 characters"])
+    end
+
+    it "requires a field once that both classes require" do
+      InheritingRetypedSchema.required_fields.should eq(["title"])
+      messages_for(InheritingRetypedSchema, "{}").should eq(["Field 'title' is required"])
+    end
+
+    it "may give the field another type" do
+      schema = InheritingRetypedSchema.new(JSON.parse(%({"title":7})).as_h)
+      schema.validate.success?.should be_true
+      schema.title.should eq(7)
+    end
+
+    it "leaves the parent's rule alone" do
+      messages_for(InheritedNoteSchema, "{}").should eq(["Field 'title' is required"])
+      messages_for(InheritedNoteSchema, %({"title":"abcd"})).should be_empty
+    end
+  end
+
+  it "adding a field to a subclass leaves the parent's fields unchanged" do
+    InheritedNoteSchema.fields.keys.should eq(["title"])
+    messages_for(InheritedNoteSchema, %({"title":"a","_csrf":"t"})).should eq(["Field '_csrf' is not declared by this schema"])
+  end
+
+  describe "for each kind of declaration" do
+    it "inherits the result types" do
+      InheritingFullSchema.success_type.should eq("InheritedNote")
+      InheritingFullSchema.failure_type.should eq("InheritedNoteFailure")
+    end
+
+    it "inherits the options and the default of a field" do
+      messages_for(InheritingFullSchema, %({"code":"a"})).should eq(["Field 'code' must be at least 2 characters"])
+      InheritingFullSchema.new(JSON.parse("{}").as_h).email.should eq("a@example.test")
+    end
+
+    it "inherits a nested schema" do
+      InheritingFullSchema.nested_schemas.should eq({"address" => InheritedCitySchema})
+      messages_for(InheritingFullSchema, %({"address":{}})).should eq(["Field 'city' is required"])
+    end
+
+    it "inherits a nested array schema" do
+      InheritingFullSchema.nested_array_schemas.should eq({"stops" => InheritedCitySchema})
+      messages_for(InheritingFullSchema, %({"stops":[{"city":"a"},{}]})).should eq(["Field 'city' is required"])
+    end
+
+    it "inherits a conditional group" do
+      InheritingFullSchema.conditional_groups.map(&.condition_field).should eq(["kind"])
+      messages_for(InheritingFullSchema, %({"kind":"business"})).should eq(["Field 'company_name' is required"])
+      messages_for(InheritingFullSchema, %({"kind":"person"})).should be_empty
+    end
+
+    it "inherits a source block" do
+      InheritingFullSchema.source_blocks.map(&.source).should eq([Amber::Schema::ParamSource::Query])
+      InheritingFullSchema.source_blocks.flat_map(&.fields).map(&.name).should eq(["page"])
+      InheritingFullSchema.uses_query_params?.should be_true
+    end
+
+    it "inherits a group of fields that belong together" do
+      InheritingFullSchema.requires_together_groups.should eq([["latitude", "longitude"]])
+      messages_for(InheritingFullSchema, %({"latitude":1.5})).should eq(["Fields latitude, longitude must be present together"])
+    end
+
+    it "inherits a group of fields that exclude each other" do
+      InheritingFullSchema.requires_one_of_groups.should eq([["email", "phone"]])
+      messages_for(InheritingFullSchema, %({"phone":"1"})).should eq(["Only one of email, phone can be present"])
+    end
+
+    it "inherits a validator with a block" do
+      messages_for(InheritingFullSchema, %({"code":"zz"})).should eq(["Field 'code' failed custom validation"])
+    end
+
+    it "inherits a validator that is a method" do
+      messages_for(InheritingFullSchema, %({"phone":"0"})).should contain("The phone is zero")
+    end
+  end
+
+  describe "that adds to each kind of declaration" do
+    it "has the parent's entries first and its own after them" do
+      schema = InheritingAndAddingSchema
+      schema.content_types.should eq(["application/json", "application/cbor"])
+      schema.success_type.should eq("InheritingNote")
+      schema.failure_type.should eq("InheritingNoteFailure")
+      schema.additional_properties?.should be_false
+      schema.fields.keys.should eq(InheritedFullSchema.fields.keys + %w(nickname width height billing visits reason trace))
+      schema.nested_schemas.keys.should eq(["address", "billing"])
+      schema.nested_array_schemas.keys.should eq(["stops", "visits"])
+      schema.conditional_groups.map(&.condition_field).should eq(["kind", "nickname"])
+      schema.source_blocks.map(&.source).should eq([Amber::Schema::ParamSource::Query, Amber::Schema::ParamSource::Header])
+      schema.requires_together_groups.should eq([["latitude", "longitude"], ["width", "height"]])
+      schema.requires_one_of_groups.should eq([["email", "phone"], ["nickname", "width"]])
+      schema.validators.size.should eq(InheritedFullSchema.validators.size + 4)
+    end
+
+    it "runs a method that it overrides" do
+      messages_for(InheritingAndAddingSchema, %({"phone":"0","nickname":"a","reason":"b"})).should contain("The phone is nought")
+    end
+
+    it "leaves every entry of the parent unchanged" do
+      schema = InheritedFullSchema
+      schema.content_types.should eq(["application/json"])
+      schema.success_type.should eq("InheritedNote")
+      schema.failure_type.should eq("InheritedNoteFailure")
+      schema.additional_properties?.should be_true
+      schema.fields.keys.should eq(%w(kind code latitude longitude email phone address stops company_name page))
+      schema.required_fields.should be_empty
+      schema.nested_schemas.should eq({"address" => InheritedCitySchema})
+      schema.nested_array_schemas.should eq({"stops" => InheritedCitySchema})
+      schema.conditional_groups.map(&.condition_field).should eq(["kind"])
+      schema.conditional_groups.flat_map(&.required_fields).should eq(["company_name"])
+      schema.conditional_groups.flat_map(&.fields).map(&.name).should eq(["company_name"])
+      schema.source_blocks.flat_map(&.fields).map(&.name).should eq(["page"])
+      schema.requires_together_groups.should eq([["latitude", "longitude"]])
+      schema.requires_one_of_groups.should eq([["email", "phone"]])
+      schema.validators.size.should eq(6)
+    end
+
+    it "adds a rule to an inherited field for itself only" do
+      own_answer = messages_for(InheritingAndAddingSchema, %({"code":"abcde","nickname":"a","reason":"b"}))
+      own_answer.should eq(["Field 'code' must be at most 4 characters"])
+      InheritedFullSchema.fields["code"].options.keys.should eq(["min_length"])
+      messages_for(InheritedFullSchema, %({"code":"abcde"})).should be_empty
+    end
+  end
+
+  it "shows a rule for an inherited field in its group and source block too, as a direct schema does" do
+    fields_in_groups = ->(schema : Amber::Schema::Definition.class) do
+      schema.conditional_groups.flat_map(&.fields) + schema.source_blocks.flat_map(&.fields)
+    end
+    fields_in_groups.call(InheritingAndAddingSchema).to_h { |field| {field.name, field.options.keys} }.should eq({
+      "company_name" => ["max_length"], "page" => ["max"], "reason" => [] of String, "trace" => [] of String,
+    })
+    fields_in_groups.call(InheritedFullSchema).map(&.options.size).should eq([0, 0])
+  end
+
+  describe "that declares each kind of inherited field again" do
+    it "checks a nested object against its own schema only" do
+      InheritingAndReplacingSchema.nested_schemas.should eq({"address" => InheritedCityAndZipSchema})
+      messages_for(InheritingAndReplacingSchema, %({"address":{}})).should eq(["Field 'city' is required", "Field 'zip' is required"])
+      messages_for(InheritedFullSchema, %({"address":{}})).should eq(["Field 'city' is required"])
+    end
+
+    it "gives the typed getter of its own nested schema" do
+      schema = InheritingAndReplacingSchema.new(JSON.parse(%({"address":{"city":"a","zip":"b"}})).as_h)
+      schema.validate.success?.should be_true
+      schema.address_schema.try(&.zip).should eq("b")
+    end
+
+    it "drops the schema of an array that is a plain field now" do
+      InheritingAndReplacingSchema.nested_array_schemas.should be_empty
+      messages_for(InheritingAndReplacingSchema, %({"stops":[{}]})).should be_empty
+      messages_for(InheritedFullSchema, %({"stops":[{}]})).should eq(["Field 'city' is required"])
+    end
+
+    it "takes the field out of the conditional group and the source block" do
+      InheritingAndReplacingSchema.conditional_groups.should be_empty
+      messages_for(InheritingAndReplacingSchema, %({"kind":"business"})).should be_empty
+      InheritingAndReplacingSchema.source_blocks.should be_empty
+      InheritingAndReplacingSchema.uses_query_params?.should be_false
+    end
+
+    it "keeps the parent's validator of that field" do
+      messages_for(InheritingAndReplacingSchema, %({"code":"a"})).should be_empty
+      messages_for(InheritingAndReplacingSchema, %({"code":"zz"})).should eq(["Field 'code' failed custom validation"])
+    end
+  end
+
+  describe "at the third level" do
+    it "has the declarations of every level" do
+      InheritingThirdLevelSchema.fields.keys.should eq(["first", "second", "third"])
+      InheritingThirdLevelSchema.additional_properties?.should be_false
+      messages_for(InheritingThirdLevelSchema, "{}").should eq([
+        "Field 'first' is required", "Field 'second' is required", "Field 'third' is required",
+      ])
+      messages_for(InheritingThirdLevelSchema, %({"first":"a","second":"b","third":"c"})).should be_empty
+    end
+
+    it "replaces a field of the first level" do
+      messages_for(InheritingThirdLevelReplacingSchema, "{}").should eq(["Field 'second' is required"])
+    end
+
+    it "leaves the levels above it unchanged" do
+      InheritedFirstLevelSchema.fields.keys.should eq(["first"])
+      InheritingSecondLevelSchema.fields.keys.should eq(["first", "second"])
+      messages_for(InheritingSecondLevelSchema, "{}").should eq(["Field 'first' is required", "Field 'second' is required"])
+    end
+  end
+
+  it "stays independent of another subclass of the same parent" do
+    InheritingFieldSchema.fields.has_key?("_csrf").should be_true
+    InheritingOpenSchema.fields.has_key?("_csrf").should be_false
+    InheritingFieldSchema.additional_properties?.should be_false
+    InheritingOpenSchema.additional_properties?.should be_true
+    InheritingFieldSchema.fields["title"].required.should be_true
+    InheritingRedeclaredSchema.fields["title"].required.should be_false
+  end
+
+  describe "when its parent is reopened after it" do
+    it "keeps what the parent declared where the subclass was defined" do
+      InheritedAndReopenedSchema.fields.keys.should eq(["early", "late"])
+      InheritingBeforeReopeningSchema.fields.keys.should eq(["early", "own"])
+      InheritingBeforeReopeningSchema.additional_properties?.should be_true
+      messages_for(InheritingBeforeReopeningSchema, "{}").should eq(["Field 'early' is required", "Field 'own' is required"])
+    end
+
+    it "has the later declarations when it is defined after them" do
+      InheritingAfterReopeningSchema.additional_properties?.should be_false
+      messages_for(InheritingAfterReopeningSchema, "{}").should eq(["Field 'early' is required", "Field 'late' is required"])
+    end
+  end
+
+  it "keeps a field that an inherited hook of its parent declares" do
+    messages_for(InheritingHookSchema, "{}").should eq(["Field 'locale' is required", "Field 'tenant' is required"])
+  end
+
+  it "inherits from a parent that is private to its file" do
+    messages_for(InheritingPrivateSchema, "{}").should eq(["Field 'secret' is required"])
+  end
+end
+
+# Read before the subclass's own declarations have run, as an initializer that
+# is required too early does.
+class InheritedAndReadEarlySchema < Amber::Schema::Definition
+  field :early, String, required: true
+end
+
+NAMES_OF_FIELDS_READ_EARLY = InheritingAndReadEarlySchema.fields.keys
+
+class InheritedAndReadEarlySchema
+  field :late, String, required: true
+end
+
+class InheritingAndReadEarlySchema < InheritedAndReadEarlySchema
+end
+
+describe "A schema body that uses an application's own names" do
+  it "validates a nested schema named Declarations, also through a subclass" do
+    messages_for(SchemaWithNamesOfTheApplication, %({"form":{"goods":"tea"},"earlier_forms":[{"goods":"tea"}]})).should be_empty
+    messages_for(SchemaWithNamesOfTheApplication, %({"form":{},"earlier_forms":[{}]})).should eq(["Field 'goods' is required", "Field 'goods' is required"])
+    messages_for(InheritingNamesOfTheApplicationSchema, %({"form":{}})).should eq(["Field 'port' is required", "Field 'goods' is required"])
+  end
+
+  it "reads a top-level constant named OWN_DECLARATIONS" do
+    SchemaWithNamesOfTheApplication.fields["declarations"].options["pattern"].should eq("^[a-z]+$")
+    messages_for(SchemaWithNamesOfTheApplication, %({"declarations":"tea"})).should be_empty
+    messages_for(SchemaWithNamesOfTheApplication, %({"declarations":"1"})).size.should eq(1)
+  end
+
+  it "keeps its own class methods named declarations and own_declarations" do
+    {SchemaWithNamesOfTheApplication.declarations, SchemaWithNamesOfTheApplication.own_declarations}.should eq({["of the application"], 1})
+    SchemaWithNamesOfTheApplication.fields.keys.should eq(["form", "earlier_forms", "declarations"])
+    InheritingNamesOfTheApplicationSchema.fields.keys.should eq(["form", "earlier_forms", "declarations", "port"])
+  end
+end
+
+describe "A subclass schema that is read before its definition runs" do
+  it "still starts with everything its parent declares there" do
+    NAMES_OF_FIELDS_READ_EARLY.should eq(["early"])
+    messages_for(InheritingAndReadEarlySchema, "{}").should eq(["Field 'early' is required", "Field 'late' is required"])
+  end
+end

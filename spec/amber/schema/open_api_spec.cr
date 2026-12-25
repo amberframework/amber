@@ -25,6 +25,14 @@ class OpenAPICreateSchema < Amber::Schema::Definition
   nested :address, OpenAPIAddressSchema, required: true
 end
 
+class OpenAPIInheritingSchema < OpenAPICreateSchema
+  field :nickname, String, required: true
+end
+
+class OpenAPIInheritingSchemaController < Amber::Controller::Base
+  schema :create, OpenAPIInheritingSchema
+end
+
 class OpenAPIResponseSchema < Amber::Schema::Definition
   content_type "application/json", "application/cbor", "application/cose"
   field :id, Int64, required: true
@@ -158,6 +166,30 @@ describe Amber::Schema::OpenAPI do
     relationships.should contain("if")
     relationships.should contain("then")
     relationships.should contain("company_name")
+  ensure
+    Amber::Schema::RouteRegistry.clear
+  end
+
+  it "describes the inherited declarations of a subclass schema next to its own" do
+    Amber::Schema::RouteRegistry.clear
+    {"OpenAPISchemaController" => "/users/:account_id", "OpenAPIInheritingSchemaController" => "/friends/:account_id"}.each do |controller, path|
+      Amber::Schema::RouteRegistry.add_route({controller: controller, action: "create", verb: "POST", path: path})
+    end
+
+    document = JSON.parse(Amber::Schema::OpenAPI.generate(title: "Amber API", version: "2.0.0"))
+    parent = document["components"]["schemas"]["OpenAPICreateSchemaRequestBody"].as_h
+    subclass = document["components"]["schemas"]["OpenAPIInheritingSchemaRequestBody"].as_h
+
+    subclass["properties"].as_h.keys.should eq(parent["properties"].as_h.keys + ["nickname"])
+    subclass["required"].as_a.map(&.as_s).should eq(["name", "address", "nickname"])
+    subclass["additionalProperties"].as_bool.should be_false
+    subclass["dependentRequired"].should eq(parent["dependentRequired"])
+    subclass["allOf"].should eq(parent["allOf"])
+    parent["properties"].as_h.has_key?("nickname").should be_false
+
+    operation = document["paths"]["/friends/{account_id}"]["post"]
+    operation["requestBody"]["content"].as_h.keys.should eq(["application/json", "application/cbor", "application/cose"])
+    operation["parameters"].should eq(document["paths"]["/users/{account_id}"]["post"]["parameters"])
   ensure
     Amber::Schema::RouteRegistry.clear
   end

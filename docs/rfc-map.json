@@ -4,11 +4,11 @@
     "section": "RFC 9112 3 Request Line; RFC 9112 2.3 HTTP Version",
     "feature": "Reads each request line with a length limit; too long answers 414 and closes",
     "status": "yes",
-    "spec": "spec/amber/server/request_loop_spec.cr:1963",
+    "spec": "spec/amber/server/request_loop_spec.cr:1973",
     "issue": null,
     "evidence": {
-      "spec/amber/server/request_loop_spec.cr:1963": "it \"dispatches once for #{length} bytes at limit #{limit}\" do",
-      "spec/amber/server/request_loop_spec.cr:2004": "it \"ends processing with #{status} for #{line.bytesize} bytes at limit #{limit}\" do",
+      "spec/amber/server/request_loop_spec.cr:1973": "it \"dispatches once for #{length} bytes at limit #{limit}\" do",
+      "spec/amber/server/request_loop_spec.cr:2014": "it \"ends processing with #{status} for #{line.bytesize} bytes at limit #{limit}\" do",
       "spec/amber/server/rfc_9112_spec.cr:596": "it \"accepts the last request line and header sizes on the peek path\" do",
       "spec/amber/server/rfc_9112_spec.cr:602": "it \"keeps 414 and 431 at one byte over each limit despite invalid whitespace\" do"
     },
@@ -61,7 +61,7 @@
     "evidence": {
       "spec/amber/server/rfc_9112_spec.cr:596": "it \"accepts the last request line and header sizes on the peek path\" do",
       "spec/amber/server/rfc_9112_spec.cr:602": "it \"keeps 414 and 431 at one byte over each limit despite invalid whitespace\" do",
-      "spec/amber/server/request_loop_spec.cr:2116": "describe \"#process header section limit off the peek path\" do"
+      "spec/amber/server/request_loop_spec.cr:2126": "describe \"#process header section limit off the peek path\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/request_head_io.cr`<br>`src/amber/http2/replayed_io.cr`<br>`src/amber/server/request_processor_with_deadlines.cr`",
     "limits": "`max_headers_size` = 16,384 (`HTTP::MAX_HEADERS_SIZE`, stdlib `src/http/common.cr`; processor default stdlib `src/http/server/request_processor.cr`); no Amber setting.<br>Every path counts each field line with its CRLF (or bare LF); the blank line that ends the head is not counted. Peek path: stdlib (`src/http/common.cr`). A line read through `gets` (a reader without peek, or a line split across reads), which stdlib counts without its ending and answers with 400 when too long (`src/http/common.cr`), is read with its ending; `RequestHeadIO` keeps one count of every field line on both paths and answers 431 past the limit (#1975).",
@@ -385,10 +385,10 @@
     "section": "RFC 9110 7.8 Upgrade; RFC 9112 9.3",
     "feature": "Hands an upgraded connection over only after skipping the request body; refuses a WebSocket upgrade that declares a body with 400 and close",
     "status": "partial",
-    "spec": "spec/amber/server/request_loop_spec.cr:1790",
+    "spec": "spec/amber/server/request_loop_spec.cr:1800",
     "issue": 2328,
     "evidence": {
-      "spec/amber/server/request_loop_spec.cr:1790": "it \"consumes chunked request body before upgrade\" do",
+      "spec/amber/server/request_loop_spec.cr:1800": "it \"consumes chunked request body before upgrade\" do",
       "spec/amber/server/connection_limit_spec.cr:659": "it \"answers a WebSocket upgrade request that declares a body with 400 and closes it\" do",
       "spec/amber/websockets/server_spec.cr:91": "it \"still upgrades a handshake that declares an empty body with Content-Length: 0\" do",
       "spec/amber/websockets/server_spec.cr:101": "it \"is answered 400 and not upgraded when it declares a one-byte body with Content-Length: 1\" do",
@@ -629,6 +629,72 @@
     },
     "source": "`src/amber/server/peer_presence.cr`<br>`src/amber/server/request_processor_with_deadlines.cr`",
     "limits": "`DEFAULT_POLL_INTERVAL` = 250 ms (`peer_presence.cr`); ended states `LIST_OF_TCP_ENDED_STATES` (`peer_presence.cr`).",
+    "group": "RFC 9112: HTTP/1.1"
+  },
+  {
+    "rfc": "RFC 9112",
+    "section": "RFC 9112 5 Field Syntax, 5.1 Field Line Parsing, 5.2 Obsolete Line Folding and 2.2 Message Parsing; RFC 9110 5.1 Field Names, 5.4 Field Limits and 5.5 Field Values",
+    "feature": "Client: reads an HTTP/1.1 response's header section under the parser's limit and raises `InvalidResponseError` for a line that is no header field",
+    "status": "yes",
+    "spec": "spec/amber/http2/client/http1_final_header_section_spec.cr:221",
+    "issue": null,
+    "evidence": {
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:221": "it \"is read\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:245": "it \"is read in one piece\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:263": "it \"raises InvalidResponseError for 16,385 bytes in one piece\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:279": "it \"refuses 16,384 bytes in one piece when the CR and the LF of the empty line come in separate reads\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:289": "it \"reads 32,765 bytes of fields a byte at a time, the longest section it takes\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:300": "it \"raises InvalidResponseError for 32,766 bytes of fields a byte at a time\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:338": "it \"raises InvalidResponseError for #{description}\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:355": "it \"reads a field value that holds #{description}, byte for byte\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:368": "it \"reads lines that end in a bare LF\" do"
+    },
+    "source": "`src/amber/http2/client/http1_session.cr`<br>`<stdlib>/http/common.cr`",
+    "limits": "`HTTP::MAX_HEADERS_SIZE` = 16,384 bytes of fields as the stdlib parser counts them; no Amber setting. A line that one read holds whole counts with its line end; a line that spans reads counts without it and needs one byte of the limit left over. A section in one read is read up to 16,384 bytes and refused at 16,385; the longest section the parser takes is 32,765 bytes (8,191 fields, every line spanning reads), and 32,766 is refused. A field value takes HTAB, 0x20 to 0x7E and 0x80 to 0xFF byte for byte; NUL, the other C0 controls, a bare CR and DEL are refused, as are a name that is no token, whitespace before the colon, a line without a colon and a folded line. A bare LF ends a line.",
+    "group": "RFC 9112: HTTP/1.1"
+  },
+  {
+    "rfc": "RFC 9112",
+    "section": "RFC 9112 6.1 Transfer-Encoding, 6.3 Message Body Length (items 1 and 4) and 7 Transfer Codings",
+    "feature": "Client: decodes a response body coded `chunked` in any letter case, with or without spaces and tabs around the value, and raises `InvalidResponseError` for any other `Transfer-Encoding`",
+    "status": "yes",
+    "spec": "spec/amber/http2/client/http1_final_header_section_spec.cr:395",
+    "issue": null,
+    "evidence": {
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:395": "it \"decodes the transfer coding sent as #{sent.inspect}, and keeps the session\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:409": "it \"raises InvalidResponseError for the transfer coding sent as #{coding.inspect}, which it cannot decode\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:506": "it \"reads a HEAD response's header section whatever its transfer coding, as it has no body\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:414": "it \"raises InvalidResponseError for an empty Transfer-Encoding, which lists no coding and so does not end in chunked\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:418": "it \"raises InvalidResponseError for a Transfer-Encoding of spaces and tabs only, which is the empty value\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:427": "it \"reads the two bytes of a Content-Length of 2 #{description}, and keeps the session\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:451": "it \"raises InvalidResponseError for the Content-Length #{description}\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:456": "it \"reads no byte of a body for the Content-Length 0, the smallest, and keeps the session\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:466": "it \"takes the head with the Content-Length 18446744073709551615, the largest UInt64\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:477": "it \"keeps no idle session after Connection sent as #{sent.inspect}, and answers the next request on a new connection\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:487": "it \"keeps the idle session after Connection: keep-alive followed by a space, and answers the next request on the same connection\" do"
+    },
+    "source": "`src/amber/http2/client/http1_session.cr`<br>`src/amber/support/field_list.cr`<br>`<stdlib>/http/content.cr`",
+    "limits": "The whole field value is the one coding `chunked`, `Chunked` or `CHUNKED`, without the spaces and tabs around it (RFC 9110 5.5): `chunked` followed by a space, a tab or several of both is decoded, and the response's headers hold the value without them. `gzip`, `gzip` and a space, `gzip, chunked`, `chunke`, `chunkedx`, `chunked x`, `chunked, chunked`, a parameter, a quoted name, an empty value and a value of spaces and tabs only are refused. `Content-Length` is read the same way: `2` between spaces and tabs is 2. It is 1*DIGIT within `UInt64` (RFC 9110 8.6): 0 and 18,446,744,073,709,551,615 are taken, and `2 x`, an empty value, `+2`, `-1`, `0x2`, `2_0`, `2, 2`, 18,446,744,073,709,551,616, and `2` with `3` in two fields raise `InvalidResponseError` \"The HTTP/1.1 response's Content-Length is invalid\" on every supported Crystal. `Connection` is read without that whitespace too: `close` followed by a space or a tab ends the connection. A response without a body (to HEAD, or a 1xx) is read whatever the field says.",
+    "group": "RFC 9112: HTTP/1.1"
+  },
+  {
+    "rfc": "RFC 9112",
+    "section": "RFC 9112 8 Handling Incomplete Messages; RFC 9110 15.2 Informational 1xx",
+    "feature": "Client: reports an HTTP/1.1 response head the server cut off as `ConnectionLostError`, with a message that says what had arrived",
+    "status": "yes",
+    "spec": "spec/amber/http2/client/http1_final_header_section_spec.cr:557",
+    "issue": null,
+    "evidence": {
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:557": "it \"raises ConnectionLostError #{description}\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:569": "it \"raises ConnectionLostError #{description}\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:542": "it \"raises ConnectionLostError #{description}\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:657": "it \"raises ConnectionLostError with the message of an unanswered request\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:582": "it \"raises ConnectionLostError that names the client, #{description}\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:379": "it \"raises InvalidResponseError for a complete malformed line the server closes after\" do",
+      "spec/amber/http2/client/http1_final_header_section_spec.cr:596": "it \"raises AbandonedError whose cause is the ConnectionLostError that names this client's shutdown\" do"
+    },
+    "source": "`src/amber/http2/client/http1_session.cr`<br>`src/amber/http2/client/clocked_io.cr`",
+    "limits": "The cut may fall anywhere from the first byte of the status line to the CR of the empty line that ends the header section. Before the first byte the message is \"before it answered\"; a complete line that is no header field stays an `InvalidResponseError` when the server closes right after it. When this client shut the connection down (its own `close`, or a request its caller abandoned), the message is \"The HTTP/1.1 connection was shut down by this client while the response head was read\"; an abandoned request raises `AbandonedError` with that error as its cause (decision record `docs/decisions/0081-a-response-head-cut-off-by-the-server-is-a-lost-connection.md`).",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
@@ -900,10 +966,11 @@
     "issue": null,
     "evidence": {
       "spec/amber/pipes/error_spec.cr:195": "it \"returns status code 500 for all other exceptions\" do",
-      "spec/amber/pipes/error_spec.cr:209": "it \"raises a client error again, with no error page and no error logged\" do"
+      "spec/amber/pipes/error_spec.cr:209": "it \"raises a client error again, with no error page and no error logged\" do",
+      "spec/amber/pipes/error_server_fault_spec.cr:68": "it \"answers a fixed text and a request id in every format in #{environment}\" do"
     },
     "source": "`src/amber/pipes/error.cr`<br>`src/amber/exceptions/exceptions.cr`",
-    "limits": "The error pipe re-raises client errors and exceptions after commitment. The examples observe an ordinary 500 and a re-raised client error.",
+    "limits": "The error pipe re-raises client errors and exceptions after commitment. The examples observe an ordinary 500 and a re-raised client error. Outside development the page holds a fixed text and a request id, and the log holds the exception.",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -1091,10 +1158,11 @@
       "spec/amber/controller/redirect_spec.cr:177": "it \"sets the correct response headers\" do",
       "spec/amber/controller/redirect_location_spec.cr:348": "it \"returns to a Referer on this host\" do",
       "spec/amber/controller/redirect_location_spec.cr:379": "it \"refuses a Referer from another host, port or scheme\" do",
-      "spec/amber/controller/redirect_other_host_spec.cr:108": "it \"returns to a Referer on another host\" do"
+      "spec/amber/controller/redirect_other_host_spec.cr:108": "it \"returns to a Referer on another host\" do",
+      "spec/amber/controller/malformed_referer_spec.cr:165": "it \"answers 400 for a Referer with #{description}: #{referer.inspect}\" do"
     },
     "source": "`src/amber/controller/helpers/redirect.cr`",
-    "limits": "A relative Referer or one on the request's own host sets Location. Missing or empty raises `Redirect`, and so does another host without `allow_other_host: true`.",
+    "limits": "A relative Referer or one on the request's own host sets Location. Missing or empty raises `Redirect`, and so does another host without `allow_other_host: true`; both answer 500. A refused value that 10.1.3 does not allow raises `MalformedReferer`, answered 400 (15.5.1).",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -1418,8 +1486,8 @@
     "evidence": {
       "spec/amber/server/rfc_9112_spec.cr:596": "it \"accepts the last request line and header sizes on the peek path\" do",
       "spec/amber/server/rfc_9112_spec.cr:602": "it \"keeps 414 and 431 at one byte over each limit despite invalid whitespace\" do",
-      "spec/amber/server/request_loop_spec.cr:1963": "it \"dispatches once for #{length} bytes at limit #{limit}\" do",
-      "spec/amber/server/request_loop_spec.cr:2004": "it \"ends processing with #{status} for #{line.bytesize} bytes at limit #{limit}\" do"
+      "spec/amber/server/request_loop_spec.cr:1973": "it \"dispatches once for #{length} bytes at limit #{limit}\" do",
+      "spec/amber/server/request_loop_spec.cr:2014": "it \"ends processing with #{status} for #{line.bytesize} bytes at limit #{limit}\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/request_processor_with_deadlines.cr`",
     "limits": "`HTTP::MAX_REQUEST_LINE_SIZE` defaults to 8,192 bytes before LF, including CR. The processor checks the offset when the first buffer shows only part of the line or the stream has no peek buffer.",
@@ -1459,9 +1527,9 @@
       "spec/amber/http2/replayed_io_spec.cr:41": "it \"reports EOF immediately with an empty prefix and empty transport\" do",
       "spec/amber/http2/replayed_io_spec.cr:48": "it \"exposes the remaining prefix through its last byte, then the underlying stream\" do",
       "spec/amber/http2/replayed_io_spec.cr:65": "it \"returns to a non-peekable transport after the last replayed byte\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1493": "it \"refuses preface_timeout_seconds at 0.0 before binding\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1521": "it \"accepts one millisecond for each server deadline\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1539": "it \"replays all 23 preface bytes at EOF (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1506": "it \"refuses preface_timeout_seconds at 0.0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1534": "it \"accepts one millisecond for each server deadline\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1552": "it \"replays all 23 preface bytes at EOF (§3.4)\" do",
       "spec/amber/configuration/http2_config_spec.cr:15": "it \"serves HTTP/2 over TLS and prior-knowledge h2c with the public-server limits\" do",
       "spec/amber/configuration/http2_config_spec.cr:286": "it \"accepts {{setting.id}} just above zero\" do",
       "spec/amber/configuration/http2_config_spec.cr:295": "it \"refuses 0 for every timeout with the positive message, as before the one-day limit\" do",
@@ -1481,7 +1549,7 @@
     "issue": null,
     "evidence": {
       "spec/amber/configuration/http2_config_spec.cr:15": "it \"serves HTTP/2 over TLS and prior-knowledge h2c with the public-server limits\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:580": "it \"serves only HTTP/1.1 when HTTP/2 is disabled\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:593": "it \"serves only HTTP/1.1 when HTTP/2 is disabled\" do",
       "spec/amber/http2/tls_http2_spec.cr:294": "it \"negotiates and serves HTTP/1.1 when the dual server has HTTP/2 disabled\" do"
     },
     "source": "`src/amber/configuration/http2_config.cr`<br>`src/amber/http2/dual_protocol_server.cr`<br>`src/amber/server/server.cr`",
@@ -1498,8 +1566,8 @@
     "evidence": {
       "spec/amber/http2/preface_detection_spec.cr:31": "it \"reads on when the preface arrives in pieces, and hands the bytes over\" do",
       "spec/amber/http2/preface_detection_spec.cr:54": "it \"answers HTTP/1.1 for the preface when h2c is off\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1539": "it \"replays all 23 preface bytes at EOF (§3.4)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1562": "it \"closes a client stuck at 23 preface bytes (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1552": "it \"replays all 23 preface bytes at EOF (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1575": "it \"closes a client stuck at 23 preface bytes (§3.4)\" do",
       "spec/amber/http2/preface_detection_spec.cr:23": "it \"finds the preface without consuming it when it is all there\" do",
       "spec/amber/http2/preface_detection_spec.cr:46": "it \"answers HTTP/1.1 for a POST that arrives one letter first, keeping what it read\" do",
       "spec/amber/configuration/http2_config_spec.cr:15": "it \"serves HTTP/2 over TLS and prior-knowledge h2c with the public-server limits\" do"
@@ -1511,15 +1579,17 @@
   {
     "rfc": "RFC 9113",
     "section": "RFC 9113 3.4 HTTP/2 Connection Preface",
-    "feature": "Sends every connection on the HTTP/2-only plaintext listener to HTTP/2",
-    "status": "partial",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:594",
-    "issue": 2351,
+    "feature": "Sends every connection on the HTTP/2-only plaintext listener to HTTP/2 and closes one that does not open with the preface and SETTINGS",
+    "status": "yes",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:613",
+    "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:594": "it \"serves HTTP/2 and answers anything else with GOAWAY PROTOCOL_ERROR\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:613": "it \"serves HTTP/2 and closes #{name}, with PROTOCOL_ERROR on every GOAWAY received (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2393": "it \"closes a connection that sends no SETTINGS at the preface deadline and serves the next client (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2418": "it \"answers DATA on stream 0 with GOAWAY PROTOCOL_ERROR and serves the next client (§6.1)\" do"
     },
-    "source": "`src/amber/http2/dual_protocol_server.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
-    "limits": "A valid client gets hello. HTTP/1.1 input closes the connection. The test checks PROTOCOL_ERROR only if GOAWAY arrives. Mica requires SETTINGS after the preface. The dedicated listener still needs independent prefix and missing SETTINGS cases.",
+    "source": "`src/amber/http2/dual_protocol_server.cr`<br>`src/amber/http2/serve_connection.cr`<br>`lib/mica/src/mica/http2/frame_parser.cr`",
+    "limits": "The 24 preface bytes and an empty SETTINGS frame get hello. A wrong 24th byte or an HTTP/1.1 request closes the connection without a handler call. RFC 9113 lets a server omit GOAWAY there, so Amber promises the close, and every GOAWAY received carries PROTOCOL_ERROR. A preface with no SETTINGS closes at `preface_timeout_seconds`. The next client is served after each refusal.",
     "group": "RFC 9113: HTTP/2"
   },
   {
@@ -1527,14 +1597,14 @@
     "section": "RFC 9113 3.4 HTTP/2 Connection Preface (the RFC sets no number)",
     "feature": "Closes a connection that does not finish its preface and SETTINGS in time",
     "status": "yes",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1493",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1506",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1493": "it \"refuses preface_timeout_seconds at 0.0 before binding\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1521": "it \"accepts one millisecond for each server deadline\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1562": "it \"closes a client stuck at 23 preface bytes (§3.4)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1581": "it \"accepts the preface and SETTINGS together at 300 ms under a 500 ms deadline (§3.4)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1943": "it \"ends a connection with no SETTINGS within the preface deadline and grace (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1506": "it \"refuses preface_timeout_seconds at 0.0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1534": "it \"accepts one millisecond for each server deadline\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1575": "it \"closes a client stuck at 23 preface bytes (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1594": "it \"accepts the preface and SETTINGS together at 300 ms under a 500 ms deadline (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1956": "it \"ends a connection with no SETTINGS within the preface deadline and grace (§3.4)\" do",
       "spec/amber/configuration/http2_config_spec.cr:103": "describe \"#preface_timeout_seconds=\" do",
       "spec/amber/configuration/http2_config_spec.cr:15": "it \"serves HTTP/2 over TLS and prior-knowledge h2c with the public-server limits\" do",
       "spec/amber/configuration/http2_config_spec.cr:286": "it \"accepts {{setting.id}} just above zero\" do",
@@ -1549,13 +1619,13 @@
     "section": "RFC 9113 5.1.2 Stream Concurrency; 6.5.2 Defined Settings",
     "feature": "Advertises SETTINGS_MAX_CONCURRENT_STREAMS and refuses a HEADERS frame past it with REFUSED_STREAM",
     "status": "yes",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1411",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1424",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1411": "it \"advertises the largest configured values\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1458": "it \"refuses max_concurrent_streams at 0 before binding\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1465": "it \"refuses max_concurrent_streams at 1000001 before binding\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1623": "it \"refuses the second stream while the first still has an open request body (§5.1.2)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1424": "it \"advertises the largest configured values\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1471": "it \"refuses max_concurrent_streams at 0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1478": "it \"refuses max_concurrent_streams at 1000001 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1636": "it \"refuses the second stream while the first still has an open request body (§5.1.2)\" do",
       "spec/amber/configuration/http2_config_spec.cr:28": "it \"takes the stream count, windows and header size from the preset\" do"
     },
     "source": "`src/amber/configuration/http2_config.cr`<br>`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
@@ -1572,9 +1642,9 @@
     "evidence": {
       "spec/amber/configuration/http2_config_spec.cr:462": "it \"validate! accepts both\" do",
       "spec/amber/configuration/http2_config_spec.cr:473": "it \"validate! raises ConfigurationError naming the setting and the range\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1411": "it \"advertises the largest configured values\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1435": "it \"reads ten bytes through a one-byte stream window with no initial connection update\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1472": "it \"refuses initial_window_size at 0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1424": "it \"advertises the largest configured values\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1448": "it \"reads ten bytes through a one-byte stream window with no initial connection update\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1485": "it \"refuses initial_window_size at 0 before binding\" do",
       "spec/amber/configuration/http2_config_spec.cr:28": "it \"takes the stream count, windows and header size from the preset\" do"
     },
     "source": "`src/amber/configuration/http2_config.cr`<br>`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
@@ -1591,9 +1661,9 @@
     "evidence": {
       "spec/amber/configuration/http2_config_spec.cr:495": "it \"validate! accepts both\" do",
       "spec/amber/configuration/http2_config_spec.cr:506": "it \"validate! raises ConfigurationError naming the setting and the range\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1411": "it \"advertises the largest configured values\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1435": "it \"reads ten bytes through a one-byte stream window with no initial connection update\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1479": "it \"refuses connection_window_size at 65534 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1424": "it \"advertises the largest configured values\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1448": "it \"reads ten bytes through a one-byte stream window with no initial connection update\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1492": "it \"refuses connection_window_size at 65534 before binding\" do",
       "spec/amber/configuration/http2_config_spec.cr:28": "it \"takes the stream count, windows and header size from the preset\" do"
     },
     "source": "`src/amber/configuration/http2_config.cr`<br>`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
@@ -1605,11 +1675,11 @@
     "section": "RFC 9113 4.2 Frame Size; 6.5.2 Defined Settings",
     "feature": "Enforces the default maximum DATA frame size",
     "status": "yes",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1304",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1317",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1304": "it \"answers a POST with no body and one with the largest default DATA frame (§4.2)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1395": "it \"refuses a 16,385-byte frame at its header (§4.2)\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:1317": "it \"answers a POST with no body and one with the largest default DATA frame (§4.2)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1408": "it \"refuses a 16,385-byte frame at its header (§4.2)\" do"
     },
     "source": "`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/frame_parser.cr`",
     "limits": "SETTINGS_MAX_FRAME_SIZE defaults to 16,384. The DATA examples echo 0 and 16,384 bytes. A declaration of 16,385 ends the connection with FRAME_SIZE_ERROR.",
@@ -1620,10 +1690,10 @@
     "section": "RFC 9113 6.10 CONTINUATION; 10.5 Denial-of-Service Considerations",
     "feature": "Caps a header block's encoded bytes and its CONTINUATION frames, ending the connection with ENHANCE_YOUR_CALM",
     "status": "partial",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:2093",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:2106",
     "issue": 2360,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:2093": "it \"handles #{bytesize} encoded bytes across #{continuations} continuations\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2106": "it \"handles #{bytesize} encoded bytes across #{continuations} continuations\" do"
     },
     "source": "`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/frame_parser.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
     "limits": "The public preset accepts 32,768 encoded bytes and 16 continuations at the frame layer. The decoded list gets 431. One extra byte or frame ends the connection. The internal preset (131,072 bytes and 64 continuations) lacks this pair.",
@@ -1634,11 +1704,11 @@
     "section": "RFC 9113 6.8 GOAWAY; 5.1.1 Stream Identifiers",
     "feature": "Limits how many streams one connection may open in its lifetime; the stream that reaches it gets a graceful GOAWAY",
     "status": "partial",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1486",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1499",
     "issue": 2360,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1486": "it \"refuses max_streams_per_connection at 0 before binding\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1807": "it \"sends GOAWAY at request #{limit} and ignores the next stream (§6.8)\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:1499": "it \"refuses max_streams_per_connection at 0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1820": "it \"sends GOAWAY at request #{limit} and ignores the next stream (§6.8)\" do"
     },
     "source": "`src/amber/configuration/http2_config.cr`<br>`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
     "limits": "The optional setting takes a positive Int32. The validator rejects 0. Limits of 1 and 3 select the final stream. Mica supplies 10,000 or 1,000,000 when omitted. The largest setting is untested.",
@@ -1649,11 +1719,11 @@
     "section": "RFC 9113 10.5 Denial-of-Service Considerations; 5.4.2 Stream Error Handling",
     "feature": "Counts stream resets per window (Rapid Reset, MadeYouReset) and ends the connection with ENHANCE_YOUR_CALM; starts no handler for a stream reset in the same read",
     "status": "partial",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:2069",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:2082",
     "issue": 2328,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:2069": "it \"counts stream resets in the same window across a successful GET (§10.5)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1133": "it \"starts no handler for a request reset in the same read (Rapid Reset)\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2082": "it \"counts stream resets in the same window across a successful GET (§10.5)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1146": "it \"starts no handler for a request reset in the same read (Rapid Reset)\" do"
     },
     "source": "`src/amber/http2/connection_policy.cr`<br>`src/amber/http2/serve_connection.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
     "limits": "`max_resets_per_window` 200 / 1_000; `reset_ratio_floor` 100 / 250, past it resets may be at most half the streams opened (`connection_limits.cr`); `abuse_window` 10 s (`lib/mica/src/mica/http2/connection_limits.cr`), driven by Amber's clock (`serve_connection.cr`); none of these is an Amber setting Examples still need to cover MadeYouReset and the transition from 200 to 201 resets in one window.",
@@ -1679,14 +1749,14 @@
     "section": "RFC 9113 9.1 Connection Management",
     "feature": "Closes a connection with no open stream after the idle timeout, with GOAWAY NO_ERROR",
     "status": "yes",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1500",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1513",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1500": "it \"refuses idle_timeout_seconds at 0.0 before binding\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1521": "it \"accepts one millisecond for each server deadline\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1596": "it \"accepts SETTINGS at 300 ms, then serves another request inside the idle deadline (§§3.4, 9.1)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1513": "it \"refuses idle_timeout_seconds at 0.0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1534": "it \"accepts one millisecond for each server deadline\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1609": "it \"accepts SETTINGS at 300 ms, then serves another request inside the idle deadline (§§3.4, 9.1)\" do",
       "spec/amber/configuration/http2_config_spec.cr:129": "describe \"#idle_timeout_seconds=\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:894": "it \"closes an idle connection with GOAWAY\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:907": "it \"closes an idle connection with GOAWAY\" do",
       "spec/amber/configuration/http2_config_spec.cr:15": "it \"serves HTTP/2 over TLS and prior-knowledge h2c with the public-server limits\" do",
       "spec/amber/configuration/http2_config_spec.cr:286": "it \"accepts {{setting.id}} just above zero\" do",
       "spec/amber/configuration/http2_config_spec.cr:295": "it \"refuses 0 for every timeout with the positive message, as before the one-day limit\" do"
@@ -1700,16 +1770,16 @@
     "section": "RFC 9113 6.8 GOAWAY",
     "feature": "Graceful shutdown: GOAWAY with 2^31-1, a PING, then the final GOAWAY; streams still open at the drain timeout are reset",
     "status": "yes",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1514",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1527",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1514": "it \"refuses drain_timeout_seconds at 0.0 before binding\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1990": "it \"finishes the slow handler within a half-second drain (§6.8)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2011": "it \"resets an unfinished stream at the half-second drain deadline (§6.8)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1527": "it \"refuses drain_timeout_seconds at 0.0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2003": "it \"finishes the slow handler within a half-second drain (§6.8)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2024": "it \"resets an unfinished stream at the half-second drain deadline (§6.8)\" do",
       "spec/amber/configuration/http2_config_spec.cr:207": "describe \"#drain_timeout_seconds=\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:676": "it \"drains with two GOAWAYs and loses no accepted request\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1521": "it \"accepts one millisecond for each server deadline\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:717": "it \"resets requests still open when the drain timeout passes\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:689": "it \"drains with two GOAWAYs and loses no accepted request\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1534": "it \"accepts one millisecond for each server deadline\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:730": "it \"resets requests still open when the drain timeout passes\" do",
       "spec/amber/configuration/http2_config_spec.cr:15": "it \"serves HTTP/2 over TLS and prior-knowledge h2c with the public-server limits\" do",
       "spec/amber/configuration/http2_config_spec.cr:286": "it \"accepts {{setting.id}} just above zero\" do",
       "spec/amber/configuration/http2_config_spec.cr:295": "it \"refuses 0 for every timeout with the positive message, as before the one-day limit\" do"
@@ -1723,11 +1793,11 @@
     "section": "RFC 9113 5.2 Flow Control; 6.9 WINDOW_UPDATE",
     "feature": "Buffers request DATA and returns read credit under stream and connection flow control",
     "status": "partial",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:2132",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:2145",
     "issue": 2360,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:2132": "it \"allows 65,535 unread bytes and resets just the stream on the next byte\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2161": "it \"sends exactly one 16,384-byte update at the acknowledgment threshold (§6.9.1)\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2145": "it \"allows 65,535 unread bytes and resets just the stream on the next byte\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2174": "it \"sends exactly one 16,384-byte update at the acknowledgment threshold (§6.9.1)\" do"
     },
     "source": "`src/amber/http2/request_body.cr`<br>`src/amber/http2/serve_connection.cr`",
     "limits": "The stream accepts 65,535 pending bytes and resets on the next. WINDOW_UPDATE credits 16,384 bytes at the threshold. Flow credit differs from storage retained by a live chunk view. Aggregate exhaustion and retained storage are unmeasured.",
@@ -1738,10 +1808,10 @@
     "section": "RFC 9113 8.1 HTTP Message Framing",
     "feature": "Takes and drops request body bytes after the response is complete, then asks the client to stop with RST_STREAM NO_ERROR",
     "status": "yes",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:2029",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:2042",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:2029": "it \"credits a MiB of discarded request DATA before resetting the next byte (§8.1)\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2042": "it \"credits a MiB of discarded request DATA before resetting the next byte (§8.1)\" do"
     },
     "source": "`src/amber/http2/serve_connection.cr`",
     "limits": "`DISCARD_LIMIT_BYTESIZE` = 1_048_576 (`serve_connection.cr`)",
@@ -1752,11 +1822,11 @@
     "section": "RFC 9113 8.1.1 Malformed Messages",
     "feature": "Checks declared content length against DATA bytes",
     "status": "yes",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1322",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1335",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1322": "it \"accepts empty and visible fields, trailers and the exact declared length\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1359": "it \"refuses a missing or excess DATA byte with PROTOCOL_ERROR (§8.1.1)\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:1335": "it \"accepts empty and visible fields, trailers and the exact declared length\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1372": "it \"refuses a missing or excess DATA byte with PROTOCOL_ERROR (§8.1.1)\" do"
     },
     "source": "`src/amber/http2/serve_connection.cr`<br>`lib/mica/src/mica/http2/connection.cr`<br>`lib/mica/src/mica/http2/field_rules.cr`",
     "limits": "Both short and surplus bodies cause a stream PROTOCOL_ERROR.",
@@ -1828,14 +1898,14 @@
     "section": "RFC 9113 8.3.1 Request Pseudo-Header Fields",
     "feature": "Checks pseudo-fields before dispatching HTTP/2 requests",
     "status": "partial",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1322",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1335",
     "issue": 2360,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1322": "it \"accepts empty and visible fields, trailers and the exact declared length\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1380": "it \"refuses #{field.inspect} with PROTOCOL_ERROR and keeps serving\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1914": "it \"answers a required path and refuses a missing path on its own stream (§8.3.1)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:479": "it \"gives the handler Host from :authority, joined cookies and the peer address\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1224": "it \"keeps every value of a repeated field in order, and :authority as Host\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:1335": "it \"accepts empty and visible fields, trailers and the exact declared length\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1393": "it \"refuses #{field.inspect} with PROTOCOL_ERROR and keeps serving\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1927": "it \"answers a required path and refuses a missing path on its own stream (§8.3.1)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:480": "it \"gives the handler Host from :authority, joined cookies and the peer address\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1237": "it \"keeps every value of a repeated field in order, and :authority as Host\" do"
     },
     "source": "`src/amber/http2/stream.cr`<br>`lib/mica/src/mica/http2/field_rules.cr`",
     "limits": "Ordinary requests require method, scheme and path before regular fields. Missing or duplicate path resets the stream. The handler gets Host from :authority when Host is absent. Separate method, scheme and ordering refusals remain open.",
@@ -1846,12 +1916,12 @@
     "section": "RFC 9113 8.2.1 Field Validity",
     "feature": "Refuses field names and values that break HTTP/2 field syntax, and fields `HTTP::Headers#add` refuses",
     "status": "partial",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1322",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1335",
     "issue": 2360,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1322": "it \"accepts empty and visible fields, trailers and the exact declared length\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1380": "it \"refuses #{field.inspect} with PROTOCOL_ERROR and keeps serving\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1256": "it \"refuses a field HTTP/2 allows exactly when HTTP::Headers#add refuses it, as before\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:1335": "it \"accepts empty and visible fields, trailers and the exact declared length\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1393": "it \"refuses #{field.inspect} with PROTOCOL_ERROR and keeps serving\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1269": "it \"refuses a field HTTP/2 allows exactly when HTTP::Headers#add refuses it, as before\" do"
     },
     "source": "`src/amber/http2/stream.cr`<br>`src/amber/http2/checked_header_fields.cr`<br>`lib/mica/src/mica/hpack/header.cr`<br>`lib/mica/src/mica/http2/field_rules.cr`",
     "limits": "Lowercase names, no NUL, CR or LF, and no outer SP or HTAB. Tests exercise uppercase names, trailing space, LF and the separate standard library value check. NUL, CR, leading space and either tab edge lack direct inbound examples.",
@@ -1862,11 +1932,11 @@
     "section": "RFC 9113 8.2.2 Connection-Specific Header Fields",
     "feature": "Refuses connection-specific fields and invalid TE values",
     "status": "yes",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1322",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1335",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1322": "it \"accepts empty and visible fields, trailers and the exact declared length\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1380": "it \"refuses #{field.inspect} with PROTOCOL_ERROR and keeps serving\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:1335": "it \"accepts empty and visible fields, trailers and the exact declared length\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1393": "it \"refuses #{field.inspect} with PROTOCOL_ERROR and keeps serving\" do"
     },
     "source": "`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/field_rules.cr`",
     "limits": "A malformed field resets the stream. Other streams remain usable.",
@@ -1892,13 +1962,13 @@
     "section": "RFC 9113 8.2.2 Connection-Specific Header Fields; RFC 9110 7.6.1 Connection",
     "feature": "Leaves connection-specific fields out of every response, including every field the handler named in `Connection`",
     "status": "yes",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1839",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1852",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1839": "it \"omits TE from responses even with no Connection field (§8.2.2)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1859": "it \"drops connection-specific response fields and preserves end-to-end fields (§8.2.2)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1880": "it \"drops x-hop when Connection is #{connection.inspect}\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1898": "it \"keeps x-hop when Connection is #{connection.inspect}, which does not name it\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:1852": "it \"omits TE from responses even with no Connection field (§8.2.2)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1872": "it \"drops connection-specific response fields and preserves end-to-end fields (§8.2.2)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1893": "it \"drops x-hop when Connection is #{connection.inspect}\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1911": "it \"keeps x-hop when Connection is #{connection.inspect}, which does not name it\" do"
     },
     "source": "`src/amber/http2/stream.cr`<br>`src/amber/support/field_list.cr`",
     "limits": "`LIST_OF_HOP_BY_HOP_HEADER_NAMES` = connection, keep-alive, proxy-connection, te, transfer-encoding, upgrade (`stream.cr`); a `Connection` element compared whole in any case (#1999)",
@@ -1909,10 +1979,10 @@
     "section": "RFC 9113 8.2.3 Compressing the Cookie Header Field",
     "feature": "Joins split Cookie fields with a semicolon and space",
     "status": "n/a",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:479",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:480",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:479": "it \"gives the handler Host from :authority, joined cookies and the peer address\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:480": "it \"gives the handler Host from :authority, joined cookies and the peer address\" do"
     },
     "source": "`src/amber/http2/stream.cr`",
     "limits": "The handler receives `a=1; b=2` from two cookie fields.",
@@ -2067,7 +2137,7 @@
     "evidence": {
       "spec/amber/server/rfc_9112_spec.cr:596": "it \"accepts the last request line and header sizes on the peek path\" do",
       "spec/amber/server/rfc_9112_spec.cr:602": "it \"keeps 414 and 431 at one byte over each limit despite invalid whitespace\" do",
-      "spec/amber/server/request_loop_spec.cr:2116": "describe \"#process header section limit off the peek path\" do"
+      "spec/amber/server/request_loop_spec.cr:2126": "describe \"#process header section limit off the peek path\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/request_processor_with_deadlines.cr`",
     "limits": "`max_headers_size` = `HTTP::MAX_HEADERS_SIZE` 16_384 (`<stdlib>/http/common.cr`, `<stdlib>/http/server/request_processor.cr`); 431 at `<stdlib>/http/common.cr`",
@@ -2361,11 +2431,11 @@
     "section": "RFC 7541 4.2 Maximum Table Size; RFC 9113 6.5.2 Defined Settings",
     "feature": "Advertises SETTINGS_HEADER_TABLE_SIZE and passes the HPACK table size to the decoder",
     "status": "yes",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:398",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:399",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:398": "it \"advertises #{size} bytes on the wire\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:418": "it \"refuses #{size} bytes before opening a listener\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:399": "it \"advertises #{size} bytes on the wire\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:419": "it \"refuses #{size} bytes before opening a listener\" do"
     },
     "source": "`src/amber/configuration/http2_config.cr`<br>`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
     "limits": "0 through 65,536 bytes. Both neighboring settings fail before binding.",
@@ -2376,12 +2446,12 @@
     "section": "RFC 7541 7.3 Memory Consumption; RFC 9113 4.3 Field Section Compression and Decompression",
     "feature": "Bounds HPACK work independently of header-list size",
     "status": "yes",
-    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:428",
+    "spec": "spec/amber/http2/dual_protocol_server_spec.cr:429",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:428": "it \"receives the handler's 404 response at the work limit\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:441": "it \"receives GOAWAY ENHANCE_YOUR_CALM without an HTTP status\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2093": "it \"handles #{bytesize} encoded bytes across #{continuations} continuations\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:429": "it \"receives the handler's 404 response at the work limit\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:442": "it \"receives GOAWAY ENHANCE_YOUR_CALM without an HTTP status\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2106": "it \"handles #{bytesize} encoded bytes across #{continuations} continuations\" do"
     },
     "source": "`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
     "limits": "A final indexed reference reaches the handler. One more exhausts the work budget and causes ENHANCE_YOUR_CALM. A decodable oversized header list can get 431 while preserving the compression context.",
@@ -3422,12 +3492,12 @@
     "section": "WHATWG URL 5.1 (no rule; Rack-style keys)",
     "feature": "Builds nested hashes and arrays from bracket and dot keys (schema parse)",
     "status": "n/a",
-    "spec": "spec/amber/schema/parsers/json_parser_spec.cr:324",
+    "spec": "spec/amber/schema/parsers/json_parser_spec.cr:351",
     "issue": null,
     "evidence": {
-      "spec/amber/schema/parsers/json_parser_spec.cr:324": "it \"parses dot notation keys\" do",
-      "spec/amber/schema/parsers/json_parser_spec.cr:113": "it \"parses nested parameters with bracket notation\" do",
-      "spec/amber/schema/parsers/json_parser_spec.cr:106": "it \"parses array parameters with []\" do",
+      "spec/amber/schema/parsers/json_parser_spec.cr:351": "it \"parses dot notation keys\" do",
+      "spec/amber/schema/parsers/json_parser_spec.cr:140": "it \"parses nested parameters with bracket notation\" do",
+      "spec/amber/schema/parsers/json_parser_spec.cr:133": "it \"parses array parameters with []\" do",
       "spec/amber/schema/parsers/parameter_limits_spec.cr:185": "it \"builds objects inside indexed arrays\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:621": "it \"accepts index 4 and rejects index 5 in a schema parse of the query string (URI parsed first: #{uri_parsed})\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:647": "it \"accepts a gap of 2 and rejects a gap of 3 in a schema parse of the query string (URI parsed first: #{uri_parsed})\" do",
@@ -3508,8 +3578,8 @@
     "issue": null,
     "evidence": {
       "spec/amber/schema/parsers/json_parser_spec.cr:16": "it \"parses an empty object and 512 arrays and retains the full 513-level string\" do",
-      "spec/amber/schema/parsers/json_parser_spec.cr:129": "it \"parses boolean values\" do",
-      "spec/amber/schema/parsers/json_parser_spec.cr:137": "it \"keeps numbers as text for the declared field\" do"
+      "spec/amber/schema/parsers/json_parser_spec.cr:156": "it \"parses boolean values\" do",
+      "spec/amber/schema/parsers/json_parser_spec.cr:164": "it \"keeps numbers as text for the declared field\" do"
     },
     "source": "`src/amber/schema/parsers/query_parser.cr`<br>`src/amber/schema/parsers/json_parser.cr`",
     "limits": "Accept a field with 512 nested arrays. Preserve the full string at 513.",
@@ -3661,13 +3731,13 @@
     "section": "RFC 7578 4.2 Content-Disposition Header Field for Each Part",
     "feature": "Reads `name`, `filename`, dates and `size` from each part's `Content-Disposition`; a missing header or name answers 400",
     "status": "partial",
-    "spec": "spec/amber/router/parsers/multipart_spec.cr:28",
+    "spec": "spec/amber/router/parsers/multipart_spec.cr:43",
     "issue": 2363,
     "evidence": {
-      "spec/amber/router/parsers/multipart_spec.cr:28": "it \"retains the case and semicolon in a field name\" do",
-      "spec/amber/router/parsers/multipart_spec.cr:106": "it \"preserves a quoted semicolon and an escaped quote in the filename\" do",
-      "spec/amber/router/parsers/multipart_spec.cr:119": "it \"preserves the decoded filename and the complete payload at 128 bytes\" do",
-      "spec/amber/router/parsers/multipart_spec.cr:159": "it \"reports HTTP 400 when the name is missing\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:43": "it \"retains the case and semicolon in a field name\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:121": "it \"preserves a quoted semicolon and an escaped quote in the filename\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:134": "it \"preserves the decoded filename and the complete payload at 128 bytes\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:174": "it \"reports HTTP 400 when the name is missing\" do",
       "spec/amber/router/parsers/request_budget_spec.cr:266": "it \"answers malformed part metadata with a bad request\" do"
     },
     "source": "`src/amber/router/parsers/multipart.cr`",
@@ -3693,11 +3763,11 @@
     "section": "RFC 7578 5.2 Ordered Fields and Duplicated Field Names",
     "feature": "Keeps repeated field names in arrival order, empty values included",
     "status": "n/a",
-    "spec": "spec/amber/router/parsers/multipart_spec.cr:451",
+    "spec": "spec/amber/router/parsers/multipart_spec.cr:450",
     "issue": null,
     "evidence": {
-      "spec/amber/router/parsers/multipart_spec.cr:451": "it \"preserves repeated multipart field values in arrival order alongside collapsed params\" do",
-      "spec/amber/router/parsers/multipart_spec.cr:479": "it \"keeps the empty value in the entries and in the schema data\" do"
+      "spec/amber/router/parsers/multipart_spec.cr:450": "it \"preserves repeated multipart field values in arrival order alongside collapsed params\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:478": "it \"keeps the empty value in the entries and in the schema data\" do"
     },
     "source": "`src/amber/router/parsers/multipart.cr`",
     "limits": "none",
@@ -3719,7 +3789,8 @@
       "spec/amber/router/uploaded_files_spec.cr:37": "it \"uses the last file for single-file callers\" do",
       "spec/amber/router/uploaded_files_spec.cr:53": "it \"returns every matching filename in order\" do",
       "spec/amber/router/uploaded_files_spec.cr:130": "it \"retains request cleanup ownership after replacement, deletion and clear\" do",
-      "spec/amber/router/parsers/multipart_spec.cr:526": "it \"deletes the uploaded file tempfiles and the body copy\" do",
+      "spec/amber/router/uploaded_files_spec.cr:243": "it \"visits both fields in arrival order and keeps each field's own view\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:525": "it \"deletes the uploaded file tempfiles and the body copy\" do",
       "spec/amber/pipes/pipeline_request_teardown_spec.cr:14": "it \"deletes upload tempfiles when the request finishes\" do"
     },
     "source": "`src/amber/router/parsers/multipart.cr`<br>`src/amber/router/uploaded_files.cr`<br>`src/amber/pipes/pipeline.cr`",
@@ -3767,6 +3838,7 @@
     "issue": null,
     "evidence": {
       "spec/amber/router/file_spec.cr:273": "it \"keeps the tempfile name independent of an untrusted filename\" do",
+      "spec/amber/router/file_spec.cr:481": "it \"keeps the name as metadata and stores the payload inside the upload directory\" do",
       "spec/amber/router/file_spec.cr:461": "it \"keeps the leading dot and the complete extension\" do",
       "spec/amber/router/file_spec.cr:468": "it \"drops the entire suffix\" do"
     },
@@ -3798,10 +3870,10 @@
     "issue": null,
     "evidence": {
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:1043": "it \"restores a body of exactly the limit and leaves a body one byte longer drained\" do",
-      "spec/amber/router/parsers/multipart_spec.cr:422": "it \"copies nothing for a Content-Length of 0\" do",
-      "spec/amber/router/parsers/multipart_spec.cr:352": "it \"leaves the request body readable when it is within the restore limit\" do",
-      "spec/amber/router/parsers/multipart_spec.cr:382": "it \"copies nothing when max_multipart_restore_bytes is 0\" do",
-      "spec/amber/router/parsers/multipart_spec.cr:391": "it \"copies nothing when the request has no Content-Length\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:421": "it \"copies nothing for a Content-Length of 0\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:351": "it \"leaves the request body readable when it is within the restore limit\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:381": "it \"copies nothing when max_multipart_restore_bytes is 0\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:390": "it \"copies nothing when the request has no Content-Length\" do",
       "spec/amber/configuration/params_config_spec.cr:7": "it \"bounds every parameter dimension\" do",
       "spec/amber/configuration/params_config_spec.cr:64": "it \"accepts 0 for max_multipart_restore_bytes, which turns the body copy off\" do"
     },
@@ -3849,12 +3921,12 @@
     "section": "RFC 6266 4.1 Grammar; 4.2 Disposition Type",
     "feature": "Matches disposition and parameter names case-insensitively and preserves quoted semicolons",
     "status": "n/a",
-    "spec": "spec/amber/router/parsers/multipart_spec.cr:28",
+    "spec": "spec/amber/router/parsers/multipart_spec.cr:43",
     "issue": null,
     "evidence": {
-      "spec/amber/router/parsers/multipart_spec.cr:28": "it \"retains the case and semicolon in a field name\" do",
-      "spec/amber/router/parsers/multipart_spec.cr:36": "it \"counts the decoded name after a quoted pair and semicolon\" do",
-      "spec/amber/router/parsers/multipart_spec.cr:106": "it \"preserves a quoted semicolon and an escaped quote in the filename\" do"
+      "spec/amber/router/parsers/multipart_spec.cr:43": "it \"retains the case and semicolon in a field name\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:51": "it \"counts the decoded name after a quoted pair and semicolon\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:121": "it \"preserves a quoted semicolon and an escaped quote in the filename\" do"
     },
     "source": "`src/amber/router/parsers/multipart.cr`",
     "limits": "Quoted escapes and embedded semicolons belong to the decoded field name or filename.",
@@ -3898,16 +3970,20 @@
   },
   {
     "rfc": "RFC 8259",
-    "section": "RFC 8259 2 JSON Grammar",
-    "feature": "Schema parse of a JSON body: malformed JSON answers 400 and stays rejected",
+    "section": "RFC 8259 2 JSON Grammar; 7 Strings; 8.1 Character Encoding",
+    "feature": "Parse of a JSON body, by a schema and by `params`: malformed JSON, a raw NUL anywhere, text that is not UTF-8 and a body without a value answer 400",
     "status": "yes",
-    "spec": "spec/amber/router/parsers/request_budget_spec.cr:538",
+    "spec": "spec/amber/schema/body_fault_spec.cr:406",
     "issue": null,
     "evidence": {
+      "spec/amber/schema/body_fault_spec.cr:406": "it \"answers 400 at #{path} for #{description}, in memory and streamed\" do",
+      "spec/amber/schema/body_fault_spec.cr:437": "it \"refuses an invalid byte #{description} at #{path} with 400, in memory and streamed\" do",
+      "spec/amber/schema/body_fault_spec.cr:445": "it \"accepts a character of #{character.bytesize} bytes that the edge of a block cuts at any place\" do",
+      "spec/amber/schema/body_fault_spec.cr:458": "it \"judges the largest allowed body to its last character, and refuses one byte more by the limit\" do",
       "spec/amber/router/parsers/request_budget_spec.cr:538": "it \"keeps rejecting a malformed JSON body on a later schema parse\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:920": "it \"accepts a 16-byte JSON body and rejects a 17-byte one through ParserRegistry.parse_request\" do"
     },
-    "source": "`src/amber/schema/parsers/json_parser.cr`<br>`src/amber/router/request.cr`",
+    "source": "`src/amber/schema/parsers/json_parser.cr`<br>`src/amber/router/json_request_object.cr`<br>`src/amber/router/request.cr`",
     "limits": "`max_document_body_bytes` = 8,388,608",
     "group": "RFC 8259: The JavaScript Object Notation (JSON) Data Interchange Format"
   },
@@ -4136,7 +4212,7 @@
     "issue": 2365,
     "evidence": {
       "spec/amber/router/cookies/store_spec.cr:42": "it \"reads every cookie in the Cookie header, by name\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:479": "it \"gives the handler Host from :authority, joined cookies and the peer address\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:480": "it \"gives the handler Host from :authority, joined cookies and the peer address\" do"
     },
     "source": "`src/amber/router/cookies/store.cr`",
     "limits": "The HTTP/2 handler receives one joined value. A direct Store call with two distinct Cookie fields remains unverified.",
@@ -4412,12 +4488,12 @@
       "spec/amber/support/message_formats_spec.cr:193": "it \"refuses a signed message with any byte changed, and one under another secret\" do",
       "spec/amber/pipes/csrf_spec.cr:254": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
       "spec/amber/pipes/csrf_spec.cr:277": "it \"retains the token after near misses and spends it on the exact match\" do",
-      "spec/amber/pipes/csrf_spec.cr:394": "it \"raises a forbidden error for params token\" do",
-      "spec/amber/pipes/csrf_spec.cr:462": "it \"properly unmasks masked token\" do",
+      "spec/amber/pipes/csrf_spec.cr:476": "it \"refuses a masked token whose first or last token byte differs by one bit and accepts the original\" do",
+      "spec/amber/pipes/csrf_spec.cr:497": "it \"refuses a refreshable token whose first or last character differs and accepts the original\" do",
       "spec/amber/router/cookies_spec.cr:162": "it \"returns nil for tampered cookie signature\" do"
     },
     "source": "`src/amber/support/message_verifier.cr`<br>`src/amber/support/message_encryptor.cr`<br>`src/amber/pipes/csrf.cr`",
-    "limits": "MessageVerifier, format 1 authentication and both CSRF strategies call `Crypto::Subtle.constant_time_compare`. This is a source property. Examples check match, mismatch and refusal outcomes without measuring timing. A mismatched signed tag returns nil from verified and raises InvalidSignature from verify.",
+    "limits": "MessageVerifier, format 1 authentication and `valid_token?` in both `PersistentToken` and `RefreshableToken` call `Crypto::Subtle.constant_time_compare`. The timing property rests on that call in the source. Examples check match, mismatch and refusal outcomes without measuring timing. For each CSRF strategy the original token passes, and a token of the same length with its first or last byte changed gives 403. A mismatched signed tag returns nil from verified and raises InvalidSignature from verify.",
     "group": "RFC 2104: HMAC (with SHA-2 per FIPS 180-4)"
   },
   {
@@ -4492,16 +4568,17 @@
     "rfc": "RFC 4648",
     "section": "RFC 4648 5 Base 64 Encoding with URL and Filename Safe Alphabet",
     "feature": "Encodes the session and masked CSRF tokens and recovers the session bytes",
-    "status": "partial",
-    "spec": "spec/amber/pipes/csrf_spec.cr:254",
-    "issue": 2346,
+    "status": "yes",
+    "spec": "spec/amber/pipes/csrf_spec.cr:638",
+    "issue": null,
     "evidence": {
+      "spec/amber/pipes/csrf_spec.cr:638": "it \"writes 43 URL-safe characters for the session and 86 followed by == for the client\" do",
+      "spec/amber/pipes/csrf_spec.cr:652": "it \"recovers a session token that contains both URL-safe characters\" do",
       "spec/amber/pipes/csrf_spec.cr:254": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
-      "spec/amber/pipes/csrf_spec.cr:438": "it \"masks token for client\" do",
       "spec/amber/pipes/csrf_spec.cr:462": "it \"properly unmasks masked token\" do"
     },
     "source": "`src/amber/pipes/csrf.cr`",
-    "limits": "Source uses unpadded URL-safe Base64 for the session token and padded URL-safe Base64 for the masked token. The examples unmask to the session bytes. Alphabet and padding assertions remain open.",
+    "limits": "The session token is exactly 43 URL-safe characters without padding. The masked token is exactly 86 URL-safe characters followed by `==`. The examples check both strings before decoding and unmask to the session bytes, including a session token that contains `-` and `_`.",
     "group": "RFC 4648: The Base16, Base32, and Base64 Data Encodings"
   },
   {
@@ -4716,34 +4793,36 @@
     "rfc": "OWASP ASVS 4.0.3 4.2.2 and the OWASP CSRF Prevention Cheat Sheet",
     "section": "OWASP CSRF Cheat Sheet \"Synchronizer Token Pattern\" (tokens should not travel in URLs)",
     "feature": "Reads a CSRF token from route, query or body parameters or the token header",
-    "status": "partial",
-    "spec": "spec/amber/pipes/csrf_spec.cr:349",
-    "issue": 2368,
+    "status": "yes",
+    "spec": "spec/amber/pipes/csrf_spec.cr:586",
+    "issue": null,
     "evidence": {
-      "spec/amber/pipes/csrf_spec.cr:349": "it \"accepts requests params token\" do",
-      "spec/amber/pipes/csrf_spec.cr:362": "it \"accepts requests for header token\" do",
+      "spec/amber/pipes/csrf_spec.cr:586": "it \"accepts one valid token from the route, query, form, multipart form, JSON body or header alone\" do",
+      "spec/amber/pipes/csrf_spec.cr:601": "it \"reads the #{source} parameter before the header, whichever of the two is valid\" do",
+      "spec/amber/pipes/csrf_spec.cr:615": "it \"refuses an empty parameter beside a valid header\" do",
+      "spec/amber/pipes/csrf_spec.cr:408": "it \"accepts its own session's header token and refuses another session's and a missing one\" do",
       "spec/amber/pipes/csrf_spec.cr:377": "it \"is valid across request\" do",
-      "spec/amber/pipes/csrf_spec.cr:334": "it \"requires a token and returns 403 when it is missing\" do",
       "spec/amber/pipes/csrf_spec.cr:394": "it \"raises a forbidden error for params token\" do"
     },
     "source": "`src/amber/pipes/csrf.cr`<br>`src/amber/router/params.cr`",
-    "limits": "The pipe checks `_csrf` in params before X-CSRF-TOKEN. The examples assign params, supply the real header and validate a query token across requests. Route and body extraction and competing inputs remain open. The real header mismatch is tracked by [#2342](https://github.com/amberframework/amber/issues/2342).",
+    "limits": "The pipe checks `_csrf` in params before X-CSRF-TOKEN. One valid token passes from a route parameter, query, form, multipart form, JSON body or header alone, and the action runs once for each. With both present the parameter decides: a mismatched or empty one gives `Forbidden` with 403 and `CSRF check failed.` beside a valid header. A mismatched header and a missing token are refused the same way. The action does not run on a refusal.",
     "group": "OWASP ASVS 4.0.3 4.2.2 and the OWASP CSRF Prevention Cheat Sheet: CSRF tokens"
   },
   {
     "rfc": "OWASP ASVS 4.0.3 4.2.2 and the OWASP CSRF Prevention Cheat Sheet",
     "section": "ASVS 4.2.2; ASVS 3.2.2 (64 bits or more)",
     "feature": "Stores the session CSRF token separately from each masked rendering",
-    "status": "partial",
-    "spec": "spec/amber/pipes/csrf_spec.cr:438",
-    "issue": 2348,
+    "status": "yes",
+    "spec": "spec/amber/pipes/csrf_spec.cr:626",
+    "issue": null,
     "evidence": {
+      "spec/amber/pipes/csrf_spec.cr:626": "it \"stores 32 random bytes under csrf.token and returns the same value on a repeated read\" do",
       "spec/amber/pipes/csrf_spec.cr:438": "it \"masks token for client\" do",
       "spec/amber/pipes/csrf_spec.cr:254": "it \"accepts exactly 64 decoded bytes and refuses either adjacent length\" do",
       "spec/amber/pipes/csrf_spec.cr:462": "it \"properly unmasks masked token\" do"
     },
     "source": "`src/amber/pipes/csrf.cr`",
-    "limits": "Source stores 32 random bytes under csrf.token in encoded form. The masked value decodes to 64 bytes and recovers the session token. The stored key and decoded size still need a joint assertion.",
+    "limits": "32 random bytes are stored in encoded form under `csrf.token`, and a repeated read returns the same value. The masked value decodes to 64 bytes and recovers the session token.",
     "group": "OWASP ASVS 4.0.3 4.2.2 and the OWASP CSRF Prevention Cheat Sheet: CSRF tokens"
   },
   {

@@ -15,6 +15,9 @@ module Amber::HTTP2
       # Whether any byte of the response has arrived: a request whose
       # connection failed before then may be sent again on a new one.
       getter? has_received_response_bytes = false
+      # Whether a read found the end of what the server sends: it closed its
+      # side of the connection, and every byte before that was read.
+      getter? has_reached_the_end = false
       # Which bound each read takes: the response head timeout while the
       # head is parsed, the body read timeout once the body is read.
       property reading_phase : RequestClock::Phase = RequestClock::Phase::AwaitingResponseHead
@@ -29,7 +32,11 @@ module Amber::HTTP2
         return 0 if slice.empty?
         bound_next_read
         count = @socket.read(slice)
-        @has_received_response_bytes = true if count > 0
+        if count > 0
+          @has_received_response_bytes = true
+        else
+          @has_reached_the_end = true
+        end
         count
       rescue error : IO::TimeoutError
         raise @clock.timeout_error("No HTTP/1.1 response bytes arrived", @reading_phase)
@@ -40,7 +47,12 @@ module Amber::HTTP2
       def peek : Bytes?
         bound_next_read
         list_of_bytes = @socket.peek
-        @has_received_response_bytes = true if list_of_bytes && !list_of_bytes.empty?
+        return nil unless list_of_bytes
+        if list_of_bytes.empty?
+          @has_reached_the_end = true
+        else
+          @has_received_response_bytes = true
+        end
         list_of_bytes
       rescue error : IO::TimeoutError
         raise @clock.timeout_error("No HTTP/1.1 response bytes arrived", @reading_phase)

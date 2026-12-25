@@ -15,14 +15,24 @@ module Amber::Schema::Parser
 
     # Class methods for parsing different input types
 
-    # Parse raw JSON string into Hash suitable for schema validation
+    # Reads one JSON document into the fields that a schema validates. An empty
+    # string has none, an array is the field `data`, and a plain value the
+    # field `value`.
+    #
+    # Raises `MalformedBodyError` with the reason for text that is not JSON,
+    # holds a raw NUL, is not UTF-8, or nests deeper than Amber's limit, the
+    # one for request bodies. A registered body parser can therefore call it
+    # without a rescue of its own: the client gets 400.
+    #
+    # ```
+    # Amber::Schema::Parser::JSONParser.parse_string(%({"name":"Rex"}))["name"].as_s # => "Rex"
+    # ```
     def self.parse_string(json_string : String) : Hash(String, JSON::Any)
-      return {} of String => JSON::Any if json_string.empty?
+      raise MalformedBodyError.new("Invalid JSON: the text is not valid UTF-8") unless json_string.valid_encoding?
 
-      json = JSON.parse(json_string)
-      extract_fields(json)
+      read_document(json_string)
     rescue ex : JSON::ParseException
-      raise SchemaDefinitionError.new("Invalid JSON: #{ex.message}")
+      raise create_parse_error(json_string, ex)
     end
 
     # Parse HTTP request body
@@ -30,27 +40,26 @@ module Amber::Schema::Parser
       request.guard_body_read { parse_request_body(request.read_document_body) }
     end
 
-    # Only the schema boundary needs application-defined JSON fields.
-    private class RequestFields
-      include ::JSON::Serializable
-      include ::JSON::Serializable::Unmapped
+    # Reads a request body as `.parse_string` does and refuses the same texts,
+    # one that is not UTF-8 included (RFC 8259 section 8.1), but raises
+    # `RequestParseError` (400) with a text for the client.
+    def self.parse_request_body(body : String) : Hash(String, JSON::Any)
+      raise RequestParseError.new("Invalid JSON request body") unless body.valid_encoding?
+
+      read_document(body)
+    rescue JSON::ParseException
+      raise RequestParseError.new("Invalid JSON request body")
     end
 
-    # Applies the request field budget to each object member or the entire
-    # non-object root. Invalid documents raise RequestParseError (400).
-    def self.parse_request_body(body : String) : Hash(String, JSON::Any)
+    # Applies the request nesting limit to each object member or the entire
+    # non-object root.
+    private def self.read_document(body : String) : Hash(String, JSON::Any)
       return {} of String => JSON::Any if body.empty?
 
       pull = Amber::Router::JSONRequestObject.pull_parser(body)
-      fields = if pull.kind.begin_object?
-                 RequestFields.new(pull).json_unmapped
-               else
-                 extract_fields(::JSON::Any.new(pull))
-               end
+      document = JSON::Any.new(pull)
       pull.raise("Expected the end of the JSON body") unless pull.kind.eof?
-      fields
-    rescue JSON::ParseException
-      raise RequestParseError.new("Invalid JSON request body")
+      extract_fields(document)
     end
 
     # Preserves lexical numbers in nested form fields until schema conversion.
@@ -244,11 +253,10 @@ module Amber::Schema::Parser
       end
     end
 
-    # Create detailed parse error with context
-    def self.create_parse_error(json_string : String, error : JSON::ParseException) : SchemaDefinitionError
-      # JSON::ParseException in Crystal doesn't expose location details,
-      # so we'll just return a simple error message
-      SchemaDefinitionError.new("Invalid JSON: #{error.message}")
+    # Returns the error `.parse_string` raises for *error*, whose message names
+    # the line and the column.
+    def self.create_parse_error(json_string : String, error : JSON::ParseException) : MalformedBodyError
+      MalformedBodyError.new("Invalid JSON: #{error.message}", cause: error)
     end
   end
 end
