@@ -507,7 +507,8 @@ describe "Amber::Pipe::CORS after a setter refused credentials for an open origi
   }.each do |open_origin, refusal|
     it "leaves credentials off while #{open_origin.inspect} is listed, and turns them on for a named origin" do
       cors = cors_for_app(origins: [open_origin])
-      expect_raises(ArgumentError) { cors.credentials = true }.message.should eq refusal
+      error = expect_raises(ArgumentError, refusal) { cors.credentials = true }
+      error.message.should eq refusal
       cors.credentials.should be_false
       open_answer = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => "null"}))
       cors.call(open_answer)
@@ -524,7 +525,8 @@ describe "Amber::Pipe::CORS after a setter refused credentials for an open origi
 
     it "keeps the named origin when #{open_origin.inspect} is refused beside credentials" do
       cors = cors_for_app(origins: [APP_ORIGIN], credentials: true)
-      expect_raises(ArgumentError) { cors.origins = [open_origin] }.message.should eq refusal
+      error = expect_raises(ArgumentError, refusal) { cors.origins = [open_origin] }
+      error.message.should eq refusal
       cors.origins.should eq Amber::Pipe::CORS::OriginList{APP_ORIGIN}
       cors.credentials.should be_true
       refused = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => "null"}))

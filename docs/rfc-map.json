@@ -4961,7 +4961,7 @@
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:128": "it \"raises when a setter would make the pair\" do",
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:446": "it \"raises with credentials, at construction and from the setters\" do",
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:508": "it \"leaves credentials off while #{open_origin.inspect} is listed, and turns them on for a named origin\" do",
-      "spec/amber/pipes/cors_fetch_protocol_spec.cr:525": "it \"keeps the named origin when #{open_origin.inspect} is refused beside credentials\" do"
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:526": "it \"keeps the named origin when #{open_origin.inspect} is refused beside credentials\" do"
     },
     "source": "`src/amber/pipes/cors.cr`",
     "limits": "Construction and both setters refuse `*` and `null`. A refused setter keeps the earlier policy",
