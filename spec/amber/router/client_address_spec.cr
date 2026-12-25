@@ -392,12 +392,13 @@ describe "a Forwarded node without an address (RFC 7239 section 6)" do
   trusted_proxies = Amber::Support::TrustedProxies.new(networks("127.0.0.0/8", "10.0.0.0/8"), trusts_unix_socket_peers: false, reads_forwarded_header: true)
 
   {
-    "an address"                   => {"for=198.51.100.7", "198.51.100.7"},
-    "the shortest obfuscated node" => {"for=_", "10.0.0.2"},
-    "an obfuscated node"           => {"for=_node", "10.0.0.2"},
-    "an obfuscated node and port"  => {"for=\"_node:_8080\"", "10.0.0.2"},
-    "unknown"                      => {"for=unknown", "10.0.0.2"},
-    "an element without for="      => {"proto=https", "10.0.0.2"},
+    "an address"                                  => {"for=198.51.100.7", "198.51.100.7"},
+    "the shortest obfuscated node"                => {"for=_a", "10.0.0.2"},
+    "an underscore alone, one character below it" => {"for=_", "10.0.0.2"},
+    "an obfuscated node"                          => {"for=_node", "10.0.0.2"},
+    "an obfuscated node and port"                 => {"for=\"_node:_8080\"", "10.0.0.2"},
+    "unknown"                                     => {"for=unknown", "10.0.0.2"},
+    "an element without for="                     => {"proto=https", "10.0.0.2"},
   }.each do |description, (element, client_address)|
     it "takes #{client_address} for #{description} between a claimed hop and a trusted proxy" do
       headers = HTTP::Headers{"Forwarded" => "for=6.6.6.6, #{element}, for=10.0.0.2"}

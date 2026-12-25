@@ -5,8 +5,8 @@
 # server is reached again.
 class RecordingMailServer
   # What the server does in one conversation. *starttls_reply* answers
-  # STARTTLS; `nil` closes the connection in its place. *list_of_extensions*
-  # follows the first line of the EHLO reply on a connection inside TLS.
+  # STARTTLS; `nil` ends the server's side in its place and reads on.
+  # *list_of_extensions* follows the first EHLO reply line inside TLS.
   record Script,
     is_implicit_tls : Bool = false,
     starttls_reply : String? = "220 ready\r\n",
@@ -85,9 +85,12 @@ class RecordingMailServer
         say_extensions
       when "STARTTLS"
         reply = @script.starttls_reply
-        return false unless reply
-        say reply
-        start_tls if reply.starts_with?("220")
+        if reply
+          say reply
+          start_tls if reply.starts_with?("220")
+        else
+          @connection.close_write
+        end
       when "AUTH LOGIN"
         say "334 VXNlcm5hbWU6\r\n"
         hear
