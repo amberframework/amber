@@ -31,6 +31,12 @@ class PatternEngineHeaderController < Amber::Controller::Base
       field :trace, String, format: "email"
     end
   end
+
+  schema :closed_form do
+    content_type "multipart/form-data"
+    additional_properties false
+    field :code, String
+  end
 end
 
 # The errors one request to *action* with *trace* as its header is answered with.
@@ -50,9 +56,12 @@ private struct PatternEngineSpecError
 end
 
 private def answer_to_a_trace(action : Symbol, trace : String) : {Int32, String}
+  answer_to(action, HTTP::Request.new("GET", "/", HTTP::Headers{"trace" => trace}))
+end
+
+private def answer_to(action : Symbol, request : HTTP::Request) : {Int32, String}
   output = IO::Memory.new
   response = HTTP::Server::Response.new(output)
-  request = HTTP::Request.new("GET", "/", HTTP::Headers{"trace" => trace})
   PatternEngineHeaderController.new(HTTP::Server::Context.new(request, response)).run_schema_validation(action)
   response.close
   {response.status_code, output.to_s.split("\r\n\r\n", 2).last}
@@ -123,6 +132,22 @@ describe Amber::Schema::PatternEngine do
           errors[0].code.should eq "invalid_format"
           errors[0].details.should eq({"format" => expected, "value" => shown})
         end
+      end
+    end
+
+    it "names an undeclared multipart field in valid UTF-8" do
+      {"abc" => "abc", String.new(Bytes[0x61, 0xFF]) => "a\u{FFFD}"}.each do |sent, shown|
+        form = {"code" => "A", sent => "x"}.join { |name, value| %(--part\r\nContent-Disposition: form-data; name="#{name}"\r\n\r\n#{value}\r\n) }
+        request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=part"}, "#{form}--part--\r\n")
+
+        status, body = answer_to(:closed_form, request)
+        status.should eq 422
+        body.valid_encoding?.should be_true
+        errors = PatternEngineSpecAnswer.from_json(body).errors
+        errors.size.should eq 1
+        errors[0].field.should eq shown
+        errors[0].message.should eq "Field '#{shown}' is not declared by this schema"
+        errors[0].code.should eq "unexpected_field"
       end
     end
 

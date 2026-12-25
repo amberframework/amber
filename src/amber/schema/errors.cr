@@ -8,7 +8,8 @@ module Amber::Schema
 
     # *field* and *message* can repeat text the client sent. They reach the
     # client in a JSON body, which is UTF-8 (RFC 8259 section 8.1), so each
-    # invalid byte sequence becomes U+FFFD.
+    # invalid byte becomes U+FFFD. *details* is kept as given: scrub client
+    # text before you put it there.
     def initialize(field : String, message : String, @code : String, @details : Hash(String, JSON::Any)? = nil)
       @field = field.scrub
       super(message.scrub)
