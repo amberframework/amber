@@ -678,3 +678,97 @@ describe Amber::Mailer::MimeBuilder do
     end
   end
 end
+
+# Expects *email* to be refused with *message* by the serializer and by the
+# memory adapter, which then stores nothing.
+private def expect_refusal_before_delivery(email : Amber::Mailer::Email, message : String) : Nil
+  error = expect_raises(Amber::Mailer::InvalidEmailError) { email.to_mime }
+  error.message.should eq message
+
+  Amber::Mailer::MemoryAdapter.clear
+  Amber::Mailer::MemoryAdapter.new.deliver(email).should eq Amber::Mailer::DeliveryResult.new(is_successful: false, error: "Email was not sent: #{message}")
+  Amber::Mailer::MemoryAdapter.count.should eq 0
+end
+
+describe "The name of a custom header (RFC 5322 section 2.2)" do
+  context "at the boundary: the characters beside space, colon and DEL" do
+    it "writes a name holding !, 9, ; or ~, alone or between letters" do
+      {'!', '9', ';', '~'}.each do |character|
+        {character.to_s, "X#{character}Y"}.each do |name|
+          email = email_with(headers: {name => "value"})
+          header_names(email.to_mime).should eq ["MIME-Version", "Date", "Message-ID", "From", "To", "Subject", name, "Content-Type", "Content-Transfer-Encoding"]
+          header_block(email.to_mime).should contain("\r\n#{name}: value\r\n")
+        end
+      end
+    end
+  end
+
+  context "just past the boundary: space, colon and DEL between letters" do
+    it "refuses each name before delivery" do
+      {
+        "X Y"      => %(Header name "X Y" is not a valid header name),
+        "X:Y"      => %(Header name "X:Y" is not a valid header name),
+        "X\u007FY" => %(Header name "X\\u007FY" is not a valid header name),
+      }.each do |name, message|
+        expect_refusal_before_delivery(email_with(headers: {name => "value"}), message)
+      end
+    end
+  end
+
+  context "just past the boundary: no name, 65 bytes and a name the mailer writes" do
+    it "refuses each name before delivery" do
+      {
+        ""         => %(Header name "" is not a valid header name),
+        "X" * 65   => %(Header name "#{"X" * 65}" is not a valid header name),
+        "SUBJECT"  => %(Header name "SUBJECT" is written by the mailer itself; set it through the email's own field),
+        "Reply-To" => %(Header name "Reply-To" is written by the mailer itself; set it through the email's own field),
+      }.each do |name, message|
+        expect_refusal_before_delivery(email_with(headers: {name => "value"}), message)
+      end
+    end
+  end
+
+  it "delivers one Message-ID override, and refuses a blank or a second one before delivery" do
+    expect_refusal_before_delivery(email_with(headers: {"Message-ID" => " "}), "Message-ID must not be blank")
+    expect_refusal_before_delivery(email_with(headers: {"Message-ID" => "<one@example.com>", "MESSAGE-ID" => "<two@example.com>"}), "An email can hold only one Message-ID")
+
+    email = email_with(headers: {"Message-ID" => "<one@example.com>"})
+    Amber::Mailer::MemoryAdapter.new.deliver(email).is_successful.should be_true
+    header_names(email.to_mime).should eq ["MIME-Version", "Date", "From", "To", "Subject", "Message-ID", "Content-Type", "Content-Transfer-Encoding"]
+    header_block(email.to_mime).should contain("\r\nMessage-ID: <one@example.com>\r\n")
+  end
+end
+
+describe "Folding a text header at column 78 (RFC 5322 section 2.1.1)" do
+  {
+    {"the first line", "#{"a" * 60} #{"b" * 8}", ["Subject: #{"a" * 60} #{"b" * 8}"]},
+    {"the second line", "#{"a" * 69} #{"b" * 70} #{"c" * 6}", ["Subject: #{"a" * 69}", " #{"b" * 70} #{"c" * 6}"]},
+  }.each do |description, value, list_of_lines|
+    context "at the boundary: a last word that ends in column 78 of #{description}" do
+      it "keeps the word on that line" do
+        list_of_lines.last.bytesize.should eq 78
+        field = Amber::Mailer::HeaderField.text_line("Subject", value, "The subject")
+
+        field.should eq(list_of_lines.join("\r\n") + "\r\n")
+        field.gsub("\r\n ", " ").should eq "Subject: #{value}\r\n"
+        header_block(email_with(subject: value).to_mime).should contain("\r\n#{field}")
+      end
+    end
+  end
+
+  {
+    {"the first line", "#{"a" * 60} #{"b" * 9}", ["Subject: #{"a" * 60}", " #{"b" * 9}"]},
+    {"the second line", "#{"a" * 69} #{"b" * 70} #{"c" * 7}", ["Subject: #{"a" * 69}", " #{"b" * 70}", " #{"c" * 7}"]},
+  }.each do |description, value, list_of_lines|
+    context "just past the boundary: a last word that would end in column 79 of #{description}" do
+      it "moves the word to the next line behind one space, and unfolds to the same value" do
+        (list_of_lines[-2].bytesize + list_of_lines[-1].bytesize).should eq 79
+        field = Amber::Mailer::HeaderField.text_line("Subject", value, "The subject")
+
+        field.should eq(list_of_lines.join("\r\n") + "\r\n")
+        field.gsub("\r\n ", " ").should eq "Subject: #{value}\r\n"
+        header_block(email_with(subject: value).to_mime).should contain("\r\n#{field}")
+      end
+    end
+  end
+end
