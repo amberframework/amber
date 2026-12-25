@@ -224,3 +224,63 @@ module Amber::Support
     end
   end
 end
+
+# Signs *data* as it is spelled, as `generate` does for its own spelling.
+private def token_with_spelling(secret : String, data : String) : String
+  "#{data}--#{Base64.strict_encode(Amber::Support::MessageAuthentication.authentication_tag(:sha256, secret, data))}"
+end
+
+describe "the Base64 alphabets of a signed message (RFC 4648 sections 4 and 5)" do
+  secret = "agentc-placeholder:spec-signing-secret"
+
+  # Three, two and one bytes: no padding, one `=` and two.
+  {
+    Bytes[0xff, 0xef, 0xc0] => {"/+/A", "_-_A"},
+    Bytes[0xff, 0xe0]       => {"/+A=", "_-A="},
+    Bytes[0xfb]             => {"+w==", "-w=="},
+  }.each do |bytes, (standard_spelling, url_safe_spelling)|
+    it "writes #{standard_spelling}, and reads #{url_safe_spelling} signed with the secret as the same bytes" do
+      verifier = Amber::Support::MessageVerifier.new(secret)
+      signed = verifier.generate(bytes)
+      signed.partition("--").first.should eq standard_spelling
+      verifier.verify_raw(signed).should eq bytes
+
+      verifier.verify_raw(token_with_spelling(secret, url_safe_spelling)).should eq bytes
+    end
+  end
+
+  it "refuses the URL-safe spelling under the tag of the standard one" do
+    verifier = Amber::Support::MessageVerifier.new(secret)
+    _, _, tag = verifier.generate(Bytes[0xff, 0xef, 0xc0]).partition("--")
+    error = expect_raises(Amber::Exceptions::InvalidSignature, "Signed message refused: its digest does not match its data under the current or any previous secret") do
+      verifier.verify_raw("_-_A--#{tag}")
+    end
+    error.message.should eq "Signed message refused: its digest does not match its data under the current or any previous secret"
+  end
+
+  it "compares the tag by its standard spelling, so its URL-safe spelling is refused" do
+    verifier = Amber::Support::MessageVerifier.new(secret)
+    data, _, tag = verifier.generate("").partition("--")
+    url_safe_tag = tag.tr("+/", "-_")
+    url_safe_tag.should_not eq tag
+    Base64.decode(url_safe_tag).should eq Base64.decode(tag)
+
+    verifier.verify("#{data}--#{tag}").should eq ""
+    error = expect_raises(Amber::Exceptions::InvalidSignature, "Signed message refused: its digest does not match its data under the current or any previous secret") do
+      verifier.verify("#{data}--#{url_safe_tag}")
+    end
+    error.message.should eq "Signed message refused: its digest does not match its data under the current or any previous secret"
+  end
+
+  it "names the check for missing data and for signed data in neither alphabet" do
+    verifier = Amber::Support::MessageVerifier.new(secret)
+    _, _, tag = verifier.generate("").partition("--")
+    {
+      "--#{tag}"                          => "Signed message refused: it has no data before its -- separator",
+      token_with_spelling(secret, "/+*A") => "Signed message refused: its data is not valid Base64",
+    }.each do |token, message|
+      error = expect_raises(Amber::Exceptions::InvalidSignature, message) { verifier.verify_raw(token) }
+      error.message.should eq message
+    end
+  end
+end
