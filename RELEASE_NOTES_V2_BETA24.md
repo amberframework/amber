@@ -178,3 +178,13 @@ Its commit is `db6cea351c9b2a7df5821911f035f8bbea3f7ffa`, and its checksum in `s
 | Mica | 0.10.6 |
 
 `shard.lock` holds the checksum of each.
+
+## Verification
+
+```text
+Tag: v2.0.0-beta.24
+Commit: f8f542f406798c284e12acdf111b27d18887844a
+Tree: ff7426cf73dc62d4cdcfd9b5b685b7a12c4c540b
+Tarball: amber-2.0.0-beta.24.tar.gz
+SHA256: 67cd7d0e38fd4431886a077e8f0db2818f499fe8eed9e6efe1f25146bf58e4be
+```

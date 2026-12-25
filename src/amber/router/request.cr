@@ -64,10 +64,23 @@ class HTTP::Request
       @requested_method ||= params.override_method?(METHOD) || headers[OVERRIDE_HEADER]? || @method
     {% else %}
       @requested_method ||= begin
-        override = query_params[METHOD]? || params.override_in_form_body?(METHOD) if method_override_params?
+        override = query_params[METHOD]? || override_in_form_body? if method_override_params?
         override || headers[OVERRIDE_HEADER]? || @method
       end
     {% end %}
+  end
+
+  # Searches the form body for `_method`. A fault of the server ends the
+  # search for good: the request keeps the method on its request line, so the
+  # error page and the log can name it without reading the body again. A
+  # refused body is remembered by `#guard_body_read` instead.
+  private def override_in_form_body? : String?
+    params.override_in_form_body?(METHOD)
+  rescue ex
+    unless ex.is_a?(Amber::Exceptions::BadRequest) || ex.is_a?(Amber::Schema::RequestParseError)
+      @requested_method = @method
+    end
+    raise ex
   end
 
   def params

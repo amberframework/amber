@@ -93,6 +93,12 @@ describe Amber::Router::JSONRequestObject do
         Amber::Router::JSONRequestObject.pull_parser("0").kind.int?.should be_true
       end
 
+      it "raises when there is no value" do
+        {"", " ", "\n\t "}.each do |body|
+          expect_raises(JSON::ParseException, "Expected a JSON value") { Amber::Router::JSONRequestObject.pull_parser(body) }
+        end
+      end
+
       it "raises when a second token follows the value" do
         {"0 1", %("a" 1), "true false", "1.5 2"}.each do |body|
           expect_raises(JSON::ParseException, "Expected the end of the JSON body") do
@@ -100,6 +106,23 @@ describe Amber::Router::JSONRequestObject do
           end
         end
       end
+    end
+  end
+end
+
+describe Amber::Router::JSONRequestObject do
+  describe ".pull_parser of a body with a raw NUL" do
+    {"\0" => {1, 1}, "{}\0" => {1, 3}, %("\u00E9\0") => {1, 3}, "{\n\n\0}" => {3, 1}, %({\n "a":1\0,\n"b":"\0"}) => {2, 7}}.each do |body, (line, column)|
+      it "raises at line #{line}, column #{column} for #{body.inspect}" do
+        error = expect_raises(JSON::ParseException, "Unexpected raw NUL at line #{line}, column #{column}") do
+          Amber::Router::JSONRequestObject.pull_parser(body)
+        end
+        {error.line_number, error.column_number}.should eq({line, column})
+      end
+    end
+
+    it "reads the escape" do
+      Amber::Router::JSONRequestObject.pull_parser(%("\\u0000")).read_string.should eq "\0"
     end
   end
 end
