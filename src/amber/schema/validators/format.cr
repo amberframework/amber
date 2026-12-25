@@ -26,7 +26,7 @@ module Amber::Schema::Validator
 
     # Compiles only in an app that passes a `Regex`, so other apps link no regex engine.
     def initialize(@field_name : String, @format : FormatType, pattern : Regex)
-      @custom_format_matches = ->(text : String) { pattern.matches?(text) }
+      @custom_format_matches = ->(text : String) { PatternEngine.matches?(pattern, text) }
     end
 
     def validate(context : Context) : Nil

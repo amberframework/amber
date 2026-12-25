@@ -11,9 +11,24 @@ module Amber::Schema
     @@matcher : Proc(String, String, Bool)?
 
     def self.use_regex : Nil
-      @@matcher = ->(pattern : String, text : String) { text.matches?(Regex.new(pattern)) }
+      @@matcher = ->(pattern : String, text : String) { matches?(Regex.new(pattern), text) }
     end
 
+    # Returns whether *text* matches *pattern*. Text that is not valid UTF-8
+    # matches no pattern, where `Regex#matches?` raises `ArgumentError`. A
+    # `Regex` with `Regex::CompileOptions::MATCH_INVALID_UTF` reads such text
+    # and decides itself.
+    #
+    # Compiles only in an app that passes a `Regex`, so other apps link no regex engine.
+    def self.matches?(pattern : Regex, text : String) : Bool
+      return false unless text.valid_encoding? || pattern.options.match_invalid_utf?
+
+      pattern.matches?(text)
+    end
+
+    # Returns whether *text* matches the regular expression in *pattern*, and
+    # false when *text* is not valid UTF-8. Raises `MissingEngineError` when no
+    # declared field called `use_regex`.
     def self.matches?(pattern : String, text : String) : Bool
       matcher = @@matcher
       unless matcher
