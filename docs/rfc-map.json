@@ -3787,13 +3787,15 @@
       "spec/amber/router/parsers/multipart_spec.cr:121": "it \"preserves a quoted semicolon and an escaped quote in the filename\" do",
       "spec/amber/router/parsers/multipart_spec.cr:134": "it \"preserves the decoded filename and the complete payload at 128 bytes\" do",
       "spec/amber/router/parsers/multipart_spec.cr:174": "it \"reports HTTP 400 when the name is missing\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:211": "it \"reads the declared size\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:223": "it \"answers 400 and logs the header reader's message\" do",
       "spec/amber/router/parsers/request_budget_spec.cr:266": "it \"answers malformed part metadata with a bad request\" do",
       "spec/amber/router/parsers/multipart_spec.cr:93": "it \"transfers three independent dates and the original bytes to a one-character upload\" do",
       "spec/amber/router/parsers/multipart_spec.cr:260": "it \"rejects a missing header with the exact HTTP 400 error\" do",
       "spec/amber/router/parsers/multipart_spec.cr:667": "it \"answers 400 to a part #{description}, deletes the file and accepts the corrected body\" do"
     },
     "source": "`src/amber/router/parsers/multipart.cr`",
-    "limits": "Quoted names and filenames survive, and the three dates are read to the second. A missing disposition, a missing name and a malformed size each answer 400 and delete the file stored before them. The corrected body is then read",
+    "limits": "Quoted names and filenames survive, and the three dates are read to the second. `size` reads up to 18446744073709551615 and one more answers 400. A missing disposition, a missing name and a malformed size each answer 400 and delete the file stored before them. The corrected body is then read",
     "group": "RFC 7578: Returning Values from Forms: multipart/form-data"
   },
   {
