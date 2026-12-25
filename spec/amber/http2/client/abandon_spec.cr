@@ -368,3 +368,153 @@ describe "Amber::HTTP2::Client abandon" do
     end
   end
 end
+
+require "../../../support/held_connection_stories"
+
+# What the client holds while one request waits for the connection it
+# started. Over HTTP/1.1 the dial counts toward the cap and serves only that
+# request; over HTTP/2 others may join it.
+private def held_connection_state(protocol : String) : String
+  if protocol == "HTTP/1.1"
+    "dials=1 callers=1 counted=1 joinable=false open_sockets=1 busy=0 idle=0"
+  else
+    "dials=1 callers=1 counted=0 joinable=true open_sockets=1 busy=0 idle=0"
+  end
+end
+
+# What the client holds while *count* requests share the first dial.
+private def shared_connection_state(count : UInt8) : String
+  "dials=1 callers=#{count} counted=0 joinable=true open_sockets=1 busy=0 idle=0"
+end
+
+# What the client holds once its first dial was given up.
+private def given_up_connection_state : String
+  "dials=1 callers=0 counted=0 joinable=false open_sockets=0 busy=0 idle=0"
+end
+
+# What the client holds after *count* dials, the last of which answered.
+private def answered_connection_state(protocol : String, count : UInt8) : String
+  "dials=#{count} callers=0 counted=0 joinable=false open_sockets=1 busy=0 idle=#{protocol == "HTTP/1.1" ? 1 : 0}"
+end
+
+describe "Amber::HTTP2::Client abandon while connecting" do
+  {"TCP", "TLS"}.each do |setup|
+    {"HTTP/1.1", "HTTP/2"}.each do |protocol|
+      context "with #{setup} setup held, over #{protocol}" do
+        it "gives the connection up when the request is abandoned" do
+          HeldConnectionStories.tell(setup, protocol, "abandoned").should eq <<-STEPS
+            before: dials=0 callers=0 counted=0 joinable=false open_sockets=0 busy=0 idle=0
+            held: #{held_connection_state(protocol)}
+            GET: Amber::HTTP2::Client::AbandonedError: GET / was abandoned by its caller
+            everyone left: #{given_up_connection_state}
+            the dial ended: #{given_up_connection_state}
+            next GET: 200 ok
+            at the end: #{answered_connection_state(protocol, 2_u8)}
+            STEPS
+        end
+
+        it "ends a dial that is abandoned before it has a socket" do
+          HeldConnectionStories.tell(setup, protocol, "abandoned before its socket").should eq <<-STEPS
+            no socket yet: #{held_connection_state(protocol).sub("open_sockets=1", "open_sockets=0")}
+            GET: Amber::HTTP2::Client::AbandonedError: GET / was abandoned by its caller
+            everyone left: #{given_up_connection_state}
+            the dial ended: #{given_up_connection_state}
+            next GET: 200 ok
+            at the end: #{answered_connection_state(protocol, 2_u8)}
+            STEPS
+        end
+
+        it "gives a dial that fails as the request is abandoned back once" do
+          HeldConnectionStories.tell(setup, protocol, "failed as it is abandoned").should eq <<-STEPS
+            held: #{held_connection_state(protocol)}
+            GET: Amber::HTTP2::Client::AbandonedError: GET / was abandoned by its caller
+            everyone left: #{given_up_connection_state}
+            the dial ended: #{given_up_connection_state}
+            next GET: 200 ok
+            at the end: #{answered_connection_state(protocol, 2_u8)}
+            STEPS
+        end
+
+        it "closes a connection that opens as the request is abandoned" do
+          HeldConnectionStories.tell(setup, protocol, "opened as it is abandoned").should eq <<-STEPS
+            held: #{held_connection_state(protocol)}
+            GET: Amber::HTTP2::Client::AbandonedError: GET / was abandoned by its caller
+            everyone left: #{given_up_connection_state}
+            the dial ended: #{given_up_connection_state}
+            next GET: 200 ok
+            at the end: #{answered_connection_state(protocol, 2_u8)}
+            the late connection takes requests: false
+            STEPS
+        end
+
+        it "keeps the answer and the connection when the signal closes after the response" do
+          HeldConnectionStories.tell(setup, protocol, "abandoned after the answer").should eq <<-STEPS
+            held: #{held_connection_state(protocol)}
+            GET: 200 ok
+            after the signal: #{answered_connection_state(protocol, 1_u8)}
+            next GET: 200 ok
+            at the end: #{answered_connection_state(protocol, 1_u8)}
+            STEPS
+        end
+
+        {"starter", "joiner"}.each do |leaving|
+          it "answers the other request on the single dial when the #{leaving} is abandoned" do
+            HeldConnectionStories.tell(setup, protocol, "shared, #{leaving} abandons").should eq <<-STEPS
+              held: #{shared_connection_state(1_u8)}
+              joined: #{shared_connection_state(2_u8)}
+              the one that leaves: Amber::HTTP2::Client::AbandonedError: GET / was abandoned by its caller
+              one left: #{shared_connection_state(1_u8)}
+              the one that stays: 200 ok
+              after: #{answered_connection_state(protocol, 1_u8)}
+              next GET: 200 ok
+              at the end: #{answered_connection_state(protocol, 1_u8)}
+              STEPS
+          end
+        end
+
+        it "leaves the connection to the request that took it when the joiner is abandoned at that moment" do
+          HeldConnectionStories.tell(setup, protocol, "shared, joiner abandons late").should eq <<-STEPS
+            held: #{shared_connection_state(1_u8)}
+            joined: #{shared_connection_state(2_u8)}
+            the one that leaves: Amber::HTTP2::Client::AbandonedError: GET / was abandoned by its caller
+            the one that stays: 200 ok
+            after: #{answered_connection_state(protocol, 1_u8)}
+            next GET: 200 ok
+            at the end: #{answered_connection_state(protocol, 1_u8)}
+            STEPS
+        end
+
+        it "gives a shared connection up once both requests are abandoned" do
+          HeldConnectionStories.tell(setup, protocol, "shared, both abandon").should eq <<-STEPS
+            held: #{shared_connection_state(1_u8)}
+            joined: #{shared_connection_state(2_u8)}
+            the first: Amber::HTTP2::Client::AbandonedError: GET / was abandoned by its caller
+            one left: #{shared_connection_state(1_u8)}
+            the second: Amber::HTTP2::Client::AbandonedError: GET / was abandoned by its caller
+            everyone left: #{given_up_connection_state}
+            the dial ended: #{given_up_connection_state}
+            next GET: 200 ok
+            at the end: #{answered_connection_state(protocol, 2_u8)}
+            STEPS
+        end
+      end
+    end
+  end
+
+  it "ends a connect that the kernel keeps waiting" do
+    steps = begin
+      HeldConnectionStories.tell_over_tcp("HTTP/1.1", "abandoned", HeldConnectionDoor::HoldPoint::AcceptQueue)
+    rescue error : AcceptQueueHoldsNoConnect
+      pending! "this kernel holds no connect: #{error.message}"
+    end
+    steps.should eq <<-STEPS
+      before: dials=0 callers=0 counted=0 joinable=false open_sockets=0 busy=0 idle=0
+      held: #{held_connection_state("HTTP/1.1")}
+      GET: Amber::HTTP2::Client::AbandonedError: GET / was abandoned by its caller
+      everyone left: #{given_up_connection_state}
+      the dial ended: #{given_up_connection_state}
+      next GET: 200 ok
+      at the end: #{answered_connection_state("HTTP/1.1", 2_u8)}
+      STEPS
+  end
+end
