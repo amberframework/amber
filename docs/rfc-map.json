@@ -5758,7 +5758,7 @@
       "spec/amber/mailer/header_field_spec.cr:242": "it \"accepts every RFC 2045 token character in the type and subtype\" do",
       "spec/amber/mailer/header_field_spec.cr:232": "it \"accounts for the file name when measuring the media type\" do",
       "spec/amber/mailer/header_field_spec.cr:250": "it \"counts a long ASCII name and an RFC 2231 encoded name toward the 998-byte field\" do",
-      "spec/amber/mailer/header_field_spec.cr:271": "it \"refuses each tspecial, a control character and a non-ASCII letter in the subtype\" do",
+      "spec/amber/mailer/header_field_spec.cr:271": "it \"refuses each tspecial, a space, a control character and a non-ASCII letter in either part\" do",
       "spec/amber/mailer/header_field_spec.cr:282": "it \"names a missing or invalid type during preflight\" do",
       "spec/amber/mailer/header_field_spec.cr:292": "it \"refuses an overlong field during preflight and serialization\" do",
       "spec/amber/mailer/header_field_spec.cr:224": "it \"accepts the shortest type and subtype in the attachment field\" do",
@@ -6061,13 +6061,13 @@
       "spec/amber/schema/cbor_spec.cr:314": "it \"rejects the exponent after the largest finite half\" do",
       "spec/amber/schema/cbor_spec.cr:341": "it \"refuses a missing octet, infinities and NaN in both readers\" do",
       "spec/amber/schema/cbor_spec.cr:438": "it \"reads 0x#{initial.to_s(16)} as #{expected.inspect}\" do",
-      "spec/amber/schema/cbor_spec.cr:446": "it \"refuses 0x#{initial.to_s(16)}\" do",
+      "spec/amber/schema/cbor_spec.cr:446": "it \"refuses #{hex}\" do",
       "spec/amber/schema/cbor_spec.cr:458": "it \"reads #{hex}\" do",
       "spec/amber/schema/cbor_spec.cr:466": "it \"refuses #{hex}\" do",
       "spec/amber/schema/cbor_spec.cr:478": "it \"refuses #{hex}\" do"
     },
     "source": "`src/amber/schema/cbor.cr`",
-    "limits": "Simple values 20, 21 and 22 read as false, true and null; 19 and 23 are refused. Each float width reads its largest finite value and refuses a missing last byte, both infinities and NaN.",
+    "limits": "Simple values 20, 21 and 22 read as false, true and null; every other one, one-byte or two-byte, is refused, and so is a break without an open item. Each float width reads its largest finite value and refuses a missing last byte, both infinities and NaN.",
     "group": "RFC 8949: Concise Binary Object Representation (CBOR)"
   },
   {
