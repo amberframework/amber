@@ -772,3 +772,32 @@ describe "Folding a text header at column 78 (RFC 5322 section 2.1.1)" do
     end
   end
 end
+
+describe "The two parts of an attachment's media type (RFC 2045 section 5.1)" do
+  context "at the boundary: one character on each side of the slash" do
+    it "writes a/b as it is" do
+      email = email_with(attachments: [Amber::Mailer::Attachment.new("a.txt", "x".to_slice, "a/b")])
+
+      email.to_mime.should contain(%(\r\nContent-Type: a/b; name="a.txt"\r\nContent-Transfer-Encoding: base64\r\n))
+    end
+  end
+
+  context "just past the boundary: a part missing, or one forbidden character in it" do
+    it "refuses each type before the attachment is encoded or the email delivered" do
+      {
+        "/b"        => %(Attachment media type "/b" is not a valid media type),
+        "a/"        => %(Attachment media type "a/" is not a valid media type),
+        "ab"        => %(Attachment media type "ab" is not a valid media type),
+        "(a/b"      => %|Attachment media type "(a/b" is not a valid media type|,
+        "a)/b"      => %|Attachment media type "a)/b" is not a valid media type|,
+        "a/b;"      => %(Attachment media type "a/b;" is not a valid media type),
+        "a/b\u007F" => %(Attachment media type "a/b\\u007F" is not a valid media type),
+      }.each do |media_type, message|
+        email = email_with(attachments: [Amber::Mailer::Attachment.new("a.txt", "x".to_slice, media_type)])
+        error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::MimeBuilder.check_headers(email) }
+        error.message.should eq message
+        expect_refusal_before_delivery(email, message)
+      end
+    end
+  end
+end
