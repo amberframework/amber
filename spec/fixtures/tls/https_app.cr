@@ -459,28 +459,28 @@ end
 # come before the last conversation: had one of them connected, it would hold
 # that conversation in its place.
 auth_cases = [
-  {"recorded_login_minimum", "LOGIN", 1, 1},
-  {"recorded_login_long_password", "LOGIN", 1, 9213},
-  {"recorded_login_long_username", "LOGIN", 9213, 1},
-  {"recorded_plain_minimum", "PLAIN", 1, 1},
-  {"recorded_plain_maximum", "PLAIN", 1, 9210},
-  {"recorded_plain_over", "PLAIN", 1, 9211},
-  {"recorded_plain_over_with_login", "PLAIN LOGIN", 1, 9211},
-  {"recorded_after_refusals", "PLAIN LOGIN", 1, 1},
+  {"recorded_login_minimum", "LOGIN", 1_u16, 1_u16},
+  {"recorded_login_long_password", "LOGIN", 1_u16, 9213_u16},
+  {"recorded_login_long_username", "LOGIN", 9213_u16, 1_u16},
+  {"recorded_plain_minimum", "PLAIN", 1_u16, 1_u16},
+  {"recorded_plain_maximum", "PLAIN", 1_u16, 9210_u16},
+  {"recorded_plain_over", "PLAIN", 1_u16, 9211_u16},
+  {"recorded_plain_over_with_login", "PLAIN LOGIN", 1_u16, 9211_u16},
+  {"recorded_after_refusals", "PLAIN LOGIN", 1_u16, 1_u16},
 ]
 list_of_auth_scripts = auth_cases.map do |auth_case|
   RecordingMailServer::Script.new(is_implicit_tls: true, list_of_extensions: ["AUTH #{auth_case[1]}"])
 end
 auth_server = RecordingMailServer.new(chain_file, key_file, list_of_auth_scripts)
-deliver_with_sizes = ->(username_bytes : Int32, password_bytes : Int32) do
+deliver_with_sizes = ->(username_bytes : UInt16, password_bytes : UInt16) do
   Amber::Mailer::SMTPAdapter.new(host: "localhost", port: auth_server.port, use_implicit_tls: true,
     ca_certificates_file: ca_file, username: "u" * username_bytes, password: "p" * password_bytes,
     read_timeout: 5.seconds).deliver(recorded_email)
 end
 auth_cases.each do |name, _, username_bytes, password_bytes|
   if name == "recorded_after_refusals"
-    report_result.call("recorded_username_over", deliver_with_sizes.call(9214, 1))
-    report_result.call("recorded_password_over", deliver_with_sizes.call(1, 9214))
+    report_result.call("recorded_username_over", deliver_with_sizes.call(9214_u16, 1_u16))
+    report_result.call("recorded_password_over", deliver_with_sizes.call(1_u16, 9214_u16))
   end
   report_result.call(name, deliver_with_sizes.call(username_bytes, password_bytes))
   STDOUT.puts "#{name}_lines=#{auth_server.next_transcript.to_json}"
