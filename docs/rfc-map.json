@@ -4149,9 +4149,9 @@
     "rfc": "RFC 3339",
     "section": "RFC 3339 5.6 Internet Date/Time Format",
     "feature": "Initializes, writes and reads scheduled_at and created_at on job envelopes",
-    "status": "yes",
+    "status": "partial",
     "spec": "spec/amber/jobs/job_envelope_spec.cr:171",
-    "issue": null,
+    "issue": 2409,
     "evidence": {
       "spec/amber/jobs/job_envelope_spec.cr:171": "it \"serializes and deserializes an envelope\" do",
       "spec/amber/jobs/job_envelope_spec.cr:5": "it \"creates an envelope with default values\" do",
@@ -4163,7 +4163,7 @@
       "spec/amber/jobs/job_envelope_spec.cr:227": "it \"refuses a malformed #{field} and reads the next envelope\" do"
     },
     "source": "`src/amber/jobs/job_envelope.cr`",
-    "limits": "The envelope delegates RFC 3339 serialization of its Time fields to Crystal JSON. Two distinct instants are written as exact UTC text and restored, also across a year rollover. A fraction of a second is dropped. Malformed time text raises `Time::Format::Error` and the next envelope is read.",
+    "limits": "The envelope delegates RFC 3339 serialization of its Time fields to Crystal JSON. Two distinct instants are written as exact UTC text and restored, also across a year rollover. A fraction of a second is dropped. The text `2026-12-31 at noon` raises `Time::Format::Error` and the next envelope is read. Crystal's ISO 8601 reader ignores text after the zone, so `2026-12-31T23:59:59Zjunk` is accepted.",
     "group": "RFC 3339: Date and Time on the Internet: Timestamps"
   },
   {
