@@ -275,3 +275,46 @@ module Amber::WebSockets
     end
   end
 end
+
+module Amber::WebSockets
+  describe "BoundedProtocol at a 125-byte cap, the smallest configurable (RFC 6455 §10.4)" do
+    # A masked "next" in one frame, sent after each message under test.
+    next_message = Bytes[0x81, 0x84, 0, 0, 0, 0, 110, 101, 120, 116]
+
+    context "at the boundary: an empty message and one of 125 bytes" do
+      {
+        {"an empty message in one frame", Bytes[0x81, 0x80, 0, 0, 0, 0], ""},
+        {"an empty message in two frames", Bytes[0x01, 0x80, 0, 0, 0, 0, 0x80, 0x80, 0, 0, 0, 0], ""},
+        {"125 bytes in one frame", Bytes[0x81, 0xfd, 0, 0, 0, 0] + Bytes.new(125, 0x78_u8), "x" * 125},
+        {"125 bytes in frames of 124 and 1", Bytes[0x01, 0xfc, 0, 0, 0, 0] + Bytes.new(124, 0x78_u8) + Bytes[0x80, 0x81, 0, 0, 0, 0, 0x78], "x" * 125},
+      }.each do |description, frames, message|
+        it "delivers #{description}, then the next message" do
+          messages, reply = serve(frames + next_message, 125_u8)
+          messages.should eq [message, "next"]
+          reply.should be_empty
+        end
+      end
+    end
+
+    context "just past the boundary: byte 126" do
+      {
+        {"126 bytes in one frame, at its 8-byte header", Bytes[0x81, 0xfe, 0, 126, 0, 0, 0, 0], Bytes.new(126, 0x78_u8)},
+        {"frames of 125 and 1, at the second frame's header",
+         Bytes[0x01, 0xfd, 0, 0, 0, 0] + Bytes.new(125, 0x78_u8) + Bytes[0x80, 0x81, 0, 0, 0, 0], Bytes[0x78]},
+      }.each do |description, bytes_to_read, excess_payload|
+        it "closes with 1009 on #{description}, and leaves the excess payload unread" do
+          wire = IO::Memory.new(bytes_to_read + excess_payload + next_message)
+          reply = IO::Memory.new
+          session = Connection.new(BoundedProtocol.new(IO::Stapled.new(wire, reply), 125_u8, sync_close: false))
+          list_of_messages = [] of String
+          session.on_message { |message| list_of_messages << message }
+          session.run
+          # The wire's position counts the bytes the session has read.
+          wire.pos.should eq bytes_to_read.size
+          list_of_messages.should be_empty
+          reply.to_slice.should eq Bytes[0x88, 27, 3, 241] + "Message exceeds 125 bytes".to_slice
+        end
+      end
+    end
+  end
+end

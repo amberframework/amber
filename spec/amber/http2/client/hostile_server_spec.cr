@@ -868,3 +868,68 @@ describe "HTTP/2 client retry budgets at the transport boundary" do
     end
   end
 end
+
+# Answers each extended CONNECT with *status* and every other request with
+# its path, on a connection that allows extended CONNECT.
+private def websocket_peer_answering(status : Int32) : HTTP2HostileServer
+  HTTP2HostileServer.new do |peer, _index|
+    peer.send_settings([H2::Setting.new(H2::SettingId::EnableConnectProtocol, 1_u32)])
+    while frame = peer.next_frame
+      request = peer.take_request(frame)
+      # The DATA frame that ends a tunnel completes its request too; its
+      # HEADERS frame has been answered already.
+      next unless frame.is_a?(H2::HeadersFrame)
+      if request
+        peer.respond(request.stream_id, body: "ok #{request.path}")
+      else
+        # An accepted tunnel gets a WebSocket close frame.
+        peer.respond(frame.stream_id.to_i, status, body: status < 300 ? "\x88\x00" : "")
+      end
+    end
+  end
+end
+
+describe "RFC 8441 sections 4 and 5, the extended CONNECT of a WebSocket" do
+  it "sends the five pseudo-fields and version 13, and leaves out the caller's Sec-WebSocket-Key" do
+    sent = extended_connect_fields(HTTP::Headers{"Host" => "example.test", "Sec-WebSocket-Key" => "dGhlIHNhbXBsZSBub25jZQ=="})
+    sent.map { |field| {field.name, field.value} }.should eq [
+      {":method", "CONNECT"}, {":protocol", "websocket"}, {":scheme", "http"}, {":authority", "example.test"},
+      {":path", "/ws"}, {"sec-websocket-version", "13"},
+    ]
+  end
+
+  context "at the boundary: the first and last success status" do
+    {200, 299}.each do |status|
+      it "opens a session on #{status}, then serves a GET on the same connection" do
+        server = websocket_peer_answering(status)
+        client = h2c_client(server.port)
+        begin
+          session = client.open_websocket("/ws")
+          session.receive?.should be_nil
+          client.get("/after").body.should eq "ok /after"
+          server.connection_count.get.should eq 1
+        ensure
+          client.close
+          server.close
+        end
+      end
+    end
+  end
+
+  context "just past the boundary: status 300" do
+    it "raises WebSocketRefusedError in place of a session, then serves a GET on the same connection" do
+      server = websocket_peer_answering(300)
+      client = h2c_client(server.port)
+      begin
+        error = expect_raises(Amber::HTTP2::Client::WebSocketRefusedError) { client.open_websocket("/ws") }
+        error.message.should eq "The server refused the WebSocket with 300"
+        error.status.should eq HTTP::Status::MULTIPLE_CHOICES
+        client.get("/after").body.should eq "ok /after"
+        server.connection_count.get.should eq 1
+      ensure
+        client.close
+        server.close
+      end
+    end
+  end
+end
