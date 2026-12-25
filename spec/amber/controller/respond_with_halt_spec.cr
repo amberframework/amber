@@ -7,6 +7,10 @@ private class HaltingResponsesController < Amber::Controller::Base
     context.content
   end
 
+  def has_halted? : Bool
+    context.halted?
+  end
+
   def sign_in
     respond_with do
       html { redirect_to "/login" }
@@ -70,6 +74,16 @@ private class HaltingResponsesController < Amber::Controller::Base
     respond_with do
       halt!(401, "halted")
       html "<h1>Sign in</h1>"
+    end
+  end
+
+  def halt_then_set_response(halted_status : Int32)
+    respond_with(201) do
+      html do
+        halt!(halted_status, "halted")
+        set_response("<h1>Sign in</h1>")
+        "unused"
+      end
     end
   end
 
@@ -267,6 +281,22 @@ describe "a halt inside a respond_with block" do
     controller.written_body.should eq "halted"
   end
 
+  it "sends the body and type of a set_response after a halt in the same block, keeps the halt's status and logs the line once" do
+    controller = halting_controller
+    logged_lines { controller.halt_then_set_response(401) }.should eq ["Error: #{OVERWRITE_LINE}"]
+    controller.response.status_code.should eq 401
+    controller.response.headers["Content-Type"]?.should eq "text/html"
+    controller.written_body.should eq "<h1>Sign in</h1>"
+  end
+
+  it "logs nothing for a set_response after a halt with status 200" do
+    controller = halting_controller
+    logged_lines { controller.halt_then_set_response(200) }.should be_empty
+    controller.response.status_code.should eq 200
+    controller.response.headers["Content-Type"]?.should eq "text/html"
+    controller.written_body.should eq "<h1>Sign in</h1>"
+  end
+
   it "sends the halt inside the block when another one came before it" do
     controller = halting_controller
     logged_lines { controller.halt_beside_and_inside_the_formats }.should be_empty
@@ -386,6 +416,27 @@ describe "a halt inside a respond_with block" do
     logged_lines { controller.set_status_then_redirect }.should be_empty
     controller.response.status_code.should eq 302
     controller.response.headers["Location"]?.should eq "/login"
+  end
+end
+
+describe "context.halted?" do
+  it "is false before a halt and after a respond_with without one" do
+    controller = halting_controller
+    controller.has_halted?.should be_false
+    controller.show_pet(201)
+    controller.has_halted?.should be_false
+  end
+
+  it "is true after a halt! with status 200" do
+    controller = halting_controller
+    controller.halt_with(200, declared_status: 201)
+    controller.has_halted?.should be_true
+  end
+
+  it "is true after a redirect_to" do
+    controller = halting_controller
+    controller.sign_in
+    controller.has_halted?.should be_true
   end
 end
 
