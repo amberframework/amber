@@ -1103,3 +1103,225 @@ describe "RFC 3986 dot segments in the static pipe" do
     end
   end
 end
+
+# Yields an empty public directory that is deleted afterwards.
+private def with_public_directory(& : String ->) : Nil
+  directory = File.tempname("amber-static", "")
+  Dir.mkdir(directory)
+  begin
+    yield directory
+  ensure
+    FileUtils.rm_r(directory)
+  end
+end
+
+private def answer_static(public_directory : String, path : String, headers : HTTP::Headers = HTTP::Headers.new,
+                          method : String = "GET", fallthrough : Bool = false) : HTTP::Client::Response
+  pipe = Amber::Pipe::Static.new(public_directory, fallthrough: fallthrough, headers: {"Cache-Control" => "public, max-age=60"})
+  pipe.next = Amber::Pipe::DynamicAnswer.new
+  create_request_and_return_io(pipe, HTTP::Request.new(method, path, headers))
+end
+
+# Writes `page.txt` with a Brotli and a gzip copy, all of the same age. The
+# original file's time makes the entity tag.
+private def write_page_with_copies(public_directory : String) : Nil
+  {"page.txt" => "identity", "page.txt.gz" => "gzip copy", "page.txt.br" => "brotli copy"}.each do |name, content|
+    file = File.join(public_directory, name)
+    File.write(file, content)
+    File.touch(file, Time.utc(2026, 1, 1, 12, 0, 0))
+  end
+end
+
+private LIST_OF_STATIC_CODINGS = {
+  "identity" => {nil, "identity"},
+  "gzip"     => {"gzip", "gzip copy"},
+  "br"       => {"br", "brotli copy"},
+}
+
+describe "the methods a static file answers (RFC 9110 section 15.5.6)" do
+  {false, true}.each do |fallthrough|
+    it "serves the file to GET and HEAD with the same status and fields when fallthrough is #{fallthrough}" do
+      with_public_directory do |public_directory|
+        write_page_with_copies(public_directory)
+        {"GET", "HEAD"}.each do |method|
+          response = answer_static(public_directory, "/page.txt", method: method, fallthrough: fallthrough)
+          response.status_code.should eq 200
+          response.headers["Content-Length"].should eq "8"
+          response.headers["Content-Type"].should eq "text/plain; charset=utf-8"
+          response.headers["Allow"]?.should be_nil
+        end
+        answer_static(public_directory, "/page.txt", fallthrough: fallthrough).body.should eq "identity"
+      end
+    end
+  end
+
+  it "refuses POST with 405 and Allow: GET, HEAD by default" do
+    with_public_directory do |public_directory|
+      write_page_with_copies(public_directory)
+      pipe = Amber::Pipe::Static.new(public_directory)
+      pipe.next = Amber::Pipe::DynamicAnswer.new
+      response = create_request_and_return_io(pipe, HTTP::Request.new("POST", "/page.txt"))
+      response.status_code.should eq 405
+      response.headers.get?("Allow").should eq ["GET, HEAD"]
+      response.body.should eq ""
+    end
+  end
+
+  it "passes POST to the next handler when fallthrough is true" do
+    with_public_directory do |public_directory|
+      write_page_with_copies(public_directory)
+      response = answer_static(public_directory, "/page.txt", method: "POST", fallthrough: true)
+      response.status_code.should eq 200
+      response.headers["Allow"]?.should be_nil
+      response.body.should eq "dynamic"
+    end
+  end
+end
+
+describe "the entity tag of a static file and its compressed copies (RFC 9110 sections 8.8.3 and 13.1.2)" do
+  file_tag = %(W/"1767268800")
+  tag_one_second_later = %(W/"1767268801")
+
+  LIST_OF_STATIC_CODINGS.each do |accept_encoding, (coding, body)|
+    context "with Accept-Encoding: #{accept_encoding}" do
+      {
+        "the file without If-None-Match"      => {nil, 200},
+        "304 for If-None-Match: *"            => {"*", 304},
+        "304 for the tag"                     => {file_tag, 304},
+        "the file for a tag one second later" => {tag_one_second_later, 200},
+      }.each do |outcome, (if_none_match, status_code)|
+        it "sends #{outcome}, with the weak tag of the original file" do
+          with_public_directory do |public_directory|
+            write_page_with_copies(public_directory)
+            headers = HTTP::Headers{"Accept-Encoding" => accept_encoding}
+            headers["If-None-Match"] = if_none_match if if_none_match
+            response = answer_static(public_directory, "/page.txt", headers)
+            response.status_code.should eq status_code
+            response.headers.get?("ETag").should eq [file_tag]
+            response.headers.get?("Cache-Control").should eq ["public, max-age=60"]
+            response.headers["Content-Encoding"]?.should eq(status_code == 200 ? coding : nil)
+            response.body.should eq(status_code == 200 ? body : "")
+          end
+        end
+      end
+    end
+  end
+end
+
+describe "the media type of a static file (RFC 9110 section 8.3)" do
+  list_of_media_types = {
+    ".avif"        => "image/avif",
+    ".cjs"         => "text/javascript; charset=utf-8",
+    ".csv"         => "text/csv; charset=utf-8",
+    ".css"         => "text/css; charset=utf-8",
+    ".eot"         => "application/vnd.ms-fontobject",
+    ".gif"         => "image/gif",
+    ".htm"         => "text/html; charset=utf-8",
+    ".html"        => "text/html; charset=utf-8",
+    ".ico"         => "image/x-icon",
+    ".jpeg"        => "image/jpeg",
+    ".jpg"         => "image/jpeg",
+    ".js"          => "text/javascript; charset=utf-8",
+    ".json"        => "application/json; charset=utf-8",
+    ".map"         => "application/json; charset=utf-8",
+    ".mjs"         => "text/javascript; charset=utf-8",
+    ".mp3"         => "audio/mpeg",
+    ".mp4"         => "video/mp4",
+    ".ogg"         => "audio/ogg",
+    ".otf"         => "font/otf",
+    ".pdf"         => "application/pdf",
+    ".png"         => "image/png",
+    ".svg"         => "image/svg+xml",
+    ".ttf"         => "font/ttf",
+    ".txt"         => "text/plain; charset=utf-8",
+    ".wasm"        => "application/wasm",
+    ".wav"         => "audio/wav",
+    ".webm"        => "video/webm",
+    ".webmanifest" => "application/manifest+json; charset=utf-8",
+    ".webp"        => "image/webp",
+    ".woff"        => "font/woff",
+    ".woff2"       => "font/woff2",
+    ".xml"         => "application/xml; charset=utf-8",
+    ".zip"         => "application/zip",
+  }
+
+  it "covers every extension the pipe registers" do
+    list_of_media_types.keys.should eq Amber::Pipe::Static::MIME_TYPES.keys
+  end
+
+  list_of_media_types.each do |extension, media_type|
+    it "serves #{extension} as #{media_type} with nosniff" do
+      with_public_directory do |public_directory|
+        File.write(File.join(public_directory, "sample#{extension}"), "fixture")
+        response = answer_static(public_directory, "/sample#{extension}")
+        response.status_code.should eq 200
+        response.headers.get?("Content-Type").should eq [media_type]
+        response.headers.get?("X-Content-Type-Options").should eq ["nosniff"]
+      end
+    end
+  end
+
+  it "serves an extension it does not know as application/octet-stream with nosniff" do
+    with_public_directory do |public_directory|
+      File.write(File.join(public_directory, "sample.amber-unknown"), "fixture")
+      response = answer_static(public_directory, "/sample.amber-unknown")
+      response.status_code.should eq 200
+      response.headers.get?("Content-Type").should eq ["application/octet-stream"]
+      response.headers.get?("X-Content-Type-Options").should eq ["nosniff"]
+      response.body.should eq "fixture"
+    end
+  end
+
+  it "answers 404 for a missing file, or leaves it to the next handler without nosniff" do
+    with_public_directory do |public_directory|
+      pipe = Amber::Pipe::Static.new(public_directory)
+      missing = create_request_and_return_io(pipe, HTTP::Request.new("GET", "/sample.amber-unknown"))
+      missing.status_code.should eq 404
+      missing.headers["X-Content-Type-Options"]?.should be_nil
+
+      passed_on = answer_static(public_directory, "/sample.amber-unknown")
+      passed_on.body.should eq "dynamic"
+      passed_on.headers["X-Content-Type-Options"]?.should be_nil
+    end
+  end
+end
+
+# Sets `Vary` before the static pipe runs, as an earlier pipe does.
+private class EarlierVary
+  include HTTP::Handler
+
+  def initialize(@vary : String)
+  end
+
+  def call(context : HTTP::Server::Context) : Nil
+    context.response.headers["Vary"] = @vary
+    call_next(context)
+  end
+end
+
+describe "Vary on a static file (RFC 9110 section 12.5.5)" do
+  LIST_OF_STATIC_CODINGS.each do |accept_encoding, (coding, body)|
+    {
+      nil                       => ["accept-encoding"],
+      "Origin"                  => ["origin", "accept-encoding"],
+      "Origin, aCCept-enCODing" => ["origin", "accept-encoding"],
+    }.each do |earlier_vary, list_of_names|
+      it "names Accept-Encoding once for #{accept_encoding} after #{earlier_vary || "no earlier Vary"}" do
+        with_public_directory do |public_directory|
+          write_page_with_copies(public_directory)
+          pipe = Amber::Pipe::Static.new(public_directory)
+          first_handler = pipe
+          if earlier_vary
+            first_handler = EarlierVary.new(earlier_vary)
+            first_handler.next = pipe
+          end
+          request = HTTP::Request.new("GET", "/page.txt", HTTP::Headers{"Accept-Encoding" => accept_encoding})
+          response = create_request_and_return_io(first_handler, request)
+          response.headers["Content-Encoding"]?.should eq coding
+          response.body.should eq body
+          response.headers.get("Vary").flat_map(&.split(',')).map(&.strip.downcase).should eq list_of_names
+        end
+      end
+    end
+  end
+end
