@@ -71,7 +71,7 @@ A class in the list also misses the parent's validators, content types and close
 no field is named.
 
 **If you can't update yet,** repeat all of the parent's declarations in each subclass. In beta.25,
-repeated `validate`, `validates`, `requires_together` and `requires_one_of` lines run twice and report
+repeated `validate`, `validates`, `validates_if`, `requires_together` and `requires_one_of` lines run twice and report
 their error twice, so remove them after you update. Other repeated lines do no harm.
 
 Advisory: "Amber schemas that inherit from another schema do not run the parent's checks", on the
@@ -130,7 +130,7 @@ The [changelog](CHANGELOG.md) lists every change.
 Such a schema now refuses what its parent refuses. Look at each class that the program above prints:
 
 - Lines that repeat the parent's fields can go. They still work.
-- Remove repeated `validate`, `validates`, `requires_together` and `requires_one_of` lines. They run
+- Remove repeated `validate`, `validates`, `validates_if`, `requires_together` and `requires_one_of` lines. They run
   twice and report their error twice.
 - This holds for `response_schema` too. An answer that lacks a field the parent requires, or has a key
   that a closed parent does not know, was a 200 and is now a 500 `response_schema_mismatch`.
@@ -251,3 +251,13 @@ Amber, Grant and asset_pipeline together.
 
 `shard.lock` holds the checksum of each. Grant 0.32.4 and asset_pipeline 0.44.2 pin the same versions of
 Beryl and Mica, so one app can use them all.
+
+## Verification
+
+```text
+Tag: v2.0.0-beta.25
+Commit: 2ed73c3edef6b22f0e4c5fabeaa21948f5f79c48
+Tree: c5e5d98c59c0d4075a103a41ff029c3f8e754e6f
+Tarball: amber-2.0.0-beta.25.tar.gz
+SHA256: 860a673f72e6b91c2e384e06850f258939bc97b6c0c9e90fdff9552b8b04132e
+```

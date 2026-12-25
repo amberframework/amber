@@ -1,6 +1,11 @@
 # Changelog
 
-## 2.0.0-beta.26 (unreleased)
+## 2.0.0-beta.26 (2026-12-25)
+
+A security release on top of beta.25, with the same compiler, dependency pins and
+configuration. Apps on beta.25 change one line in `shard.yml`. An app that calls
+`halt!` or `redirect_to` inside a format's block of `respond_with` reads the
+upgrade notes first; see [the release notes](RELEASE_NOTES_V2_BETA26.md).
 
 ### Security
 
@@ -208,7 +213,7 @@ that inherits from another of its schemas, a registered body parser, or a
 - A schema that inherits from another schema now refuses what its parent
   refuses. Look at each class that inherits from one of your own schemas:
   - Lines that repeat the parent's fields can go. They still work.
-  - Repeated `validate`, `validates`, `requires_together` and
+  - Repeated `validate`, `validates`, `validates_if`, `requires_together` and
     `requires_one_of` lines have to go: they run twice and report their error
     twice.
   - The rule holds for `response_schema` too. An answer that lacks a field the
