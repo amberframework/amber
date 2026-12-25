@@ -40,6 +40,11 @@ representation from the URL extension (`.json` or `.md`) or the request's
 `application/json; charset=utf-8`. A requested format that the action did not
 declare receives `406 Response Not Acceptable`.
 
+A `redirect_to` or `halt!` inside a format's block is the whole answer when that
+format is chosen: `html { halt!(403, "Forbidden") }` sends `Forbidden` as
+`text/plain` with status 403. To send a page with that status, call `halt!`
+before `respond_with` or beside its formats.
+
 The `Accept` header is read as RFC 9110 describes: each declared format takes
 its quality (`q`) from the most specific media range that names it
 (`application/json` before `application/*` before `*/*`), a format with `q=0`
