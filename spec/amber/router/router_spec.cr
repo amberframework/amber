@@ -524,8 +524,8 @@ describe "Method spelling (RFC 9110 section 9.1)" do
     end
   end
 
-  context "on the wire" do
-    {"A", "Z", "a", "z", "get"}.each do |method|
+  context "on the wire, in words that no route uses" do
+    {"AZ", "ZA", "a", "z", "get"}.each do |method|
       it "answers the unsupported token #{method} with 501" do
         status_line_for_method(method).should eq "HTTP/1.1 501 Not Implemented"
       end
