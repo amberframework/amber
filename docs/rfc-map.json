@@ -2242,16 +2242,18 @@
     "rfc": "RFC 7239",
     "section": "RFC 7239 5.2 Forwarded For; 6.2 The \"unknown\" Identifier; 8.1 Header Validity and Integrity",
     "feature": "The client address comes from `for=` walked right to left; an element without `for=`, `unknown` or an obfuscated node ends the walk at the nearest verified hop",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/client_address_spec.cr:291",
-    "issue": 2361,
+    "issue": null,
     "evidence": {
       "spec/amber/router/client_address_spec.cr:291": "it \"treats an obfuscated or unknown node as malformed\" do",
       "spec/amber/router/client_address_spec.cr:296": "it \"treats an element without for= as malformed\" do",
-      "spec/amber/router/client_address_spec.cr:266": "it \"reads for= from the right\" do"
+      "spec/amber/router/client_address_spec.cr:266": "it \"reads for= from the right\" do",
+      "spec/amber/router/client_address_spec.cr:402": "it \"takes #{client_address} for #{description} between a claimed hop and a trusted proxy\" do",
+      "spec/amber/router/client_address_spec.cr:408": "it \"takes the peer when Forwarded is missing\" do"
     },
     "source": "`src/amber/router/client_address.cr`",
-    "limits": "Examples stop at unknown and missing for. The obfuscated node branch lacks its own input.",
+    "limits": "Examples cover `_`, `_node`, `_node:_8080`, `unknown` and an element without `for=` between a claimed hop and a trusted proxy, and a missing header, which falls back to the peer",
     "group": "RFC 7239: Forwarded HTTP Extension"
   },
   {
@@ -2341,25 +2343,29 @@
     "rfc": "De facto",
     "section": "none (de facto)",
     "feature": "`ClientIp` pipe stores the client address; given header names, it reads the first one present, under the same trust and right-to-left rule",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/client_address_spec.cr:303",
-    "issue": 2361,
+    "issue": null,
     "evidence": {
       "spec/amber/router/client_address_spec.cr:303": "it \"reads the first named header that is present, from a trusted proxy\" do",
       "spec/amber/pipes/client_ip_spec.cr:49": "it \"gets client IP from first custom header found\" do",
-      "spec/amber/router/client_address_spec.cr:309": "it \"ignores the named header from an untrusted peer\" do"
+      "spec/amber/router/client_address_spec.cr:309": "it \"ignores the named header from an untrusted peer\" do",
+      "spec/amber/pipes/client_ip_spec.cr:80": "it \"walks the first name's chain from the right while both are present\" do",
+      "spec/amber/pipes/client_ip_spec.cr:85": "it \"reads the second name when the first is absent\" do",
+      "spec/amber/pipes/client_ip_spec.cr:89": "it \"stores the peer when both names are absent, though X-Forwarded-For is present\" do",
+      "spec/amber/pipes/client_ip_spec.cr:93": "it \"stores an untrusted peer, though both names are present\" do"
     },
     "source": "`src/amber/pipes/client_ip.cr`<br>`src/amber/router/client_address.cr`",
-    "limits": "The first supplied name after an absent one works. An untrusted peer is ignored for forwarding. Two present custom names and a custom chain still need a combined check.",
+    "limits": "Examples cover two present names with a chain in the first, the first or both absent, and an untrusted peer",
     "group": "De facto: X-Forwarded-For and X-Forwarded-Proto (no RFC), and the trusted-proxy setting"
   },
   {
     "rfc": "De facto",
     "section": "none (de facto)",
     "feature": "A trusted-proxy entry that covers every IPv4 or every IPv6 address is refused at load and on assignment",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/support/trusted_proxy_network_spec.cr:161",
-    "issue": 2361,
+    "issue": null,
     "evidence": {
       "spec/amber/support/trusted_proxy_network_spec.cr:161": "it \"is true for blocks that cover every IPv4 or every IPv6 address\" do",
       "spec/amber/support/trusted_proxy_network_spec.cr:126": "it \"leaves at least one IPv4 address outside each allowed block\" do",
@@ -2367,10 +2373,13 @@
       "spec/amber/support/trusted_proxy_network_spec.cr:168": "it \"is false for ordinary proxy networks\" do",
       "spec/amber/configuration/server_config_spec.cr:89": "it \"rejects a block that trusts every address\" do",
       "spec/amber/configuration/server_config_spec.cr:99": "it \"rejects a bad entry while YAML loads\" do",
-      "spec/amber/configuration/server_config_spec.cr:138": "it \"rejects an entry that is not an address when it is assigned\" do"
+      "spec/amber/configuration/server_config_spec.cr:138": "it \"rejects an entry that is not an address when it is assigned\" do",
+      "spec/amber/configuration/server_config_spec.cr:900": "it \"is accepted from YAML and by assignment\" do",
+      "spec/amber/configuration/server_config_spec.cr:914": "it \"is refused from YAML\" do",
+      "spec/amber/configuration/server_config_spec.cr:921": "it \"is refused by assignment, which keeps the earlier list\" do"
     },
     "source": "`src/amber/support/trusted_proxy_network.cr`<br>`src/amber/configuration/server_config.cr`",
-    "limits": "Reject /0 and networks covering the entire mapped IPv4 range. The examples distinguish ::/80 and ::/81. The mapped /96 versus /97 pair at load and assignment is missing.",
+    "limits": "`/0` and any network that holds the whole IPv4-mapped block are refused. Examples distinguish `::/80` from `::/81`, and `::ffff:0:0/96` from `/97` at load and on assignment",
     "group": "De facto: X-Forwarded-For and X-Forwarded-Proto (no RFC), and the trusted-proxy setting"
   },
   {
@@ -2397,15 +2406,17 @@
     "rfc": "RFC 4632",
     "section": "RFC 4291 2.2 Text Representation of Addresses (zone index per RFC 4007 11)",
     "feature": "A scoped IPv6 entry (`fe80::1%en0`) is refused; a peer's zone is ignored when it is compared",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/support/trusted_proxy_network_spec.cr:77",
-    "issue": 2361,
+    "issue": null,
     "evidence": {
       "spec/amber/support/trusted_proxy_network_spec.cr:77": "it \"refuses a scoped IPv6 address, whose zone a peer comparison cannot check\" do",
-      "spec/amber/support/trusted_proxy_network_spec.cr:58": "it \"accepts single IPv4 and IPv6 addresses\" do"
+      "spec/amber/support/trusted_proxy_network_spec.cr:58": "it \"accepts single IPv4 and IPv6 addresses\" do",
+      "spec/amber/support/trusted_proxy_network_spec.cr:219": "it \"compares the peer #{peer_address} by its address alone\" do",
+      "spec/amber/support/trusted_proxy_network_spec.cr:229": "it \"refuses a zone on a configured address and on a configured network\" do"
     },
     "source": "`src/amber/support/trusted_proxy_network.cr`",
-    "limits": "Configured zones fail parsing. Source strips the peer zone before comparison. That second operation lacks a scoped peer example.",
+    "limits": "Examples compare `fe80::1` with and without a zone to an address and a network inside and outside, and refuse a zone on a configured address or network",
     "group": "RFC 4632: CIDR Address Strategy, and RFC 4291: IPv6 Addressing Architecture"
   },
   {
