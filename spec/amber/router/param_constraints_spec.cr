@@ -297,16 +297,19 @@ module Amber::Router
 
     context "just past the boundary: another length, no segment or a misplaced character" do
       {
-        "35 characters"               => "00000000-0000-0000-0000-00000000000",
-        "37 characters"               => "00000000-0000-0000-0000-0000000000000",
-        "an empty segment"            => "",
-        "G where hex belongs"         => "00000000-0000-0000-0000-00000000000G",
-        "a digit in the first hyphen" => "000000000-000-0000-0000-000000000000",
-        "a digit in the last hyphen"  => "00000000-0000-0000-000000000-0000000",
+        "35 characters"                => "00000000-0000-0000-0000-00000000000",
+        "37 characters"                => "00000000-0000-0000-0000-0000000000000",
+        "an empty segment"             => "",
+        "G where hex belongs"          => "00000000-0000-0000-0000-00000000000G",
+        "a digit as the first hyphen"  => "0000000000000-0000-0000-000000000000",
+        "a digit as the second hyphen" => "00000000-000000000-0000-000000000000",
+        "a digit as the third hyphen"  => "00000000-0000-000000000-000000000000",
+        "a digit as the last hyphen"   => "00000000-0000-0000-00000000000000000",
       }.each do |description, segment|
         it "refuses #{description}, then routes a canonical UUID" do
           router = Router.new
           router.add route_with(:uuid)
+          ParamConstraints::UUID.matches?(segment).should be_false
           finds_segment?(router, segment).should be_false
           finds_segment?(router, "550e8400-e29b-41d4-a716-446655440000").should be_true
         end
