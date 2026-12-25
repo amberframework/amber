@@ -233,5 +233,31 @@ module Amber::Support
         verifier.valid_message?("some_data", "").should be_false
       end
     end
+
+    describe "the tag of each digest (RFC 2104 section 2)" do
+      {:sha256 => 32_u8, :sha384 => 48_u8, :sha512 => 64_u8, :sha1 => 20_u8}.each do |digest_name, tag_bytesize|
+        it "is #{tag_bytesize} bytes for #{digest_name.inspect}" do
+          verifier = MessageVerifier.new("secret", digest: digest_name)
+          ["", "field"].each do |value|
+            signed = verifier.generate(value)
+            _, _, tag = signed.partition("--")
+            Base64.decode(tag).size.should eq tag_bytesize
+            verifier.verify(signed).should eq value
+          end
+        end
+      end
+
+      it "is the SHA-256 tag when no digest is named" do
+        signed = MessageVerifier.new("secret").generate("field")
+        signed.should eq MessageVerifier.new("secret", digest: :sha256).generate("field")
+        signed.should_not eq MessageVerifier.new("secret", digest: :sha512).generate("field")
+      end
+
+      it "refuses a digest outside the set" do
+        message = "Amber signs messages with :sha256, :sha384, :sha512, :sha1; :md5 is not one of them"
+        error = expect_raises(ArgumentError, message) { MessageVerifier.new("secret", digest: :md5) }
+        error.message.should eq message
+      end
+    end
   end
 end

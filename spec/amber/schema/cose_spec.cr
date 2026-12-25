@@ -434,3 +434,28 @@ describe "Amber::Schema::COSE protected headers" do
     bytes_include?(sealed.to_bytes, nonce.to_slice).should be_true
   end
 end
+
+describe "Amber::Schema::COSE unprotected header labels (RFC 9052 section 3)" do
+  # Every repeated label carries the same valid value, so the tag still
+  # matches and only the label check can refuse the message.
+  it "opens kid (4) and IV (5) once in either order, and refuses each repeated, missing or extra label" do
+    local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 4_u8), "k")
+    message = Amber::Schema::COSE.seal0("x".to_slice, local_provider)
+    header = message.protected_bytes
+
+    {[4_u8, 5_u8], [5_u8, 4_u8]}.each do |labels|
+      wire = envelope_with_headers(header, labels, message, message.ciphertext)
+      Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), local_provider).should eq("x".to_slice)
+    end
+
+    {[4_u8, 5_u8, 5_u8], [5_u8, 4_u8, 5_u8], [5_u8, 5_u8, 4_u8]}.each do |labels|
+      expect_invalid_encrypt0(envelope_with_headers(header, labels, message, message.ciphertext), local_provider)
+    end
+
+    {[4_u8, 5_u8, 4_u8], [4_u8], [5_u8], [] of UInt8, [4_u8, 5_u8, 6_u8]}.each do |labels|
+      expect_invalid_encrypt0(envelope_with_headers(header, labels, message, message.ciphertext), local_provider)
+    end
+
+    Amber::Schema::COSE.decrypt0(IO::Memory.new(message.to_bytes), local_provider).should eq("x".to_slice)
+  end
+end

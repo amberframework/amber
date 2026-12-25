@@ -186,5 +186,55 @@ describe Amber::Jobs::JobEnvelope do
       restored.max_retries.should eq(original.max_retries)
       restored.status.should eq(original.status)
     end
+
+    context "RFC 3339 section 5.6: the two times" do
+      it "writes each as its own UTC date-time and restores both" do
+        envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}", scheduled_at: Time.utc(2026, 12, 31, 23, 59, 59))
+        envelope.created_at = Time.utc(2024, 2, 29, 12, 34, 56)
+
+        written = Hash(String, String | Int32 | Nil).from_json(envelope.to_json)
+        written["scheduled_at"].should eq "2026-12-31T23:59:59Z"
+        written["created_at"].should eq "2024-02-29T12:34:56Z"
+
+        restored = Amber::Jobs::JobEnvelope.from_json(envelope.to_json)
+        restored.scheduled_at.should eq Time.utc(2026, 12, 31, 23, 59, 59)
+        restored.created_at.should eq Time.utc(2024, 2, 29, 12, 34, 56)
+      end
+
+      it "rolls the second over into the next year" do
+        envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}", scheduled_at: Time.utc(2026, 12, 31, 23, 59, 59) + 1.second)
+
+        Hash(String, String | Int32 | Nil).from_json(envelope.to_json)["scheduled_at"].should eq "2027-01-01T00:00:00Z"
+        Amber::Jobs::JobEnvelope.from_json(envelope.to_json).scheduled_at.should eq Time.utc(2027, 1, 1)
+      end
+
+      it "writes whole seconds, so a fraction is dropped" do
+        envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}", scheduled_at: Time.utc(2026, 12, 31, 23, 59, 59, nanosecond: 999_999_999))
+
+        Hash(String, String | Int32 | Nil).from_json(envelope.to_json)["scheduled_at"].should eq "2026-12-31T23:59:59Z"
+        Amber::Jobs::JobEnvelope.from_json(envelope.to_json).scheduled_at.should eq Time.utc(2026, 12, 31, 23, 59, 59)
+      end
+
+      it "schedules an envelope for its creation when no time is given" do
+        before = Time.utc
+        envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+        after = Time.utc
+
+        (before <= envelope.scheduled_at <= envelope.created_at <= after).should be_true
+      end
+
+      {"scheduled_at", "created_at"}.each do |field|
+        it "refuses a malformed #{field} and reads the next envelope" do
+          json = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}", scheduled_at: Time.utc(2026, 12, 31, 23, 59, 59)).to_json
+          malformed = json.sub(/"#{field}":"[^"]+"/, %("#{field}":"2026-12-31 at noon"))
+          malformed.should_not eq json
+
+          message = %(Invalid number at 10: "2026-12-31>> at noon")
+          error = expect_raises(Time::Format::Error, message) { Amber::Jobs::JobEnvelope.from_json(malformed) }
+          error.message.should eq message
+          Amber::Jobs::JobEnvelope.from_json(json).scheduled_at.should eq Time.utc(2026, 12, 31, 23, 59, 59)
+        end
+      end
+    end
   end
 end
