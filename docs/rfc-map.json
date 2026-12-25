@@ -5251,17 +5251,19 @@
     "rfc": "RFC 5321",
     "section": "RFC 5321 3.3 Mail Transactions; 4.1.1 Command Semantics and Syntax",
     "feature": "Runs an SMTP delivery from greeting through QUIT",
-    "status": "partial",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:210",
-    "issue": 2370,
+    "status": "yes",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:216",
+    "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:210": "it \"writes one command per recipient and nothing else\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:216": "it \"writes one command per recipient and nothing else\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:205": "it \"sends RCPT TO for all recipients including cc and bcc\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:293": "it \"names in the headers exactly the recipients it names in the envelope, apart from Bcc\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:328": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:299": "it \"names in the headers exactly the recipients it names in the envelope, apart from Bcc\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:334": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:780": "it \"delivers with EHLO, the sender, To, Cc and Bcc in order, the message, its dot and QUIT\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:807": "it \"sends no command, says why, and delivers on the next connection\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
-    "limits": "The source expects 220, then EHLO, MAIL FROM, one RCPT TO per To, Cc or Bcc recipient, DATA, the dot terminator and QUIT. Amber sets no recipient count limit here. The examples check parts of this sequence.",
+    "limits": "A greeting of 220 alone, with text or on three lines is followed by EHLO, MAIL FROM, one RCPT TO for each of To, Cc and Bcc in order, DATA, the message, its dot and one QUIT. After 554, 221, 250, a two-line 554, or a connection closed before the greeting ends, the client sends no command, reports the reason and delivers on the next connection. Amber sets no recipient count limit here.",
     "group": "RFC 5321: Simple Mail Transfer Protocol"
   },
   {
@@ -5269,16 +5271,16 @@
     "section": "RFC 5321 4.1.1.1 Extended HELLO (EHLO); 4.1.2 Command Argument Syntax",
     "feature": "Checks the EHLO domain (domain name or address literal) before connecting",
     "status": "yes",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:558",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:564",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:558": "it \"traces the shortest sender and EHLO command\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:567": "it \"sends the longest domain and recipient in complete commands\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:634": "it \"rejects the domain or credential before opening a socket\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:564": "it \"traces the shortest sender and EHLO command\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:573": "it \"sends the longest domain and recipient in complete commands\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:640": "it \"rejects the domain or credential before opening a socket\" do",
       "spec/amber/mailer/header_field_spec.cr:307": "it \"preserves an address literal\" do",
       "spec/amber/mailer/header_field_spec.cr:321": "it \"identifies the exact refused domain\" do",
       "spec/amber/mailer/header_field_spec.cr:312": "it \"allows four full labels\" do",
-      "spec/amber/configuration/mailer_config_spec.cr:6": "it \"has sensible default values\" do"
+      "spec/amber/configuration/mailer_config_spec.cr:7": "it \"has sensible default values\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/smtp_adapter.cr`",
     "limits": "A one-letter domain works. Named labels allow 1–63 bytes and the domain at most 255. The examples reject empty, a 64-byte label and 256 total bytes, and accept an address literal. A 255-byte domain leaves EHLO within 512 bytes including CRLF. The default is localhost.",
@@ -5288,20 +5290,24 @@
     "rfc": "RFC 5321",
     "section": "RFC 5321 4.5.3.1.4 Command Line",
     "feature": "Writes SMTP command lines ending in CRLF",
-    "status": "partial",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:210",
-    "issue": 2370,
+    "status": "yes",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:216",
+    "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:210": "it \"writes one command per recipient and nothing else\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:558": "it \"traces the shortest sender and EHLO command\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:567": "it \"sends the longest domain and recipient in complete commands\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:582": "it \"passes a 9213-byte username and password through the line size check\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:216": "it \"writes one command per recipient and nothing else\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:564": "it \"traces the shortest sender and EHLO command\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:573": "it \"sends the longest domain and recipient in complete commands\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:588": "it \"passes a 9213-byte username and password through the line size check\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:244": "it \"sends dQ== and cA== for one-byte values and accepts the last complete Base64 group\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:255": "it \"uses the protected EHLO offer to send the RFC 4616 PLAIN response\" do",
-      "spec/amber/mailer/smtp_adapter_spec.cr:265": "it \"counts the username and two separators in a PLAIN response\" do"
+      "spec/amber/mailer/smtp_adapter_spec.cr:265": "it \"counts the username and two separators in a PLAIN response\" do",
+      "spec/amber/mailer/smtp_adapter_spec.cr:412": "it \"ends every response with CRLF, inside TLS, before the envelope\" do",
+      "spec/amber/mailer/smtp_adapter_spec.cr:424": "it \"refuses each before it connects, so the server's next conversation is the next delivery\" do",
+      "spec/amber/mailer/smtp_adapter_spec.cr:436": "it \"stops after EHLO when the server offers PLAIN alone\" do",
+      "spec/amber/mailer/smtp_adapter_spec.cr:441": "it \"sends the username and the password with LOGIN when the server offers both\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
-    "limits": "The example measures a 266-byte RCPT line with CRLF. The TLS examples check the largest encoded credentials. They do not measure the complete AUTH response line including CRLF.",
+    "limits": "One example measures a 266-byte RCPT line with CRLF. The AUTH examples compare every line the server receives inside TLS, CRLF included, for credentials of 1 byte, a username or password of 9,213 bytes and a PLAIN response of 9,213 bytes. That is 12,284 Base64 bytes, the last group of four within the 12,288-byte line. One raw byte more is refused before connecting, or for PLAIN after EHLO unless LOGIN is offered.",
     "group": "RFC 5321: Simple Mail Transfer Protocol"
   },
   {
@@ -5309,14 +5315,14 @@
     "section": "RFC 5321 4.2 SMTP Replies; 4.2.1 Reply Code Severities and Theory",
     "feature": "Parses replies: three digits, then \"-\" (more lines) or space or nothing; fails on a code outside 200-559, a second digit above 5, a code that changes between lines, or a code other than the one expected",
     "status": "partial",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:436",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:442",
     "issue": 2328,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:436": "it \"accepts a reply that is three digits alone\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:446": "it \"accepts a reply of several lines\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:489": "it \"fails on a line that is not a reply line\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:595": "it \"accepts 200 and 559 as valid codes before checking the expected reply\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:656": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:442": "it \"accepts a reply that is three digits alone\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:452": "it \"accepts a reply of several lines\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:495": "it \"fails on a line that is not a reply line\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:601": "it \"accepts 200 and 559 as valid codes before checking the expected reply\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:662": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "Code 200-559 with a second digit 0-5 (`smtp_adapter.cr`); every line of a reply carries the same code (`smtp_adapter.cr`) No example checks refusal of 560, the first code above 559.",
@@ -5327,12 +5333,12 @@
     "section": "RFC 5321 4.5.3.1.5 Reply Line",
     "feature": "Refuses a reply line longer than the cap, read as one line",
     "status": "yes",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:511",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:517",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:511": "it \"fails on a reply line longer than the limit, read as one line\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:606": "it \"accepts the final allowed line and byte of a reply\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:656": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:517": "it \"fails on a reply line longer than the limit, read as one line\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:612": "it \"accepts the final allowed line and byte of a reply\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:662": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "`REPLY_LINE_MAX_BYTES = 4096` (`smtp_adapter.cr`), counted with the LF; RFC: 512 octets including CRLF (a SHOULD-accept size for the client; Amber chooses 4096)",
@@ -5343,12 +5349,12 @@
     "section": "RFC 5321 4.2.1 (multiline replies); the RFC sets no number",
     "feature": "Refuses a reply with too many lines",
     "status": "yes",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:500",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:506",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:500": "it \"fails on a reply with more lines than the limit\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:606": "it \"accepts the final allowed line and byte of a reply\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:656": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:506": "it \"fails on a reply with more lines than the limit\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:612": "it \"accepts the final allowed line and byte of a reply\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:662": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "`REPLY_MAX_LINES = 256_u16` (`smtp_adapter.cr`)",
@@ -5359,12 +5365,12 @@
     "section": "RFC 5321 4.5.3.2 and 4.5.3.2.6",
     "feature": "Connect, read, write and DATA termination timeouts",
     "status": "yes",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:357",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:363",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:357": "describe \"SMTP reply deadlines from MailerConfig\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:385": "it \"accepts a one-second DATA reply with a two-second deadline and restores the QUIT deadline\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:419": "it \"ends a slow RCPT at the ordinary read timeout before DATA\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:363": "describe \"SMTP reply deadlines from MailerConfig\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:391": "it \"accepts a one-second DATA reply with a two-second deadline and restores the QUIT deadline\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:425": "it \"ends a slow RCPT at the ordinary read timeout before DATA\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:130": "it \"creates an adapter with default values\" do",
       "spec/amber/configuration/smtp_timeout_spec.cr:5": "describe \"#validate!\" do"
     },
@@ -5377,10 +5383,10 @@
     "section": "RFC 5321 4.5.2 Transparency",
     "feature": "Dot-stuffs every message line that starts with \".\"",
     "status": "n/a",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:328",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:334",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:328": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:334": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:346": "it \"doubles a leading dot so a body line of one dot does not end DATA\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
@@ -5392,10 +5398,10 @@
     "section": "RFC 5321 2.3.8 Lines; 4.1.1.4 DATA",
     "feature": "Rewrites every line break in DATA as CRLF and ends DATA with CRLF \".\" CRLF",
     "status": "n/a",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:328",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:334",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:328": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:334": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "none",
@@ -5405,27 +5411,30 @@
     "rfc": "RFC 5321",
     "section": "RFC 5321 4.5.3.1.1 Local-part; 4.5.3.1.2 Domain; 4.5.3.1.3 Path",
     "feature": "Mailbox size limits on every address (From, To, Cc, Bcc, Reply-To, envelope)",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/mailer/mailbox_spec.cr:60",
-    "issue": 2371,
+    "issue": null,
     "evidence": {
       "spec/amber/mailer/mailbox_spec.cr:60": "it \"preserves special atoms and a 64-byte local part in a 254-byte mailbox\" do",
       "spec/amber/mailer/mailbox_spec.cr:79": "it \"refuses a 255-byte address with the address size message\" do",
       "spec/amber/mailer/mailbox_spec.cr:88": "it \"refuses a 65-byte local part with the local part message\" do",
       "spec/amber/mailer/mailbox_spec.cr:94": "it \"refuses a 64-byte domain label with the label message\" do",
-      "spec/amber/mailer/mailbox_spec.cr:71": "it \"refuses each malformed component with the syntax message\" do"
+      "spec/amber/mailer/mailbox_spec.cr:71": "it \"refuses each malformed component with the syntax message\" do",
+      "spec/amber/mailer/mailbox_spec.cr:295": "it \"is written whole into its header, its envelope place, or both\" do",
+      "spec/amber/mailer/mailbox_spec.cr:313": "it \"is refused by name before delivery\" do",
+      "spec/amber/mailer/mailbox_spec.cr:323": "it \"is refused by name before delivery\" do"
     },
     "source": "`src/amber/mailer/mailbox.cr`",
-    "limits": "The shared parser tests local part 64/65, domain label 63/64, complete address 254/255 and missing parts. At least one local byte and @ leave 252 domain bytes, below the 255-byte domain guard. Individual field and envelope edges remain open.",
+    "limits": "The shared parser tests local part 64/65, domain label 63/64 and complete address 254/255. From, To, Cc, Bcc and Reply-To each accept 254 bytes, with a 64-byte local part and with a 252-byte domain, and refuse 255 bytes or a missing part before delivery. The accepted address is compared in its header and in the envelope. At least one local byte and @ leave 252 domain bytes, below the 255-byte domain guard.",
     "group": "RFC 5321: Simple Mail Transfer Protocol"
   },
   {
     "rfc": "RFC 5321",
     "section": "RFC 5321 4.1.2 Command Argument Syntax; 4.1.1.2 MAIL; 4.1.1.3 RCPT",
     "feature": "Parses one mailbox per address with a host name or address literal",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/mailer/mailbox_spec.cr:60",
-    "issue": 2371,
+    "issue": null,
     "evidence": {
       "spec/amber/mailer/mailbox_spec.cr:60": "it \"preserves special atoms and a 64-byte local part in a 254-byte mailbox\" do",
       "spec/amber/mailer/mailbox_spec.cr:79": "it \"refuses a 255-byte address with the address size message\" do",
@@ -5435,10 +5444,13 @@
       "spec/amber/mailer/mailbox_spec.cr:141": "it \"reads an address literal as the domain\" do",
       "spec/amber/mailer/mailbox_spec.cr:146": "it \"refuses #{value.inspect}\" do",
       "spec/amber/mailer/mailbox_spec.cr:164": "describe \"Amber::Mailer::Email address fields\" do",
-      "spec/amber/mailer/mailbox_spec.cr:221": "it \"refuses an email with no recipients\" do"
+      "spec/amber/mailer/mailbox_spec.cr:221": "it \"refuses an email with no recipients\" do",
+      "spec/amber/mailer/mailbox_spec.cr:339": "it \"refuses a #{field} address with CR, LF or NUL inside or after it, before delivery\" do",
+      "spec/amber/mailer/mailbox_spec.cr:347": "it \"accepts one valid mailbox in the #{field} field, in that field's header alone\" do",
+      "spec/amber/mailer/mailbox_spec.cr:357": "it \"names a missing From address and missing recipients, and allows Cc, Bcc and Reply-To to be absent\" do"
     },
     "source": "`src/amber/mailer/mailbox.cr`<br>`src/amber/mailer/email.cr`",
-    "limits": "ASCII dot-atoms use nonempty runs of atext joined by single dots. At least one recipient is required. Malformed addresses and line breaks are exercised. The shared parser also refuses NUL in source. Bcc and NUL cases remain open.",
+    "limits": "ASCII dot-atoms use nonempty runs of atext joined by single dots. CR, LF and NUL inside or after an address are refused in From, To, Cc, Bcc and Reply-To before delivery, and one valid mailbox appears in its own header alone, Bcc in none. A missing sender and an email without recipients are refused.",
     "group": "RFC 5321: Simple Mail Transfer Protocol"
   },
   {
@@ -5446,11 +5458,11 @@
     "section": "RFC 5321 4.1.1.4 DATA; 4.1.1.10 QUIT",
     "feature": "Counts the delivery as done once the server answers 250 to the end of DATA, whatever QUIT does",
     "status": "n/a",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:539",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:545",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:539": "it \"counts the delivery as successful when the server accepted the message and then refuses QUIT\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:547": "it \"counts the delivery as successful when the server accepted the message and then closes the connection\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:545": "it \"counts the delivery as successful when the server accepted the message and then refuses QUIT\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:553": "it \"counts the delivery as successful when the server accepted the message and then closes the connection\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "none",
@@ -5461,16 +5473,16 @@
     "section": "RFC 5321 4.5.4 (port 25); RFC 6409 (port 587)",
     "feature": "SMTP host and port settings, checked at start",
     "status": "yes",
-    "spec": "spec/amber/configuration/mailer_config_spec.cr:85",
+    "spec": "spec/amber/configuration/mailer_config_spec.cr:86",
     "issue": null,
     "evidence": {
-      "spec/amber/configuration/mailer_config_spec.cr:85": "it \"names the rejected port and the exact range\" do",
-      "spec/amber/configuration/mailer_config_spec.cr:110": "it \"rejects an empty SMTP host and accepts a one-byte host\" do",
-      "spec/amber/configuration/mailer_config_spec.cr:121": "it \"raises for smtp adapter with invalid port\" do",
-      "spec/amber/configuration/mailer_config_spec.cr:6": "it \"has sensible default values\" do",
-      "spec/amber/configuration/mailer_config_spec.cr:73": "it \"accepts both legal endpoints\" do",
-      "spec/amber/configuration/mailer_config_spec.cr:102": "it \"passes for smtp adapter with valid config\" do",
-      "spec/amber/configuration/mailer_config_spec.cr:44": "it \"deserializes with defaults when smtp section is omitted\" do"
+      "spec/amber/configuration/mailer_config_spec.cr:86": "it \"names the rejected port and the exact range\" do",
+      "spec/amber/configuration/mailer_config_spec.cr:111": "it \"rejects an empty SMTP host and accepts a one-byte host\" do",
+      "spec/amber/configuration/mailer_config_spec.cr:122": "it \"raises for smtp adapter with invalid port\" do",
+      "spec/amber/configuration/mailer_config_spec.cr:7": "it \"has sensible default values\" do",
+      "spec/amber/configuration/mailer_config_spec.cr:74": "it \"accepts both legal endpoints\" do",
+      "spec/amber/configuration/mailer_config_spec.cr:103": "it \"passes for smtp adapter with valid config\" do",
+      "spec/amber/configuration/mailer_config_spec.cr:45": "it \"deserializes with defaults when smtp section is omitted\" do"
     },
     "source": "`src/amber/configuration/mailer_config.cr`",
     "limits": "With the SMTP adapter, host `x` passes after an empty string raises `ConfigurationError` with `mailer.smtp.host must be set when mailer adapter is 'smtp'`. The source tests emptiness without trimming or imposing a host length cap. Ports 1 and 65535 pass. Zero and 65536 fail. Omitted settings default to localhost and port 587.",
@@ -5480,32 +5492,38 @@
     "rfc": "RFC 3207",
     "section": "RFC 3207 4 The STARTTLS Command; 4.2 Result of the STARTTLS Command",
     "feature": "Upgrades the SMTP connection after EHLO",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/ssl/tls_opt_in_spec.cr:154",
-    "issue": 2370,
+    "issue": null,
     "evidence": {
       "spec/amber/ssl/tls_opt_in_spec.cr:154": "it \"delivers mail over STARTTLS and implicit TLS, verifying the server's chain and name\" do",
       "spec/amber/ssl/tls_opt_in_spec.cr:38": "it \"stops at start when the smtp mailer uses STARTTLS, naming the require\" do",
-      "spec/amber/configuration/mailer_config_spec.cr:6": "it \"has sensible default values\" do"
+      "spec/amber/configuration/mailer_config_spec.cr:7": "it \"has sensible default values\" do",
+      "spec/amber/ssl/tls_opt_in_spec.cr:226": "it \"reports the reason and sends no envelope\" do",
+      "spec/amber/ssl/tls_opt_in_spec.cr:235": "it \"sends EHLO, STARTTLS, a second EHLO inside TLS and then the envelope\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`<br>`src/amber/configuration/mailer_config.cr`",
-    "limits": "STARTTLS defaults on. Source requires 220 after STARTTLS, starts Beryl TLS 1.3 with host verification and sends EHLO again. Delivery and untrusted-root refusal are exercised. The transcript and wrong-name cases remain open.",
+    "limits": "STARTTLS defaults on. The recorded transcript has the greeting, EHLO, STARTTLS and its 220 in the clear, then a second EHLO and the envelope inside TLS 1.3. A 454 or 250 answer, a closed connection, an untrusted root and a certificate for another host each end the delivery with the reason and no envelope. The same server then takes a delivery with valid settings.",
     "group": "RFC 3207: SMTP Service Extension for Secure SMTP over Transport Layer Security"
   },
   {
     "rfc": "RFC 8314",
     "section": "RFC 8314 3.3 Implicit TLS for SMTP Submission",
     "feature": "Starts TLS 1.3 before the greeting when use_implicit_tls is set",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/ssl/tls_opt_in_spec.cr:47",
-    "issue": 2370,
+    "issue": null,
     "evidence": {
       "spec/amber/ssl/tls_opt_in_spec.cr:47": "it \"stops at start when the smtp mailer uses implicit TLS, naming the require\" do",
       "spec/amber/ssl/tls_opt_in_spec.cr:154": "it \"delivers mail over STARTTLS and implicit TLS, verifying the server's chain and name\" do",
-      "spec/amber/configuration/mailer_config_spec.cr:6": "it \"has sensible default values\" do"
+      "spec/amber/configuration/mailer_config_spec.cr:7": "it \"has sensible default values\" do",
+      "spec/amber/configuration/mailer_config_spec.cr:149": "it \"is false, on port 587, in new settings and in YAML that leaves it out\" do",
+      "spec/amber/configuration/mailer_config_spec.cr:164": "it \"reaches the SMTP settings as #{expected} when the YAML value is #{description}, and leaves the port alone\" do",
+      "spec/amber/configuration/mailer_config_spec.cr:177": "it \"reads the first greeting in the clear, and the envelope inside TLS, when the value is #{description}\" do",
+      "spec/amber/configuration/mailer_config_spec.cr:188": "it \"reads the first greeting inside TLS on the same port, with nothing in the clear, when the value is true\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`<br>`src/amber/configuration/mailer_config.cr`",
-    "limits": "Port 465 is conventional. The port is configured independently and the probe binds an ephemeral port. The configuration declares use_implicit_tls false. The omitted value has no direct assertion.",
+    "limits": "Port 465 is conventional and the port is configured independently: the examples use one ephemeral port for every value. use_implicit_tls is false in new settings and when YAML leaves it out. Omitted and false read the first greeting in the clear, and true reads it inside TLS with nothing sent in the clear.",
     "group": "RFC 8314: Cleartext Considered Obsolete (implicit TLS for submission)"
   },
   {
@@ -5523,7 +5541,7 @@
       "spec/amber/mailer/smtp_adapter_spec.cr:277": "it \"refuses a stale offer and a partial mechanism name before the envelope\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:285": "it \"checks credentials before opening a connection and never sends them in the clear\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:237": "it \"authenticates with AUTH LOGIN over TLS and sends both encoded credentials\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:582": "it \"passes a 9213-byte username and password through the line size check\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:588": "it \"passes a 9213-byte username and password through the line size check\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:316": "it \"sends the MIME message as DATA content\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
@@ -5559,7 +5577,7 @@
       "spec/amber/mailer/header_field_spec.cr:478": "it \"includes the field prefix and angle brackets in its byte budget\" do",
       "spec/amber/mailer/header_field_spec.cr:494": "it \"folds a long encoded display name between its encoded words instead\" do",
       "spec/amber/mailer/header_field_spec.cr:500": "it \"counts the comma left on the first line when the second mailbox folds\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:293": "it \"names in the headers exactly the recipients it names in the envelope, apart from Bcc\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:299": "it \"names in the headers exactly the recipients it names in the envelope, apart from Bcc\" do",
       "spec/amber/mailer/mime_spec.cr:46": "it \"generates headers for a basic email\" do",
       "spec/amber/mailer/mime_spec.cr:73": "it \"includes Cc header when cc recipients are present\" do",
       "spec/amber/mailer/mime_spec.cr:96": "it \"includes Reply-To header when set\" do"
@@ -5612,19 +5630,20 @@
       "spec/amber/mailer/mailbox_spec.cr:141": "it \"reads an address literal as the domain\" do",
       "spec/amber/mailer/mailbox_spec.cr:146": "it \"refuses #{value.inspect}\" do",
       "spec/amber/mailer/mailbox_spec.cr:164": "describe \"Amber::Mailer::Email address fields\" do",
-      "spec/amber/mailer/mailbox_spec.cr:221": "it \"refuses an email with no recipients\" do"
+      "spec/amber/mailer/mailbox_spec.cr:221": "it \"refuses an email with no recipients\" do",
+      "spec/amber/mailer/mailbox_spec.cr:339": "it \"refuses a #{field} address with CR, LF or NUL inside or after it, before delivery\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mailbox.cr`",
-    "limits": "Subject and custom values exclude C0 except HTAB, DEL and C1. Address and attachment checks exclude CR, LF and NUL. Filename NUL is open below. Address controls including Bcc are tracked in [#2371](https://github.com/amberframework/amber/issues/2371).",
+    "limits": "Subject and custom values exclude C0 except HTAB, DEL and C1. Address and attachment checks exclude CR, LF and NUL. Filename NUL is open below. The examples cover CR, LF and NUL in From, To, Cc, Bcc and Reply-To.",
     "group": "RFC 5322: Internet Message Format"
   },
   {
     "rfc": "RFC 5322",
     "section": "RFC 5322 2.2 Header Fields (field name 33-126 except 58)",
     "feature": "Checks custom field names, reserved names and Message-ID overrides",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/mailer/header_field_spec.cr:555",
-    "issue": 2371,
+    "issue": null,
     "evidence": {
       "spec/amber/mailer/header_field_spec.cr:555": "it \"keeps the spelling of a valid custom field\" do",
       "spec/amber/mailer/header_field_spec.cr:560": "it \"serializes both names\" do",
@@ -5632,37 +5651,43 @@
       "spec/amber/mailer/header_field_spec.cr:69": "it \"refuses a custom header name that is not a header name\" do",
       "spec/amber/mailer/header_field_spec.cr:202": "it \"refuses a custom header with the name of a header the mailer writes\" do",
       "spec/amber/mailer/header_field_spec.cr:591": "it \"keeps the original value regardless of field name case\" do",
-      "spec/amber/mailer/header_field_spec.cr:646": "it \"refuses missing brackets, a missing @ and every other malformed shape with the exact message\" do"
+      "spec/amber/mailer/header_field_spec.cr:646": "it \"refuses missing brackets, a missing @ and every other malformed shape with the exact message\" do",
+      "spec/amber/mailer/header_field_spec.cr:695": "it \"writes a name holding !, 9, ; or ~, alone or between letters\" do",
+      "spec/amber/mailer/header_field_spec.cr:707": "it \"refuses each name before delivery\" do",
+      "spec/amber/mailer/header_field_spec.cr:719": "it \"refuses each name before delivery\" do",
+      "spec/amber/mailer/header_field_spec.cr:731": "it \"delivers one Message-ID override, and refuses a blank or a second one before delivery\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mime.cr`",
-    "limits": "Names use bytes 0x21 through 0x7E except colon. Lengths 1 and 64 pass, 0 and 65 fail. Source reserves a set of builder fields and validates a Message-ID override separately. Character endpoints remain open.",
+    "limits": "Names use bytes 0x21 through 0x7E except colon. `!`, `9`, `;` and `~` are written, alone and between letters. Space, colon and DEL are refused, as are 0 and 65 bytes and the names the builder writes, in any case, all before delivery. One Message-ID override replaces the generated one. A blank or second one is refused.",
     "group": "RFC 5322: Internet Message Format"
   },
   {
     "rfc": "RFC 5322",
     "section": "RFC 5322 2.1.1 Line Length Limits; 2.2.3 Long Header Fields",
     "feature": "Folds text headers at spaces to 78, keeps every line within 998, encodes a word too long for 998",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/mailer/header_field_spec.cr:175",
-    "issue": 2371,
+    "issue": null,
     "evidence": {
       "spec/amber/mailer/header_field_spec.cr:175": "it \"folds a long ASCII subject at spaces, within 78 characters a line\" do",
       "spec/amber/mailer/header_field_spec.cr:187": "it \"keeps every header line within 998 characters whatever the subject holds\" do",
       "spec/amber/mailer/header_field_spec.cr:196": "it \"keeps every header line within 998 characters whatever a custom header holds\" do",
       "spec/amber/mailer/header_field_spec.cr:516": "it \"retains HTAB, space and tilde, and writes 989 characters after the prefix\" do",
-      "spec/amber/mailer/header_field_spec.cr:526": "it \"switches to encoded words at character 990\" do"
+      "spec/amber/mailer/header_field_spec.cr:526": "it \"switches to encoded words at character 990\" do",
+      "spec/amber/mailer/header_field_spec.cr:748": "it \"keeps the word on that line\" do",
+      "spec/amber/mailer/header_field_spec.cr:764": "it \"moves the word to the next line behind one space, and unfolds to the same value\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`",
-    "limits": "A Subject value of 989 bytes fits a 998-byte line. At 990 a long word is encoded. A break at a space targets 78 columns. The exact 78/79 pair is open.",
+    "limits": "A Subject value of 989 bytes fits a 998-byte line. At 990 a long word is encoded. A last word that ends in column 78 stays on its line, and one that would end in column 79 moves to the next line behind one space, on the first line and on a folded one. Unfolding gives the same value.",
     "group": "RFC 5322: Internet Message Format"
   },
   {
     "rfc": "RFC 2045",
     "section": "RFC 2045 4 MIME-Version Header Field; 5 Content-Type Header Field; 6 Content-Transfer-Encoding Header Field",
     "feature": "Writes the MIME header block and separates it from the body",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/mailer/mime_spec.cr:310",
-    "issue": 2372,
+    "issue": null,
     "evidence": {
       "spec/amber/mailer/mime_spec.cr:310": "it \"carries the Content-Type of every body shape, ended by one blank line\" do",
       "spec/amber/mailer/mime_spec.cr:326": "it \"ends the header block with a blank line when the email has no body\" do",
@@ -5670,10 +5695,14 @@
       "spec/amber/mailer/mime_spec.cr:146": "it \"generates a single-part text/plain message\" do",
       "spec/amber/mailer/mime_spec.cr:162": "it \"generates a single-part text/html message\" do",
       "spec/amber/mailer/mime_spec.cr:219": "it \"base64 encodes attachment content\" do",
-      "spec/amber/mailer/header_field_spec.cr:154": "it \"writes every body, in every message structure, as quoted-printable\" do"
+      "spec/amber/mailer/header_field_spec.cr:154": "it \"writes every body, in every message structure, as quoted-printable\" do",
+      "spec/amber/mailer/mime_spec.cr:411": "it \"writes a text body after one MIME-Version, one Content-Type, its encoding and one blank line\" do",
+      "spec/amber/mailer/mime_spec.cr:415": "it \"writes an HTML body after one MIME-Version, one Content-Type, its encoding and one blank line\" do",
+      "spec/amber/mailer/mime_spec.cr:419": "it \"keeps a body that starts with a line break apart from the separator\" do",
+      "spec/amber/mailer/mime_spec.cr:424": "it \"ends after the Subject and one blank line, with no Content-Type\" do"
     },
     "source": "`src/amber/mailer/mime.cr`",
-    "limits": "Source writes MIME-Version at the top and Content-Type for a nonempty body. Text and HTML use quoted-printable and attachments use Base64 at the leaf. The empty fixture ends after Subject and a blank line. The split assertions alone cannot count separators.",
+    "limits": "The examples compare the whole message for a text body, an HTML body, a body that starts with a line break and no body: one MIME-Version, one Content-Type and one encoding when there is a body, and one blank line before it. Text and HTML use quoted-printable and attachments use Base64 at the leaf.",
     "group": "RFC 2045: MIME Part One (Format of Internet Message Bodies)"
   },
   {
@@ -5716,9 +5745,9 @@
     "rfc": "RFC 2045",
     "section": "RFC 2045 5.1 Syntax of the Content-Type Header Field",
     "feature": "Checks an attachment's media type is `type/subtype` tokens and that its Content-Type line, file name included, fits 998 characters",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/mailer/header_field_spec.cr:242",
-    "issue": 2372,
+    "issue": null,
     "evidence": {
       "spec/amber/mailer/header_field_spec.cr:242": "it \"accepts every RFC 2045 token character in the type and subtype\" do",
       "spec/amber/mailer/header_field_spec.cr:232": "it \"accounts for the file name when measuring the media type\" do",
@@ -5726,26 +5755,31 @@
       "spec/amber/mailer/header_field_spec.cr:271": "it \"refuses each tspecial, a control character and a non-ASCII letter in the subtype\" do",
       "spec/amber/mailer/header_field_spec.cr:282": "it \"names a missing or invalid type during preflight\" do",
       "spec/amber/mailer/header_field_spec.cr:292": "it \"refuses an overlong field during preflight and serialization\" do",
-      "spec/amber/mailer/header_field_spec.cr:224": "it \"accepts the shortest type and subtype in the attachment field\" do"
+      "spec/amber/mailer/header_field_spec.cr:224": "it \"accepts the shortest type and subtype in the attachment field\" do",
+      "spec/amber/mailer/header_field_spec.cr:778": "it \"writes a/b as it is\" do",
+      "spec/amber/mailer/header_field_spec.cr:786": "it \"refuses each type before the attachment is encoded or the email delivered\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mime.cr`",
-    "limits": "Both tokens exclude space, controls, parentheses, angle brackets, @, comma, semicolon, colon, backslash, double quote, slash, brackets, ? and =. The entire Content-Type line includes the escaped filename and must fit 998 bytes. Missing or invalid type still needs a separate example.",
+    "limits": "Both tokens exclude space, controls, parentheses, angle brackets, @, comma, semicolon, colon, backslash, double quote, slash, brackets, ? and =. `a/b` is written as it is. A type without its first part, second part or slash, or with a forbidden character in either part, is refused before delivery. The entire Content-Type line includes the escaped filename and must fit 998 bytes.",
     "group": "RFC 2045: MIME Part One (Format of Internet Message Bodies)"
   },
   {
     "rfc": "RFC 2046",
     "section": "RFC 2046 5.1.1 Common Syntax; 5.1.3 Mixed Subtype; 5.1.4 Alternative Subtype",
     "feature": "Builds multipart/alternative (text and HTML) and multipart/mixed (attachments), nesting alternative inside mixed",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/mailer/mime_spec.cr:240",
-    "issue": 2372,
+    "issue": null,
     "evidence": {
       "spec/amber/mailer/mime_spec.cr:240": "it \"wraps multipart/alternative inside multipart/mixed when both bodies and attachments exist\" do",
       "spec/amber/mailer/mime_spec.cr:197": "it \"generates a multipart/mixed message\" do",
-      "spec/amber/mailer/mime_spec.cr:345": "it \"writes 48-byte opening and 50-byte closing delimiter lines for every boundary on the wire\" do"
+      "spec/amber/mailer/mime_spec.cr:345": "it \"writes 48-byte opening and 50-byte closing delimiter lines for every boundary on the wire\" do",
+      "spec/amber/mailer/mime_spec.cr:429": "it \"opens the alternative, writes the text, then the HTML, and closes it\" do",
+      "spec/amber/mailer/mime_spec.cr:437": "it \"closes the alternative before the attachment, and the mixed wrapper last\" do",
+      "spec/amber/mailer/mime_spec.cr:448": "it \"leaves out the alternative wrapper when one body is left beside the attachment\" do"
     },
     "source": "`src/amber/mailer/mime.cr`",
-    "limits": "The examples find the types and measure delimiters. Nesting follows from the writer. Delimiter order still needs a direct check.",
+    "limits": "The examples compare the whole message, each delimiter in order: text before HTML, the alternative closed before the attachment, and the mixed wrapper closed last. With one body beside an attachment there is no alternative wrapper.",
     "group": "RFC 2046: MIME Part Two (Media Types)"
   },
   {
@@ -5908,14 +5942,17 @@
     "rfc": "RFC 8949",
     "section": "RFC 8949 3.2 Indefinite Lengths; Appendix F Well-Formedness Errors",
     "feature": "Refuses indefinite-length items (additional info 31) and reserved additional info 28-30",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/schema/cbor_spec.cr:24",
-    "issue": 2373,
+    "issue": null,
     "evidence": {
-      "spec/amber/schema/cbor_spec.cr:24": "it \"rejects indefinite-length documents\" do"
+      "spec/amber/schema/cbor_spec.cr:24": "it \"rejects indefinite-length documents\" do",
+      "spec/amber/schema/cbor_spec.cr:376": "it \"reads #{hex} as #{number}\" do",
+      "spec/amber/schema/cbor_spec.cr:385": "it \"refuses #{hex} because its eight-byte argument is incomplete\" do",
+      "spec/amber/schema/cbor_spec.cr:394": "it \"refuses the initial byte 0x#{initial.to_s(16)}, whose additional information is #{initial & 0x1f}\" do"
     },
     "source": "`src/amber/schema/cbor.cr`",
-    "limits": "The indefinite map fails. The reader also rejects reserved arguments 28 through 30 by inspection.",
+    "limits": "Additional information 27 reads its eight-byte argument, and an argument that ends early is refused. 28, 29, 30 and 31 are refused at the initial byte with the same exact error by the integer reader and the tree reader. An indefinite map is refused too.",
     "group": "RFC 8949: Concise Binary Object Representation (CBOR)"
   },
   {
@@ -5937,32 +5974,37 @@
     "rfc": "RFC 8949",
     "section": "RFC 8949 5.6 Specifying Keys for Maps",
     "feature": "Refuses duplicate map keys, in the tree reader, typed maps and Serializable types",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/schema/cbor_spec.cr:17",
-    "issue": 2373,
+    "issue": null,
     "evidence": {
       "spec/amber/schema/cbor_spec.cr:17": "it \"rejects duplicate map keys\" do",
       "spec/amber/schema/cbor_serializable_spec.cr:265": "it \"rejects a duplicate known key\" do",
       "spec/amber/schema/cbor_serializable_spec.cr:270": "it \"rejects a duplicate unknown key\" do",
-      "spec/amber/schema/cbor_serializable_spec.cr:446": "it \"rejects a duplicate among many unknown keys\" do"
+      "spec/amber/schema/cbor_serializable_spec.cr:446": "it \"rejects a duplicate among many unknown keys\" do",
+      "spec/amber/schema/cbor_serializable_spec.cr:562": "it \"reads an empty map, then a map of one entry\" do",
+      "spec/amber/schema/cbor_serializable_spec.cr:569": "it \"refuses the second value of a key and then reads the map with that key once\" do"
     },
     "source": "`src/amber/schema/cbor.cr`<br>`src/amber/schema/cbor/typed_values.cr`<br>`src/amber/schema/cbor/serializable.cr`",
-    "limits": "Duplicate keys fail in the tree and Serializable examples. Typed Hash has a separate reader and needs its own assertion.",
+    "limits": "Duplicate keys fail in the tree reader, in Serializable types and in `Hash(String, Int64)`, which names the key. The typed Hash reads an empty map, one entry, and the map again with each key once.",
     "group": "RFC 8949: Concise Binary Object Representation (CBOR)"
   },
   {
     "rfc": "RFC 8949",
     "section": "RFC 8949 5.6 Specifying Keys for Maps; 6.1 Converting from CBOR to JSON",
     "feature": "Accepts only text-string map keys",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/schema/cbor_spec.cr:230",
-    "issue": 2373,
+    "issue": null,
     "evidence": {
       "spec/amber/schema/cbor_spec.cr:230": "it \"reads every pair and the innermost value\" do",
-      "spec/amber/schema/cbor_spec.cr:266": "it \"rejects integer and byte string keys with the same precise error\" do"
+      "spec/amber/schema/cbor_spec.cr:266": "it \"rejects integer and byte string keys with the same precise error\" do",
+      "spec/amber/schema/cbor_spec.cr:408": "it \"reads an empty key beside a key of one letter\" do",
+      "spec/amber/schema/cbor_spec.cr:420": "it \"refuses #{name} as a key\" do",
+      "spec/amber/schema/cbor_spec.cr:428": "it \"refuses #{hex} because a declared key is absent\" do"
     },
     "source": "`src/amber/schema/cbor.cr`",
-    "limits": "Text (major type 3) passes. Integer and byte-string keys fail. Array and absent keys remain open.",
+    "limits": "An empty and a one-letter text key are read. Integer, byte-string and array keys fail with one exact error, and a map that ends before a declared key reports the end of input.",
     "group": "RFC 8949: Concise Binary Object Representation (CBOR)"
   },
   {
@@ -6000,9 +6042,9 @@
     "rfc": "RFC 8949",
     "section": "RFC 8949 3.3 Floating-Point Numbers and Values with No Content",
     "feature": "Reads false, true, null, float16, float32 and float64 (finite only); refuses undefined and other simple values",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/schema/cbor_serializable_spec.cr:357",
-    "issue": 2373,
+    "issue": null,
     "evidence": {
       "spec/amber/schema/cbor_serializable_spec.cr:357": "it \"rejects an unsupported simple value in the same field\" do",
       "spec/amber/schema/cbor_serializable_spec.cr:352": "it \"accepts a finite half float in a typed document\" do",
@@ -6011,10 +6053,15 @@
       "spec/amber/schema/cbor_spec.cr:85": "it \"keeps both zeros, subnormals and finite extrema in typed and tree round trips\" do",
       "spec/amber/schema/cbor_spec.cr:307": "it \"decodes both signed extrema\" do",
       "spec/amber/schema/cbor_spec.cr:314": "it \"rejects the exponent after the largest finite half\" do",
-      "spec/amber/schema/cbor_spec.cr:341": "it \"refuses a missing octet, infinities and NaN in both readers\" do"
+      "spec/amber/schema/cbor_spec.cr:341": "it \"refuses a missing octet, infinities and NaN in both readers\" do",
+      "spec/amber/schema/cbor_spec.cr:438": "it \"reads 0x#{initial.to_s(16)} as #{expected.inspect}\" do",
+      "spec/amber/schema/cbor_spec.cr:446": "it \"refuses 0x#{initial.to_s(16)}\" do",
+      "spec/amber/schema/cbor_spec.cr:458": "it \"reads #{hex}\" do",
+      "spec/amber/schema/cbor_spec.cr:466": "it \"refuses #{hex}\" do",
+      "spec/amber/schema/cbor_spec.cr:478": "it \"refuses #{hex}\" do"
     },
     "source": "`src/amber/schema/cbor.cr`",
-    "limits": "The examples include true, finite and nonfinite floats and undefined. Simple values 20, 21 and 22 are the only accepted non-floats here. False, null and the lower neighbor remain open.",
+    "limits": "Simple values 20, 21 and 22 read as false, true and null; 19 and 23 are refused. Each float width reads its largest finite value and refuses a missing last byte, both infinities and NaN.",
     "group": "RFC 8949: Concise Binary Object Representation (CBOR)"
   },
   {
@@ -6035,14 +6082,16 @@
     "rfc": "RFC 8949",
     "section": "RFC 8949 4.1 Preferred Serialization; 4.2.1 Core Deterministic Encoding Requirements",
     "feature": "Writes integer and length heads in their shortest form",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/schema/cbor_spec.cr:170",
-    "issue": 2373,
+    "issue": null,
     "evidence": {
-      "spec/amber/schema/cbor_spec.cr:170": "it \"uses exact heads and allocates the exact encoded size\" do"
+      "spec/amber/schema/cbor_spec.cr:170": "it \"uses exact heads and allocates the exact encoded size\" do",
+      "spec/amber/schema/cbor_spec.cr:495": "it \"writes #{length} as #{hex}\" do",
+      "spec/amber/schema/cbor_spec.cr:510": "it \"writes #{length} as #{hex}\" do"
     },
     "source": "`src/amber/schema/cbor.cr`",
-    "limits": "The integer wire examples exercise 1, 2, 3, 5 and 9-byte heads at 24, 256, 65,536 and 2^32. Lengths share the source helper but lack matching wire assertions.",
+    "limits": "Integers and text lengths are compared byte for byte on both sides of 23/24, 255/256, 65,535/65,536 and 2^32 - 1/2^32, integers to the Int64 limits and lengths to UInt64::MAX. Byte strings, arrays and maps use the same head writer.",
     "group": "RFC 8949: Concise Binary Object Representation (CBOR)"
   },
   {
@@ -6066,17 +6115,24 @@
     "rfc": "RFC 8949",
     "section": "RFC 8949 4.2.3 Length-First Map Key Ordering",
     "feature": "Orders map keys length-first, then bytewise, in every encoder",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/schema/cbor_spec.cr:251",
-    "issue": 2373,
+    "issue": null,
     "evidence": {
       "spec/amber/schema/cbor_spec.cr:251": "it \"sorts both sides of the 32-key threshold and preserves 64- and 65-byte keys\" do",
       "spec/amber/schema/cbor_serializable_spec.cr:509": "it \"sizes encode exactly and orders keys length-first, then bytewise, at any map size\" do",
       "spec/amber/schema/cbor_spec.cr:358": "it \"compiles a 999-byte key and diagnoses the next byte\" do",
-      "spec/amber/schema/cbor_serializable_spec.cr:216": "it \"encodes exactly the bytes the tree encoder writes for the same JSON\" do"
+      "spec/amber/schema/cbor_serializable_spec.cr:216": "it \"encodes exactly the bytes the tree encoder writes for the same JSON\" do",
+      "spec/amber/schema/cbor_serializable_spec.cr:579": "it \"writes shorter keys first and keys of one length by their bytes\" do",
+      "spec/amber/schema/cbor_serializable_spec.cr:587": "it \"writes a typed Hash of no keys as the tree encoder does\" do",
+      "spec/amber/schema/cbor_serializable_spec.cr:591": "it \"writes a typed Hash of one key as the tree encoder does\" do",
+      "spec/amber/schema/cbor_serializable_spec.cr:595": "it \"writes 32 keys inserted in reverse as the tree encoder does\" do",
+      "spec/amber/schema/cbor_serializable_spec.cr:601": "it \"writes 33 keys inserted in reverse as the tree encoder does\" do",
+      "spec/amber/schema/cbor_serializable_spec.cr:609": "it \"compiles a key made of the first and the last printable character\" do",
+      "spec/amber/schema/cbor_serializable_spec.cr:617": "it \"stops the build at a key holding #{name}\" do"
     },
     "source": "`src/amber/schema/cbor.cr`<br>`src/amber/schema/cbor/serializable.cr`<br>`src/amber/schema/cbor/typed_values.cr`",
-    "limits": "The examples cross the 32-key stack cutoff and the 999-byte Serializable key limit. Source also restricts Serializable keys to printable ASCII. Typed Hash ordering and the character edges remain open.",
+    "limits": "A typed Hash inserted in reverse writes the same exact bytes as the tree encoder at 0, 1, 32 and 33 keys, on both sides of the 32-key stack cutoff, with unequal lengths and ties. Serializable keys hold up to 999 bytes of printable ASCII: space and tilde compile, 0x1F and DEL stop the build.",
     "group": "RFC 8949: Concise Binary Object Representation (CBOR)"
   },
   {
