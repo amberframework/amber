@@ -14,10 +14,14 @@ class Amber::Router::JSONRequestObject
   # object envelope does not count, so each of its members may hold
   # `MAX_FIELD_DEPTH` containers; any other root counts as the first of its
   # `MAX_FIELD_DEPTH` containers. A plain-value root must be the whole body:
-  # a second token after it raises `JSON::ParseException` here. The field
-  # reader, `Params#json_as` and the schema reader share it.
+  # a second token after it raises `JSON::ParseException` here. So does a body
+  # without a value, or with a raw NUL anywhere: the standard lexer takes that
+  # byte for the end of its input, so it would accept `{}` followed by one.
+  # The field reader, `Params#json_as` and the schema reader share it.
   def self.pull_parser(body : String) : ::JSON::PullParser
+    refuse_raw_nul(body)
     pull = ::JSON::PullParser.new(body)
+    pull.raise("Expected a JSON value") if pull.kind.eof?
     pull.max_nesting = pull.kind.begin_object? ? MAX_FIELD_DEPTH.to_i + 1 : MAX_FIELD_DEPTH.to_i
     require_single_scalar(pull, body) unless pull.kind.begin_object? || pull.kind.begin_array?
     pull
@@ -49,6 +53,17 @@ class Amber::Router::JSONRequestObject
     lexer = ::JSON::Lexer.new(body)
     lexer.next_token
     pull.raise("Expected the end of the JSON body") unless lexer.next_token.kind.eof?
+  end
+
+  # RFC 8259 allows a NUL in a string only as the escape `\u0000`, and nowhere
+  # else (sections 2 and 7). No other UTF-8 character contains the byte zero.
+  private def self.refuse_raw_nul(body : String) : Nil
+    index = body.byte_index(0)
+    return unless index
+
+    text_before = body.byte_slice(0, index)
+    column = text_before.size - (text_before.rindex('\n') || -1)
+    raise ::JSON::ParseException.new("Unexpected raw NUL", text_before.count('\n') + 1, column)
   end
 
   private def initialize(@params : Amber::Router::Types::Params)

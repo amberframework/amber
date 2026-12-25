@@ -1,3 +1,4 @@
+require "log/spec"
 require "../../spec_helper"
 require "../../support/http2_test_client"
 
@@ -113,7 +114,7 @@ private class HTTP2SpecHandler
     when "/empty"
       response.status_code = 204
     when "/fail"
-      raise "handler failure"
+      raise "handler\nfailure"
     when "/huge"
       # 64 MiB, for a client that stops reading.
       huge_started.add(1)
@@ -505,6 +506,18 @@ describe Amber::HTTP2::DualProtocolServer do
       end
     end
 
+    it "logs a line break in the message of that exception as an escape" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        ::Log.capture("*", :error) do |logs|
+          client.response(client.send_request("GET", "/fail")).status.should eq 500
+          logs.check(:error, "Unhandled exception on HTTP::Handler")
+          logs.entry.exception.try(&.message).should eq "handler\\nfailure"
+        end
+        client.close
+      end
+    end
+
     it "runs 100 concurrent streams on one connection" do
       handler = HTTP2SpecHandler.new
       handler.barrier_size = 100
@@ -591,25 +604,25 @@ describe Amber::HTTP2::DualProtocolServer do
   end
 
   describe "#bind_http2_only_tcp" do
-    it "serves HTTP/2 and answers anything else with GOAWAY PROTOCOL_ERROR" do
-      begin
-        listener_server = Amber::HTTP2::DualProtocolServer.new(HTTP2SpecHandler.new, Amber::Configuration::HTTP2Config.new)
-        only_address = listener_server.bind_http2_only_tcp("127.0.0.1", 0)
-        spawn(name: "http2-only spec server") { listener_server.listen }
-        begin
-          client = h2c_client(only_address.port)
-          client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
-          client.close
+    {
+      "a preface whose 24th byte is wrong" => "#{String.new(::Mica::HTTP2::PREFACE[0, 23])}\r",
+      "an HTTP/1.1 request"                => "GET /hello HTTP/1.1\r\nHost: localhost\r\n\r\n",
+    }.each do |name, opening|
+      # RFC 9113 section 3.4 lets a server omit the GOAWAY for an invalid
+      # preface, so the close is promised and the frame is not.
+      it "serves HTTP/2 and closes #{name}, with PROTOCOL_ERROR on every GOAWAY received (§3.4)" do
+        handler = CountHelloRequests.new
+        serving_http2_only(handler) do |port|
+          expect_hello_after_preface_and_empty_settings(port)
+          handler.count_of_requests.get.should eq 1
 
-          socket = TCPSocket.new("127.0.0.1", only_address.port)
-          socket << "GET /hello HTTP/1.1\r\nHost: localhost\r\n\r\n"
-          socket.flush
-          refused = HTTP2TestClient.new(socket, sends_preface: false)
-          refused.wait_until_closed.should be_true
-          goaway = refused.list_of_goaways.first?
-          goaway.try(&.error_code).should eq ::Mica::HTTP2::ErrorCode::ProtocolError if goaway
-        ensure
-          listener_server.close
+          refused = http2_client_opening_with(port, opening.to_slice + settings_and_get_hello)
+          refused.wait_until_closed(5.seconds).should be_true
+          refused.list_of_goaways.reject { |frame| frame.error_code == ::Mica::HTTP2::ErrorCode::ProtocolError }.should be_empty
+          handler.count_of_requests.get.should eq 1
+
+          expect_hello_after_preface_and_empty_settings(port)
+          handler.count_of_requests.get.should eq 2
         end
       end
     end
@@ -2315,6 +2328,106 @@ describe "Amber::HTTP2::DualProtocolServer push refusal and request trailers" do
       ensure
         client.close
       end
+    end
+  end
+end
+
+# Answers every request with "hello" and counts them, so a spec sees a
+# request that reached the handler although its connection was refused.
+private class CountHelloRequests
+  include HTTP::Handler
+
+  getter count_of_requests = Atomic(UInt32).new(0_u32)
+
+  def call(context : HTTP::Server::Context) : Nil
+    count_of_requests.add(1_u32)
+    context.response.print "hello"
+  end
+end
+
+# Serves *handler* on a loopback port bound with `bind_http2_only_tcp` for
+# the block, which gets the port.
+private def serving_http2_only(handler : HTTP::Handler, config : Amber::Configuration::HTTP2Config = Amber::Configuration::HTTP2Config.new, &)
+  server = Amber::HTTP2::DualProtocolServer.new(handler, config)
+  address = server.bind_http2_only_tcp("127.0.0.1", 0)
+  spawn(name: "http2-only spec server") { server.listen }
+  begin
+    yield address.port
+  ensure
+    server.close
+  end
+end
+
+# Opens a connection whose first bytes are *opening*.
+private def http2_client_opening_with(port : Int32, opening : Bytes) : HTTP2TestClient
+  client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port), sends_preface: false)
+  client.write_bytes(opening)
+  client
+end
+
+# An empty SETTINGS frame and GET /hello on stream 1: what a client sends
+# after its preface, so a server that let a wrong preface pass would run it.
+private def settings_and_get_hello : Bytes
+  list_of_headers = [::Mica::HPACK::Header.new(":method", "GET"), ::Mica::HPACK::Header.new(":scheme", "http"),
+                     ::Mica::HPACK::Header.new(":authority", "localhost"), ::Mica::HPACK::Header.new(":path", "/hello")]
+  block = ::Mica::HPACK::Encoder.new.encode(list_of_headers)
+  ::Mica::HTTP2::SettingsFrame.new.to_slice(max_frame_size: 16_384) +
+    ::Mica::HTTP2::HeadersFrame.new(1_u32, block, end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384)
+end
+
+# Opens a connection with the smallest valid client preface, the 24 bytes
+# and an empty SETTINGS frame, and expects "hello" from GET /hello.
+private def expect_hello_after_preface_and_empty_settings(port : Int32) : Nil
+  client = http2_client_opening_with(port, ::Mica::HTTP2::PREFACE)
+  begin
+    client.write_frame(::Mica::HTTP2::SettingsFrame.new)
+    result = client.response(client.send_request("GET", "/hello"))
+    result.status.should eq 200
+    result.body_text.should eq "hello"
+  ensure
+    client.close
+  end
+end
+
+describe "Amber::HTTP2::DualProtocolServer#bind_http2_only_tcp after a valid preface" do
+  it "closes a connection that sends no SETTINGS at the preface deadline and serves the next client (§3.4)" do
+    handler = CountHelloRequests.new
+    serving_http2_only(handler, http2_config(&.preface_timeout_seconds = 0.2)) do |port|
+      # A bare socket: HTTP2TestClient would acknowledge the server's
+      # SETTINGS, and that frame in place of its own ends the connection at once.
+      silent = TCPSocket.new("127.0.0.1", port)
+      begin
+        silent.read_timeout = 5.seconds
+        started_at = Time.instant
+        silent.write(::Mica::HTTP2::PREFACE)
+        silent.flush
+        silent.gets_to_end
+        (Time.instant - started_at).should be >= 150.milliseconds
+      ensure
+        silent.close
+      end
+      handler.count_of_requests.get.should eq 0
+
+      expect_hello_after_preface_and_empty_settings(port)
+      handler.count_of_requests.get.should eq 1
+    end
+  end
+
+  # The refusals above may arrive without a frame. This one always brings
+  # its GOAWAY, so it shows that the client reads the code Amber sends.
+  it "answers DATA on stream 0 with GOAWAY PROTOCOL_ERROR and serves the next client (§6.1)" do
+    handler = CountHelloRequests.new
+    serving_http2_only(handler) do |port|
+      client = http2_client_opening_with(port, ::Mica::HTTP2::PREFACE)
+      client.write_frame(::Mica::HTTP2::SettingsFrame.new)
+      wait_for_initial_http2_settings(client)
+      client.write_bytes(Bytes[0, 0, 1, 0, 0, 0, 0, 0, 0, 0x61])
+      client.wait_until_closed(5.seconds).should be_true
+      client.list_of_goaways.map(&.error_code).should eq [::Mica::HTTP2::ErrorCode::ProtocolError]
+      handler.count_of_requests.get.should eq 0
+
+      expect_hello_after_preface_and_empty_settings(port)
+      handler.count_of_requests.get.should eq 1
     end
   end
 end

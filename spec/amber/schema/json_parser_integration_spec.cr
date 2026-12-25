@@ -189,7 +189,7 @@ describe "JSON Parser Integration" do
     it "handles malformed JSON gracefully" do
       malformed = "{\"name\": \"test\", invalid}"
 
-      expect_raises(Amber::Schema::SchemaDefinitionError, /Invalid JSON/) do
+      expect_raises(Amber::Schema::MalformedBodyError, /Invalid JSON/) do
         Amber::Schema::Parser::JSONParser.parse_string(malformed)
       end
     end

@@ -151,7 +151,7 @@ The automatic failure statuses are:
 | `406` | The requested response media type is not declared by the response schema. |
 | `415` | The request `Content-Type` is not declared by the request schema, or is an XML type (`application/xml`, `text/xml`, `+xml`) with no opt-in parser registered. |
 | `422` | The document parsed, but its values do not satisfy the schema. |
-| `500` | Application code produced a response shape or status outside its declared contract. |
+| `500` | Application code produced a response shape or status outside its declared contract, or the server failed while it read the body, for example because an upload could not be stored. |
 | `503` | A COSE request arrived before a key provider was configured. |
 
 Actions without a declared schema retain their existing params behavior.
@@ -195,6 +195,8 @@ require "mica/xml/fields"
 {"application/xml", "text/xml"}.each do |media_type|
   Amber::Schema::Parser::ParserRegistry.register_body_parser(media_type) do |body|
     Mica::XML::Fields.read(body)
+  rescue error : Mica::Error
+    raise Amber::Schema::MalformedBodyError.new(error.message, cause: error)
   end
 end
 ```
@@ -213,8 +215,32 @@ DTDs, caps bodies at 1 MiB and nesting at 64 levels, and keeps every read
 inside a work budget.
 
 Any parser block receives the raw request body as an `IO` and returns the
-fields the schema validates. If it raises, the request is answered with
-`400 invalid_request_body`.
+fields the schema validates. What it raises decides the answer:
+
+| The parser raises | The client gets | The log has |
+|---|---|---|
+| `Amber::Schema::MalformedBodyError` | 400 `invalid_request_body`, "Malformed request body" and a request id | The exception and the id |
+| `Amber::Schema::RequestParseError`, or `Amber::Exceptions::BadRequest` | 400 with the message of the exception, so write it for the client | No exception |
+| `JSON::ParseException`, `XML::Error`, a multipart error of the standard library, or a `Compress::*::Error` | The same as for `MalformedBodyError` | The exception and the id |
+| `InvalidByteSequenceError`, as `JSON.parse(body)` does for a body that is not UTF-8 | The same as for `MalformedBodyError` when the body is not UTF-8. With a valid body the broken text came from elsewhere: 500 with a fixed text and a request id | The exception and the id |
+| What a failed read of `body` raised, also as the `cause` of another exception | 400 "The request body could not be read" and a request id | The exception and the id |
+| The limit that `body` passed, also as the `cause` of another exception | 400 `parameter_limit_exceeded` with Amber's text, which names the limit, and no request id | No exception |
+| Anything else, such as a database error, an `ArgumentError`, an I/O error of a file or a service, or a failed key provider | 500 with a fixed text and a request id | The exception and the id |
+
+So rescue the syntax error of your parser's library, as above, and raise
+`MalformedBodyError`. Its message goes to the log. Subclasses count like the
+classes in the table. For a format that wraps JSON text,
+`Amber::Schema::Parser::JSONParser.parse_string(text)` returns the fields and
+raises `MalformedBodyError` itself.
+
+Inside a parser for a binary format, `InvalidByteSequenceError` counts as the
+client's when the body is not UTF-8, as binary bodies seldom are, so a parser
+that also converts text of its own rescues the error of that text itself.
+
+The same rule holds for the formats Amber reads itself. Amber's own messages
+about them, such as "Invalid JSON request document." or a limit, go to the
+client as they are. A JSON body that is not UTF-8 is malformed (RFC 8259
+section 8.1), so it gets 400 with "Invalid JSON request body".
 
 ## Field types and constraints
 
@@ -304,6 +330,36 @@ end
 ```
 
 Use `requires_together :latitude, :longitude` when all named fields must appear together. Use `requires_one_of :email, :phone` when exactly one must appear. Use `nested :address, AddressSchema` to validate an object with another schema; nested error paths are prefixed, such as `address.city`.
+
+## Inherit from another schema
+
+A schema that inherits from another one starts with everything its parent declares: the fields with their options, the required list, validators, nested schemas, conditional groups, source blocks, content types, result types and the `additional_properties` setting. This holds at every depth, and `Amber::Schema::OpenAPI` describes the inherited fields too.
+
+```crystal
+class NoteSchema < Amber::Schema::Definition
+  content_type "application/json"
+  additional_properties false
+
+  field :title, String, required: true
+end
+
+class NoteFormSchema < NoteSchema
+  field :_csrf, String
+end
+```
+
+`NoteFormSchema` refuses `{}` with "Field 'title' is required", as `NoteSchema` does. It also accepts `_csrf`, which `NoteSchema` still refuses as an unknown key. What a subclass declares changes neither its parent nor another subclass:
+
+| The subclass declares | Result in the subclass |
+|---|---|
+| a new field, validator, group, source block or content type | it stands next to the parent's |
+| a field that the parent also has | its own declaration takes the place of the parent's, together with the parent's `required`, options, nested schema and place in a conditional group or source block |
+| `validates_length`, `validates_range` or a similar rule for an inherited field | the parent's field with that rule added or changed |
+| `additional_properties` or `validates_to` | its own setting |
+
+Three things stay when a subclass declares a field again: the parent's own validators (`validate` and `validates`), its `requires_together` groups and its `requires_one_of` groups. A `validate :method_name` runs the subclass's method when it has one of that name.
+
+The copy is made where the subclass is defined. What a reopened parent declares after that point reaches the subclasses defined later, and the earlier ones keep what they have. Declare everything in the parent before its first subclass.
 
 ## JSON, CBOR, and encrypted COSE
 

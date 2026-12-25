@@ -6,10 +6,21 @@ module Amber
     class Base < Exception
       getter status_code : Int32 = 500
 
+      # Writes this error to *response* as plain text. Outside development a
+      # 5xx gets a fixed text and a request id, and the log gets this error
+      # with the same id.
       def set_response(response)
         response.headers["Content-Type"] = "text/plain"
-        response.print message
+        response.print text_for_client
         response.status_code = status_code
+      end
+
+      private def text_for_client : String?
+        return message if !Support::ServerFault.status?(status_code) || Support::ServerFault.shows_details?
+
+        request_id = Support::ServerFault.new_request_id
+        ::Log.for("error").error(exception: Support::LoggedException.for(self)) { "Error #{status_code} - Request ID: #{request_id}" }
+        "#{Support::ServerFault::PUBLIC_MESSAGE}\nRequest ID: #{request_id}"
       end
     end
 
@@ -143,10 +154,39 @@ module Amber
         def initialize(location : String, advice : String? = nil)
           super(String.build do |message|
             message << "Cannot redirect to this location: "
-            location[0, QUOTED_LOCATION_SIZE].inspect_unquoted(message)
-            message << "..." if location.size > QUOTED_LOCATION_SIZE
+            quote(message, location)
             message << ". " << advice if advice
           end)
+        end
+
+        private def quote(message : String::Builder, location : String) : Nil
+          location[0, QUOTED_LOCATION_SIZE].inspect_unquoted(message)
+          message << "..." if location.size > QUOTED_LOCATION_SIZE
+        end
+      end
+
+      # Raised when `redirect_back` has no page to use because the request's
+      # `Referer` header holds what a client may not send: a value that is no
+      # well-formed URL, or one with a fragment or user information. Answered
+      # with `400 Bad Request` (RFC 9110 sections 10.1.3 and 15.5.1). It is a
+      # `Redirect` so that everything that handles a refused redirect handles
+      # this one.
+      class MalformedReferer < Redirect
+        # Builds the message for the client from the header's value. A value
+        # with an `@` can hold a password, so it is never repeated.
+        def initialize(referer : String)
+          super(referer)
+          @status_code = 400
+          @message = if Amber::Controller::Helpers::RedirectReach.holds_user_information?(referer)
+                       "The Referer header holds user information, which a client may not send"
+                     elsif referer.includes?('@')
+                       "The Referer header is not a well-formed URL"
+                     else
+                       String.build do |message|
+                         message << "The Referer header is not a well-formed URL: "
+                         quote(message, referer)
+                       end
+                     end
         end
       end
     end

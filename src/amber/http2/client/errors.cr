@@ -12,13 +12,28 @@ module Amber::HTTP2
     end
 
     # The connection ended while the request was open: the server closed
-    # it, a write failed, or the client was closed.
+    # it (before its response, or partway through the response's head or
+    # body), a write failed, or the client was closed. For an HTTP/1.1
+    # response head the message says what had arrived when the server
+    # closed the connection: nothing, part of a status line, an interim
+    # response with no final one after it, or part of a header section.
     class ConnectionLostError < Error
     end
 
     # The server sent an HTTP/1.1 response the client cannot read: a
-    # malformed status line or header field, or a body the reader refused
-    # for a reason other than a failed read. The connection is closed.
+    # malformed status line or header field, a header section past the
+    # stdlib parser's limit, a `Transfer-Encoding` other than the one coding
+    # `chunked` (read in any letter case, without the spaces and tabs around
+    # it), a `Content-Length` that is no decimal number within `UInt64`, or a body the stdlib reader
+    # refused with an `ArgumentError` (Crystal 1.22.3 refuses an invalid
+    # trailer that way; a malformed chunk size is reported as a failed read
+    # and raises `ConnectionLostError`). The connection is closed.
+    #
+    # The limit is 16,384 bytes of header fields as the parser counts them:
+    # a line that one read holds whole counts with its line end, a line that
+    # spans reads counts without it. A section that arrives in one read is
+    # read up to 16,384 bytes; the longest section the parser takes is
+    # 32,765 bytes, when every line spans reads.
     class InvalidResponseError < Error
     end
 

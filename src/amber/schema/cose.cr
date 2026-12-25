@@ -24,7 +24,8 @@ module Amber::Schema::COSE
 
   # Raised when a `KeyProvider` fails to look up a key, for example because
   # the key service it asks is down. It is the server's fault, never the
-  # client's, so the schema parser raises it as it is (decision record 0047).
+  # client's, so it is answered with 500 on every path, also when a registered
+  # body parser meets it (decision record 0047).
   class KeyProviderError < Exception
   end
 
@@ -215,6 +216,7 @@ module Amber::Schema::COSE
   # Reads and authenticates one message, then opens it into the front of
   # *storage* when it fits there, or into a new buffer when it does not.
   private def open_into(io : IO, provider : KeyProvider, external_aad : Bytes, max_document_body_bytes : Int32?, storage : Bytes) : Bytes
+    has_read_the_message = false
     reader = CBOR::Reader.new(io, document_limit: max_document_body_bytes)
     raise Error.new unless reader.read_tag == TAG_ENCRYPT0
     raise Error.new unless reader.read_array_size == 3
@@ -250,6 +252,7 @@ module Amber::Schema::COSE
     ciphertext_storage = uninitialized StaticArray(UInt8, STACK_CIPHERTEXT_BYTES)
     ciphertext = storage.empty? ? reader.read_bytes : reader.read_bytes_into(ciphertext_storage.to_slice)
     reader.finish!
+    has_read_the_message = true
     resolved_key_id = key_id || raise Error.new
     resolved_nonce = nonce || raise Error.new
     raise Error.new unless resolved_nonce.size == NONCE_SIZE
@@ -263,13 +266,13 @@ module Amber::Schema::COSE
     end
     raise Error.new unless is_authentic
     plaintext
-  rescue CBOR::DecodeError | IO::Error
-    # A fault in the client's bytes, or a failure reading them (bad
-    # chunked framing, a dropped connection), fails authentication. The key
-    # provider's own failure is a `KeyProviderError` and goes through as the
-    # server's error; a client error goes through untouched (see
-    # `Amber::Pipe::Error#call`).
+  rescue CBOR::DecodeError
     raise Error.new
+  rescue ex
+    # A body that cannot be read says so. Everything else, such as the key
+    # provider's `KeyProviderError`, is the server's and is raised as it is.
+    raise ex if has_read_the_message || !Amber::Support::RefusedBody.read_failure?(ex, io)
+    raise Error.new(Amber::Support::RefusedBody.text_for_client(Amber::Support::RefusedBody::UNREADABLE, ex))
   end
 
   # Looks up the key for *key_id*. Whatever the provider raises (a key

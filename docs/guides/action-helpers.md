@@ -259,7 +259,7 @@ mail_to("support@example.com", text: "Contact Us")
 
 ### link_back
 
-Generates a link to the previous page using the `Referer` header, falling back to `"#"` if no referer is present:
+Generates a link to the page in the `Referer` header. A missing or empty header gives `"#"`, and so does a page that `redirect_back` would refuse, such as one on another host:
 
 ```crystal
 link_back
@@ -267,7 +267,12 @@ link_back
 
 link_back(text: "Go Back", class: "btn")
 # => <a href="/previous-page" class="btn">Go Back</a>
+
+link_back(allow_other_host: true)
+# => <a href="https://partner.example/start">Back</a>
 ```
+
+[Security](security.md#keep-redirects-on-your-own-host) has the rules for what counts as your own host.
 
 ## AssetHelpers
 

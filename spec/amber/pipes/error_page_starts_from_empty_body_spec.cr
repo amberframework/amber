@@ -114,7 +114,7 @@ module Amber
         response = answer(compression, HTTP::Headers{"Accept-Encoding" => "gzip"})
 
         response.status_code.should eq 500
-        response.body.should eq "Oops!"
+        response.body.should match(/\AThe server could not answer this request\.\nRequest ID: [0-9a-f]{32}\z/)
       end
 
       it "is the whole body when Compression had already chosen a coding" do
@@ -130,7 +130,7 @@ module Amber
 
         response.status_code.should eq 500
         response.headers["Content-Encoding"]?.should be_nil
-        response.body.should eq "Oops!"
+        response.body.should match(/\AThe server could not answer this request\.\nRequest ID: [0-9a-f]{32}\z/)
       end
 
       it "is the whole body with no Compression pipe, where the response's own buffer held the bytes" do
@@ -154,7 +154,7 @@ module Amber
         response = answer(error, HTTP::Headers{"Accept-Encoding" => "gzip"})
 
         response.status_code.should eq 500
-        response.body.should eq "Oops!"
+        response.body.should match(/\AThe server could not answer this request\.\nRequest ID: [0-9a-f]{32}\z/)
       end
 
       it "drops the headers that described the abandoned body and keeps the rest" do
@@ -296,7 +296,7 @@ module Amber
         serving_from_a_slot_pool(recorder) do |port|
           over_http1 = HTTP::Client.get("http://127.0.0.1:#{port}/", headers: HTTP::Headers{"Accept-Encoding" => "identity"})
           over_http1.status_code.should eq 500
-          over_http1.body.should eq "Oops!"
+          over_http1.body.should match(/\AThe server could not answer this request\.\nRequest ID: [0-9a-f]{32}\z/)
           over_http1.headers["Cache-Control"].should eq "no-store"
 
           socket = TCPSocket.new("127.0.0.1", port)
@@ -304,7 +304,7 @@ module Amber
           client = HTTP2TestClient.new(socket, 65_535)
           over_http2 = client.response(client.send_request("GET", "/", [{"accept-encoding", "gzip"}]))
           over_http2.status.should eq 500
-          over_http2.body_text.should eq "Oops!"
+          over_http2.body_text.should match(/\AThe server could not answer this request\.\nRequest ID: [0-9a-f]{32}\z/)
           over_http2.header("cache-control").should eq "no-store"
           over_http2.header("content-encoding").should be_nil
           client.close

@@ -119,9 +119,6 @@ module Amber::Schema
       Amber::Schema::LegacyResult.failure(list_of_errors)
     rescue ex : Amber::Schema::RequestParseError
       Amber::Schema::LegacyResult.failure([ex] of Amber::Schema::Error)
-    rescue ex : Amber::Schema::SchemaDefinitionError
-      error = Amber::Schema::RequestParseError.new(ex.message || "Unable to parse request body")
-      Amber::Schema::LegacyResult.failure([error] of Amber::Schema::Error)
     end
 
     # Validate response against schema
@@ -175,6 +172,11 @@ module Amber::Schema
     # contract response so API controllers fail closed without extra setup.
     protected def handle_schema_validation_failure(action : Symbol, result : Amber::Schema::LegacyResult) : Nil
       error = result.errors.first?
+      if error.is_a?(Amber::Schema::RequestParseError) && Amber::Support::ServerFault.status?(error.http_status)
+        # A parser the application registered reports a fault of the server.
+        message = Amber::Support::ServerFault.shows_details? ? error.message.to_s : Amber::Support::ServerFault::PUBLIC_MESSAGE
+        return answer_server_fault(error.http_status, message, error.code, error.message.to_s, field: error.field, exception: error)
+      end
       response.status_code = error.is_a?(Amber::Schema::RequestParseError) ? error.http_status : 422
       response.content_type = "application/json"
       response.print Amber::Schema::ResponseFormatters::JSONResponse.new.unprocessable_entity(result.errors)
@@ -257,14 +259,8 @@ module Amber::Schema
 
       validation = validate_response(response_data, status, schema_name)
       if validation.failure?
-        response.status_code = 500
-        response.content_type = "application/json"
-        response.print Amber::Schema::ResponseFormatters::JSONResponse.new.error_response(
-          500,
-          "Response did not satisfy its declared schema",
-          "response_schema_mismatch"
-        )
-        context.content = ""
+        broken_rules = validation.errors.join("; ") { |error| "#{error.field}: #{error.message}" }
+        answer_server_fault(500, "Response did not satisfy its declared schema", "response_schema_mismatch", broken_rules)
         return
       end
 
@@ -293,14 +289,7 @@ module Amber::Schema
         Amber::Schema::CBOR.write_json(response, cbor_value)
       when :cose
         unless provider = key_provider
-          response.status_code = 500
-          response.content_type = "application/json"
-          response.print Amber::Schema::ResponseFormatters::JSONResponse.new.error_response(
-            500,
-            "COSE response handling is not configured",
-            "cose_not_configured"
-          )
-          context.content = ""
+          answer_server_fault(500, "COSE response handling is not configured", "cose_not_configured", "no COSE key provider is set")
           return
         end
         response.content_type = "application/cose"
@@ -313,6 +302,22 @@ module Amber::Schema
         response.print response_data.to_json
       end
       response.close
+    end
+
+    # Answers a fault of the server with *message*, a text Amber wrote, and a
+    # request id. *detail*, its control characters escaped, and *exception*
+    # go to the log with the same id.
+    private def answer_server_fault(status : Int32, message : String, code : String, detail : String, *, field : String = "", exception : Exception? = nil) : Nil
+      request_id = Amber::Support::ServerFault.new_request_id
+      logged_exception = exception ? Amber::Support::LoggedException.for(exception) : nil
+      ::Log.for("error").error(exception: logged_exception) do
+        target = Amber::Pipe::Logger.escape_control_characters("#{request.method} #{request.path}")
+        "Error #{status} - #{target} - Request ID: #{request_id} - #{message} (#{detail.inspect_unquoted})"
+      end
+      response.status_code = status
+      response.content_type = "application/json"
+      response.print Amber::Schema::ResponseFormatters::JSONResponse.new.error_response(status, message, code, request_id, field)
+      context.content = ""
     end
 
     # Render with response validation (backward compatible)
