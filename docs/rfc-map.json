@@ -38,17 +38,19 @@
     "rfc": "RFC 9112",
     "section": "RFC 9112 3.2 Request Target; RFC 9112 2.2 Message Parsing",
     "feature": "Checks request-target characters",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/server/rfc_9112_spec.cr:25",
-    "issue": 2356,
+    "issue": null,
     "evidence": {
       "spec/amber/server/rfc_9112_spec.cr:25": "it \"accepts HTTP/1.0 and the visible target edges on HTTP/1.1\" do",
       "spec/amber/server/rfc_9112_spec.cr:1285": "it \"preserves the request target #{target} without a fragment\" do",
       "spec/amber/server/rfc_9112_spec.cr:1299": "it \"refuses the fragment in #{target} before dispatch\" do",
-      "spec/amber/server/request_line_controls_spec.cr:97": "it \"refuses #{line.inspect} with 400 and serves nothing after it\" do"
+      "spec/amber/server/request_line_controls_spec.cr:97": "it \"refuses #{line.inspect} with 400 and serves nothing after it\" do",
+      "spec/amber/server/request_line_controls_spec.cr:171": "it \"hands #{target} to the action unchanged\" do",
+      "spec/amber/server/request_line_controls_spec.cr:181": "it \"answers #{line.inspect} with 400 and close, and serves the next connection\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/request_server_body.cr`<br>`<stdlib>/http/common.cr`",
-    "limits": "The examples accept ! and ~, reject 0x1F, DEL, 0x80 and literal # with 400, and preserve encoded #. The HTTP/1 examples omit a raw space inside the target.",
+    "limits": "Examples accept `!` and `~` unchanged and preserve an encoded `#`. A raw space, 0x1F, DEL, 0x80, a literal `#` and an empty target get 400 and close before dispatch. After a raw space, DEL or an empty target the next connection is served",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
@@ -71,15 +73,17 @@
     "rfc": "RFC 9112",
     "section": "RFC 9112 5.1 Field Line Parsing; RFC 9110 5.1 Field Names",
     "feature": "Refuses a field name that is not a token, so whitespace before the colon answers 400 and closes",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/server/rfc_9112_spec.cr:2365",
-    "issue": 2356,
+    "issue": null,
     "evidence": {
       "spec/amber/server/rfc_9112_spec.cr:2365": "it \"at the boundary: dispatches the token name #{name.inspect} once\" do",
-      "spec/amber/server/rfc_9112_spec.cr:2379": "it \"just past the boundary: refuses #{field.inspect} with exactly 400 and close\" do"
+      "spec/amber/server/rfc_9112_spec.cr:2379": "it \"just past the boundary: refuses #{field.inspect} with exactly 400 and close\" do",
+      "spec/amber/server/rfc_9112_spec.cr:2653": "it \"dispatches \\\"X: v\\\" and the request after it\" do",
+      "spec/amber/server/rfc_9112_spec.cr:2660": "it \"answers #{field.inspect} with 400 and close, and serves the next connection\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`<stdlib>/http/common.cr`",
-    "limits": "All token characters pass. An empty name, space, tab or parenthesis before the colon gives 400 and close. A missing colon takes the empty-name branch in Crystal by inspection.",
+    "limits": "Every token character passes. An empty name, a space, tab or parenthesis before the colon, and a line without a colon get 400 and close before dispatch. After an empty name, a space or a missing colon the next connection is served",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
@@ -819,16 +823,20 @@
     "rfc": "RFC 9110",
     "section": "RFC 9110 9.1 Overview",
     "feature": "Checks method spelling before route lookup",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/csrf_request_line_method_spec.cr:137",
-    "issue": 2357,
+    "issue": null,
     "evidence": {
       "spec/amber/pipes/csrf_request_line_method_spec.cr:137": "it \"matches no route\" do",
       "spec/amber/pipes/csrf_request_line_method_spec.cr:146": "it \"is answered 501 through the pipeline\" do",
-      "spec/amber/server/rfc_9112_spec.cr:2328": "it \"routes the accepted M-SEARCH token through the pipeline to 501\" do"
+      "spec/amber/server/rfc_9112_spec.cr:2328": "it \"routes the accepted M-SEARCH token through the pipeline to 501\" do",
+      "spec/amber/router/router_spec.cr:513": "it \"lets #{method} reach route lookup\" do",
+      "spec/amber/router/router_spec.cr:521": "it \"keeps #{method.inspect} out of route lookup\" do",
+      "spec/amber/router/router_spec.cr:529": "it \"answers the unsupported token #{method} with 501\" do",
+      "spec/amber/router/router_spec.cr:535": "it \"answers #{method.inspect}, which is not a token, with 400\" do"
     },
     "source": "`src/amber/router/router.cr`",
-    "limits": "Routing tests distinguish GET from gET and M-SEARCH. The source predicate requires a nonempty run of A–Z. Its adjacent byte cases remain open. Implementation of a method is a separate test.",
+    "limits": "One or more bytes A–Z reach route lookup. Examples accept `A` and `Z`, and refuse an empty method, `@`, `[` and lowercase letters. On the wire an unsupported token gets 501, and an empty method, `@` and `[` get 400",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -909,15 +917,16 @@
     "rfc": "RFC 9110",
     "section": "RFC 9110 15.5.7 406 Not Acceptable; 12.5.1 Accept",
     "feature": "Returns 406 when no declared response format has positive quality",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/controller/respond_with_spec.cr:168",
-    "issue": 2359,
+    "issue": null,
     "evidence": {
       "spec/amber/controller/respond_with_spec.cr:168": "describe \"#respond_with Accept negotiation (RFC 9110)\" do",
-      "spec/amber/controller/respond_with_spec.cr:200": "it \"answers 406 when none of several listed types is offered\" do"
+      "spec/amber/controller/respond_with_spec.cr:200": "it \"answers 406 when none of several listed types is offered\" do",
+      "spec/amber/controller/respond_with_spec.cr:630": "it \"answers Accept: #{accept} with a plain-text 406, and the next supported request with HTML\" do"
     },
     "source": "`src/amber/controller/helpers/responders.cr`",
-    "limits": "The refusal body is `Response Not Acceptable.` The source selects text/plain. The example only checks status and body.",
+    "limits": "Weight zero and a type the action does not declare both get 406 as `text/plain` with the body `Response Not Acceptable.` A supported request gets 200 afterward",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -977,9 +986,9 @@
     "rfc": "RFC 9110",
     "section": "RFC 9110 12.4.2 Quality Values; 12.5.1 Accept",
     "feature": "Block `respond_with` reads Accept weights in thousandths",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/controller/respond_with_spec.cr:169",
-    "issue": 2359,
+    "issue": null,
     "evidence": {
       "spec/amber/controller/respond_with_spec.cr:169": "it \"uses header order for a capped weight and respects the maximum (RFC 9110 section 12.4.2)\" do",
       "spec/amber/controller/respond_with_spec.cr:228": "it \"refuses a type whose weight is below 0.001 or not a plain decimal\" do",
@@ -987,10 +996,11 @@
       "spec/amber/controller/respond_with_spec.cr:264": "it \"treats an unreadable quality as a refusal\" do",
       "spec/amber/controller/respond_with_spec.cr:305": "it \"accepts the smallest positive JSON weight when the wildcard is refused\" do",
       "spec/amber/controller/respond_with_spec.cr:312": "it \"returns 406 when JSON has zero weight or is missing\" do",
-      "spec/amber/controller/respond_with_spec.cr:328": "it \"ignores parameters after the weight\" do"
+      "spec/amber/controller/respond_with_spec.cr:328": "it \"ignores parameters after the weight\" do",
+      "spec/amber/controller/respond_with_spec.cr:636": "it \"lets the last of two weights decide\" do"
     },
     "source": "`src/amber/support/accept_header.cr`<br>`src/amber/controller/helpers/responders.cr`",
-    "limits": "Zero excludes a format. 0.001 is positive, 0.0009 truncates to zero, 1.001 clamps to one and an unreadable weight counts as zero. The last q wins in source. Repeated q in block negotiation remains untested.",
+    "limits": "Zero excludes a format. 0.001 is positive, 0.0009 truncates to zero, 1.001 clamps to one and an unreadable weight counts as zero. A missing weight counts as one. The last of two weights decides, in both orders",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -1061,18 +1071,22 @@
     "rfc": "RFC 9110",
     "section": "RFC 9110 12.1 Proactive Negotiation",
     "feature": "A path ending in a known response extension (`.json`, `.html`, `.xml`, `.js`, `.txt`, `.text`, `.md`, `.markdown`) decides the format before `Accept`",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/controller/respond_with_spec.cr:503",
-    "issue": 2359,
+    "issue": null,
     "evidence": {
       "spec/amber/controller/respond_with_spec.cr:503": "it \"responds with 406 for path.text when text hasn't been defined\" do",
       "spec/amber/controller/respond_with_spec.cr:472": "it \"uses the Accept header when the text after the last dot is no response type\" do",
       "spec/amber/controller/respond_with_spec.cr:448": "it \"responds with markdown for a .md path\" do",
       "spec/amber/controller/respond_with_spec.cr:457": "it \"responds with json for path.json\" do",
-      "spec/amber/controller/respond_with_spec.cr:495": "it \"responds with text for path.text\" do"
+      "spec/amber/controller/respond_with_spec.cr:495": "it \"responds with text for path.text\" do",
+      "spec/amber/controller/respond_with_spec.cr:653": "it \"answers #{extension} with #{content_type} for Accept: #{accept}\" do",
+      "spec/amber/controller/respond_with_spec.cr:661": "it \"answers #{extension} with 406, though Accept names the declared HTML\" do",
+      "spec/amber/controller/respond_with_spec.cr:666": "it \"answers .html with 406, though Accept names the declared JSON\" do",
+      "spec/amber/controller/respond_with_spec.cr:673": "it \"lets Accept choose XML for #{path}\" do"
     },
     "source": "`src/amber/controller/helpers/responders.cr`",
-    "limits": "The examples select .md, .json and .text, reject an undeclared format and fall back on an unknown suffix. The full alias set against a conflicting Accept remains open.",
+    "limits": "Each of the eight extensions selects its format against an Accept that names another declared one, and gets 406 when the action does not declare it. No extension, or `.json.bak`, leaves the choice to Accept",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -3295,9 +3309,9 @@
     "rfc": "RFC 3986",
     "section": "RFC 3986 3.3 Path (route rule; the RFC sets no rule)",
     "feature": "Built-in segment rules `numeric`, `alpha`, `alnum`, `hex` with optional length bounds",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/param_constraints_spec.cr:73",
-    "issue": 2357,
+    "issue": null,
     "evidence": {
       "spec/amber/router/param_constraints_spec.cr:73": "it \"refuses lengths no segment could have\" do",
       "spec/amber/router/param_constraints_spec.cr:38": "it \"rejects empty, mixed, signed and non-ASCII digit segments\" do",
@@ -3306,10 +3320,14 @@
       "spec/amber/router/param_constraints_spec.cr:60": "it \"accepts a range and an open upper bound\" do",
       "spec/amber/router/constraint_presets_spec.cr:39": "it \"matches alphabetic characters only\" do",
       "spec/amber/router/constraint_presets_spec.cr:49": "it \"matches alphanumeric characters only\" do",
-      "spec/amber/router/constraint_presets_spec.cr:59": "it \"matches hexadecimal characters only\" do"
+      "spec/amber/router/constraint_presets_spec.cr:59": "it \"matches hexadecimal characters only\" do",
+      "spec/amber/router/param_constraints_spec.cr:238": "it \"routes #{list_of_accepted.join(\", \")}\" do",
+      "spec/amber/router/param_constraints_spec.cr:249": "it \"refuses each alone and after an accepted character, then routes #{list_of_accepted.last}\" do",
+      "spec/amber/router/param_constraints_spec.cr:265": "it \"routes the #{segment.size} characters #{segment}\" do",
+      "spec/amber/router/param_constraints_spec.cr:273": "it \"refuses #{segment}, then routes a0\" do"
     },
     "source": "`src/amber/router/param_constraints/character_run.cr`<br>`src/amber/router/param_constraints.cr`",
-    "limits": "The examples cover numeric length 3 against 2 and 4 and the upper hex length 4 against 5. The hex lower pair and full ASCII class edges remain open.",
+    "limits": "Each rule accepts both ends of its ASCII runs and refuses the bytes beside them, an empty segment and non-ASCII text. Numeric length 3 passes against 2 and 4, and hex lengths 2 and 4 pass against 1 and 5",
     "group": "RFC 3986: Uniform Resource Identifier (URI): Generic Syntax"
   },
   {
@@ -4088,17 +4106,19 @@
     "rfc": "RFC 9562",
     "section": "RFC 9562 4 UUID Format",
     "feature": "Router `:uuid` rule: 36-character hyphenated form, hex in either case; version and variant bits not checked",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/param_constraints_spec.cr:122",
-    "issue": 2357,
+    "issue": null,
     "evidence": {
       "spec/amber/router/param_constraints_spec.cr:122": "it \"matches the hyphenated form in either letter case\" do",
       "spec/amber/router/param_constraints_spec.cr:135": "it \"routes UUIDs\" do",
       "spec/amber/router/param_constraints_spec.cr:127": "it \"rejects other shapes\" do",
-      "spec/amber/router/constraint_presets_spec.cr:17": "it \"matches valid UUIDs\" do"
+      "spec/amber/router/constraint_presets_spec.cr:17": "it \"matches valid UUIDs\" do",
+      "spec/amber/router/param_constraints_spec.cr:292": "it \"routes #{segment}\" do",
+      "spec/amber/router/param_constraints_spec.cr:307": "it \"refuses #{description}, then routes a canonical UUID\" do"
     },
     "source": "`src/amber/router/param_constraints/uuid.cr`",
-    "limits": "The length pair is 36 against 35 and 37. The source checks hyphens at 8, 13, 18 and 23 and hex elsewhere. It has no separate version or variant check. The examples use standard bits. Nonstandard bit patterns remain open.",
+    "limits": "Length 36 passes against 35 and 37. All-zero and all-F values pass, so version and variant bits are not checked. An empty segment, a character outside hex and a misplaced first or last hyphen are refused",
     "group": "RFC 9562: Universally Unique IDentifiers (UUIDs)"
   },
   {
