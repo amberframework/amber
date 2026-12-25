@@ -17,7 +17,7 @@ module Amber::WebSockets
   #   getter text : String
   # end
   #
-  # def handle_message(client_socket, message)
+  # def handle_message(client_socket, message) : Nil
   #   chat = message.payload_as(ChatPayload)
   #   rebroadcast!(message) unless chat.text.blank?
   # end
@@ -48,9 +48,21 @@ module Amber::WebSockets
     end
 
     # Reads the payload as *type*, usually the channel's own
-    # `JSON::Serializable` struct. Raises `JSON::ParseException` (a missing
-    # payload is JSON `null`) or `JSON::SerializableError` when the payload
-    # does not fit *type*.
+    # `JSON::Serializable` struct. A missing payload is JSON `null`.
+    #
+    # Raises when the payload does not fit *type*:
+    #
+    # - `JSON::SerializableError`, a `JSON::ParseException`, for a
+    #   `JSON::Serializable` type: a missing field, a value of another JSON
+    #   type or a number out of range.
+    # - `JSON::ParseException` for any other type, such as `String`.
+    # - `Time::Format::Error` for text that is not a time, and `ArgumentError`
+    #   for a time that does not exist (February 30), in a `Time`.
+    # - `ArgumentError` for text that is not a UUID, in a `UUID`.
+    #
+    # A converter or an `after_initialize` of the application's own raises
+    # what it raises. In `Channel#handle_message` each of these reaches
+    # `Channel#on_error`; in `Channel#handle_joined` it also refuses the join.
     def payload_as(type : T.class) : T forall T
       type.from_json(payload.to_json)
     end

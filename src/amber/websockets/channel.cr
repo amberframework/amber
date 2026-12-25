@@ -9,7 +9,7 @@ module Amber
     #
     # ```
     # class ChatChannel < Amber::WebSockets::Channel
-    #   def handle_joined(client_socket, message)
+    #   def handle_joined(client_socket, message) : Nil
     #     # functionality when the user joins the channel, optional
     #   end
     #
@@ -31,7 +31,7 @@ module Amber
     #
     #   # functionality when a socket sends a message to a channel, required;
     #   # msg is an Amber::WebSockets::Message
-    #   def handle_message(client_socket, msg)
+    #   def handle_message(client_socket, msg) : Nil
     #     rebroadcast!(msg)
     #   end
     # end
@@ -59,7 +59,10 @@ module Amber
 
       # Handles *msg*, the `Message` a socket sent on this channel's topic.
       # Read its payload with `msg.payload_as(T)`.
-      abstract def handle_message(client_socket, msg)
+      #
+      # An override states `: Nil`. Its parameters may stay untyped; a type on
+      # one must accept every `ClientSocket` and every `Message`.
+      abstract def handle_message(client_socket : ClientSocket, msg : Message) : Nil
 
       # Authorization happens here: raise `Amber::WebSockets::JoinRefused`
       # to refuse the join (any other error raised here refuses it too). A
@@ -70,12 +73,17 @@ module Amber
       #
       # *message* is the join `Message` the socket sent.
       #
+      # Its parameters may stay untyped. An override that does not accept every
+      # `ClientSocket` and every `Message` fails to compile, since Amber would
+      # never call it and every join would be accepted.
+      #
       # ```
-      # def handle_joined(client_socket, message)
+      # def handle_joined(client_socket, message) : Nil
       #   raise Amber::WebSockets::JoinRefused.new unless member?(client_socket)
       # end
       # ```
-      def handle_joined(client_socket, message); end
+      def handle_joined(client_socket : ClientSocket, message : Message) : Nil
+      end
 
       def handle_leave(client_socket); end
 
@@ -100,7 +108,7 @@ module Amber
 
       # Called when a socket subscribes to a channel. Returns whether the
       # socket joined: a `handle_joined` that raises refuses the join.
-      def subscribe_to_channel(client_socket, message) : Bool
+      def subscribe_to_channel(client_socket : ClientSocket, message : Message) : Bool
         error_refusing_join(client_socket, message).nil?
       end
 
@@ -112,7 +120,8 @@ module Amber
       # `on_error` and the socket stays joined, as before.
       #
       # :nodoc:
-      def error_refusing_join(client_socket, message, topic : String = @topic_path) : Exception?
+      def error_refusing_join(client_socket : ClientSocket, message : Message, topic : String = @topic_path) : Exception?
+        refuse_uncallable_handle_joined
         begin
           handle_joined(client_socket, message)
         rescue ex : Exception
@@ -127,6 +136,33 @@ module Amber
           on_error(ex, client_socket)
         end
         nil
+      end
+
+      # Fails the build when a channel's own `handle_joined` takes other types
+      # than Amber passes. Crystal would add it beside the accepting default
+      # instead of replacing it, and the channel's join check would never run.
+      # collar: none, compiled into every join (channel_hook_types_spec.cr)
+      private def refuse_uncallable_handle_joined : Nil
+        {% for type in [@type] + @type.ancestors %}
+          {% if type < ::Amber::WebSockets::Channel %}
+            {% overrides = type.methods.select { |method| method.name == "handle_joined" } %}
+            {% callable = overrides.select do |method|
+                 parameters = method.args
+                 accepted = method.splat_index != nil || (parameters.size > 1 && parameters[2..-1].all? { |parameter| !parameter.default_value.is_a?(Nop) })
+                 [::Amber::WebSockets::ClientSocket, ::Amber::WebSockets::Message].each_with_index do |passed, index|
+                   restriction = parameters[index] && parameters[index].restriction
+                   if restriction.is_a?(Path) || restriction.is_a?(Union) || restriction.is_a?(Generic)
+                     resolved = restriction.resolve?
+                     accepted = false if resolved && !(passed <= resolved)
+                   end
+                 end
+                 accepted
+               end %}
+            {% if !overrides.empty? && callable.empty? %}
+              {% raise "#{type}#handle_joined must accept (client_socket : Amber::WebSockets::ClientSocket, message : Amber::WebSockets::Message); Amber never calls it with these parameters, so its check would never run" %}
+            {% end %}
+          {% end %}
+        {% end %}
       end
 
       # Retire the original presence before a leave hook can join again.
@@ -311,7 +347,7 @@ module Amber
       # `handle_message` received, that is the topic the sender joined.
       #
       # ```
-      # def handle_message(client_socket, message)
+      # def handle_message(client_socket, message) : Nil
       #   rebroadcast!(message)
       # end
       # ```
@@ -328,7 +364,7 @@ module Amber
       # no sender, so pass the topic.
       #
       # ```
-      # def handle_message(client_socket, message)
+      # def handle_message(client_socket, message) : Nil
       #   rebroadcast!(message.payload, "chat:archive")
       #   rebroadcast!(ChatNotice.new("archived"))
       # end

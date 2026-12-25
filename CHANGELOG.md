@@ -4,6 +4,24 @@
 
 ### Upgrade notes
 
+- **Every channel's `handle_message` states `: Nil` now** (#2206). Write
+  `def handle_message(client_socket, msg) : Nil`. The parameters may stay
+  untyped, or be `Amber::WebSockets::ClientSocket` and
+  `Amber::WebSockets::Message`. Without `: Nil` the compiler names the method
+  and asks for the return type. `handle_joined` returns `Nil` too; an override
+  that leaves the return type out still compiles.
+- A channel whose `handle_joined` does not accept every `ClientSocket` and
+  every `Message` no longer compiles (#2206). Amber never called such a
+  method, so a join check written in it did not run. Leave its parameters
+  untyped, or use those two types.
+- `Channel#subscribe_to_channel` takes a `ClientSocket` and a `Message`. A
+  test that passed `"{}"` passes
+  `Amber::WebSockets::Message.new("join", "room:1")` (#2206).
+- The WebSocket decoders no longer encode a `Hash` (#2206). Replace
+  `decoder.encode({"event" => "message", "topic" => "room:1"})` with
+  `decoder.encode(Amber::WebSockets::Message.new("message", "room:1"))`. A
+  custom decoder no longer needs `encode(payload : Hash)`; one that keeps it
+  still compiles.
 - An app that calls `halt!` or `redirect_to` inside a format's block of
   `respond_with` sends another body now. `html { halt!(403, "Forbidden") }`
   sent the text `403` as `text/html`; it sends `Forbidden` as `text/plain`. A

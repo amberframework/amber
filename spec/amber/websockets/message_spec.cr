@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "uuid/json"
 
 # A channel's own payload type, as an application declares it.
 private struct MessageSpecChat
@@ -6,6 +7,14 @@ private struct MessageSpecChat
 
   getter text : String
   getter likes : UInt8
+end
+
+# A payload whose fields convert text into a time and a UUID.
+private struct MessageSpecBooking
+  include JSON::Serializable
+
+  getter starts_at : Time
+  getter room_id : UUID
 end
 
 describe Amber::WebSockets::Message do
@@ -113,6 +122,40 @@ describe Amber::WebSockets::Message do
           expect_raises(JSON::SerializableError, reason) do
             message.payload_as(MessageSpecChat)
           end
+        end
+      end
+
+      it "refuses a payload of another JSON type with JSON::ParseException itself" do
+        message = Amber::WebSockets::Message.new("message", "chat:1", 7)
+        error = expect_raises(JSON::ParseException, "Expected String but was Int at line 1, column 1") { message.payload_as(String) }
+        error.class.should eq JSON::ParseException
+      end
+    end
+
+    context "at the boundary: a time and a UUID that do convert" do
+      it "reads the last day of February and a whole UUID" do
+        payload = {"starts_at" => "2026-02-28T23:59:59Z", "room_id" => "00000000-0000-0000-0000-000000000000"}
+        booking = Amber::WebSockets::Message.new("message", "chat:1", payload).payload_as(MessageSpecBooking)
+        booking.starts_at.should eq Time.utc(2026, 2, 28, 23, 59, 59)
+        booking.room_id.to_s.should eq "00000000-0000-0000-0000-000000000000"
+      end
+    end
+
+    context "just past the boundary: a time or UUID that does not convert" do
+      it "refuses text that is not a time with Time::Format::Error" do
+        message = Amber::WebSockets::Message.new("message", "chat:1", {"starts_at" => "soon", "room_id" => "00000000-0000-0000-0000-000000000000"})
+        error = expect_raises(Time::Format::Error) { message.payload_as(MessageSpecBooking) }
+        error.message.should eq %(Invalid number at 0: ">>soon")
+      end
+
+      {
+        "a time that does not exist" => {"2026-02-29T00:00:00Z", "00000000-0000-0000-0000-000000000000", "Invalid time"},
+        "a UUID one character short" => {"2026-02-28T00:00:00Z", "00000000-0000-0000-0000-00000000000", "Invalid string length 35 for UUID, expected 32 (hexstring), 36 (hyphenated) or 45 (urn)"},
+      }.each do |description, (starts_at, room_id, reason)|
+        it "refuses #{description} with ArgumentError" do
+          message = Amber::WebSockets::Message.new("message", "chat:1", {"starts_at" => starts_at, "room_id" => room_id})
+          error = expect_raises(ArgumentError) { message.payload_as(MessageSpecBooking) }
+          error.message.should eq reason
         end
       end
     end
