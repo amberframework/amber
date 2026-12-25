@@ -215,6 +215,19 @@ describe Amber::Jobs::JobEnvelope do
         Amber::Jobs::JobEnvelope.from_json(envelope.to_json).scheduled_at.should eq Time.utc(2026, 12, 31, 23, 59, 59)
       end
 
+      it "writes a time from another zone in UTC, also when its offset has seconds" do
+        {5 * 3600 + 30 * 60, -(3 * 3600 + 30 * 60 + 15)}.each do |offset|
+          local = Time.utc(2026, 12, 31, 23, 59, 59).in(Time::Location.fixed(offset))
+          envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}", scheduled_at: local)
+          envelope.created_at = local
+
+          written = Hash(String, String | Int32 | Nil).from_json(envelope.to_json)
+          written["scheduled_at"].should eq "2026-12-31T23:59:59Z"
+          written["created_at"].should eq "2026-12-31T23:59:59Z"
+          Amber::Jobs::JobEnvelope.from_json(envelope.to_json).scheduled_at.should eq local
+        end
+      end
+
       it "schedules an envelope for its creation when no time is given" do
         before = Time.utc
         envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
@@ -232,6 +245,7 @@ describe Amber::Jobs::JobEnvelope do
           "no zone"                     => "2026-12-31T23:59:59",
           "an offset without its colon" => "2026-12-31T23:59:59+0530",
           "second 60"                   => "2026-12-31T23:59:60Z",
+          "year 0000"                   => "0000-12-31T23:59:59Z",
           "hour 24"                     => "2026-12-31T24:00:00Z",
           "February 29 of a short year" => "2026-02-29T12:00:00Z",
           "an empty text"               => "",
@@ -253,6 +267,9 @@ describe Amber::Jobs::JobEnvelope do
           "a leap day"               => {"2024-02-29T00:00:00Z", Time.utc(2024, 2, 29)},
           "an offset"                => {"2027-01-01T05:29:59+05:30", Time.utc(2026, 12, 31, 23, 59, 59)},
           "a fraction"               => {"2026-12-31T23:59:59.123456789Z", Time.utc(2026, 12, 31, 23, 59, 59, nanosecond: 123_456_789)},
+          "a tenth fraction digit"   => {"2026-12-31T23:59:59.9999999999Z", Time.utc(2026, 12, 31, 23, 59, 59, nanosecond: 999_999_999)},
+          "ten digits and an offset" => {"2027-01-01T05:29:59.1234567891+05:30", Time.utc(2026, 12, 31, 23, 59, 59, nanosecond: 123_456_789)},
+          "the first year"           => {"0001-01-01T00:00:00Z", Time.utc(1, 1, 1)},
           "lowercase t and z"        => {"2026-12-31t23:59:59z", Time.utc(2026, 12, 31, 23, 59, 59)},
         }.each do |description, (text, instant)|
           it "reads #{description} as #{field}" do

@@ -23,8 +23,11 @@ module Amber::Jobs
   # - `last_error` - The error message from the most recent failed attempt, if any
   #
   # `JobEnvelope.from_json` reads each time as an RFC 3339 date-time such as
-  # `2026-12-31T23:59:59Z`. Any other text raises `JSON::SerializableError`, which
-  # names the field.
+  # `2026-12-31T23:59:59Z`, and drops the fraction digits after the ninth. Any other
+  # text raises `JSON::SerializableError`, which names the field. So do second 60 and
+  # year 0000: RFC 3339 allows both, and `Time` cannot represent them.
+  #
+  # `#to_json` writes each time in UTC with whole seconds.
   struct JobEnvelope
     include JSON::Serializable
 
@@ -41,6 +44,9 @@ module Amber::Jobs
     # Reads and writes a time as an RFC 3339 date-time (section 5.6). Public because
     # the code that `JSON::Serializable` generates refers to it by its full name.
     module DateTimeConverter
+      # RFC 3339 sets no limit on fraction digits; `Time` holds nine.
+      private DIGITS_AFTER_THE_NINTH = /(\.[0-9]{9})[0-9]+/
+
       def self.from_json(pull : JSON::PullParser) : Time
         line_number = pull.line_number
         column_number = pull.column_number
@@ -51,11 +57,11 @@ module Amber::Jobs
       end
 
       def self.to_json(value : Time, json : JSON::Builder) : Nil
-        value.to_json(json)
+        value.to_utc.to_json(json)
       end
 
       private def self.parse?(text : String) : Time?
-        Time.parse_rfc3339(text)
+        Time.parse_rfc3339(text.sub(DIGITS_AFTER_THE_NINTH, "\\1"))
       rescue Time::Format::Error | ArgumentError
         nil
       end
