@@ -4900,9 +4900,9 @@
     "rfc": "WHATWG Fetch Standard 3.3",
     "section": "Fetch 3.2 `Origin` header; 3.3.3 HTTP responses",
     "feature": "Matches the `Origin` header against exact strings, whole-match regexes, rule procs or `\"*\"`",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/cors_fetch_protocol_spec.cr:337",
-    "issue": 2369,
+    "issue": null,
     "evidence": {
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:337": "it \"matches the whole origin for each side of an alternation\" do",
       "spec/amber/pipes/cors_spec.cr:96": "it \"matches regex :origin settings\" do",
@@ -4910,10 +4910,11 @@
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:146": "it \"sends credentials only with the listed origin echoed, and Vary: Origin\" do",
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:359": "describe \"a String origin\" do",
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:468": "it \"takes an OriginList of strings and rules\" do",
-      "spec/amber/pipes/cors_fetch_protocol_spec.cr:170": "it \"varies on Origin for a request with no Origin, when origins are listed\" do"
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:170": "it \"varies on Origin for a request with no Origin, when origins are listed\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:482": "it \"echoes the origin the rule accepts, refuses its neighbor and passes on a request without one\" do"
     },
     "source": "`src/amber/pipes/cors.cr`",
-    "limits": "Exact origins are case-sensitive. Regular expressions match the entire origin. The tests include wildcard and a proc accepting an origin. A false proc result remains open.",
+    "limits": "Exact origins are case-sensitive and a regular expression matches the entire origin. Examples cover the wildcard, a rule that accepts one origin and refuses the same host on another port, and a request without `Origin`, which reaches the next handler",
     "group": "WHATWG Fetch Standard 3.3: CORS protocol"
   },
   {
@@ -4952,16 +4953,18 @@
     "rfc": "WHATWG Fetch Standard 3.3",
     "section": "Fetch 3.3.5 CORS protocol and credentials; 4.10 CORS check",
     "feature": "Refuses credentials together with `\"*\"` or `\"null\"` at construction and in setters",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/cors_fetch_protocol_spec.cr:116",
-    "issue": 2369,
+    "issue": null,
     "evidence": {
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:116": "it \"raises for any origin (\\\"*\\\") with credentials, at construction\" do",
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:128": "it \"raises when a setter would make the pair\" do",
-      "spec/amber/pipes/cors_fetch_protocol_spec.cr:446": "it \"raises with credentials, at construction and from the setters\" do"
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:446": "it \"raises with credentials, at construction and from the setters\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:508": "it \"leaves credentials off while #{open_origin.inspect} is listed, and turns them on for a named origin\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:525": "it \"keeps the named origin when #{open_origin.inspect} is refused beside credentials\" do"
     },
     "source": "`src/amber/pipes/cors.cr`",
-    "limits": "Construction and setter tests cover wildcard. With null they cover construction and assigning origins. Enabling credentials with null already listed remains open.",
+    "limits": "Construction and both setters refuse `*` and `null`. A refused setter keeps the earlier policy",
     "group": "WHATWG Fetch Standard 3.3: CORS protocol"
   },
   {
@@ -5037,14 +5040,17 @@
     "rfc": "WHATWG Fetch Standard 3.3",
     "section": "Fetch 3.3.3 HTTP responses (\"5 by default\"); 4.8 CORS-preflight fetch (max-age capped by an imposed limit)",
     "feature": "`Access-Control-Max-Age` on the preflight answer",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/cors_spec.cr:5",
-    "issue": 2369,
+    "issue": null,
     "evidence": {
-      "spec/amber/pipes/cors_spec.cr:5": "describe \"#max_age=\" do"
+      "spec/amber/pipes/cors_spec.cr:5": "describe \"#max_age=\" do",
+      "spec/amber/pipes/cors_spec.cr:39": "it \"sends both edges and omits the header for nil\" do",
+      "spec/amber/pipes/cors_spec.cr:60": "it \"keeps the previous value on refusal and accepts a later update\" do",
+      "spec/amber/pipes/cors_spec.cr:238": "it \"is 0 on a successful preflight\" do"
     },
     "source": "`src/amber/pipes/cors.cr`",
-    "limits": "0 and 86,400 are emitted. Nil omits the field. −1 and 86,401 raise ArgumentError without replacing the old value. The constructor defaults to zero in source. Wire behavior with the argument omitted remains open.",
+    "limits": "`0` and `86400` are sent, and `0` when `max_age` is omitted. `nil` omits the field. `-1` and `86401` raise `ArgumentError` and keep the earlier value",
     "group": "WHATWG Fetch Standard 3.3: CORS protocol"
   },
   {

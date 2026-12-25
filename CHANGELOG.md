@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0-beta.26 (unreleased)
+
+### Fixed
+
+- `Amber::Pipe::CORS#credentials=` and `#origins=` keep the earlier policy when
+  they raise. Until now the setter raised `ArgumentError` for credentials beside
+  `"*"` or `"null"` but kept the refused value, so an app that rescued the error
+  sent `Access-Control-Allow-Credentials: true` to the origin `null`, which any
+  page can send (#2369).
+
 ## 2.0.0-beta.25 (2026-12-24)
 
 A security release on top of beta.24, with the same compiler and dependency
