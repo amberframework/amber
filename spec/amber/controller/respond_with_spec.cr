@@ -607,3 +607,73 @@ module Amber::Controller
     end
   end
 end
+
+private REFUSED = {406, "text/plain", "Response Not Acceptable."}
+
+# Runs one action for *path* and returns the status code, the Content-Type and
+# the body.
+private def negotiate_path(action : String, path : String, accept : String) : {Int32, String?, String}
+  context = create_context(HTTP::Request.new("GET", path, HTTP::Headers{"Accept" => accept}))
+  controller = ResponsesController.new(context)
+  body = case action
+         when "index"    then controller.index
+         when "markdown" then controller.markdown_response
+         when "json"     then controller.custom_status_code
+         else                 controller.html_only
+         end
+  {context.response.status_code, context.response.headers["Content-Type"]?, body.to_s}
+end
+
+describe "Format selection at its edges (RFC 9110 sections 12.1, 12.4.2 and 15.5.7)" do
+  context "with HTML as the one declared format" do
+    {"text/html;q=0", "application/xml"}.each do |accept|
+      it "answers Accept: #{accept} with a plain-text 406, and the next supported request with HTML" do
+        negotiate("html_only", accept).should eq REFUSED
+        negotiate("html_only", "text/html").should eq({200, "text/html", "<h1>Amber</h1>"})
+      end
+    end
+
+    it "lets the last of two weights decide" do
+      negotiate("html_only", "text/html;q=1;q=0").should eq REFUSED
+      negotiate("html_only", "text/html;q=0;q=1").should eq({200, "text/html", "<h1>Amber</h1>"})
+    end
+  end
+
+  context "at the boundary: a declared path extension against an Accept that names another declared format" do
+    {
+      {".json", "index", "text/html", "application/json; charset=utf-8", %({"type":"json","name":"Amberator"})},
+      {".html", "index", "application/json", "text/html", "<html><body><h1>Elorest <3 Amber</h1></body></html>"},
+      {".xml", "index", "text/html", "application/xml", "<xml><body><h1>Sort of xml</h1></body></xml>"},
+      {".js", "index", "text/html", "text/javascript", "console.log('Everyone <3 Amber')"},
+      {".txt", "index", "text/html", "text/plain", "Hello I'm text!"},
+      {".text", "index", "text/html", "text/plain", "Hello I'm text!"},
+      {".md", "markdown", "text/html", "text/markdown; charset=utf-8", "# Amber\n"},
+      {".markdown", "markdown", "text/html", "text/markdown; charset=utf-8", "# Amber\n"},
+    }.each do |extension, action, accept, content_type, body|
+      it "answers #{extension} with #{content_type} for Accept: #{accept}" do
+        negotiate_path(action, "/response/1#{extension}", accept).should eq({200, content_type, body})
+      end
+    end
+  end
+
+  context "just past the boundary: a known path extension the action does not declare" do
+    {".json", ".xml", ".js", ".txt", ".text", ".md", ".markdown"}.each do |extension|
+      it "answers #{extension} with 406, though Accept names the declared HTML" do
+        negotiate_path("html", "/response/1#{extension}", "text/html").should eq REFUSED
+      end
+    end
+
+    it "answers .html with 406, though Accept names the declared JSON" do
+      negotiate_path("json", "/response/1.html", "application/json").should eq REFUSED
+    end
+  end
+
+  context "without a known path extension" do
+    {"/response/1", "/response/1.json.bak"}.each do |path|
+      it "lets Accept choose XML for #{path}" do
+        negotiate_path("index", path, "application/xml")
+          .should eq({200, "application/xml", "<xml><body><h1>Sort of xml</h1></body></xml>"})
+      end
+    end
+  end
+end
