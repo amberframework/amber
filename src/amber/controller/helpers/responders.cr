@@ -304,10 +304,9 @@ module Amber::Controller::Helpers
       extension = extension_request_type
       Amber::Support::AcceptHeader.vary_by_accept(context.response.headers) unless extension
       content = with Content.new(extension || accepts_request_type) yield
-      halts_before_the_format = context.halt_count
-      # Runs the accepted format's block, so a halt inside it counts below.
-      body = content.body
-      return context.content.to_s if context.halt_count > halts_before_the_format
+      # Runs the accepted format's block. A halt inside it is the whole answer.
+      body = nil
+      return context.content.to_s if context.halts_inside? { body = content.body }
 
       if context.halted?
         return context.content.to_s unless body
