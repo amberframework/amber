@@ -2275,11 +2275,11 @@
       "spec/amber/router/client_address_spec.cr:291": "it \"treats an obfuscated or unknown node as malformed\" do",
       "spec/amber/router/client_address_spec.cr:296": "it \"treats an element without for= as malformed\" do",
       "spec/amber/router/client_address_spec.cr:266": "it \"reads for= from the right\" do",
-      "spec/amber/router/client_address_spec.cr:402": "it \"takes #{client_address} for #{description} between a claimed hop and a trusted proxy\" do",
-      "spec/amber/router/client_address_spec.cr:408": "it \"takes the peer when Forwarded is missing\" do"
+      "spec/amber/router/client_address_spec.cr:403": "it \"takes #{client_address} for #{description} between a claimed hop and a trusted proxy\" do",
+      "spec/amber/router/client_address_spec.cr:409": "it \"takes the peer when Forwarded is missing\" do"
     },
     "source": "`src/amber/router/client_address.cr`",
-    "limits": "Examples cover `_`, `_node`, `_node:_8080`, `unknown` and an element without `for=` between a claimed hop and a trusted proxy, and a missing header, which falls back to the peer",
+    "limits": "Examples cover `_`, `_a`, `_node`, `_node:_8080`, `unknown` and an element without `for=` between a claimed hop and a trusted proxy, and a missing header, which falls back to the peer",
     "group": "RFC 7239: Forwarded HTTP Extension"
   },
   {
@@ -4164,10 +4164,10 @@
       "spec/amber/router/param_constraints_spec.cr:127": "it \"rejects other shapes\" do",
       "spec/amber/router/constraint_presets_spec.cr:17": "it \"matches valid UUIDs\" do",
       "spec/amber/router/param_constraints_spec.cr:292": "it \"routes #{segment}\" do",
-      "spec/amber/router/param_constraints_spec.cr:307": "it \"refuses #{description}, then routes a canonical UUID\" do"
+      "spec/amber/router/param_constraints_spec.cr:309": "it \"refuses #{description}, then routes a canonical UUID\" do"
     },
     "source": "`src/amber/router/param_constraints/uuid.cr`",
-    "limits": "Length 36 passes against 35 and 37. All-zero and all-F values pass, so version and variant bits are not checked. An empty segment, a character outside hex and a misplaced first or last hyphen are refused",
+    "limits": "Length 36 passes against 35 and 37. All-zero and all-F values pass, so version and variant bits are not checked. An empty segment, a character outside hex and a digit in place of any of the four hyphens are refused",
     "group": "RFC 9562: Universally Unique IDentifiers (UUIDs)"
   },
   {
