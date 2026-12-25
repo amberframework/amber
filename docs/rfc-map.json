@@ -991,6 +991,7 @@
     "issue": null,
     "evidence": {
       "spec/amber/controller/respond_with_spec.cr:169": "it \"uses header order for a capped weight and respects the maximum (RFC 9110 section 12.4.2)\" do",
+      "spec/amber/controller/respond_with_spec.cr:177": "it \"keeps the first format when a later weight exceeds one\" do",
       "spec/amber/controller/respond_with_spec.cr:228": "it \"refuses a type whose weight is below 0.001 or not a plain decimal\" do",
       "spec/amber/controller/respond_with_spec.cr:235": "it \"answers a type with the smallest quality above 0 (q=0.001)\" do",
       "spec/amber/controller/respond_with_spec.cr:264": "it \"treats an unreadable quality as a refusal\" do",
