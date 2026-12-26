@@ -1,4 +1,5 @@
 require "file_utils"
+require "json"
 
 # Compiles spec/fixtures/tls/https_app.cr, which requires "amber/tls", with
 # the given flags and runs it: it serves HTTPS through Amber::TLS::Backend
@@ -13,6 +14,13 @@ module HTTPSAppProbe
         line_key, separator, value = line.partition('=')
         return value if separator == "=" && line_key == key
       end
+    end
+
+    # The lines of the mail conversation *key*, as the fixture's
+    # `RecordingMailServer` wrote them down.
+    def lines_for(key : String) : Array(String)
+      lines = value_for("#{key}_lines") || raise "the fixture printed no conversation named #{key}"
+      Array(String).from_json(lines)
     end
   end
 

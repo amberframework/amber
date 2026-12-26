@@ -269,8 +269,12 @@ module Amber::Schema
       # The recorded name selects a registered coercion and is shown by a type
       # error. It is the type as the app wrote it. The shorthand macros root the
       # type they pass and record its short name: `string` records "String", as
-      # `field name, String` does.
+      # `field name, String` does. `array` asks for `:unrooted`: the text of the
+      # type as the compiler read it, without the first `::`.
       {% type_name = options[:__recorded_type] || type.stringify %}
+      {% if type_name == :unrooted %}
+        {% type_name = type.stringify[2..-1] %}
+      {% end %}
       {% required = options[:required] || false %}
       {% default = options[:default] %}
       {% source = options[:source] || "::Amber::Schema::ParamSource::Body" %}

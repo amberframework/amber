@@ -5,6 +5,10 @@ require "../../spec_helper"
 # writes and can answer in any form RFC 5321 allows.
 private class RecordingSMTPServer
   getter received = IO::Memory.new
+  # Everything the server wrote before the client's first line, by connection.
+  getter list_of_greetings_sent = [] of String
+  # When true the server sends nothing after its greeting and reads on.
+  property? closes_after_greeting = false
   # How long `close` and `wait_for_conversation_to_end` wait.
   CLOSE_WAIT = 5.seconds
 
@@ -147,6 +151,8 @@ private class RecordingSMTPServer
   private def converse(client : TCPSocket) : Nil
     client.read_timeout = 2.seconds
     answer(client, greeting)
+    list_of_greetings_sent << greeting
+    client.close_write if closes_after_greeting?
     is_reading_message = false
     while line = client.gets(chomp: false)
       received << line
@@ -799,6 +805,75 @@ describe "RecordingSMTPServer, the fake server these specs use" do
       server.close_and_wait_for_serving_to_end.should be_true
     ensure
       client.close
+    end
+  end
+end
+
+# The exact bytes the client sends before the message to three distinct
+# recipients, and after it.
+private THREE_RECIPIENT_ENVELOPE = "EHLO localhost\r\nMAIL FROM:<app@example.com>\r\nRCPT TO:<to@example.com>\r\nRCPT TO:<cc@example.com>\r\nRCPT TO:<bcc@example.com>\r\nDATA\r\n"
+private END_OF_CONVERSATION      = "\r\n\r\nBody\r\n.\r\nQUIT\r\n"
+
+private def three_recipient_email : Amber::Mailer::Email
+  plain_email(to: ["to@example.com"], cc: ["cc@example.com"], bcc: ["bcc@example.com"])
+end
+
+describe "Amber::Mailer::SMTPAdapter and the server's greeting (RFC 5321 sections 3.1 and 4.3.2)" do
+  {
+    {"220 alone", "220\r\n"},
+    {"220 with text", "220 mail.example ESMTP ready\r\n"},
+    {"220 on three lines", "220-mail.example ESMTP\r\n220-Please wait\r\n220 ready\r\n"},
+  }.each do |description, greeting|
+    context "at the boundary: a greeting of #{description}" do
+      it "delivers with EHLO, the sender, To, Cc and Bcc in order, the message, its dot and QUIT" do
+        with_recording_server do |server|
+          server.greeting = greeting
+
+          adapter_for(server).deliver(three_recipient_email).should eq Amber::Mailer::DeliveryResult.new(is_successful: true)
+
+          server.wait_for_conversation_to_end
+          server.list_of_greetings_sent.should eq [greeting]
+          received = server.received.to_s
+          received.should start_with(THREE_RECIPIENT_ENVELOPE)
+          received.should end_with(END_OF_CONVERSATION)
+          received.scan("QUIT\r\n").size.should eq 1
+          server.message.should_not contain("bcc@example.com")
+        end
+      end
+    end
+  end
+
+  {
+    {"554, no service", "554 No SMTP service here\r\n", false, "Expected SMTP response 220, got: 554 No SMTP service here"},
+    {"221, one past 220", "221 mail.example closing\r\n", false, "Expected SMTP response 220, got: 221 mail.example closing"},
+    {"250, another success", "250 OK\r\n", false, "Expected SMTP response 220, got: 250 OK"},
+    {"554 on two lines", "554-No SMTP service here\r\n554 Go away\r\n", false, "Expected SMTP response 220, got: 554-No SMTP service here\n554 Go away"},
+    {"nothing before the connection closes", "", true, "SMTP server closed connection unexpectedly"},
+    {"a first line whose next line never comes", "220-mail.example ESMTP\r\n", true, "SMTP server closed connection unexpectedly"},
+  }.each do |description, greeting, closes_after_greeting, refusal|
+    context "just past the boundary: a greeting of #{description}" do
+      it "sends no command, says why, and delivers on the next connection" do
+        with_recording_server do |server|
+          valid_greeting = server.greeting
+          server.greeting = greeting
+          server.closes_after_greeting = closes_after_greeting
+          adapter = adapter_for(server)
+
+          adapter.deliver(three_recipient_email).should eq Amber::Mailer::DeliveryResult.new(is_successful: false, error: refusal)
+
+          server.wait_for_conversation_to_end
+          server.received.to_s.should eq ""
+
+          server.greeting = valid_greeting
+          server.closes_after_greeting = false
+          adapter.deliver(three_recipient_email).should eq Amber::Mailer::DeliveryResult.new(is_successful: true)
+
+          server.wait_for_conversation_to_end
+          server.received.to_s.should start_with(THREE_RECIPIENT_ENVELOPE)
+          server.received.to_s.should end_with(END_OF_CONVERSATION)
+          server.list_of_greetings_sent.should eq [greeting, valid_greeting]
+        end
+      end
     end
   end
 end
