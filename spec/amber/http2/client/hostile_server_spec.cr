@@ -1073,10 +1073,10 @@ describe "HTTP/2 client CLIENT limits (RFC 9113 sections 6.5.2 and 10.5)" do
       # Enough answered streams that the count alone decides, not the share
       # of streams that were reset.
       202.times { client.get("/answered").status_code.should eq 200 }
-      200.times { expect_raises(Amber::HTTP2::Client::StreamResetError) { client.get("/reset") } }
+      200.times { |i| expect_raises(Amber::HTTP2::Client::StreamResetError, "HTTP/2 stream #{405 + 2 * i} was reset with Cancel") { client.get("/reset") } }
       client.get("/answered").status_code.should eq 200
       server.connection_count.get.should eq 1
-      expect_raises(Amber::HTTP2::Client::StreamResetError) { client.get("/reset") }
+      expect_raises(Amber::HTTP2::Client::StreamResetError, "HTTP/2 stream 807 was reset with Cancel") { client.get("/reset") }
       select
       when goaway = goaways.receive
         goaway.should eq({H2::ErrorCode::EnhanceYourCalm, "More than 200 stream resets in a window"})
