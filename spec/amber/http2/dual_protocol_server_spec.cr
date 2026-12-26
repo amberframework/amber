@@ -2389,23 +2389,88 @@ private def expect_hello_after_preface_and_empty_settings(port : Int32) : Nil
   end
 end
 
+# Sends *opening*, reads until the server closes, and returns the time that
+# took and every GOAWAY received. The socket is bare because
+# HTTP2TestClient would acknowledge the server's SETTINGS, and those bytes
+# would continue the opening.
+private def time_and_goaways_until_close(port : Int32, opening : Bytes) : {Time::Span, Array(::Mica::HTTP2::GoawayFrame)}
+  silent = TCPSocket.new("127.0.0.1", port)
+  begin
+    silent.read_timeout = 5.seconds
+    started_at = Time.instant
+    silent.write(opening)
+    silent.flush
+    received = IO::Memory.new
+    IO.copy(silent, received)
+    elapsed = Time.instant - started_at
+
+    parser = ::Mica::HTTP2::FrameParser.new(limits: ::Mica::HTTP2::FrameLimits::CLIENT, expect_preface: false)
+    list_of_goaways = [] of ::Mica::HTTP2::GoawayFrame
+    parser.feed(received.to_slice) do |frame|
+      list_of_goaways << frame if frame.is_a?(::Mica::HTTP2::GoawayFrame)
+    end
+    {elapsed, list_of_goaways}
+  ensure
+    silent.close
+  end
+end
+
 describe "Amber::HTTP2::DualProtocolServer#bind_http2_only_tcp after a valid preface" do
-  it "closes a connection that sends no SETTINGS at the preface deadline and serves the next client (§3.4)" do
+  it "closes a connection that sends no SETTINGS at the preface deadline with GOAWAY NO_ERROR and serves the next client (§3.4)" do
     handler = CountHelloRequests.new
     serving_http2_only(handler, http2_config(&.preface_timeout_seconds = 0.2)) do |port|
-      # A bare socket: HTTP2TestClient would acknowledge the server's
-      # SETTINGS, and that frame in place of its own ends the connection at once.
-      silent = TCPSocket.new("127.0.0.1", port)
-      begin
-        silent.read_timeout = 5.seconds
-        started_at = Time.instant
-        silent.write(::Mica::HTTP2::PREFACE)
-        silent.flush
-        silent.gets_to_end
-        (Time.instant - started_at).should be >= 150.milliseconds
-      ensure
-        silent.close
-      end
+      elapsed, list_of_goaways = time_and_goaways_until_close(port, ::Mica::HTTP2::PREFACE)
+      elapsed.should be >= 150.milliseconds
+      list_of_goaways.map(&.error_code).should eq [::Mica::HTTP2::ErrorCode::NoError]
+      handler.count_of_requests.get.should eq 0
+
+      expect_hello_after_preface_and_empty_settings(port)
+      handler.count_of_requests.get.should eq 1
+    end
+  end
+
+  # The preface deadline lies beyond the read timeout of 5 seconds, so only
+  # the shorter header deadline can close the connection in time.
+  it "closes a connection that stops inside the preface at a shorter header deadline with GOAWAY NO_ERROR and serves the next client (§3.4)" do
+    handler = CountHelloRequests.new
+    config = http2_config do |settings|
+      settings.preface_timeout_seconds = 30.0
+      settings.header_timeout_seconds = 0.2
+    end
+    serving_http2_only(handler, config) do |port|
+      elapsed, list_of_goaways = time_and_goaways_until_close(port, ::Mica::HTTP2::PREFACE[0, 23])
+      elapsed.should be >= 150.milliseconds
+      list_of_goaways.map(&.error_code).should eq [::Mica::HTTP2::ErrorCode::NoError]
+      handler.count_of_requests.get.should eq 0
+
+      expect_hello_after_preface_and_empty_settings(port)
+      handler.count_of_requests.get.should eq 1
+    end
+  end
+
+  # SETTINGS is part of the preface, so its GOAWAY may be omitted too (§3.4).
+  it "closes a connection whose first frame after the preface is not SETTINGS, with PROTOCOL_ERROR on every GOAWAY received (§3.4)" do
+    handler = CountHelloRequests.new
+    serving_http2_only(handler) do |port|
+      ping = ::Mica::HTTP2::PingFrame.new(1_u64).to_slice(max_frame_size: 16_384)
+      refused = http2_client_opening_with(port, ::Mica::HTTP2::PREFACE + ping + settings_and_get_hello)
+      refused.wait_until_closed(5.seconds).should be_true
+      refused.list_of_goaways.reject { |frame| frame.error_code == ::Mica::HTTP2::ErrorCode::ProtocolError }.should be_empty
+      handler.count_of_requests.get.should eq 0
+
+      expect_hello_after_preface_and_empty_settings(port)
+      handler.count_of_requests.get.should eq 1
+    end
+  end
+
+  # PING carries 8 bytes (§6.7); this one declares and sends 7.
+  it "closes a connection whose first frame after the preface has an invalid length, with FRAME_SIZE_ERROR on every GOAWAY received (§4.2)" do
+    handler = CountHelloRequests.new
+    serving_http2_only(handler) do |port|
+      short_ping = Bytes[0, 0, 7, 6, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7]
+      refused = http2_client_opening_with(port, ::Mica::HTTP2::PREFACE + short_ping + settings_and_get_hello)
+      refused.wait_until_closed(5.seconds).should be_true
+      refused.list_of_goaways.reject { |frame| frame.error_code == ::Mica::HTTP2::ErrorCode::FrameSizeError }.should be_empty
       handler.count_of_requests.get.should eq 0
 
       expect_hello_after_preface_and_empty_settings(port)

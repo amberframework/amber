@@ -1612,11 +1612,14 @@
     "issue": null,
     "evidence": {
       "spec/amber/http2/dual_protocol_server_spec.cr:613": "it \"serves HTTP/2 and closes #{name}, with PROTOCOL_ERROR on every GOAWAY received (§3.4)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2393": "it \"closes a connection that sends no SETTINGS at the preface deadline and serves the next client (§3.4)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2418": "it \"answers DATA on stream 0 with GOAWAY PROTOCOL_ERROR and serves the next client (§6.1)\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2419": "it \"closes a connection that sends no SETTINGS at the preface deadline with GOAWAY NO_ERROR and serves the next client (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2434": "it \"closes a connection that stops inside the preface at a shorter header deadline with GOAWAY NO_ERROR and serves the next client (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2452": "it \"closes a connection whose first frame after the preface is not SETTINGS, with PROTOCOL_ERROR on every GOAWAY received (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2467": "it \"closes a connection whose first frame after the preface has an invalid length, with FRAME_SIZE_ERROR on every GOAWAY received (§4.2)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2483": "it \"answers DATA on stream 0 with GOAWAY PROTOCOL_ERROR and serves the next client (§6.1)\" do"
     },
-    "source": "`src/amber/http2/dual_protocol_server.cr`<br>`src/amber/http2/serve_connection.cr`<br>`lib/mica/src/mica/http2/frame_parser.cr`",
-    "limits": "The 24 preface bytes and an empty SETTINGS frame get hello. A wrong 24th byte or an HTTP/1.1 request closes the connection without a handler call. RFC 9113 lets a server omit GOAWAY there, so Amber promises the close, and every GOAWAY received carries PROTOCOL_ERROR. A preface with no SETTINGS closes at `preface_timeout_seconds`. The next client is served after each refusal.",
+    "source": "`src/amber/http2/dual_protocol_server.cr`<br>`src/amber/http2/serve_connection.cr`<br>`lib/mica/src/mica/http2/frame_parser.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
+    "limits": "The 24 preface bytes and an empty SETTINGS frame get hello. A wrong 24th byte, an HTTP/1.1 request or a PING where SETTINGS belongs closes the connection without a handler call. RFC 9113 lets a server omit GOAWAY there, so Amber promises the close, and every GOAWAY received carries PROTOCOL_ERROR, or FRAME_SIZE_ERROR for a PING of 7 bytes. A preface with no SETTINGS closes at `preface_timeout_seconds`, and 23 bytes of the preface close at a shorter `header_timeout_seconds`, both with GOAWAY NO_ERROR. The next client is served after each refusal.",
     "group": "RFC 9113: HTTP/2"
   },
   {
@@ -1723,8 +1726,8 @@
     "issue": null,
     "evidence": {
       "spec/amber/http2/dual_protocol_server_spec.cr:2106": "it \"handles #{bytesize} encoded bytes across #{continuations} continuations\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2483": "it \"takes the block, answers 431 for its decoded size and keeps serving the connection\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2495": "it \"ends the connection with GOAWAY ENHANCE_YOUR_CALM for #{description}\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2548": "it \"takes the block, answers 431 for its decoded size and keeps serving the connection\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2560": "it \"ends the connection with GOAWAY ENHANCE_YOUR_CALM for #{description}\" do"
     },
     "source": "`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/frame_parser.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
     "limits": "The public preset accepts 32,768 encoded bytes and 16 continuations, the internal preset 131,072 and 64. A block at both limits reaches the decoded-list check, which answers 431, and the connection keeps serving. One more byte or frame ends the connection with ENHANCE_YOUR_CALM.",
@@ -1833,9 +1836,9 @@
     "evidence": {
       "spec/amber/http2/dual_protocol_server_spec.cr:2145": "it \"allows 65,535 unread bytes and resets just the stream on the next byte\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2174": "it \"sends exactly one 16,384-byte update at the acknowledgment threshold (§6.9.1)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2562": "it \"keeps both streams open with no connection credit, and returns all of it once the handlers have read\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2582": "it \"ends the connection with GOAWAY FLOW_CONTROL_ERROR and resets neither stream\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2597": "it \"credits the whole frame at its first byte, keeps the rest in the view, and counts only the next frame as pending\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2627": "it \"keeps both streams open with no connection credit, and returns all of it once the handlers have read\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2647": "it \"ends the connection with GOAWAY FLOW_CONTROL_ERROR and resets neither stream\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2662": "it \"credits the whole frame at its first byte, keeps the rest in the view, and counts only the next frame as pending\" do"
     },
     "source": "`src/amber/http2/request_body.cr`<br>`src/amber/http2/serve_connection.cr`",
     "limits": "The stream accepts 65,535 pending bytes and resets on the next. Two streams together fill a 65,535-byte connection window; one more byte ends the connection with FLOW_CONTROL_ERROR, and reading returns the full credit. WINDOW_UPDATE credits 16,384 bytes at the threshold. The first byte read of a DATA frame credits the whole frame while the chunk view still holds the rest, so the window bounds pending bytes and the view is storage beside it.",
@@ -1944,8 +1947,8 @@
       "spec/amber/http2/dual_protocol_server_spec.cr:1927": "it \"answers a required path and refuses a missing path on its own stream (§8.3.1)\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:480": "it \"gives the handler Host from :authority, joined cookies and the peer address\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1237": "it \"keeps every value of a repeated field in order, and :authority as Host\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2644": "it \"gives the handler Host from :authority\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2670": "it \"resets a request with #{description} before any handler runs, and serves the next stream\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2709": "it \"gives the handler Host from :authority\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2735": "it \"resets a request with #{description} before any handler runs, and serves the next stream\" do"
     },
     "source": "`src/amber/http2/stream.cr`<br>`lib/mica/src/mica/http2/field_rules.cr`",
     "limits": "Ordinary requests require one each of method, scheme and path before regular fields. A request without one of them, with a second method, scheme, authority or path, or with a regular field first is reset with PROTOCOL_ERROR before any handler runs. The handler gets Host from :authority when Host is absent.",
@@ -1962,9 +1965,9 @@
       "spec/amber/http2/dual_protocol_server_spec.cr:1335": "it \"accepts empty and visible fields, trailers and the exact declared length\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1393": "it \"refuses #{field.inspect} with PROTOCOL_ERROR and keeps serving\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1269": "it \"refuses a field HTTP/2 allows exactly when HTTP::Headers#add refuses it, as before\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2699": "it \"resets a request whose value has #{description} before any handler runs, and serves the stream beside it\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2724": "it \"gives the handler the field\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2744": "it \"resets a request whose field name has #{description} before any handler runs, and serves the next stream\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2764": "it \"resets a request whose value has #{description} before any handler runs, and serves the stream beside it\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2789": "it \"gives the handler the field\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2809": "it \"resets a request whose field name has #{description} before any handler runs, and serves the next stream\" do"
     },
     "source": "`src/amber/http2/stream.cr`<br>`src/amber/http2/checked_header_fields.cr`<br>`lib/mica/src/mica/hpack/header.cr`<br>`lib/mica/src/mica/http2/field_rules.cr`",
     "limits": "Lowercase names, no NUL, CR or LF, and no outer SP or HTAB. Examples send NUL, CR, LF, and a space or tab at either end; each resets its stream before any handler runs, and the stream beside it is served. Names with 0x21 and 0x7e are served; names with NUL, a space, 0x7f, 0x80, 0xff or a colon after the first byte are reset too. Others cover uppercase names, empty and visible values, and the separate standard library value check.",
@@ -4180,14 +4183,14 @@
       "spec/amber/jobs/job_envelope_spec.cr:204": "it \"rolls the second over into the next year\" do",
       "spec/amber/jobs/job_envelope_spec.cr:211": "it \"writes whole seconds, so a fraction is dropped\" do",
       "spec/amber/jobs/job_envelope_spec.cr:225": "it \"writes a time in its own zone and reads it again: #{description}\" do",
-      "spec/amber/jobs/job_envelope_spec.cr:244": "it \"writes a time whose offset RFC 3339 does not have in UTC: #{description}\" do",
-      "spec/amber/jobs/job_envelope_spec.cr:259": "it \"raises for a time whose offset has seconds and whose UTC year has no four digits: #{description}\" do",
-      "spec/amber/jobs/job_envelope_spec.cr:266": "it \"schedules an envelope for its creation when no time is given\" do",
-      "spec/amber/jobs/job_envelope_spec.cr:288": "it \"refuses #{description} as #{field} with a JSON error that names the field, and reads the next envelope\" do",
-      "spec/amber/jobs/job_envelope_spec.cr:310": "it \"reads #{description} as #{field}\" do"
+      "spec/amber/jobs/job_envelope_spec.cr:246": "it \"writes a time whose offset RFC 3339 does not have in UTC: #{description}\" do",
+      "spec/amber/jobs/job_envelope_spec.cr:261": "it \"raises for a time whose offset has seconds and whose UTC year has no four digits: #{description}\" do",
+      "spec/amber/jobs/job_envelope_spec.cr:268": "it \"schedules an envelope for its creation when no time is given\" do",
+      "spec/amber/jobs/job_envelope_spec.cr:290": "it \"refuses #{description} as #{field} with a JSON error that names the field, and reads the next envelope\" do",
+      "spec/amber/jobs/job_envelope_spec.cr:312": "it \"reads #{description} as #{field}\" do"
     },
     "source": "`src/amber/jobs/job_envelope.cr`",
-    "limits": "Two distinct instants are written as exact text and restored, also across a year rollover. A time at +05:30 keeps its offset; a time with an offset of -03:30:15 or of 24 hours is written in UTC, because an offset has no seconds and ends at 23:59, and raises `ArgumentError` when its UTC year is outside 0001 to 9999. A fraction of a second is dropped when written; nine digits are kept when read and later ones are dropped. An offset, a leap day, year 0001 and lowercase `t` and `z` are read. Nine malformed texts, such as text after the zone, no `T`, hour 24 and February 29 of a short year, raise `JSON::SerializableError` that names the field, and the next envelope is read. Second 60 and year 0000 are valid and get the same error, because `Time` cannot represent them.",
+    "limits": "Two distinct instants are written as exact text and restored, also across a year rollover. A time at +05:30 keeps its offset; a time with an offset of -03:30:15 or of 24 hours or more is written in UTC, because an offset has no seconds and ends at 23:59, and raises `ArgumentError` when its UTC year is outside 0001 to 9999. A fraction of a second is dropped when written; nine digits are kept when read and later ones are dropped. An offset, a leap day, year 0001 and lowercase `t` and `z` are read. Nine malformed texts, such as text after the zone, no `T`, hour 24 and February 29 of a short year, raise `JSON::SerializableError` that names the field, and the next envelope is read. Second 60 and year 0000 are valid and get the same error, because `Time` cannot represent them.",
     "group": "RFC 3339: Date and Time on the Internet: Timestamps"
   },
   {
