@@ -18,11 +18,12 @@
   it used the second in which the overflowing request read its session, so a
   session that was issued and ended in between could be read again from a copy
   of its cookie. A later overflow never moves that second back. The request
-  that overflows the list keeps its own renewed session. When that second is
-  ahead of the clock, because the clock was corrected backward, the 300
-  seconds that a cookie session may be ahead are counted from it, so people
-  can sign in at once. A shared adapter was not affected. Decision record 0085
-  (#2447).
+  that overflows the list keeps its own renewed session. A session that starts
+  while that second is not over yet, or still ahead of a clock that was
+  corrected backward, is read at once: its issue time is the next second, and
+  the clock's second is kept beside it in the new session key `_started_at`.
+  It ends `max_age_seconds` after that start. A shared adapter was not
+  affected. Decision record 0085 (#2447).
 
 ### Fixed
 

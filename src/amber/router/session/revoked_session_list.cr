@@ -1,4 +1,11 @@
 module Amber::Router::Session
+  # When a session starts, in Unix seconds, from one reading of the server's
+  # clock. *issued_at* is the time the revoked list compares with its cut-off
+  # (`RevokedSessionsInProcess#revoked_before`), and *started_at* is the
+  # clock's second, which the session's age is counted from. They differ only
+  # while the clock has not passed the cut-off.
+  record SessionStart, issued_at : Int64, started_at : Int64
+
   # The ids of cookie sessions ended before their lifetime ran out, by
   # `CookieStore#destroy` (sign-out) or by `CookieStore#regenerate_id` on a
   # session that was signed in. A cookie session keeps everything in the
@@ -64,24 +71,15 @@ module Amber::Router::Session
       adapter.exists?(entry_id_of(session_id), ENTRY_FIELD)
     end
 
-    # The issue time (Unix seconds) for a session that starts now. With the
-    # list in this process it is later than every second the list refuses
-    # (`RevokedSessionsInProcess#issue_time`); with a shared adapter, which
-    # refuses by id only, it is this server's clock.
-    def issue_time : Int64
-      in_process? ? @revoked_in_process.issue_time : Time.utc.to_unix
-    end
+    # The issue time and the start of a session that starts now. With the
+    # list in this process the issue time is later than every second the list
+    # refuses (`RevokedSessionsInProcess#session_start`); with a shared
+    # adapter, which refuses by id only, both are this server's clock.
+    def session_start : SessionStart
+      return @revoked_in_process.session_start if in_process?
 
-    # The latest issue time (Unix seconds) at which a session is still read
-    # at *now*, this server's clock: `SessionConfig::CLOCK_SKEW_SECONDS`
-    # ahead. With the list in this process it is counted from
-    # `RevokedSessionsInProcess#revoked_before` when that is later than *now*,
-    # so a session that starts after an overflow is read however far the
-    # clock was corrected backward.
-    def latest_readable_issue_time(now : Time) : Int64
-      latest_second = now.to_unix
-      latest_second = Math.max(latest_second, @revoked_in_process.revoked_before || latest_second) if in_process?
-      latest_second + Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS
+      now_unix = Time.utc.to_unix
+      SessionStart.new(issued_at: now_unix, started_at: now_unix)
     end
 
     # The time to live of a shared entry for a session that ends *seconds*
@@ -132,8 +130,8 @@ module Amber::Router::Session
   #
   # Issue times are whole seconds, so a session issued in the second of the
   # overflow may be one the emptied list held: it is refused. A session that
-  # starts after the overflow gets a later issue time (`issue_time`), so it is
-  # read even when it starts in that same second.
+  # starts after the overflow gets a later issue time (`session_start`), so it
+  # is read even when it starts in that same second.
   class RevokedSessionsInProcess
     Log = ::Log.for(self)
 
@@ -154,8 +152,8 @@ module Amber::Router::Session
     @expiry_of_session_id = {} of String => Int64
     @revoked_before : Int64?
     # The latest issue time of any session revoked here. It can be ahead of
-    # the clock: after the clock stepped backward, or when `issue_time` gave
-    # a session a second later than the clock's.
+    # the clock: after the clock stepped backward, or when `session_start`
+    # gave a session a second later than the clock's.
     @latest_issued_at : Int64 = 0_i64
     @mutex = Mutex.new
 
@@ -223,19 +221,21 @@ module Amber::Router::Session
       end
     end
 
-    # The issue time (Unix seconds) for a session that starts now: the clock,
-    # or the second after `revoked_before` when the clock has not passed that,
-    # so a session that starts after an overflow is not refused by it.
-    def issue_time : Int64
+    # The issue time and the start of a session that starts now. The start is
+    # the clock's second. The issue time is that second too, or the second
+    # after `revoked_before` when the clock has not passed that, so a session
+    # that starts after an overflow is not refused by it.
+    def session_start : SessionStart
       @mutex.synchronize do
         now_unix = current_time.to_unix
         revoked_before = @revoked_before
-        revoked_before ? Math.max(now_unix, revoked_before + 1) : now_unix
+        issued_at = revoked_before ? Math.max(now_unix, revoked_before + 1) : now_unix
+        SessionStart.new(issued_at: issued_at, started_at: now_unix)
       end
     end
 
-    # The clock `revoke` reads when the list overflows, and `issue_time`. A
-    # spec overrides it to step the clock.
+    # The clock `revoke` reads when the list overflows, and `session_start`.
+    # A spec overrides it to step the clock.
     private def current_time : Time
       Time.utc
     end

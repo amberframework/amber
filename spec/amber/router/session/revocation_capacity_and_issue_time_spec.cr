@@ -488,82 +488,6 @@ describe "the second a full revoked list records (#2447)" do
     end
   end
 
-  # Someone signs in and out while the clock is ahead, the clock is
-  # corrected, and the list overflows before it catches up. SKEW is how far
-  # ahead an issue time is read when no overflow recorded a later second.
-  [SKEW - 1, SKEW, SKEW + 1, 3_600].each do |step|
-    it "lets people sign in at once after the clock was corrected backward by #{step} s, and keeps their sign-outs" do
-      ahead = start + step.seconds
-      in_process, list = revoked_list(1, ahead)
-      ended_copy = signed_in_copy("ended", ahead)
-      cookie_store(ended_copy, list, ahead).destroy
-
-      in_process.clock = start
-      cookie_store(signed_in_copy("overflows", start), list, start).destroy
-      in_process.revoked_before.should eq(ahead.to_unix)
-      cookie_store(ended_copy, list, start).empty?.should be_true
-
-      signed_in = cookie_store("", list, start)
-      signed_in["user_id"] = "7"
-      signed_in.regenerate_id
-      signed_in["_issued_at"].should eq((ahead.to_unix + 1).to_s)
-      copy = cookie_after(signed_in)
-      last_second = ahead + 1.second + MAX_AGE.seconds
-      cookie_store(copy, list, start)["user_id"].should eq("7")
-      cookie_store(copy, list, last_second)["user_id"].should eq("7")
-
-      cookie_store(copy, list, start).destroy
-      in_process.size.should eq(1)
-      cookie_store(copy, list, start).empty?.should be_true
-      cookie_store(copy, list, last_second).empty?.should be_true
-    end
-  end
-
-  it "is where the CLOCK_SKEW_SECONDS a session may be ahead are counted from, until the clock passes it" do
-    in_process, list = revoked_list(1, start + 1.hour)
-    2.times { |index| list.revoke("s#{index}", 60, start) }
-    cut_off = start + 1.hour
-    in_process.revoked_before.should eq(cut_off.to_unix)
-
-    {start, cut_off}.each do |now|
-      cookie_store(signed_in_copy("last", cut_off + SKEW.seconds), list, now)["user_id"].should eq("42")
-      cookie_store(signed_in_copy("beyond", cut_off + (SKEW + 1).seconds), list, now).empty?.should be_true
-    end
-    later = cut_off + 1.second
-    cookie_store(signed_in_copy("last", later + SKEW.seconds), list, later)["user_id"].should eq("42")
-    cookie_store(signed_in_copy("beyond", later + (SKEW + 1).seconds), list, later).empty?.should be_true
-  end
-
-  it "does not move the CLOCK_SKEW_SECONDS limit of a shared adapter" do
-    adapter = Amber::Adapters::MemorySessionAdapter.new
-    Amber::Adapters::AdapterFactory.register_session_adapter("skew_2447") { adapter.as(Amber::Adapters::SessionAdapter) }
-    in_process = RevokedSessionsWithSetClock.new(1, start + 1.hour)
-    2.times { |index| in_process.revoke("s#{index}", 60, start) }
-    in_process.revoked_before.should eq((start + 1.hour).to_unix)
-    list = Amber::Router::Session::RevokedSessionList.new("skew_2447", in_process)
-
-    cookie_store(signed_in_copy("last", start + SKEW.seconds), list, start)["user_id"].should eq("42")
-    cookie_store(signed_in_copy("beyond", start + (SKEW + 1).seconds), list, start).empty?.should be_true
-  end
-
-  # From the start of 2024 to the start of 2100 is more seconds than an Int32
-  # holds, so the entry's time to live stops at Int32::MAX, 68 years.
-  it "signs out a session that is further ahead than an Int32 of seconds" do
-    now = Time.utc(2024, 1, 1)
-    ahead = Time.utc(2100, 1, 1)
-    in_process, list = revoked_list(1, ahead)
-    2.times { |index| list.revoke("s#{index}", 60, now) }
-    in_process.clock = now
-    copy = signed_in_copy("ahead", ahead + 1.second)
-    cookie_store(copy, list, now)["user_id"].should eq("42")
-
-    cookie_store(copy, list, now).destroy
-    in_process.size.should eq(1)
-    last_second = now + (Int32::MAX - 1).seconds
-    cookie_store(copy, list, last_second).empty?.should be_true
-    cookie_store(copy, list, last_second + 1.second)["user_id"].should eq("42")
-  end
-
   {"the first" => 1_u32, "the second" => 2_u32}.each do |title, capacity|
     it "forgets neither id of one request when listing #{title} overflows the list" do
       in_process, list = revoked_list(capacity, start)
@@ -596,12 +520,13 @@ describe "the second a full revoked list records (#2447)" do
 
     in_process.revoked_before.should eq(start.to_unix)
     store["_issued_at"].should eq((start.to_unix + 1).to_s)
+    store["_started_at"].should eq(start.to_unix.to_s)
     cookie_store(earlier_copy, list, start).empty?.should be_true
     cookie_store(renewed, list, start)["user_id"].should eq("42")
     cookie_store(renewed, list, start + 1.second)["user_id"].should eq("42")
 
-    # The renewed session is issued one second ahead of the clock. It stays
-    # ended when the list overflows again in the same second.
+    # The renewed session's issue time is one second ahead of the clock. It
+    # stays ended when the list overflows again in the same second.
     cookie_store(renewed, list, start).destroy
     in_process.size.should eq(1)
     cookie_store(signed_in_copy("b", start + 1.second), list, start).destroy
@@ -627,11 +552,13 @@ describe "the second a full revoked list records (#2447)" do
     first = cookie_store("", list, start + 1.second)
     first.regenerate_id
     first["_issued_at"].should eq((start.to_unix + 1).to_s)
+    first["_started_at"].should be_nil
 
     in_process.clock = start + 2.seconds
     second = cookie_store("", list, start + 2.seconds)
     second.regenerate_id
     second["_issued_at"].should eq((start.to_unix + 2).to_s)
+    second["_started_at"].should be_nil
   end
 
   it "is recorded once when two fibers find the list full at once, and the second id is listed" do
@@ -722,6 +649,7 @@ describe "the second a full revoked list records (#2447)" do
       store = cookie_store(copy, list, now)
       store.regenerate_id
       (now.to_unix..Time.utc.to_unix).covers?(store["_issued_at"].to_s.to_i64).should be_true
+      store["_started_at"].should be_nil
       cookie_after(store)
     end
 
@@ -730,6 +658,249 @@ describe "the second a full revoked list records (#2447)" do
     copies.each { |copy| cookie_store(copy, list, now).empty?.should be_true }
     renewed.each { |copy| cookie_store(copy, list, now)["user_id"].should eq("42") }
     cookie_store(signed_in_copy("bystander", now), list, now)["user_id"].should eq("42")
+  end
+end
+
+private def empty_jar : Amber::Router::Cookies::Store
+  Amber::Router::Cookies::Store.new(nil, SECRET)
+end
+
+# The cookies of one kind of cookie store, `signed_cookie` or
+# `encrypted_cookie`, in *jar*.
+private def cookies_of(store_name : String, jar : Amber::Router::Cookies::Store) : Amber::Router::Cookies::SignedStore | Amber::Router::Cookies::EncryptedStore
+  if store_name == "encrypted_cookie"
+    Amber::Router::Cookies::EncryptedStore.new(jar, SECRET)
+  else
+    Amber::Router::Cookies::SignedStore.new(jar, SECRET)
+  end
+end
+
+# The session a request at *now* reads from the cookie in *jar*. The jar
+# holds the last cookie that `set_session` wrote, as a copy of it would.
+private def session_in(jar : Amber::Router::Cookies::Store, store_name : String, list : Amber::Router::Session::RevokedSessionList,
+                       now : Time, max_age_seconds : Int32 = MAX_AGE) : Amber::Router::Session::CookieStore
+  Amber::Router::Session::CookieStore.new(cookies_of(store_name, jar), "ses", 0,
+    max_age_seconds: max_age_seconds, revoked_sessions: list, now: now)
+end
+
+# Someone signs in and out while the clock reads *ahead*, the clock is
+# corrected to *start*, and the list of one id overflows.
+private def list_with_cut_off(ahead : Time, start : Time) : {RevokedSessionsWithSetClock, Amber::Router::Session::RevokedSessionList}
+  in_process, list = revoked_list(1, ahead)
+  ended_copy = signed_in_copy("ended", ahead)
+  cookie_store(ended_copy, list, ahead).destroy
+  in_process.clock = start
+  cookie_store(signed_in_copy("overflows", start), list, start).destroy
+
+  in_process.revoked_before.should eq(ahead.to_unix)
+  cookie_store(ended_copy, list, start).empty?.should be_true
+  {in_process, list}
+end
+
+# Decision record 0085: the cut-off is compared with the issue time, and the
+# session's age is counted from its start.
+describe "a session that starts while the cut-off is ahead of the clock (#2447)" do
+  # An hour ahead of the server's clock, so a time taken from that clock
+  # instead of the list's shows.
+  start = Time.unix(Time.utc.to_unix) + 1.hour
+
+  {"signed_cookie", "encrypted_cookie"}.each do |store_name|
+    context "in the #{store_name} store" do
+      # How far the clock was corrected backward, and `max_age_seconds`:
+      # around CLOCK_SKEW_SECONDS, an hour, 30 days, and the longest lifetime.
+      {
+        {SKEW - 1, MAX_AGE},
+        {SKEW, MAX_AGE},
+        {SKEW + 1, MAX_AGE},
+        {3_600, MAX_AGE},
+        {2_592_000, MAX_AGE},
+        {2_592_000, 34_560_000},
+      }.each do |correction, max_age_seconds|
+        it "lives #{max_age_seconds} s from its sign-in, and its sign-out holds as long, after a correction of #{correction} s" do
+          ahead = start + correction.seconds
+          in_process, list = list_with_cut_off(ahead, start)
+          jar = empty_jar
+          signed_in = session_in(jar, store_name, list, start, max_age_seconds)
+          signed_in["user_id"] = "7"
+          session_id = signed_in.regenerate_id
+          signed_in.set_session
+          signed_in["_issued_at"].should eq((ahead.to_unix + 1).to_s)
+          signed_in["_started_at"].should eq(start.to_unix.to_s)
+
+          last_second = start + max_age_seconds.seconds
+          session_in(jar, store_name, list, start, max_age_seconds)["user_id"].should eq("7")
+          session_in(jar, store_name, list, last_second, max_age_seconds)["user_id"].should eq("7")
+          expired = session_in(jar, store_name, list, last_second + 1.second, max_age_seconds)
+          expired.empty?.should be_true
+          expired.changed?.should be_true
+
+          session_in(jar, store_name, list, start, max_age_seconds).destroy
+          in_process.size.should eq(1)
+          session_in(jar, store_name, list, start, max_age_seconds).empty?.should be_true
+          session_in(jar, store_name, list, last_second, max_age_seconds).empty?.should be_true
+          in_process.revoked?(session_id, ahead.to_unix + 1, last_second).should be_true
+          in_process.revoked?(session_id, ahead.to_unix + 1, last_second + 1.second).should be_false
+        end
+
+        it "lives #{max_age_seconds} s from its first write when it is anonymous, after a correction of #{correction} s" do
+          ahead = start + correction.seconds
+          in_process, list = list_with_cut_off(ahead, start)
+          jar = empty_jar
+          visitor = session_in(jar, store_name, list, start, max_age_seconds)
+          visitor["cart"] = "3 items"
+          visitor.set_session
+          visitor["_issued_at"].should eq((ahead.to_unix + 1).to_s)
+          visitor["_started_at"].should eq(start.to_unix.to_s)
+
+          last_second = start + max_age_seconds.seconds
+          session_in(jar, store_name, list, start, max_age_seconds)["cart"].should eq("3 items")
+
+          # A later write keeps both times.
+          in_process.clock = last_second
+          visitor = session_in(jar, store_name, list, last_second, max_age_seconds)
+          visitor["cart"].should eq("3 items")
+          visitor["cart"] = "4 items"
+          visitor.set_session
+          visitor["_issued_at"].should eq((ahead.to_unix + 1).to_s)
+          visitor["_started_at"].should eq(start.to_unix.to_s)
+          session_in(jar, store_name, list, last_second, max_age_seconds)["cart"].should eq("4 items")
+          session_in(jar, store_name, list, last_second + 1.second, max_age_seconds).empty?.should be_true
+        end
+      end
+
+      it "is read after a restart empties the list, until the same second" do
+        _, list = list_with_cut_off(start + 30.days, start)
+        jar = empty_jar
+        signed_in = session_in(jar, store_name, list, start)
+        signed_in["user_id"] = "7"
+        signed_in.regenerate_id
+        signed_in.set_session
+
+        _, list_after_restart = revoked_list(1, start + 1.second)
+        last_second = start + MAX_AGE.seconds
+        session_in(jar, store_name, list_after_restart, start + 1.second)["user_id"].should eq("7")
+        session_in(jar, store_name, list_after_restart, last_second)["user_id"].should eq("7")
+        session_in(jar, store_name, list_after_restart, last_second + 1.second).empty?.should be_true
+      end
+
+      it "is read when it started CLOCK_SKEW_SECONDS ahead of the clock, and is empty one second further" do
+        cut_off = start + 1.hour
+        in_process, list = list_with_cut_off(cut_off, start)
+        issued_at = cut_off.to_unix + 1
+        jars = {SKEW, SKEW + 1}.map do |seconds_ahead|
+          jar = empty_jar
+          session = {"user_id" => "7", "id" => "ahead", "_issued_at" => issued_at.to_s,
+                     "_started_at" => (start.to_unix + seconds_ahead).to_s, "_signed_in" => "1"}
+          cookies_of(store_name, jar).set("ses", session.to_json)
+          jar
+        end
+
+        beyond = session_in(jars[1], store_name, list, start)
+        beyond.empty?.should be_true
+        beyond.changed?.should be_true
+        session_in(jars[0], store_name, list, start)["user_id"].should eq("7")
+
+        session_in(jars[0], store_name, list, start).destroy
+        last_second = start + (SKEW + MAX_AGE).seconds
+        in_process.revoked?("ahead", issued_at, last_second).should be_true
+        in_process.revoked?("ahead", issued_at, last_second + 1.second).should be_false
+      end
+
+      it "is empty when its start or its issue time cannot be read" do
+        # The issue time alone is near enough to the clock to be read.
+        _, list = list_with_cut_off(start + 100.seconds, start)
+        issued_at = (start.to_unix + 101).to_s
+        started_at = start.to_unix.to_s
+        times = {"_issued_at" => issued_at, "_started_at" => started_at}
+        read_with = ->(session_times : Hash(String, String)) do
+          jar = empty_jar
+          cookies_of(store_name, jar).set("ses", {"user_id" => "7", "id" => "s"}.merge(session_times).to_json)
+          session_in(jar, store_name, list, start)
+        end
+
+        read_with.call(times)["user_id"].should eq("7")
+        [
+          times.merge({"_started_at" => ""}),
+          times.merge({"_started_at" => "soon"}),
+          times.merge({"_started_at" => "9223372036854775808"}),
+          times.merge({"_issued_at" => "soon"}),
+          {"_started_at" => started_at},
+        ].each do |unreadable_times|
+          session = read_with.call(unreadable_times)
+          session.empty?.should be_true
+          session.changed?.should be_true
+        end
+      end
+
+      it "stays ended when the next session with the same times overflows the list" do
+        ahead = start + 1.hour
+        in_process, list = list_with_cut_off(ahead, start)
+        jars = Array.new(2) do
+          jar = empty_jar
+          signed_in = session_in(jar, store_name, list, start)
+          signed_in["user_id"] = "7"
+          signed_in.regenerate_id
+          signed_in.set_session
+          jar
+        end
+
+        jars.each { |jar| session_in(jar, store_name, list, start)["user_id"].should eq("7") }
+        jars.each { |jar| session_in(jar, store_name, list, start).destroy }
+        in_process.revoked_before.should eq(ahead.to_unix + 1)
+        jars.each { |jar| session_in(jar, store_name, list, start).empty?.should be_true }
+      end
+    end
+  end
+
+  # The cut-off is 600 seconds after *start*. Each renewal replaces both
+  # times; the start is left out from the second after the cut-off on.
+  {
+    "ten seconds later"               => {10, 601, 10},
+    "in the second of the cut-off"    => {600, 601, 600},
+    "in the second after the cut-off" => {601, 601, nil},
+    "two seconds after the cut-off"   => {602, 602, nil},
+  }.each do |title, (renewed_after, issued_after, started_after)|
+    it "gets the times of its renewal #{title}" do
+      in_process, list = list_with_cut_off(start + 600.seconds, start)
+      jar = empty_jar
+      session_in(jar, "signed_cookie", list, start).tap(&.regenerate_id).set_session
+
+      in_process.clock = start + renewed_after.seconds
+      renewed = session_in(jar, "signed_cookie", list, in_process.clock)
+      renewed["_started_at"].should eq(start.to_unix.to_s)
+      renewed.regenerate_id
+      renewed.set_session
+
+      reread = session_in(jar, "signed_cookie", list, in_process.clock)
+      reread["_issued_at"].should eq((start.to_unix + issued_after).to_s)
+      reread["_started_at"].should eq(started_after.try { |seconds| (start.to_unix + seconds).to_s })
+      reread.has_key?("_started_at").should eq(!started_after.nil?)
+    end
+  end
+
+  it "takes both times from one reading of the clock, so a second that ends meanwhile leaves no start" do
+    in_process, list = revoked_list(1, start)
+    in_process.after_clock_read = -> { in_process.clock += 1.second }
+    signed_in = cookie_store("", list, start)
+    signed_in.regenerate_id
+
+    signed_in["_issued_at"].should eq(start.to_unix.to_s)
+    signed_in["_started_at"].should be_nil
+  end
+
+  it "loses its start when it is renewed with a shared adapter, whose times are the server's clock" do
+    now = Time.utc
+    adapter = Amber::Adapters::MemorySessionAdapter.new
+    Amber::Adapters::AdapterFactory.register_session_adapter("start_2447") { adapter.as(Amber::Adapters::SessionAdapter) }
+    list = Amber::Router::Session::RevokedSessionList.new("start_2447")
+    copy = bound_session({"user_id" => "42", "id" => "moved", "_issued_at" => (now + 1.hour).to_unix.to_s,
+                          "_started_at" => now.to_unix.to_s, "_signed_in" => "1"})
+    store = cookie_store(copy, list, now)
+    store["user_id"].should eq("42")
+    store.regenerate_id
+
+    (now.to_unix..Time.utc.to_unix).covers?(store["_issued_at"].to_s.to_i64).should be_true
+    store["_started_at"].should be_nil
   end
 end
 

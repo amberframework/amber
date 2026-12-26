@@ -8,13 +8,18 @@ Date: 2026-12-25.
 
 A session whose id is listed is read as empty, and the response replaces its cookie only when the request writes to the session. An expired session's cookie is still replaced.
 
-When the list in the process is full, the id that is one too many makes the list refuse every session issued up to a cut-off, and empties it (decision record 0009). The cut-off is the second in which the list overflows. It is read from the server's clock under the lock that guards the list. It only moves forward: a later overflow at an earlier second keeps the later cut-off. When a session that was revoked here has an issue time after that second, the cut-off is that issue time, so a clock that stepped backward makes no ended session readable.
+When the list in the process is full, the id that is one too many makes the list refuse every session issued up to a cut-off, and empties it (decision record 0009). The cut-off is the second in which the list overflows. It is read from the server's clock under the lock that guards the list. It only moves forward: a later overflow at an earlier second keeps the later cut-off. When a session that was revoked here has an issue time after that second, the cut-off is that issue time. So a clock that stepped backward makes no session readable that the list still holds when it overflows. A full list first drops the entries that had ended when the request read its session. When the server's clock ran ahead then and is corrected later, a dropped session can be read again until its own end; #2453 repairs that.
 
-A session issued in the second of the cut-off is refused. A session that starts after the overflow gets the clock's second as its issue time, or the second after the cut-off when the clock has not passed the cut-off yet. So the renewed session of the request that overflows the list stays readable.
+A cookie session keeps two times apart:
 
-A cookie session issued more than 300 seconds ahead is read as empty (decision record 0009). When the cut-off is ahead of the clock, those 300 seconds are counted from the cut-off. So after a clock that ran ahead is corrected, people can sign in at once, however large the correction was. The revoked list keeps such a session's id until the session's own end, for at most 2,147,483,647 seconds (68 years), the largest lifetime an entry can have.
+- `_issued_at`, the issue time, is what the cut-off is compared with. It is the clock's second, or the second after the cut-off when the clock has not passed the cut-off yet. A session issued in the second of the cut-off is refused.
+- `_started_at`, the start, is the clock's second. It is written only when it differs from the issue time, and a renewal that gives equal times removes it. The session's age, the 300 seconds that a session may be ahead of the clock, and the time its id stays listed are counted from the start, or from the issue time when the key is absent. A session whose start cannot be read is read as empty, as one whose issue time cannot be read is.
 
-A shared adapter has no cut-off. It lists every id, and a new session's issue time is the server's clock.
+Both times come from one reading of the clock under the lock of the list. So the renewed session of the request that overflows the list stays readable. After a clock that ran ahead is corrected, people can sign in at once, however large the correction was, and their sessions end `max_age_seconds` after they started. A restart of the process empties the list and its cut-off; it ends none of these sessions.
+
+A shared adapter has no cut-off. It lists every id, and both times of a new session are the server's clock, so `_started_at` is never written.
+
+Decision record 0009 counts a session's lifetime and the 300 seconds from its issue time. That still holds for every session without `_started_at`; for the others the start takes that place.
 
 ## Why
 
@@ -32,15 +37,16 @@ Record 0009 says that filling the list takes `session.max_memory_sessions` sign-
 
 ## Evidence
 
-`spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr` ("a signed-in session that is given a new id" and "the second a full revoked list records (#2447)"), `spec/amber/router/session/shared_revocation_clock_skew_spec.cr` ("an id that is listed twice in a shared adapter") and `spec/amber/pipes/session_and_cookie_emission_spec.cr`, for both cookie stores with the list in the process and in a shared adapter.
+`spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr` ("a signed-in session that is given a new id", "the second a full revoked list records (#2447)" and "a session that starts while the cut-off is ahead of the clock (#2447)"), `spec/amber/router/session/shared_revocation_clock_skew_spec.cr` ("an id that is listed twice in a shared adapter") and `spec/amber/pipes/session_and_cookie_emission_spec.cr`, for both cookie stores with the list in the process and in a shared adapter.
 
 ## Rejected
 
 - Keeping the earlier ids inside the cookie and listing them at sign-out: the earlier copy would work until then, and the cookie would grow with each new id.
 - Listing anonymous sessions too: any visitor could fill the list, which record 0009 rules out, and the anonymous copy holds nothing of the signed-in person.
 - Taking the cut-off from the overflowing request, as before #2447: that request can be older than a session that was ended meanwhile.
-- Counting the 300 seconds from the clock alone: after a correction of an hour, an overflow would keep everyone from signing in for 55 minutes.
-- Giving the renewed session the clock's second: the request that overflows the list would always sign its own visitor out.
+- One time for both purposes, with the 300 seconds counted from the clock: after a correction of an hour, an overflow would keep everyone from signing in for 55 minutes.
+- One time for both purposes, with the 300 seconds counted from the cut-off: a session that starts before the clock reaches the cut-off would outlive `max_age_seconds` by the whole correction, and a restart would refuse it.
+- Giving the renewed session the clock's second as its issue time: the request that overflows the list would always sign its own visitor out.
 
 ## What would change it
 
