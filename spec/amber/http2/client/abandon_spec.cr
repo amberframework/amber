@@ -415,7 +415,7 @@ describe Amber::HTTP2::Client::PendingDial do
     port = listener.local_address.port
     listener.close
     dial = Amber::HTTP2::Client::PendingDial.new(0, is_counted_toward_http1_cap: false)
-    expect_raises(Socket::ConnectError) { Amber::HTTP2::Client::UpstreamSocket.new("127.0.0.1", port, 5.seconds, dial) }
+    expect_raises(Socket::ConnectError, "Error connecting to '127.0.0.1:#{port}': Connection refused") { Amber::HTTP2::Client::UpstreamSocket.new("127.0.0.1", port, 5.seconds, dial) }
     dial.spec_has_a_socket?.should be_true
     dial.spec_has_an_open_socket?.should be_false
     dial.spec_holds_a_socket?.should be_false
