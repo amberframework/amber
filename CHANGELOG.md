@@ -91,6 +91,14 @@
   list with `origins=`:
   `cors.origins = cors.origins << "https://admin.example"`
   (#2426).
+- `Amber::Pipe::CORS#methods` and `#headers` return copies, and so do
+  `methods=` and `headers=`. The pipe also copies the arrays given to the
+  constructor for `methods`, `headers` and `expose_headers`. An app that changed
+  one of these arrays in place, such as `cors.methods << "PROPFIND"`, now changes
+  only its own array. It compiles as before, so search for these calls. Assign
+  the whole list with `methods=` or `headers=`:
+  `cors.methods = cors.methods << "PROPFIND"`. Give `expose_headers` its whole
+  list in the constructor (#2440).
 
 ### Changed
 
@@ -152,6 +160,10 @@
   `cors.origins << "null"` on a pipe with credentials sent
   `Access-Control-Allow-Credentials: true` to the origin `null`, which any page
   can send (#2426).
+- A change to an array of `Amber::Pipe::CORS` methods or headers no longer
+  changes the pipe. With the defaults, `cors.methods << "PROPFIND"` added to the
+  constant `ALLOW_METHODS`, so every pipe built with the defaults allowed the
+  method; `cors.headers <<` did the same to `ALLOW_HEADERS` (#2440).
 
 ## 2.0.0-beta.26 (2026-12-25)
 
