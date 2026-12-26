@@ -199,3 +199,73 @@ describe "Session Security Improvements" do
     end
   end
 end
+
+private SESSION_SECRET = "agentc-placeholder:spec-session-key"
+
+# A jar holding the cookies of a request with the *cookie* header.
+private def jar_of_request(cookie : String? = nil) : Amber::Router::Cookies::Store
+  headers = HTTP::Headers.new
+  headers["Cookie"] = cookie if cookie
+  Amber::Router::Cookies::Store.build(HTTP::Request.new("GET", "/", headers), SESSION_SECRET)
+end
+
+private def expect_random_uuid(text : String) : Nil
+  uuid = UUID.new(text)
+  uuid.to_s.should eq text
+  uuid.version.should eq UUID::Version::V4
+  uuid.variant.should eq UUID::Variant::RFC4122
+end
+
+# RFC 9562 section 5.4: version 4 is random, with 122 random bits.
+describe "a session identifier" do
+  it "is a version 4 UUID after the key in the adapter store, new for each visitor and each regeneration" do
+    adapter = Amber::Adapters::MemorySessionAdapter.new
+    first = Amber::Router::Session::AdapterSessionStore.new(adapter, jar_of_request, "spec.session", 0, max_age_seconds: 3600)
+    second = Amber::Router::Session::AdapterSessionStore.new(adapter, jar_of_request, "spec.session", 0, max_age_seconds: 3600)
+    first.id_from_request.should be_nil
+    list_of_session_ids = [first.session_id, second.session_id, first.regenerate_id]
+
+    first.session_id.should eq list_of_session_ids.last
+    list_of_session_ids.uniq.size.should eq 3
+    list_of_session_ids.each do |session_id|
+      session_id.should start_with "spec.session:"
+      expect_random_uuid(session_id.lchop("spec.session:"))
+    end
+  end
+
+  it "travels after the issue time in the adapter store's cookie" do
+    issued_at = Time.utc - 60.seconds
+    jar = jar_of_request
+    store = Amber::Router::Session::AdapterSessionStore.new(Amber::Adapters::MemorySessionAdapter.new, jar, "spec.session", 0, max_age_seconds: 3600, now: issued_at)
+    store.set_session
+    cookie_store_of_kind(jar, "encrypted").get("spec.session").should eq "#{issued_at.to_unix}|#{store.session_id}"
+
+    earliest = Time.utc.to_unix
+    store.regenerate_id
+    latest = Time.utc.to_unix
+    store.set_session
+    cookie_store_of_kind(jar, "encrypted").get("spec.session").should eq "#{store.issued_at}|#{store.session_id}"
+    (earliest..latest).should contain store.issued_at
+  end
+
+  %w[signed encrypted].each do |kind|
+    it "is a version 4 UUID in the id field of the #{kind} cookie store, new for each visitor and each regeneration" do
+      first_jar, second_jar = jar_of_request, jar_of_request
+      first, second = {first_jar, second_jar}.map do |jar|
+        cookie_store = kind == "signed" ? jar.signed : jar.encrypted.as(Amber::Router::Cookies::EncryptedStore)
+        Amber::Router::Session::CookieStore.new(cookie_store, "spec.session", 0, max_age_seconds: 3600)
+      end
+      first.id_from_request.should be_nil
+      first["id"].should be_nil
+      list_of_session_ids = [first.id, second.id, first.regenerate_id].compact
+
+      first.id.should eq list_of_session_ids.last
+      list_of_session_ids.uniq.size.should eq 3
+      list_of_session_ids.each { |session_id| expect_random_uuid(session_id) }
+
+      first.set_session
+      sent_session = Hash(String, String).from_json(cookie_store_of_kind(first_jar, kind).get("spec.session") || "{}")
+      sent_session["id"].should eq list_of_session_ids.last
+    end
+  end
+end

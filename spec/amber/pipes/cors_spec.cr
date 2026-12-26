@@ -233,3 +233,12 @@ module Amber::Pipe
     end
   end
 end
+
+describe "Access-Control-Max-Age when max_age is omitted" do
+  it "is 0 on a successful preflight" do
+    context = cors_context("OPTIONS", "Origin": "example.com", "Access-Control-Request-Method": "POST")
+    cors_add_next(Amber::Pipe::CORS.new).call(context)
+    context.response.status_code.should eq 200
+    context.response.headers["Access-Control-Max-Age"]?.should eq "0"
+  end
+end

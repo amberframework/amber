@@ -303,7 +303,7 @@ module Amber::Schema::Parser
       context "just past the boundary: file part, array depth, and malformed multipart request" do
         it "raises ParameterLimitExceeded when the part body exceeds max_file_bytes" do
           limits = Amber::Configuration::ParamsConfig.new
-          limits.max_file_bytes = 4_i64
+          limits.max_file_bytes = 4
           boundary = "B1563Big"
           body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"big.txt\"\r\n\r\n12345\r\n--#{boundary}--\r\n"
 

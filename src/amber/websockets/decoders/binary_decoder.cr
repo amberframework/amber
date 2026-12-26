@@ -23,19 +23,19 @@ module Amber
       #
       # ```
       # decoder = Amber::WebSockets::Decoders::BinaryDecoder.new
-      # encoded = decoder.encode({"event" => "message", "topic" => "room:1"})
+      # encoded = decoder.encode(Amber::WebSockets::Message.new("message", "room:1"))
       # decoded = decoder.decode(encoded)
       # decoded.event # => "message"
       # ```
       class BinaryDecoder < Decoder
-        getter max_frame_bytes : Int32
+        getter max_frame_bytes : UInt32
 
         # *max_frame_bytes* bounds the decoded message. It defaults to the
         # WebSocket ingress limit (`Amber.settings.params.max_websocket_message_bytes`),
         # so ingress governs unless a socket's `decoder` passes a smaller value.
         # A message over a smaller value raises `FrameTooLargeError`, and the
         # socket closes with code 1009.
-        def initialize(@max_frame_bytes : Int32 = Amber.settings.params.max_websocket_message_bytes)
+        def initialize(@max_frame_bytes : UInt32 = Amber.settings.params.max_websocket_message_bytes)
           raise ArgumentError.new("max_frame_bytes must be positive, got #{@max_frame_bytes}") unless @max_frame_bytes > 0
         end
 
@@ -48,7 +48,7 @@ module Amber
         # `topic`.
         def decode(raw : String) : Message
           # Checked before decoding: Base64 yields 3 bytes per 4 characters.
-          max_encoded_bytes = (@max_frame_bytes.to_i64 + 2) // 3 * 4
+          max_encoded_bytes = (@max_frame_bytes.to_u64 + 2) // 3 * 4
           if raw.bytesize > max_encoded_bytes
             raise FrameTooLargeError.new("Failed to decode binary message: frame exceeds #{@max_frame_bytes} bytes")
           end
@@ -81,19 +81,6 @@ module Amber
           raise DecoderError.new("Failed to decode binary message: #{ex.message}", raw)
         end
 
-        def encode(payload : Hash) : String
-          io = IO::Memory.new
-
-          write_uint32(io, payload.size.to_u32)
-
-          payload.each do |key, value|
-            write_length_prefixed_string(io, key.to_s)
-            write_length_prefixed_string(io, value.to_s)
-          end
-
-          Base64.strict_encode(io.to_slice)
-        end
-
         # Encodes *message*'s fields as strings: `event`, `topic`, then
         # `payload` when there is one, then the other fields.
         def encode(message : Message) : String
@@ -101,7 +88,18 @@ module Amber
           payload = message.payload
           fields["payload"] = payload.to_s unless payload.raw.nil?
           message.json_unmapped.each { |key, value| fields[key] = value.to_s }
-          encode(fields)
+          encode_fields(fields)
+        end
+
+        # Writes the field count, then each key and value behind its length.
+        private def encode_fields(fields : Hash(String, String)) : String
+          io = IO::Memory.new
+          write_uint32(io, fields.size.to_u32)
+          fields.each do |key, value|
+            write_length_prefixed_string(io, key)
+            write_length_prefixed_string(io, value)
+          end
+          Base64.strict_encode(io.to_slice)
         end
 
         def content_type : String

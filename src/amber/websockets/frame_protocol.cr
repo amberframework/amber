@@ -33,5 +33,17 @@ module Amber::WebSockets
       end
       opcode
     end
+
+    # RFC 6455 section 5.2. Opcodes 3 to 7 and 11 to 15 are reserved: a
+    # peer that sends one fails the connection with 1002. The standard
+    # library raises a plain `Exception` for them, which a reader cannot
+    # tell from a failed read.
+    # collar: none, the inherited Protocol#read_header calls this once per frame (rfc6455_spec.cr)
+    private def read_opcode : Opcode
+      raw_opcode = @header[0] & 0x0f_u8
+      raise FrameError.new("Reserved WebSocket opcode #{raw_opcode}") unless Opcode.from_value?(raw_opcode)
+
+      super
+    end
   end
 end
