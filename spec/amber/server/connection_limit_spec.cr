@@ -769,8 +769,9 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 
-  it "lets a 64 MiB download that keeps moving run past the 30 s write timeout" do
-    timeouts = Amber::Server::ConnectionTimeouts.new(write: 30.seconds)
+  it "lets a 64 MiB download that keeps moving run past the write timeout" do
+    write_timeout = 1.second
+    timeouts = Amber::Server::ConnectionTimeouts.new(write: write_timeout)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(AnsweringWithDownload.new, http2_settings, Amber::Server::ConnectionLimit.new(2), timeouts)
     port = listen_on_loopback(server)
     socket = TCPSocket.new("127.0.0.1", port)
@@ -781,19 +782,26 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
       started_at = Time.instant
       response = HTTP::Client::Response.from_io(socket, ignore_body: true)
       response.status_code.should eq 200
-      # A steady 64 KiB every 32 ms (about 2 MiB/s): the whole body takes
-      # about 33 s, past the 30 s write timeout.
-      received_size = 0_i64
+      # Pace reads of the full 64 MiB across 1.5 s (past the 1 s write
+      # timeout) while unread bytes remain, so the progress deadline must
+      # extend repeatedly without sleeping for 30+ s.
+      total_size = AnsweringWithDownload::PIECE.size.to_u32 * AnsweringWithDownload::PIECE_COUNT.to_u32
+      target_duration = 1500.milliseconds
+      received_size = 0_u32
       buffer = Bytes.new(64 * 1024)
       loop do
-        sleep 32.milliseconds
         count = socket.read(buffer)
         break if count == 0
-        received_size += count
+        received_size += count.to_u32
+        if received_size < total_size
+          target_elapsed = target_duration * (received_size.to_f64 / total_size.to_f64)
+          remaining = target_elapsed - (Time.instant - started_at)
+          sleep remaining if remaining >= 10.milliseconds
+        end
       end
       elapsed = Time.instant - started_at
-      received_size.should eq AnsweringWithDownload::PIECE.size.to_i64 * AnsweringWithDownload::PIECE_COUNT
-      elapsed.should be > 30.seconds
+      received_size.should eq total_size
+      elapsed.should be > write_timeout
     ensure
       socket.close
       server.close
