@@ -38,6 +38,13 @@
   includes a module with one there, no longer compiles (#2206). Declare the hook
   in a channel of your own and inherit from that. One case still compiles: a
   hook in the reopened class with both `::` types, which replaces Amber's own.
+- A `handle_joined` or `handle_message` written as a class method no longer
+  compiles (#2448). Amber never called `def self.handle_joined`, so every join was
+  accepted without its check. Remove the `self.`. The same holds in a parent
+  class and in a module that the channel includes, and for a hook from a module
+  that the channel extends: write `include` instead of `extend`. A module that is
+  included as well as extended, `extend self` too, keeps working. Give a class
+  method with one of these names and another purpose another name.
 - `Channel#subscribe_to_channel` takes a `ClientSocket` and a `Message`. A
   test that passed `"{}"` passes
   `Amber::WebSockets::Message.new("join", "room:1")` (#2206).

@@ -64,7 +64,8 @@ module Amber
       # untyped. A type on one is written `::Amber::WebSockets::ClientSocket` or
       # `::Amber::WebSockets::Message`, with the leading `::`. Any other
       # parameter or type fails to compile, since a message that the override
-      # does not take would go to another hook or to none.
+      # does not take would go to another hook or to none. So does a class method
+      # of this name, `def self.handle_message`, which Amber never calls.
       abstract def handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : ::Amber::WebSockets::Message) : Nil
 
       # Authorization happens here: raise `Amber::WebSockets::JoinRefused`
@@ -80,7 +81,8 @@ module Amber
       # one is written `::Amber::WebSockets::ClientSocket` or
       # `::Amber::WebSockets::Message`, with the leading `::`. Any other
       # parameter or type fails to compile, since a join that the override does
-      # not take would be accepted without its check.
+      # not take would be accepted without its check. So does a class method of
+      # this name, `def self.handle_joined`, which Amber never calls.
       #
       # ```
       # def handle_joined(client_socket, message) : Nil
@@ -160,14 +162,40 @@ module Amber
       #
       # An `abstract def` of a module needs a hook below it. Crystal is content
       # with the `handle_joined` of `Channel`, which accepts every join.
+      #
+      # A hook is an instance method. A class method of its name is refused with
+      # any parameters and any visibility, since Amber never calls it. A module
+      # gives its own class methods to no channel, and `extend` turns the
+      # instance methods of a module into class methods. So the modules that these
+      # types extend are read as well, and the modules that those extend. The hook
+      # of an extended module counts when the module is also included, as with a
+      # module that says `extend self`. An abstract channel may extend a module
+      # that the channels below it include, so this part reads only the others.
       # collar: none, compiled into every join (channel_hook_types_spec.cr)
       private def refuse_uncallable_hooks : Nil
         {% for hook, texts in {
                                 "handle_joined"  => {"message", "a join could be accepted without its check"},
                                 "handle_message" => {"msg", "a message could go to another hook or to none"},
                               } %}
+          {% types = [@type] + @type.ancestors %}
+          {% types_and_extended = [@type] + @type.ancestors %}
+          {% types_and_extended.each do |type|
+               # The list grows while it is read, so an added module is read too.
+               type.class.ancestors.each do |extended|
+                 types_and_extended << extended unless types_and_extended.includes?(extended)
+               end
+             end %}
+          {% for type in types_and_extended %}
+            {% if type.class.methods.any? { |method| method.name == hook } %}
+              {% raise "#{type}.#{hook.id} must be an instance method, written `def #{hook.id}(client_socket, #{texts[0].id}) : Nil` without `self.`. Amber never calls a class method of this name. Give a helper another name. Otherwise #{texts[1].id}." %}
+            {% end %}
+            {% if !@type.abstract? && !types.includes?(type) && type.methods.any? { |method| method.name == hook } %}
+              {% extender = types_and_extended.select { |other| other != type && other.class.ancestors.includes?(type) }.last %}
+              {% raise "#{type}##{hook.id} must be an instance method of the channel. `extend #{type}` in #{extender} makes it a class method, and Amber never calls a class method of this name. Write `include #{type}` there. Give a helper another name. Otherwise #{texts[1].id}." %}
+            {% end %}
+          {% end %}
           {% nearest = nil %}
-          {% for type in [@type] + @type.ancestors %}
+          {% for type in types %}
             {% declared = type.methods.select { |method| method.name == hook } %}
             {% nearest = {type, declared.first} unless nearest || declared.empty? %}
             {% certain = declared.size <= 1 && (declared.empty? || !(::Amber::WebSockets::Channel < type)) %}

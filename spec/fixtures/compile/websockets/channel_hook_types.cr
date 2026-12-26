@@ -34,11 +34,51 @@ abstract class Amber::WebSockets::Channel
     end
   {% elsif flag?(:joined_in_a_module_of_every_channel) %}
     include HookOfEveryChannel
+  {% elsif flag?(:joined_is_a_class_method_of_a_reopened_channel) %}
+    def self.handle_joined(client_socket, message) : Nil
+    end
   {% end %}
 end
 
+# Modules that a channel, a parent or another module extends, so their instance
+# methods become class methods there.
+module ExtendedHook
+  {% if flag?(:joined_in_an_extended_module) || flag?(:joined_in_a_module_that_an_included_module_extends) || flag?(:joined_in_a_module_that_an_extended_module_extends) %}
+    def handle_joined(client_socket, message) : Nil
+    end
+  {% elsif flag?(:joined_in_an_extended_module_that_extends_itself) %}
+    extend self
+
+    def handle_joined(client_socket, message) : Nil
+    end
+  {% elsif flag?(:joined_is_a_class_method_of_an_extended_module) %}
+    def self.handle_joined(client_socket, message) : Nil
+    end
+  {% elsif flag?(:message_in_an_extended_module) %}
+    def handle_message(client_socket, msg) : Nil
+    end
+  {% end %}
+end
+
+module ExtendedGenericHook(T)
+  def handle_joined(client_socket, message : T) : Nil
+  end
+end
+
+module ExtendsAHook
+  extend ExtendedHook
+end
+
 module HookFromAModule
-  {% if flag?(:joined_in_a_module) %}
+  {% if flag?(:joined_is_a_class_method_of_a_module) %}
+    def self.handle_joined(client_socket, message) : Nil
+    end
+  {% elsif flag?(:message_is_a_class_method_of_a_module) %}
+    def self.handle_message(client_socket, msg) : Nil
+    end
+  {% elsif flag?(:joined_in_a_module_that_an_included_module_extends) %}
+    extend ExtendedHook
+  {% elsif flag?(:joined_in_a_module) %}
     def handle_joined(client_socket, message : String) : Nil
     end
   {% elsif flag?(:joined_is_abstract_in_a_module) %}
@@ -55,7 +95,15 @@ module HookFromAModule
 end
 
 abstract class HookBaseChannel < Amber::WebSockets::Channel
-  {% if flag?(:joined_in_a_parent) %}
+  {% if flag?(:joined_is_a_class_method_of_a_parent) %}
+    def self.handle_joined(client_socket, message) : Nil
+    end
+  {% elsif flag?(:message_is_a_class_method_of_a_parent) %}
+    def self.handle_message(client_socket, msg) : Nil
+    end
+  {% elsif flag?(:joined_in_a_generic_module_that_a_parent_extends) %}
+    extend ExtendedGenericHook(String)
+  {% elsif flag?(:joined_in_a_parent) %}
     def handle_joined(client_socket, message : String) : Nil
     end
   {% elsif flag?(:joined_takes_a_string_below_a_good_parent) %}
@@ -185,6 +233,33 @@ class HookChannel < HookBaseChannel
     end
   {% elsif flag?(:joined_takes_a_generic) %}
     def handle_joined(client_socket, message : Array(String)) : Nil
+    end
+  {% elsif flag?(:joined_is_a_class_method) %}
+    def self.handle_joined(client_socket, message) : Nil
+      raise "members only"
+    end
+  {% elsif flag?(:joined_is_a_private_class_method_with_a_block) %}
+    private def self.handle_joined(client_socket : String, *rest, **options, &) : Nil
+    end
+  {% elsif flag?(:joined_is_a_protected_class_method_without_parameters) %}
+    protected def self.handle_joined : Nil
+    end
+  {% elsif flag?(:joined_is_a_class_method_of_a_channel_opened_again) %}
+    def handle_joined(client_socket, message) : Nil
+    end
+  {% elsif flag?(:joined_in_an_extended_module) || flag?(:joined_in_an_extended_module_that_extends_itself) || flag?(:joined_is_a_class_method_of_an_extended_module) || flag?(:message_in_an_extended_module) %}
+    extend ExtendedHook
+  {% elsif flag?(:joined_in_a_module_that_an_extended_module_extends) %}
+    extend ExtendsAHook
+  {% elsif flag?(:message_is_a_class_method) %}
+    def self.handle_message(client_socket, msg) : Nil
+    end
+  {% end %}
+end
+
+class HookChannel
+  {% if flag?(:joined_is_a_class_method_of_a_channel_opened_again) %}
+    def self.handle_joined(client_socket, message) : Nil
     end
   {% end %}
 end
@@ -349,7 +424,10 @@ module Depot
 end
 
 module GenericHook(T)
-  {% if flag?(:joined_in_a_generic_module) %}
+  {% if flag?(:joined_is_a_class_method_of_a_generic_module) %}
+    def self.handle_joined(client_socket, message : T) : Nil
+    end
+  {% elsif flag?(:joined_in_a_generic_module) %}
     def handle_joined(client_socket, message : T) : Nil
     end
   {% end %}
@@ -359,7 +437,10 @@ abstract class GenericBaseChannel(T) < Amber::WebSockets::Channel
   def handle_message(client_socket, msg) : Nil
   end
 
-  {% if flag?(:joined_in_a_generic_parent) %}
+  {% if flag?(:joined_is_a_class_method_of_a_generic_parent) %}
+    def self.handle_joined(client_socket, message : T) : Nil
+    end
+  {% elsif flag?(:joined_in_a_generic_parent) %}
     def handle_joined(client_socket, message : T) : Nil
     end
   {% end %}
