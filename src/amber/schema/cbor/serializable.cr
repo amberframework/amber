@@ -39,11 +39,11 @@ module Amber::Schema::CBOR
   module Serializable
     macro included
       # :nodoc:
-      def self.new(__cbor_reader reader : ::Amber::Schema::CBOR::Reader, initial : UInt8, depth : Int32)
+      def self.new(__cbor_reader reader : ::Amber::Schema::CBOR::Reader, initial : ::UInt8, depth : ::Int32)
         new_from_cbor_reader(reader, initial, depth)
       end
 
-      private def self.new_from_cbor_reader(reader : ::Amber::Schema::CBOR::Reader, initial : UInt8, depth : Int32)
+      private def self.new_from_cbor_reader(reader : ::Amber::Schema::CBOR::Reader, initial : ::UInt8, depth : ::Int32)
         instance = allocate
         instance.initialize(__cbor_reader: reader, initial: initial, depth: depth)
         ::GC.add_finalizer(instance) if instance.responds_to?(:finalize)
@@ -53,24 +53,24 @@ module Amber::Schema::CBOR
       # Decodes one CBOR document from *io* into this type. With
       # *max_document_body_bytes*, a longer body raises
       # `Amber::Exceptions::ParameterLimitExceeded`.
-      def self.from_cbor(io : IO, max_document_body_bytes : Int32? = nil) : self
+      def self.from_cbor(io : ::IO, max_document_body_bytes : ::Int32? = nil) : self
         ::Amber::Schema::CBOR.decode_typed(self, io, max_document_body_bytes)
       end
 
       # Decodes one CBOR document held in *bytes* into this type.
-      def self.from_cbor(bytes : Bytes) : self
+      def self.from_cbor(bytes : ::Bytes) : self
         from_cbor(::Amber::Schema::CBOR::ByteReader.new(bytes))
       end
 
       macro inherited
         # :nodoc:
-        def self.new(__cbor_reader reader : ::Amber::Schema::CBOR::Reader, initial : UInt8, depth : Int32)
+        def self.new(__cbor_reader reader : ::Amber::Schema::CBOR::Reader, initial : ::UInt8, depth : ::Int32)
           new_from_cbor_reader(reader, initial, depth)
         end
       end
 
       # :nodoc:
-      def initialize(*, __cbor_reader reader : ::Amber::Schema::CBOR::Reader, initial : UInt8, depth : Int32)
+      def initialize(*, __cbor_reader reader : ::Amber::Schema::CBOR::Reader, initial : ::UInt8, depth : ::Int32)
         {% verbatim do %}
           {% begin %}
             {% if @type < ::JSON::Serializable::Unmapped %}
@@ -106,11 +106,11 @@ module Amber::Schema::CBOR
             %count = reader.read_map_size_after(initial)
             # Keys up to 64 bytes are read into this stack buffer and matched
             # against the field names without building a String.
-            %key_buffer = uninitialized StaticArray(UInt8, 64)
-            %set_of_unknown_keys = nil.as(Set(String)?)
+            %key_buffer = uninitialized ::StaticArray(::UInt8, 64)
+            %set_of_unknown_keys = nil.as(::Set(::String)?)
             %count.times do
               %key_length = reader.read_text_length_after(reader.read_initial_byte)
-              %long_key = nil.as(String?)
+              %long_key = nil.as(::String?)
               if %key_length <= 64
                 %key = %key_buffer.to_slice[0, %key_length]
                 reader.read_text_bytes(%key)
@@ -144,7 +144,7 @@ module Amber::Schema::CBOR
                 {% if @type < ::JSON::Serializable::Strict || @type < ::Amber::Schema::CBOR::Serializable::Strict %}
                   raise ::Amber::Schema::CBOR::DecodeError.new("unknown key '#{%unknown_key}'")
                 {% end %}
-                %unknown_keys = (%set_of_unknown_keys ||= Set(String).new)
+                %unknown_keys = (%set_of_unknown_keys ||= ::Set(::String).new)
                 unless %unknown_keys.add?(%unknown_key)
                   raise ::Amber::Schema::CBOR::DecodeError.new("duplicate map key '#{%unknown_key}'")
                 end
