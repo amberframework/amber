@@ -8,7 +8,9 @@ Date: 2026-12-25.
 
 A session whose id is listed is read as empty, and the response replaces its cookie only when the request writes to the session. An expired session's cookie is still replaced.
 
-When the list in the process is full, the id that is one too many makes the list refuse every session issued up to a cut-off, and empties it (decision record 0009). The cut-off is the second in which the list overflows. It is read from the server's clock under the lock that guards the list. It only moves forward: a later overflow at an earlier second keeps the later cut-off. When a session that was revoked here has an issue time after that second, the cut-off is that issue time. So a clock that stepped backward makes no session readable that the list still holds when it overflows. A full list first drops the entries that had ended when the request read its session. When the server's clock ran ahead then and is corrected later, a dropped session can be read again until its own end; #2453 repairs that.
+When the list in the process is full, the id that is one too many makes the list refuse every session issued up to a cut-off, and empties it (decision record 0009). The cut-off is the second in which the list overflows. It is read from the server's clock under the lock that guards the list. It only moves forward: a later overflow at an earlier second keeps the later cut-off. When a session that was revoked here has an issue time after that second, the cut-off is that issue time. So a clock that stepped backward makes no session readable that the list still holds when it overflows.
+
+A full list first drops the entries that had ended when the request read its session. An entry has ended when the clock equals its end. The clock can have run ahead then and be corrected later (#2453). So each entry keeps the session's issue time beside its end, and the list remembers the latest end and the latest issue time among the entries it dropped. Reading a session, ending one and starting one each read the clock under the lock. The first of them that finds the clock before that latest end raises the cut-off to that latest issue time, logs a warning, and forgets the two times, because the cut-off covers the dropped sessions from then on. A session that starts afterward gets a later issue time and is read. An entry whose issue time is not known counts as issued in the second of its end, the latest it can be; the cookie stores always know the issue time.
 
 A cookie session keeps two times apart:
 
@@ -33,11 +35,13 @@ Until #2447 the cut-off was the second in which the overflowing request read its
 
 Issue times are whole seconds. A session issued in the second of the overflow may be one that the emptied list held, and nothing on the server can tell any more. Refusing it costs a person one more sign-in. Accepting it could bring an ended session back.
 
+The sessions that this cut-off refuses beside the dropped ones were issued no later than the latest of them. They have the same lifetime, so each would have ended by that latest end anyway. Only a session that carries a start could have lived longer: sessions that share an issue time ahead of the clock are refused together. It costs each of those people one more sign-in.
+
 Record 0009 says that filling the list takes `session.max_memory_sessions` sign-ins, which the sign-in rate limit governs. Now one signed-in person can also fill it by renewing the session that often, so the guides tell authors to limit those actions too.
 
 ## Evidence
 
-`spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr` ("a signed-in session that is given a new id", "the second a full revoked list records (#2447)" and "a session that starts while the cut-off is ahead of the clock (#2447)"), `spec/amber/router/session/shared_revocation_clock_skew_spec.cr` ("an id that is listed twice in a shared adapter") and `spec/amber/pipes/session_and_cookie_emission_spec.cr`, for both cookie stores with the list in the process and in a shared adapter.
+`spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr` ("a signed-in session that is given a new id", "the second a full revoked list records (#2447)", "a session that starts while the cut-off is ahead of the clock (#2447)" and "a full list that dropped ended entries while the clock was ahead (#2453)"), `spec/amber/router/session/shared_revocation_clock_skew_spec.cr` ("an id that is listed twice in a shared adapter") and `spec/amber/pipes/session_and_cookie_emission_spec.cr`, for both cookie stores with the list in the process and in a shared adapter.
 
 ## Rejected
 
@@ -46,6 +50,9 @@ Record 0009 says that filling the list takes `session.max_memory_sessions` sign-
 - Taking the cut-off from the overflowing request, as before #2447: that request can be older than a session that was ended meanwhile.
 - One time for both purposes, with the 300 seconds counted from the clock: after a correction of an hour, an overflow would keep everyone from signing in for 55 minutes.
 - One time for both purposes, with the 300 seconds counted from the cut-off: a session that starts before the clock reaches the cut-off would outlive `max_age_seconds` by the whole correction, and a restart would refuse it.
+- Raising the cut-off whenever ended entries are dropped, without waiting for a correction: sessions that share an issue time ahead of the clock would be signed out by an ordinary clock.
+- Keeping ended entries for longer before they are dropped: no length covers every correction, and a full list would refuse everyone sooner.
+- Comparing the latest end with the time the request read its session: a request that is older than the drop would raise the cut-off with no correction.
 - Giving the renewed session the clock's second as its issue time: the request that overflows the list would always sign its own visitor out.
 
 ## What would change it

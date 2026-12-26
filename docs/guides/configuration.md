@@ -817,7 +817,9 @@ Valid `store` values: `"signed_cookie"`, `"encrypted_cookie"`, `"adapter"`, `"re
   from the server's clock when the list overflows, not when the request read
   its session; when the list holds a session with a later issue time, as after
   a clock was corrected backward, it is that time. A later overflow never
-  moves it back. A session that starts
+  moves it back. When ended sessions left the full list while the clock ran
+  ahead and the clock is corrected afterward, every cookie session issued up
+  to the latest of those is refused as well. A session that starts
   after the overflow is accepted, the new one of the request that filled the
   list included. It ends `max_age_seconds` after it started, also when the
   clock was corrected backward and has not reached the second of the overflow

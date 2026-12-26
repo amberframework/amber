@@ -8,6 +8,54 @@
   Nothing ever set that argument: remove it. `validate :check do ... end`, with a
   method name and a block, no longer compiles either. The block never ran: keep
   the method name, or keep the block (#2254).
+- **Every channel's `handle_message` states `: Nil` now** (#2206). Write
+  `def handle_message(client_socket, msg) : Nil`. Without `: Nil` the compiler
+  names the method and asks for the return type. `handle_joined` returns `Nil`
+  too; an override that leaves the return type out still compiles.
+- **A type on a parameter of `handle_joined` or `handle_message` starts with
+  `::` now** (#2206). Leave both parameters untyped, or write
+  `::Amber::WebSockets::ClientSocket` and `::Amber::WebSockets::Message`. An app
+  that wrote `Amber::WebSockets::Message` adds the `::`; without it the name can
+  mean an `Amber` of the app's own, and the hook would never run. An alias, a
+  shorter name and a wider one such as `Object` are refused too, and so is a
+  union.
+- Each `handle_joined` and `handle_message` takes exactly these two parameters
+  (#2206). One with other types, a third parameter, a splat, `**options` or a
+  block no longer compiles, and neither does a class or module with two
+  declarations of a hook that differ in their types. Give a helper with other
+  parameters another name. Amber could pass such a hook over without a word.
+  With `message : String`, Amber never called it,
+  and with one socket class, such as `client_socket : UserSocket`, Amber called
+  it for that class only. Every other join was accepted without its check, and
+  every other message went to a parent's or a module's hook. Narrow a socket
+  inside the hook with `client_socket.is_a?(UserSocket)`. The same holds for a
+  hook in a parent class or an included module. An `abstract def` of one of them
+  that the channel leaves undefined no longer compiles.
+- A later declaration of a hook with the same types replaces the earlier one,
+  as everywhere in Crystal, so a join check in the earlier one no longer runs.
+  Call `previous_def` in the later one to keep it (#2206).
+- An app that reopens `Amber::WebSockets::Channel` to declare a hook, or
+  includes a module with one there, no longer compiles (#2206). Declare the hook
+  in a channel of your own and inherit from that. One case still compiles: a
+  hook in the reopened class with both `::` types, which replaces Amber's own.
+- `Channel#subscribe_to_channel` takes a `ClientSocket` and a `Message`. A
+  test that passed `"{}"` passes
+  `Amber::WebSockets::Message.new("join", "room:1")` (#2206).
+- The WebSocket decoders no longer encode a `Hash` (#2206). Replace
+  `decoder.encode({"event" => "message", "topic" => "room:1"})` with
+  `decoder.encode(Amber::WebSockets::Message.new("message", "room:1"))`. A
+  custom decoder no longer needs `encode(payload : Hash)`; one that keeps it
+  still compiles.
+- A request of `Amber::HTTP2::Client` whose connection is still opening at its
+  `request_timeout` raises `TimeoutError` then. Before, it waited for the
+  connection first, and raised the connection's own error, such as `IO::Error`,
+  when that failed. The client closes a connection that no request waits for
+  any more, so a later request opens a new one. Set `request_timeout` longer
+  than your server needs to accept a connection (#2353).
+- Cookie sessions use the new session key `_started_at` (#2447). An app that
+  keeps its own value under that key in a cookie session renames it before the
+  upgrade. An app that reads `_issued_at` as the time of the sign-in reads
+  `_started_at` first, when it is present.
 
 ### Security
 
@@ -24,6 +72,17 @@
   the clock's second is kept beside it in the new session key `_started_at`.
   It ends `max_age_seconds` after that start. A shared adapter was not
   affected. Decision record 0085 (#2447).
+- With the `signed_cookie` and `encrypted_cookie` stores and
+  `session.adapter: memory`, a session that was signed out or replaced stays
+  refused when the server's clock ran ahead and is corrected. While the clock
+  is ahead, a full list of revoked sessions drops entries whose sessions have
+  not really ended. Before, a copy of such a session's cookie was read as
+  signed in again after the correction. The list now remembers the latest end
+  and the latest issue time among the entries it dropped. When the clock is
+  found to be before that end, every cookie session issued up to that issue
+  time is refused and a warning is logged. A session that starts after the
+  correction is read. A shared adapter was not affected. Decision record 0085
+  (#2453).
 
 ### Fixed
 
@@ -31,6 +90,14 @@
   needs one. The schema macros, `ControllerIntegration` and `CBOR::Serializable`
   name standard library and Amber types from the root, so an app namespace with
   its own `JSON`, `String` or `Amber` can use them (#2254).
+- A request of `Amber::HTTP2::Client` stops waiting for its connection to open
+  when its `request_timeout` passes, with `TimeoutError`, or when its `abandon:`
+  signal fires, with `AbandonedError`. It waited for the TCP connect or the TLS
+  handshake to end before. Other requests that wait for the same connection
+  keep waiting for it. When the last one leaves, the client ends the connect or
+  the handshake and closes the socket, usually at once and within
+  `connect_timeout` at the latest. The request itself waits for neither, also
+  when it runs on another thread than the connect (#2353).
 
 ## 2.0.0-beta.26 (2026-12-25)
 

@@ -917,3 +917,249 @@ describe "a session that signs out in the last second it is read" do
     cookie_store(copy, list, last_second).empty?.should be_true
   end
 end
+
+require "log/spec"
+
+# A list of one id. *ended_copy*, issued and signed out at *start*, leaves it
+# at *dropped_at*, when another session signs out.
+private def list_that_dropped(ended_copy : String, start : Time, dropped_at : Time) : {RevokedSessionsWithSetClock, Amber::Router::Session::RevokedSessionList}
+  in_process, list = revoked_list(1, start)
+  cookie_store(ended_copy, list, start).destroy
+  in_process.clock = dropped_at
+  cookie_store(signed_in_copy("signs out later", dropped_at), list, dropped_at).destroy
+
+  in_process.size.should eq(1)
+  in_process.revoked_before.should be_nil
+  {in_process, list}
+end
+
+# Decision record 0085: what a full list dropped by a clock that ran ahead
+# stays refused after that clock is corrected.
+describe "a full list that dropped ended entries while the clock was ahead (#2453)" do
+  # An hour ahead of the server's clock, so a time taken from that clock
+  # instead of the list's shows.
+  start = Time.unix(Time.utc.to_unix) + 1.hour
+  # The last second in which a session issued at *start* is read, and the
+  # second in which its entry in the list ends.
+  last_second = start + MAX_AGE.seconds
+  entry_end = last_second + 1.second
+
+  {"to the second of the sign-out" => 0, "to a minute later" => 60, "to one second before the entry's end" => MAX_AGE}.each do |title, seconds|
+    it "keeps the ended session refused until its own end when the clock is corrected #{title}" do
+      copy = signed_in_copy("ended", start)
+      in_process, list = list_that_dropped(copy, start, start + 2.hours)
+
+      in_process.clock = start + seconds.seconds
+      cookie_store(copy, list, in_process.clock).empty?.should be_true
+      in_process.revoked_before.should eq(start.to_unix)
+
+      in_process.clock = last_second
+      cookie_store(copy, list, last_second).empty?.should be_true
+    end
+  end
+
+  {"exactly at the dropped entry's end" => 0, "one second after it" => 1}.each do |title, seconds|
+    it "refuses nothing extra when the clock is #{title}" do
+      in_process, list = list_that_dropped(signed_in_copy("ended", start), start, start + 2.hours)
+
+      in_process.clock = entry_end + seconds.seconds
+      in_process.revoked?("bystander", start.to_unix, in_process.clock).should be_false
+      in_process.session_start.issued_at.should eq(in_process.clock.to_unix)
+      list.revoke("signs out later", 60, in_process.clock, in_process.clock.to_unix)
+      in_process.revoked_before.should be_nil
+    end
+  end
+
+  it "still reads a session issued after every dropped one when the clock is corrected by one second" do
+    in_process, list = list_that_dropped(signed_in_copy("ended", start), start, entry_end)
+
+    in_process.clock = last_second
+    cookie_store(signed_in_copy("same second", start), list, last_second).empty?.should be_true
+    cookie_store(signed_in_copy("next second", start + 1.second), list, last_second)["user_id"].should eq("42")
+    in_process.revoked_before.should eq(start.to_unix)
+  end
+
+  # The session starts before anything else reads the corrected clock.
+  {"in the second in which the dropped session was issued" => {0, 1, 0}, "in the next second" => {1, 1, nil}, "a minute later" => {60, 60, nil}}.each do |title, (seconds, issued_after, started_after)|
+    it "reads a session that starts after the correction, #{title}" do
+      copy = signed_in_copy("ended", start)
+      in_process, list = list_that_dropped(copy, start, start + 2.hours)
+
+      in_process.clock = start + seconds.seconds
+      signed_in = cookie_store("", list, in_process.clock)
+      signed_in["user_id"] = "7"
+      signed_in.regenerate_id
+      signed_in["_issued_at"].should eq((start.to_unix + issued_after).to_s)
+      signed_in["_started_at"].should eq(started_after.try { |second| (start.to_unix + second).to_s })
+
+      renewed = cookie_after(signed_in)
+      cookie_store(renewed, list, in_process.clock)["user_id"].should eq("7")
+      cookie_store(copy, list, in_process.clock).empty?.should be_true
+    end
+  end
+
+  it "keeps the ended session refused when a sign-out is the first to read the corrected clock" do
+    in_process, list = list_that_dropped(signed_in_copy("ended", start), start, start + 2.hours)
+
+    in_process.clock = start + 60.seconds
+    list.revoke("signs out later", 60, in_process.clock, start.to_unix + 60)
+    in_process.revoked_before.should eq(start.to_unix)
+  end
+
+  it "keeps the ended session refused when the request that dropped it read its session before the correction" do
+    copy = signed_in_copy("ended", start)
+    in_process, list = revoked_list(1, start)
+    cookie_store(copy, list, start).destroy
+    ahead = start + 2.hours
+    signs_out = cookie_store(signed_in_copy("other", ahead), list, ahead)
+
+    in_process.clock = start + 60.seconds
+    signs_out.destroy
+    in_process.size.should eq(1)
+    cookie_store(copy, list, in_process.clock).empty?.should be_true
+  end
+
+  # One dropped entry has the latest end, second 100, and another one the
+  # latest issue time, second 40.
+  {
+    "are dropped at once" => ->(list : RevokedSessionsWithSetClock) do
+      list.revoke("ends last", 100, start, start.to_unix + 10)
+      list.revoke("issued last", 50, start, start.to_unix + 40)
+      list.revoke("later", 600, start + 100.seconds, start.to_unix + 100)
+    end,
+    "are dropped at once, listed the other way around" => ->(list : RevokedSessionsWithSetClock) do
+      list.revoke("issued last", 50, start, start.to_unix + 40)
+      list.revoke("ends last", 100, start, start.to_unix + 10)
+      list.revoke("later", 600, start + 100.seconds, start.to_unix + 100)
+    end,
+    "are dropped one by one, the later end last" => ->(list : RevokedSessionsWithSetClock) do
+      list.revoke("issued last", 50, start, start.to_unix + 40)
+      list.revoke("ends last", 100, start, start.to_unix + 10)
+      list.revoke("later", 600, start + 50.seconds, start.to_unix + 50)
+      list.revoke("latest", 600, start + 100.seconds, start.to_unix + 100)
+    end,
+    "are dropped one by one, the later end first" => ->(list : RevokedSessionsWithSetClock) do
+      2.times { |index| list.revoke("ends last #{index}", 100, start, start.to_unix + 10) }
+      list.revoke("later", 600, start + 100.seconds, start.to_unix + 100)
+      # This request read its session before the first two entries ended.
+      list.revoke("issued last", 50, start, start.to_unix + 40)
+      list.revoke("latest", 600, start + 100.seconds, start.to_unix + 100)
+    end,
+  }.each do |title, drop_two_entries|
+    it "covers the latest issue time until the latest end when two entries #{title}" do
+      list = RevokedSessionsWithSetClock.new(2, start + 200.seconds)
+      drop_two_entries.call(list)
+      list.revoked_before.should be_nil
+
+      list.clock = start + 100.seconds
+      list.revoked?("bystander", start.to_unix + 40, list.clock).should be_false
+      list.clock = start + 99.seconds
+      list.revoked?("bystander", start.to_unix + 40, list.clock).should be_true
+      list.revoked?("bystander", start.to_unix + 41, list.clock).should be_false
+      list.revoked_before.should eq(start.to_unix + 40)
+    end
+  end
+
+  it "takes the end of an entry for an issue time that is not known" do
+    list = RevokedSessionsWithSetClock.new(1, start + 60.seconds)
+    list.revoke("ended", 60, start)
+    list.revoke("later", 600, start + 60.seconds)
+
+    list.clock = start + 59.seconds
+    list.revoked?("ended", nil, list.clock).should be_true
+    list.revoked?("ended", start.to_unix + 60, list.clock).should be_true
+    list.revoked?("bystander", start.to_unix + 61, list.clock).should be_false
+    list.session_start.should eq(Amber::Router::Session::SessionStart.new(issued_at: start.to_unix + 61, started_at: start.to_unix + 59))
+  end
+
+  it "keeps the later issue time of an id that is listed twice, in either order" do
+    [[10, 20], [20, 10]].each do |issue_times|
+      list = RevokedSessionsWithSetClock.new(1, start + 60.seconds)
+      issue_times.each { |issued_after| list.revoke("ended", 60, start, start.to_unix + issued_after) }
+      list.revoke("later", 600, start + 60.seconds, start.to_unix + 60)
+
+      list.clock = start + 59.seconds
+      list.revoked?("ended", start.to_unix + 20, list.clock).should be_true
+      list.revoked_before.should eq(start.to_unix + 20)
+    end
+  end
+
+  it "never moves the cut-off of an overflow backward" do
+    list = RevokedSessionsWithSetClock.new(1, start + 30.seconds)
+    2.times { |index| list.revoke("overflows #{index}", 600, start, start.to_unix) }
+    list.revoke("ended", 60, start, start.to_unix + 10)
+    list.clock = start + 60.seconds
+    list.revoke("later", 600, start + 60.seconds, start.to_unix + 60)
+
+    list.clock = start + 59.seconds
+    list.revoked?("bystander", start.to_unix + 30, list.clock).should be_true
+    list.revoked?("bystander", start.to_unix + 31, list.clock).should be_false
+    list.revoked_before.should eq(start.to_unix + 30)
+  end
+
+  it "covers the dropped sessions once, so entries that end by the corrected clock refuse nobody" do
+    list = RevokedSessionsWithSetClock.new(2, start + 2.hours)
+    2.times { |index| list.revoke("ended #{index}", 3_600, start, start.to_unix) }
+    list.revoke("ended while ahead", 3_600, start + 2.hours, start.to_unix)
+    list.clock = start + 60.seconds
+    list.revoked?("ended 0", start.to_unix, list.clock).should be_true
+
+    # This entry leaves the full list by a clock that is right again.
+    list.revoke("ends in time", 40, list.clock, start.to_unix + 50)
+    list.clock = start + 100.seconds
+    list.revoke("later", 60, list.clock, start.to_unix + 100)
+    list.revoked?("bystander", start.to_unix + 50, list.clock).should be_false
+    list.revoked_before.should eq(start.to_unix)
+  end
+
+  it "logs one warning that names the second of the cut-off" do
+    in_process, list = list_that_dropped(signed_in_copy("ended", start), start, start + 2.hours)
+
+    Log.capture("amber.router.session.revoked_sessions_in_process") do |logs|
+      in_process.clock = start + 60.seconds
+      2.times { list.revoked?("bystander", start.to_unix, in_process.clock) }
+      logs.check(:warn, "The server's clock was corrected backward after the revoked session list dropped ended sessions, " \
+                        "so every cookie session issued up to the latest of them (Unix second #{start.to_unix}) is refused.")
+      logs.empty
+    end
+  end
+
+  {
+    "reads a session"  => ->(list : RevokedSessionsWithSetClock) { list.revoked?("bystander", start.to_unix, last_second); nil },
+    "starts a session" => ->(list : RevokedSessionsWithSetClock) { list.session_start; nil },
+    "ends a session"   => ->(list : RevokedSessionsWithSetClock) { list.revoke("ended", 60, last_second, start.to_unix); nil },
+  }.each do |title, use_list|
+    it "takes no correction from a fiber that #{title} while another one drops an entry a second later" do
+      list = RevokedSessionsWithSetClock.new(1, last_second)
+      list.revoke("ended", MAX_AGE + 1, start, start.to_unix)
+      done = Channel(Nil).new(1)
+      list.after_clock_read = -> do
+        list.after_clock_read = -> { }
+        spawn do
+          list.clock = start + 2.hours
+          list.revoke("later", 60, list.clock, list.clock.to_unix)
+          done.send(nil)
+        end
+        Fiber.yield
+      end
+      use_list.call(list)
+      select
+      when done.receive
+      when timeout(5.seconds)
+        fail "the list did not read the clock"
+      end
+
+      list.revoked?("later", list.clock.to_unix, list.clock).should be_true
+      list.revoked_before.should be_nil
+    end
+  end
+
+  it "drops no entry one second before its end, so the full list refuses everyone instead" do
+    in_process, list = revoked_list(1, last_second)
+    list.revoke("ended", MAX_AGE + 1, start, start.to_unix)
+    list.revoke("later", 60, last_second, last_second.to_unix)
+
+    in_process.size.should eq(0)
+    in_process.revoked_before.should eq(last_second.to_unix)
+  end
+end
