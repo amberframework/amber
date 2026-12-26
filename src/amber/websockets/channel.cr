@@ -65,7 +65,7 @@ module Amber
       # `::Amber::WebSockets::Message`, with the leading `::`. Any other
       # parameter or type fails to compile, since a message that the override
       # does not take would go to another hook or to none.
-      abstract def handle_message(client_socket : ClientSocket, msg : Message) : Nil
+      abstract def handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : ::Amber::WebSockets::Message) : Nil
 
       # Authorization happens here: raise `Amber::WebSockets::JoinRefused`
       # to refuse the join (any other error raised here refuses it too). A
@@ -87,7 +87,7 @@ module Amber
       #   raise Amber::WebSockets::JoinRefused.new unless member?(client_socket)
       # end
       # ```
-      def handle_joined(client_socket : ClientSocket, message : Message) : Nil
+      def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Amber::WebSockets::Message) : Nil
       end
 
       def handle_leave(client_socket); end
@@ -143,43 +143,47 @@ module Amber
         nil
       end
 
-      # Fails the build when a channel, its parent or an included module has a
-      # `handle_joined` or a `handle_message` that Amber might not call. Crystal
+      # Fails the build when a `handle_joined` or a `handle_message` of the
+      # channel, a parent or an included module could be passed over. Crystal
       # would add it beside the hook it was meant to replace, and that other hook
       # would run without a word.
       #
-      # Each one has the two parameters that Amber passes and nothing else. This
-      # does not follow Crystal's rules for choosing an overload: it asks for the
-      # one form that needs no choice.
+      # Each of these types declares a hook once, with the two parameters that
+      # Amber passes and nothing else. This asks for the one form that needs no
+      # choice between overloads, so it does not repeat Crystal's rules for that
+      # choice. `Channel` itself is read too, since an app can reopen it. A hook
+      # in a module that is included there stays below the ones of `Channel`.
       #
       # A type counts only when it is written with the leading `::`. A macro here
       # cannot look a name up where the hook was written, and `Amber::` without
       # the `::` can name an `Amber` of the app, which may be private to its file.
       #
       # An `abstract def` of the app needs a hook below it. Crystal is content
-      # with the default `handle_joined` above it, which accepts every join.
+      # with the `handle_joined` of `Channel` above it, which accepts every join.
       # collar: none, compiled into every join (channel_hook_types_spec.cr)
       private def refuse_uncallable_hooks : Nil
         {% for hook, texts in {
-                                "handle_joined"  => {"message", "a join that it does not take would be accepted without its check"},
-                                "handle_message" => {"msg", "a message that it does not take would go to another hook or to none"},
+                                "handle_joined"  => {"message", "a join could be accepted without its check"},
+                                "handle_message" => {"msg", "a message could go to another hook or to none"},
                               } %}
           {% nearest = nil %}
-          {% for type in ([@type] + @type.ancestors).reject { |type| ::Amber::WebSockets::Channel <= type } %}
-            {% for method in type.methods.select { |method| method.name == hook } %}
-              {% nearest = {type, method} unless nearest %}
-              {% takes_both = method.args.size == 2 && !method.splat_index && method.double_splat.is_a?(Nop) && !method.accepts_block? %}
+          {% for type in [@type] + @type.ancestors %}
+            {% declared = type.methods.select { |method| method.name == hook } %}
+            {% nearest = {type, declared.first} unless nearest || declared.empty? %}
+            {% certain = declared.size <= 1 && (declared.empty? || !(::Amber::WebSockets::Channel < type)) %}
+            {% for method in declared %}
+              {% certain = false unless method.args.size == 2 && !method.splat_index && method.double_splat.is_a?(Nop) && !method.accepts_block? %}
               {% ["::Amber::WebSockets::ClientSocket", "::Amber::WebSockets::Message"].each_with_index do |passed, index|
-                   written = takes_both && method.args[index].restriction
-                   takes_both = false unless written.is_a?(Nop) || written.stringify == passed
+                   written = certain && method.args[index].restriction
+                   certain = false unless written.is_a?(Nop) || written.stringify == passed
                  end %}
-              {% unless takes_both %}
-                {% raise "#{type}##{hook.id} must take exactly (client_socket : ::Amber::WebSockets::ClientSocket, #{texts[0].id} : ::Amber::WebSockets::Message): leave each type out or write it with the leading `::`, and add no other parameter; #{texts[1].id}" %}
-              {% end %}
+            {% end %}
+            {% unless certain %}
+              {% raise "#{type}##{hook.id} must be declared once, as `def #{hook.id}(client_socket, #{texts[0].id}) : Nil`, in a channel, a parent or a module of a channel. A type on a parameter is written `::Amber::WebSockets::ClientSocket` or `::Amber::WebSockets::Message`. Give a helper with other parameters another name. Otherwise #{texts[1].id}." %}
             {% end %}
           {% end %}
           {% if nearest && nearest[1].abstract? && !@type.abstract? %}
-            {% raise "#{nearest[0]}##{hook.id} is abstract and #{@type} does not define it; #{texts[1].id}" %}
+            {% raise "#{nearest[0]}##{hook.id} is abstract and #{@type} does not define it. Otherwise #{texts[1].id}." %}
           {% end %}
         {% end %}
       end

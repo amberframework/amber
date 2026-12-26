@@ -19,6 +19,24 @@ struct HookSocket < Amber::WebSockets::ClientSocket
   end
 end
 
+module HookOfEveryChannel
+  def handle_joined(client_socket, message) : Nil
+  end
+end
+
+# An app that reopens Amber's own class.
+abstract class Amber::WebSockets::Channel
+  {% if flag?(:joined_in_a_reopened_channel) %}
+    def handle_joined(client_socket, message) : Nil
+    end
+  {% elsif flag?(:message_in_a_reopened_channel) %}
+    def handle_message(client_socket, msg) : Nil
+    end
+  {% elsif flag?(:joined_in_a_module_of_every_channel) %}
+    include HookOfEveryChannel
+  {% end %}
+end
+
 module HookFromAModule
   {% if flag?(:joined_in_a_module) %}
     def handle_joined(client_socket, message : String) : Nil
@@ -155,6 +173,12 @@ class HookChannel < HookBaseChannel
     end
   {% elsif flag?(:joined_has_a_second_overload_for_a_string) %}
     def handle_joined(client_socket, message : String) : Nil
+    end
+
+    def handle_joined(client_socket, message) : Nil
+    end
+  {% elsif flag?(:joined_is_declared_twice_with_good_types) %}
+    def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Amber::WebSockets::Message) : Nil
     end
 
     def handle_joined(client_socket, message) : Nil

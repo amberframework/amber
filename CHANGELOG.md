@@ -21,8 +21,9 @@
   union.
 - Each `handle_joined` and `handle_message` takes exactly these two parameters
   (#2206). One with other types, a third parameter, a splat, `**options` or a
-  block no longer compiles, and neither does a second overload for other types.
-  Amber could pass such a hook over without a word. With `message : String`, Amber never called it,
+  block no longer compiles, and neither does a class or module that
+  declares a hook twice. Give a helper with other parameters another name. Amber
+  could pass such a hook over without a word. With `message : String`, Amber never called it,
   and with one socket class, such as `client_socket : UserSocket`, Amber called
   it for that class only. Every other join was accepted without its check, and
   every other message went to a parent's or a module's hook. Narrow a socket

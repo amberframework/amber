@@ -57,8 +57,8 @@ Both `handle_message` and `handle_joined` return `Nil` and take exactly two
 parameters, the socket and the message. The parameters may stay untyped, or be
 typed with a leading `::`, as `::Amber::WebSockets::ClientSocket` and
 `::Amber::WebSockets::Message`. Any other type, a third parameter, a splat, a
-block or a second overload for other types fails to compile, also in a parent or
-an included module. Narrow a socket inside the hook with `client_socket.is_a?(UserSocket)`.
+block or a second hook of the same name fails to compile, also in a parent or an
+included module: give a helper another name. Narrow a socket inside the hook with `client_socket.is_a?(UserSocket)`.
 
 ### Lifecycle Callbacks
 
