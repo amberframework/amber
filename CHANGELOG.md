@@ -117,6 +117,15 @@
 - A `resources` name with a leading, trailing or repeated slash now gives the
   path without it. Update a test that compares `//users` or `/users//:id`
   (#2252).
+- Every timeout of `Amber::HTTP2::Client` must be one nanosecond through
+  2,147,483,647 milliseconds, as `read_timeout` already was: `connect_timeout`,
+  `idle_timeout`, `ping_timeout`, `response_head_timeout`, `body_read_timeout`,
+  `request_timeout` and `http1_idle_timeout`. Zero, a negative span and a longer
+  one raise `ArgumentError`, in the constructor and when set later. An app that
+  set zero to turn a timeout off: `response_head_timeout`, `body_read_timeout`
+  and `request_timeout` take nil for that. For the others give the time you want
+  to wait. An app that set `http1_idle_timeout` to zero, so that no connection
+  is reused, sets `1.nanosecond` (#2451).
 
 ### Changed
 
@@ -216,6 +225,10 @@
 - The installation, getting started and migration guides take Grant and
   asset_pipeline versions from the notes of the release you move to, so a new
   release leaves no old pin in them (#2383).
+- An HTTP/2 connection of `Amber::HTTP2::Client` closes `idle_timeout` after its
+  last request ends. It stayed open until the next PING check was due, up to
+  `ping_timeout` (20 seconds) later, when `idle_timeout` was the shorter one
+  (#2451).
 
 ## 2.0.0-beta.26 (2026-12-25)
 

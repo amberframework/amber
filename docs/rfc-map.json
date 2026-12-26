@@ -2134,9 +2134,9 @@
     "rfc": "RFC 9113",
     "section": "RFC 9113 6.7 PING; 9.1 Connection Management",
     "feature": "Client: connect, read, idle and PING timeouts",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/http2/client/h2c_client_spec.cr:485",
-    "issue": 2328,
+    "issue": null,
     "evidence": {
       "spec/amber/http2/client/h2c_client_spec.cr:485": "it \"accepts the lowest usable read_timeout\" do",
       "spec/amber/http2/client/h2c_client_spec.cr:493": "it \"uses the maximum on a real request at construction and after assignment\" do",
@@ -2156,10 +2156,19 @@
       "spec/amber/http2/client/abandon_spec.cr:540": "it \"gives a shared connection up once both requests are abandoned\" do",
       "spec/amber/http2/client/hostile_server_spec.cr:141": "it \"fails a request within the PING timeout when the server never acknowledges a PING\" do",
       "spec/amber/http2/client/hostile_server_spec.cr:340": "it \"times out after a missing PING acknowledgment\" do",
-      "spec/amber/http2/client/hostile_server_spec.cr:306": "it \"allows a 300 ms wait inside the read and PING deadlines\" do"
+      "spec/amber/http2/client/hostile_server_spec.cr:306": "it \"allows a 300 ms wait inside the read and PING deadlines\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:603": "it \"sends GOAWAY at the idle timeout after the last response, and the next request opens a new connection\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:621": "it \"keeps the connection for a request that starts before the idle timeout and ends after it\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:664": "it \"takes {{ setting.id }} #{value} in the constructor and through the setter\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:677": "it \"refuses {{ setting.id }} #{value} in the constructor, and in the setter, which keeps the last value\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:689": "it \"takes nil for {{ setting.id }}, its default\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:700": "it \"takes http1_idle_timeout #{value}\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:713": "it \"refuses http1_idle_timeout #{value} and keeps the last value\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:723": "it \"answers requests with every timeout at its largest value (h2c: #{uses_h2c})\" do",
+      "spec/amber/http2/client/request_lifecycle_spec.cr:1171": "it \"gives up a server that never answers the connect, and connects once it does (h2c: #{uses_h2c})\" do"
     },
     "source": "`src/amber/http2/client.cr`",
-    "limits": "`DEFAULT_CONNECT_TIMEOUT` 10 s, `DEFAULT_READ_TIMEOUT` 60 s, `DEFAULT_IDLE_TIMEOUT` 90 s, `DEFAULT_PING_TIMEOUT` 20 s (`client.cr`). `request_timeout` and `abandon:` cover opening the connection (TCP and TLS). Missing examples cover connect and idle expiration and the accepted and refused bounds of the connect, idle and PING timeouts.",
+    "limits": "`DEFAULT_CONNECT_TIMEOUT` 10 s, `DEFAULT_READ_TIMEOUT` 60 s, `DEFAULT_IDLE_TIMEOUT` 90 s, `DEFAULT_PING_TIMEOUT` 20 s; each timeout takes one nanosecond through 2,147,483,647 milliseconds (`MAX_READ_TIMEOUT`, `client.cr`). `request_timeout` and `abandon:` cover opening the connection (TCP and TLS).",
     "group": "RFC 9113: HTTP/2"
   },
   {
