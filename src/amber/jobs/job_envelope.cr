@@ -28,8 +28,8 @@ module Amber::Jobs
   # year 0000: RFC 3339 allows both, and `Time` cannot represent them.
   #
   # `#to_json` writes each time in its own zone, with whole seconds. RFC 3339 has no
-  # offset with seconds and none of 24 hours, so a time with such an offset is written
-  # in UTC, and raises `ArgumentError` when its UTC year is outside 0001 to 9999.
+  # offset with seconds and none of 24 hours or more, so a time with such an offset is
+  # written in UTC, and raises `ArgumentError` when its UTC year is outside 0001 to 9999.
   struct JobEnvelope
     include JSON::Serializable
 
