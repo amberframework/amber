@@ -213,9 +213,9 @@ module Amber::WebSockets
         Amber::WebSockets::ClientSockets.add_client_socket(client)
         begin
           decoder = BinaryBudgetSocket.decoder
-          join = decoder.encode({"event" => "join", "topic" => "ws_binary:1"})
-          at_limit = decoder.encode({"event" => "message", "topic" => "ws_binary:1"})
-          over_limit = decoder.encode({"event" => "message", "topic" => "ws_binary:10"})
+          join = decoder.encode(Message.new("join", "ws_binary:1"))
+          at_limit = decoder.encode(Message.new("message", "ws_binary:1"))
+          over_limit = decoder.encode(Message.new("message", "ws_binary:10"))
           Base64.decode(join).size.should eq 45_u8
           Base64.decode(at_limit).size.should eq 48_u8
           Base64.decode(over_limit).size.should eq 49_u8
@@ -266,7 +266,7 @@ module Amber::WebSockets
       wire = IO::Memory.new
       socket = HTTP::WebSocket.new(wire)
       client_socket = SmallBinarySocket.new(socket, create_context(HTTP::Request.new("GET", "/")))
-      message = Decoders::BinaryDecoder.new.encode({"event" => "message", "topic" => "small_binary_room:1"})
+      message = Decoders::BinaryDecoder.new.encode(Message.new("message", "small_binary_room:1"))
 
       client_socket.on_message(message)
 

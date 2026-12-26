@@ -35,7 +35,7 @@ class Amber::HTTP2::Client
     @connection_lock.synchronize { @list_of_idle_sessions.size }
   end
 
-  private def dial_transport(dial : PendingDial, settings : SettingsSnapshot) : Connection | HTTP1Session
+  private def start_dial(dial : PendingDial, settings : SettingsSnapshot) : Nil
     if spec_closes_before_dial?
       self.spec_closes_before_dial = false
       close
@@ -1005,5 +1005,163 @@ describe "Amber::HTTP2::Client request lifecycle" do
       client.close
       server.close
     end
+  end
+end
+
+require "../../../support/held_connection_stories"
+
+# What the client holds while one request waits for the connection it
+# started. Over HTTP/1.1 the dial counts toward the cap and serves only that
+# request; over HTTP/2 others may join it.
+private def held_connection_state(protocol : String) : String
+  if protocol == "HTTP/1.1"
+    "dials=1 callers=1 counted=1 joinable=false open_sockets=1 busy=0 idle=0"
+  else
+    "dials=1 callers=1 counted=0 joinable=true open_sockets=1 busy=0 idle=0"
+  end
+end
+
+# What the client holds while *count* requests share the first dial.
+private def shared_connection_state(count : UInt8) : String
+  "dials=1 callers=#{count} counted=0 joinable=true open_sockets=1 busy=0 idle=0"
+end
+
+# What the client holds once its first dial was given up.
+private def given_up_connection_state : String
+  "dials=1 callers=0 counted=0 joinable=false open_sockets=0 busy=0 idle=0"
+end
+
+# What the client holds after *count* dials, the last of which answered.
+private def answered_connection_state(protocol : String, count : UInt8) : String
+  "dials=#{count} callers=0 counted=0 joinable=false open_sockets=1 busy=0 idle=#{protocol == "HTTP/1.1" ? 1 : 0}"
+end
+
+describe "Amber::HTTP2::Client request timeout while connecting" do
+  {"TCP", "TLS"}.each do |setup|
+    {"HTTP/1.1", "HTTP/2"}.each do |protocol|
+      context "with #{setup} setup held, over #{protocol}" do
+        it "answers a request without a limit" do
+          HeldConnectionStories.tell(setup, protocol, "no limits").should eq <<-STEPS
+            before: dials=0 callers=0 counted=0 joinable=false open_sockets=0 busy=0 idle=0
+            held: #{held_connection_state(protocol)}
+            GET: 200 ok
+            after: #{answered_connection_state(protocol, 1_u8)}
+            STEPS
+        end
+
+        it "answers a request whose response is complete 1 ns before its request timeout" do
+          HeldConnectionStories.tell(setup, protocol, "answered just inside the limit").should eq <<-STEPS
+            held: #{held_connection_state(protocol)}
+            GET: 200 ok
+            after: #{answered_connection_state(protocol, 1_u8)}
+            STEPS
+        end
+
+        {"at the limit", "just past the limit"}.each do |instant|
+          it "gives the connection up #{instant}, and 1 ns before the limit still waits" do
+            HeldConnectionStories.tell(setup, protocol, instant).should eq <<-STEPS
+              before: dials=0 callers=0 counted=0 joinable=false open_sockets=0 busy=0 idle=0
+              held: #{held_connection_state(protocol)}
+              1 ns before the limit: #{held_connection_state(protocol)}
+              GET: Amber::HTTP2::Client::TimeoutError: Connecting to 127.0.0.1:PORT: the request took longer than its request timeout of 00:00:00.100000000
+              everyone left: #{given_up_connection_state.sub(" open_sockets=0", "")}
+              the dial ended: #{given_up_connection_state}
+              its socket was closed by: HTTP/2 client dial
+              next GET: 200 ok
+              at the end: #{answered_connection_state(protocol, 2_u8)}
+              STEPS
+          end
+        end
+
+        it "gives the connection of a WebSocket up at the limit, and 1 ns before the limit still waits" do
+          HeldConnectionStories.tell(setup, protocol, "WebSocket at the limit").should eq <<-STEPS
+            held: #{held_connection_state(protocol)}
+            1 ns before the limit: #{held_connection_state(protocol)}
+            WebSocket: Amber::HTTP2::Client::TimeoutError: Connecting to 127.0.0.1:PORT: the request took longer than its request timeout of 00:00:00.100000000
+            everyone left: #{given_up_connection_state.sub(" open_sockets=0", "")}
+            the dial ended: #{given_up_connection_state}
+            its socket was closed by: HTTP/2 client dial
+            next GET: 200 ok
+            at the end: #{answered_connection_state(protocol, 2_u8)}
+            STEPS
+        end
+
+        it "closes a connection that opens as the request timeout passes" do
+          HeldConnectionStories.tell(setup, protocol, "opened as the limit passes").should eq <<-STEPS
+            held: #{held_connection_state(protocol)}
+            GET: Amber::HTTP2::Client::TimeoutError: Connecting to 127.0.0.1:PORT: the request took longer than its request timeout of 00:00:00.100000000
+            everyone left: #{given_up_connection_state.sub(" open_sockets=0", "")}
+            the dial ended: #{given_up_connection_state}
+            next GET: 200 ok
+            at the end: #{answered_connection_state(protocol, 2_u8)}
+            STEPS
+        end
+
+        it "raises a dial's own error when it fails as the request timeout passes" do
+          HeldConnectionStories.tell(setup, protocol, "failed as the limit passes").should eq <<-STEPS
+            held: #{held_connection_state(protocol)}
+            GET: Amber::HTTP2::Client::ConnectionFailedError: the dial failed by itself
+            everyone left: #{given_up_connection_state.sub(" open_sockets=0", "")}
+            the dial ended: #{given_up_connection_state}
+            next GET: 200 ok
+            at the end: #{answered_connection_state(protocol, 2_u8)}
+            STEPS
+        end
+
+        {"starter", "joiner"}.each do |leaving|
+          it "answers the other request on the single dial when the #{leaving} times out" do
+            HeldConnectionStories.tell(setup, protocol, "shared, #{leaving} times out").should eq <<-STEPS
+              held: #{shared_connection_state(1_u8)}
+              joined: #{shared_connection_state(2_u8)}
+              the one that leaves: Amber::HTTP2::Client::TimeoutError: Connecting to 127.0.0.1:PORT: the request took longer than its request timeout of 00:00:00.100000000
+              one left: #{shared_connection_state(1_u8)}
+              the one that stays: 200 ok
+              after: #{answered_connection_state(protocol, 1_u8)}
+              next GET: 200 ok
+              at the end: #{answered_connection_state(protocol, 1_u8)}
+              STEPS
+          end
+        end
+
+        it "gives a shared connection up once both requests timed out" do
+          HeldConnectionStories.tell(setup, protocol, "shared, both time out").should eq <<-STEPS
+            held: #{shared_connection_state(1_u8)}
+            joined: #{shared_connection_state(2_u8)}
+            the first: Amber::HTTP2::Client::TimeoutError: Connecting to 127.0.0.1:PORT: the request took longer than its request timeout of 00:00:00.100000000
+            the second: Amber::HTTP2::Client::TimeoutError: Connecting to 127.0.0.1:PORT: the request took longer than its request timeout of 00:00:00.100000000
+            everyone left: #{given_up_connection_state.sub(" open_sockets=0", "")}
+            the dial ended: #{given_up_connection_state}
+            its socket was closed by: HTTP/2 client dial
+            next GET: 200 ok
+            at the end: #{answered_connection_state(protocol, 2_u8)}
+            STEPS
+        end
+      end
+    end
+  end
+
+  it "raises a failed dial's own error in the request that started it and names it in the one that joined" do
+    closed_listener = TCPServer.new("127.0.0.1", 0)
+    port = closed_listener.local_address.port
+    closed_listener.close
+    client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, request_timeout: 5.seconds)
+    list_of_outcomes = Array.new(2) { Channel(Exception?).new(1) }
+    list_of_outcomes.each do |outcome|
+      spawn do
+        client.get("/")
+        outcome.send(nil)
+      rescue error
+        outcome.send(error)
+      end
+    end
+    starter_error, joiner_error = list_of_outcomes.map { |outcome| HeldConnectionDoor.receive(outcome, "a GET never ended") }
+    starter_error.should be_a(Amber::HTTP2::Client::ConnectionFailedError)
+    joiner_error.should be_a(Amber::HTTP2::Client::ConnectionFailedError)
+    cause = "Error connecting to '127.0.0.1:#{port}': Connection refused"
+    starter_error.try(&.message).should eq "Connecting to 127.0.0.1:#{port} failed: #{cause}"
+    joiner_error.try(&.message).should eq "The connection another request opened failed: " \
+                                          "Connecting to 127.0.0.1:#{port} failed: #{cause}"
+    client.spec_connection_state.should eq given_up_connection_state
+    client.close
   end
 end

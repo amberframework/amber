@@ -1,6 +1,94 @@
 # Changelog
 
-## 2.0.0-beta.26 (unreleased)
+## 2.0.0-beta.27 (unreleased)
+
+### Upgrade notes
+
+- A `validates_if` or `validate` block with a second argument no longer compiles.
+  Nothing ever set that argument: remove it. `validate :check do ... end`, with a
+  method name and a block, no longer compiles either. The block never ran: keep
+  the method name, or keep the block (#2254).
+- **Every channel's `handle_message` states `: Nil` now** (#2206). Write
+  `def handle_message(client_socket, msg) : Nil`. Without `: Nil` the compiler
+  names the method and asks for the return type. `handle_joined` returns `Nil`
+  too; an override that leaves the return type out still compiles.
+- **A type on a parameter of `handle_joined` or `handle_message` starts with
+  `::` now** (#2206). Leave both parameters untyped, or write
+  `::Amber::WebSockets::ClientSocket` and `::Amber::WebSockets::Message`. An app
+  that wrote `Amber::WebSockets::Message` adds the `::`; without it the name can
+  mean an `Amber` of the app's own, and the hook would never run. An alias, a
+  shorter name and a wider one such as `Object` are refused too.
+  A union may hold the `::` name at any depth; write it as `A | B` or
+  `::Union(A, B)`, since `Union(A, B)` without the `::` is refused.
+- A channel whose `handle_joined` or `handle_message` does not accept every
+  `ClientSocket` and every `Message` no longer compiles (#2206). Such a hook was
+  passed over without a word. With `message : String`, Amber never called it,
+  and with one socket class, such as `client_socket : UserSocket`, Amber called
+  it for that class only. Every other join was accepted without its check, and
+  every other message went to a parent's or a module's hook. Narrow a socket
+  inside the hook with `client_socket.is_a?(UserSocket)`. The same holds for a
+  hook in a parent class or an included module.
+- `Channel#subscribe_to_channel` takes a `ClientSocket` and a `Message`. A
+  test that passed `"{}"` passes
+  `Amber::WebSockets::Message.new("join", "room:1")` (#2206).
+- The WebSocket decoders no longer encode a `Hash` (#2206). Replace
+  `decoder.encode({"event" => "message", "topic" => "room:1"})` with
+  `decoder.encode(Amber::WebSockets::Message.new("message", "room:1"))`. A
+  custom decoder no longer needs `encode(payload : Hash)`; one that keeps it
+  still compiles.
+- A request of `Amber::HTTP2::Client` whose connection is still opening at its
+  `request_timeout` raises `TimeoutError` then. Before, it waited for the
+  connection first, and raised the connection's own error, such as `IO::Error`,
+  when that failed. The client closes a connection that no request waits for
+  any more, so a later request opens a new one. Set `request_timeout` longer
+  than your server needs to accept a connection (#2353).
+- A WebSocket client that sends a frame with a reserved opcode now receives a
+  close frame with 1002, and `on_close` gets 1002 instead of 1006 (#2317).
+
+### Fixed
+
+- `validates_if` without a block stops compilation with a message that says it
+  needs one. The schema macros, `ControllerIntegration` and `CBOR::Serializable`
+  name standard library and Amber types from the root, so an app namespace with
+  its own `JSON`, `String` or `Amber` can use them (#2254).
+- A request of `Amber::HTTP2::Client` stops waiting for its connection to open
+  when its `request_timeout` passes, with `TimeoutError`, or when its `abandon:`
+  signal fires, with `AbandonedError`. It waited for the TCP connect or the TLS
+  handshake to end before. Other requests that wait for the same connection
+  keep waiting for it. When the last one leaves, the client ends the connect or
+  the handshake and closes the socket, usually at once and within
+  `connect_timeout` at the latest. The request itself waits for neither, also
+  when it runs on another thread than the connect (#2353).
+- The server closes a WebSocket connection with 1002 at a reserved opcode (3 to
+  7, 11 to 15), over HTTP/1.1 and HTTP/2, as RFC 6455 section 5.2 requires. It
+  dropped the connection without a close frame (#2317).
+
+## 2.0.0-beta.26 (2026-12-25)
+
+A security release on top of beta.25, with the same compiler, dependency pins and
+configuration. Apps on beta.25 change one line in `shard.yml`. An app that calls
+`halt!` or `redirect_to` inside a format's block of `respond_with` reads the
+upgrade notes first; see [the release notes](RELEASE_NOTES_V2_BETA26.md).
+
+### Security
+
+- `regenerate_session!` on a session that is signed in already ends the
+  earlier session in the `signed_cookie` and `encrypted_cookie` stores, as it
+  has done in the `adapter` store since beta.19. On beta.22 to beta.25 the
+  earlier cookie stayed signed in until `max_age_seconds`, also after
+  `session.destroy`, which listed only the newest id; beta.12 to beta.21 ended
+  no copied cookie at all. Through beta.11 these stores kept the session on the
+  server. An app is affected when it calls `regenerate_session!` more than
+  once in a session, for example at a password change. Decision record 0085.
+  The server learns of replaced sessions from this version on. A cookie that
+  was replaced before the upgrade stays signed in until `max_age_seconds`; to
+  end those too, change the app's secret, which signs everyone out.
+- An action that calls `regenerate_session!` on signed-in sessions adds one id
+  to the revoked list each time, so limit how often one person can call it.
+- In the `signed_cookie` and `encrypted_cookie` stores, the response to a
+  request with the cookie of a session that was signed out or replaced sends
+  `Set-Cookie` only when the action writes to the session. For a signed-out
+  session it always sent an empty one before.
 
 ### Upgrade notes
 
@@ -11,8 +99,6 @@
   that the block returns after the halt is no longer sent. Update a test that
   compares this body. To send a page with the status of a halt, call `halt!`
   before `respond_with` or beside its formats.
-- A WebSocket client that sends a frame with a reserved opcode now receives a
-  close frame with 1002, and `on_close` gets 1002 instead of 1006 (#2317).
 
 ### Fixed
 
@@ -26,9 +112,34 @@
   the halt's own body stands too, where the body was "Response Not
   Acceptable." before. `context.halted?` tells whether `halt!` has answered. A
   status set without a halt, then `respond_with`, still logs the line (#2389).
-- The server closes a WebSocket connection with 1002 at a reserved opcode (3 to
-  7, 11 to 15), over HTTP/1.1 and HTTP/2, as RFC 6455 section 5.2 requires. It
-  dropped the connection without a close frame (#2317).
+- `Amber::Pipe::CORS#credentials=` and `#origins=` keep the earlier policy when
+  they raise. Until now the setter raised `ArgumentError` for credentials beside
+  `"*"` or `"null"` but kept the refused value, so an app that rescued the error
+  sent `Access-Control-Allow-Credentials: true` to the origin `null`, which any
+  page can send (#2369).
+- An SMTP reply that ends without a line end, because the server closed the
+  connection inside it, fails the delivery with `SMTP server closed connection
+  unexpectedly`. A cut reply to the final dot, such as `250 2.0.0 Que`, counted
+  as delivered. The server may have accepted that mail, so sending it again can
+  deliver it twice. RFC 5321 section 3.8 has a client treat a closed connection
+  as a temporary failure (#2415).
+- A stored job whose `scheduled_at` or `created_at` is not an RFC 3339
+  date-time raises `JSON::SerializableError`, which names the field, from
+  `Amber::Jobs::JobEnvelope.from_json`. It raised `Time::Format::Error` or
+  `ArgumentError`, which a queue adapter that rescues `JSON::ParseException`
+  does not catch. Text after the zone, a missing `T`, hour 24 and an offset
+  without its colon (`+0530`) were accepted and are now refused. Second 60 and
+  year 0000 are valid in RFC 3339 and refused too, because `Time` cannot
+  represent them. A time whose offset has seconds, such as `-03:30:15`, is now
+  written in UTC, and that offset is refused when read, because RFC 3339 has
+  none with seconds (#2409).
+- Text that is not valid UTF-8 fails a schema field's `pattern:`, a custom
+  `format:`, `filename_pattern:` and the validators built from a `Regex`, like
+  any other text that does not match. A request with such a header got a 500,
+  because the regex engine raised `ArgumentError` (#2408).
+- The field, the message and the refused value of a schema's own errors are
+  valid UTF-8, as RFC 8259 section 8.1 asks of JSON. Each invalid byte shows as
+  U+FFFD. The `details` that an app gives its own errors stay as given (#2408).
 
 ## 2.0.0-beta.25 (2026-12-24)
 
@@ -171,7 +282,7 @@ that inherits from another of its schemas, a registered body parser, or a
 - A schema that inherits from another schema now refuses what its parent
   refuses. Look at each class that inherits from one of your own schemas:
   - Lines that repeat the parent's fields can go. They still work.
-  - Repeated `validate`, `validates`, `requires_together` and
+  - Repeated `validate`, `validates`, `validates_if`, `requires_together` and
     `requires_one_of` lines have to go: they run twice and report their error
     twice.
   - The rule holds for `response_schema` too. An answer that lacks a field the

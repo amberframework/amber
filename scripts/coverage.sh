@@ -106,6 +106,13 @@ out="$(cd "$out" && pwd -P)"
 # Each group is built with debug information and run under kcov into its own
 # folder; kcov ends with the spec run's status. Every group runs even after a
 # failure, so a failing spec still shows the coverage the suite reached.
+#
+# GC_RETRY_SIGNALS=0: to collect, the garbage collector signals each thread and
+# waits for its answer. kcov relays every signal from the same loop that writes
+# its report, so an answer can come late. After about 100 ms the collector sends
+# the signal again; under a slow kcov its count of answers then stops matching
+# the number of threads, and it aborts with "Signals delivery fails constantly"
+# (#2378). With 0 it waits instead.
 spec_status=0
 list_of_kcov_folders=()
 for index in "${!list_of_entries[@]}"; do
@@ -116,7 +123,7 @@ for index in "${!list_of_entries[@]}"; do
   echo "coverage: group $group_number of ${#list_of_groups[@]} (${list_of_group_sizes[$index]} spec files)"
   "$crystal" build --debug ${list_of_build_flags[@]+"${list_of_build_flags[@]}"} -o "$binary" "$entry"
   group_status=0
-  kcov --include-path="$source_folder" "$out/kcov-$group_number" "$binary" --no-color || group_status=$?
+  GC_RETRY_SIGNALS=0 kcov --include-path="$source_folder" "$out/kcov-$group_number" "$binary" --no-color || group_status=$?
   if [ "$group_status" -ne 0 ] && [ "$spec_status" -eq 0 ]; then spec_status="$group_status"; fi
   list_of_kcov_folders+=("$out/kcov-$group_number")
   rm -f "$binary"
