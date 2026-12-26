@@ -1527,7 +1527,7 @@
       "spec/amber/http2/replayed_io_spec.cr:41": "it \"reports EOF immediately with an empty prefix and empty transport\" do",
       "spec/amber/http2/replayed_io_spec.cr:48": "it \"exposes the remaining prefix through its last byte, then the underlying stream\" do",
       "spec/amber/http2/replayed_io_spec.cr:65": "it \"returns to a non-peekable transport after the last replayed byte\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1506": "it \"refuses preface_timeout_seconds at 0.0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1506": "it \"refuses preface_timeout_seconds at 0.0 when the settings are validated directly\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1534": "it \"accepts one millisecond for each server deadline\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1552": "it \"replays all 23 preface bytes at EOF (§3.4)\" do",
       "spec/amber/configuration/http2_config_spec.cr:15": "it \"serves HTTP/2 over TLS and prior-knowledge h2c with the public-server limits\" do",
@@ -1600,7 +1600,7 @@
     "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1506",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1506": "it \"refuses preface_timeout_seconds at 0.0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1506": "it \"refuses preface_timeout_seconds at 0.0 when the settings are validated directly\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1534": "it \"accepts one millisecond for each server deadline\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1575": "it \"closes a client stuck at 23 preface bytes (§3.4)\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1594": "it \"accepts the preface and SETTINGS together at 300 ms under a 500 ms deadline (§3.4)\" do",
@@ -1623,13 +1623,15 @@
     "issue": null,
     "evidence": {
       "spec/amber/http2/dual_protocol_server_spec.cr:1424": "it \"advertises the largest configured values\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1471": "it \"refuses max_concurrent_streams at 0 before binding\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1478": "it \"refuses max_concurrent_streams at 1000001 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1471": "it \"refuses max_concurrent_streams at 0 when the settings are validated directly\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1478": "it \"refuses max_concurrent_streams at 1000001 when the settings are validated directly\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1636": "it \"refuses the second stream while the first still has an open request body (§5.1.2)\" do",
-      "spec/amber/configuration/http2_config_spec.cr:28": "it \"takes the stream count, windows and header size from the preset\" do"
+      "spec/amber/configuration/http2_config_spec.cr:28": "it \"takes the stream count, windows and header size from the preset\" do",
+      "spec/amber/configuration/server_config_spec.cr:815": "it \"refuses http2.max_concurrent_streams #{count} at startup as full validation does, naming it once\" do",
+      "spec/amber/server/build_http_server_spec.cr:411": "it \"refuses a bad HTTP/2 setting in run and start before it binds the port\" do"
     },
     "source": "`src/amber/configuration/http2_config.cr`<br>`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
-    "limits": "The setting accepts 1–1,000,000. Direct validation rejects 0 and 1,000,001. The examples observe configured SETTINGS and refusal of a second active stream at one. Mica supplies public and internal defaults of 100 and 250. Startup validation is tracked separately in [#2350](https://github.com/amberframework/amber/issues/2350).",
+    "limits": "The setting accepts 1–1,000,000. Direct validation and startup, before the server binds, reject 0 and 1,000,001. The examples observe configured SETTINGS and refusal of a second active stream at one. Mica supplies public and internal defaults of 100 and 250.",
     "group": "RFC 9113: HTTP/2"
   },
   {
@@ -1644,7 +1646,7 @@
       "spec/amber/configuration/http2_config_spec.cr:473": "it \"validate! raises ConfigurationError naming the setting and the range\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1424": "it \"advertises the largest configured values\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1448": "it \"reads ten bytes through a one-byte stream window with no initial connection update\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1485": "it \"refuses initial_window_size at 0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1485": "it \"refuses initial_window_size at 0 when the settings are validated directly\" do",
       "spec/amber/configuration/http2_config_spec.cr:28": "it \"takes the stream count, windows and header size from the preset\" do"
     },
     "source": "`src/amber/configuration/http2_config.cr`<br>`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
@@ -1663,7 +1665,7 @@
       "spec/amber/configuration/http2_config_spec.cr:506": "it \"validate! raises ConfigurationError naming the setting and the range\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1424": "it \"advertises the largest configured values\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1448": "it \"reads ten bytes through a one-byte stream window with no initial connection update\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1492": "it \"refuses connection_window_size at 65534 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1492": "it \"refuses connection_window_size at 65534 when the settings are validated directly\" do",
       "spec/amber/configuration/http2_config_spec.cr:28": "it \"takes the stream count, windows and header size from the preset\" do"
     },
     "source": "`src/amber/configuration/http2_config.cr`<br>`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
@@ -1707,7 +1709,7 @@
     "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1499",
     "issue": 2360,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1499": "it \"refuses max_streams_per_connection at 0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1499": "it \"refuses max_streams_per_connection at 0 when the settings are validated directly\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1820": "it \"sends GOAWAY at request #{limit} and ignores the next stream (§6.8)\" do"
     },
     "source": "`src/amber/configuration/http2_config.cr`<br>`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
@@ -1752,7 +1754,7 @@
     "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1513",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1513": "it \"refuses idle_timeout_seconds at 0.0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1513": "it \"refuses idle_timeout_seconds at 0.0 when the settings are validated directly\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1534": "it \"accepts one millisecond for each server deadline\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1609": "it \"accepts SETTINGS at 300 ms, then serves another request inside the idle deadline (§§3.4, 9.1)\" do",
       "spec/amber/configuration/http2_config_spec.cr:129": "describe \"#idle_timeout_seconds=\" do",
@@ -1773,7 +1775,7 @@
     "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1527",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1527": "it \"refuses drain_timeout_seconds at 0.0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1527": "it \"refuses drain_timeout_seconds at 0.0 when the settings are validated directly\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2003": "it \"finishes the slow handler within a half-second drain (§6.8)\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2024": "it \"resets an unfinished stream at the half-second drain deadline (§6.8)\" do",
       "spec/amber/configuration/http2_config_spec.cr:207": "describe \"#drain_timeout_seconds=\" do",
