@@ -1554,7 +1554,7 @@
       "spec/amber/http2/replayed_io_spec.cr:41": "it \"reports EOF immediately with an empty prefix and empty transport\" do",
       "spec/amber/http2/replayed_io_spec.cr:48": "it \"exposes the remaining prefix through its last byte, then the underlying stream\" do",
       "spec/amber/http2/replayed_io_spec.cr:65": "it \"returns to a non-peekable transport after the last replayed byte\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1506": "it \"refuses preface_timeout_seconds at 0.0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1506": "it \"refuses preface_timeout_seconds at 0.0 when the settings are validated directly\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1534": "it \"accepts one millisecond for each server deadline\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1552": "it \"replays all 23 preface bytes at EOF (§3.4)\" do",
       "spec/amber/configuration/http2_config_spec.cr:15": "it \"serves HTTP/2 over TLS and prior-knowledge h2c with the public-server limits\" do",
@@ -1614,9 +1614,9 @@
       "spec/amber/http2/dual_protocol_server_spec.cr:613": "it \"serves HTTP/2 and closes #{name}, with PROTOCOL_ERROR on every GOAWAY received (§3.4)\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2419": "it \"closes a connection that sends no SETTINGS at the preface deadline with GOAWAY NO_ERROR and serves the next client (§3.4)\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2434": "it \"closes a connection that stops inside the preface at a shorter header deadline with GOAWAY NO_ERROR and serves the next client (§3.4)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2452": "it \"closes a connection whose first frame after the preface is not SETTINGS, with PROTOCOL_ERROR on every GOAWAY received (§3.4)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2467": "it \"closes a connection whose first frame after the preface has an invalid length, with FRAME_SIZE_ERROR on every GOAWAY received (§4.2)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2483": "it \"answers DATA on stream 0 with GOAWAY PROTOCOL_ERROR and serves the next client (§6.1)\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2470": "it \"closes a connection whose first frame after the preface is not SETTINGS, with PROTOCOL_ERROR on every GOAWAY received (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2485": "it \"closes a connection whose first frame after the preface has an invalid length, with FRAME_SIZE_ERROR on every GOAWAY received (§4.2)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2501": "it \"answers DATA on stream 0 with GOAWAY PROTOCOL_ERROR and serves the next client (§6.1)\" do"
     },
     "source": "`src/amber/http2/dual_protocol_server.cr`<br>`src/amber/http2/serve_connection.cr`<br>`lib/mica/src/mica/http2/frame_parser.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
     "limits": "The 24 preface bytes and an empty SETTINGS frame get hello. A wrong 24th byte, an HTTP/1.1 request or a PING where SETTINGS belongs closes the connection without a handler call. RFC 9113 lets a server omit GOAWAY there, so Amber promises the close, and every GOAWAY received carries PROTOCOL_ERROR, or FRAME_SIZE_ERROR for a PING of 7 bytes. A preface with no SETTINGS closes at `preface_timeout_seconds`, and 23 bytes of the preface close at a shorter `header_timeout_seconds`, both with GOAWAY NO_ERROR. The next client is served after each refusal.",
@@ -1630,7 +1630,7 @@
     "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1506",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1506": "it \"refuses preface_timeout_seconds at 0.0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1506": "it \"refuses preface_timeout_seconds at 0.0 when the settings are validated directly\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1534": "it \"accepts one millisecond for each server deadline\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1575": "it \"closes a client stuck at 23 preface bytes (§3.4)\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1594": "it \"accepts the preface and SETTINGS together at 300 ms under a 500 ms deadline (§3.4)\" do",
@@ -1653,13 +1653,15 @@
     "issue": null,
     "evidence": {
       "spec/amber/http2/dual_protocol_server_spec.cr:1424": "it \"advertises the largest configured values\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1471": "it \"refuses max_concurrent_streams at 0 before binding\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1478": "it \"refuses max_concurrent_streams at 1000001 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1471": "it \"refuses max_concurrent_streams at 0 when the settings are validated directly\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1478": "it \"refuses max_concurrent_streams at 1000001 when the settings are validated directly\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1636": "it \"refuses the second stream while the first still has an open request body (§5.1.2)\" do",
-      "spec/amber/configuration/http2_config_spec.cr:28": "it \"takes the stream count, windows and header size from the preset\" do"
+      "spec/amber/configuration/http2_config_spec.cr:28": "it \"takes the stream count, windows and header size from the preset\" do",
+      "spec/amber/configuration/server_config_spec.cr:815": "it \"refuses http2.max_concurrent_streams #{count} at startup as full validation does, naming it once\" do",
+      "spec/amber/server/build_http_server_spec.cr:411": "it \"refuses a bad HTTP/2 setting in run and start before it binds the port\" do"
     },
     "source": "`src/amber/configuration/http2_config.cr`<br>`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
-    "limits": "The setting accepts 1–1,000,000. Direct validation rejects 0 and 1,000,001. The examples observe configured SETTINGS and refusal of a second active stream at one. Mica supplies public and internal defaults of 100 and 250. Startup validation is tracked separately in [#2350](https://github.com/amberframework/amber/issues/2350).",
+    "limits": "The setting accepts 1–1,000,000. Direct validation and startup, before the server binds, reject 0 and 1,000,001. The examples observe configured SETTINGS and refusal of a second active stream at one. Mica supplies public and internal defaults of 100 and 250.",
     "group": "RFC 9113: HTTP/2"
   },
   {
@@ -1674,7 +1676,7 @@
       "spec/amber/configuration/http2_config_spec.cr:473": "it \"validate! raises ConfigurationError naming the setting and the range\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1424": "it \"advertises the largest configured values\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1448": "it \"reads ten bytes through a one-byte stream window with no initial connection update\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1485": "it \"refuses initial_window_size at 0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1485": "it \"refuses initial_window_size at 0 when the settings are validated directly\" do",
       "spec/amber/configuration/http2_config_spec.cr:28": "it \"takes the stream count, windows and header size from the preset\" do"
     },
     "source": "`src/amber/configuration/http2_config.cr`<br>`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
@@ -1693,7 +1695,7 @@
       "spec/amber/configuration/http2_config_spec.cr:506": "it \"validate! raises ConfigurationError naming the setting and the range\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1424": "it \"advertises the largest configured values\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1448": "it \"reads ten bytes through a one-byte stream window with no initial connection update\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:1492": "it \"refuses connection_window_size at 65534 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1492": "it \"refuses connection_window_size at 65534 when the settings are validated directly\" do",
       "spec/amber/configuration/http2_config_spec.cr:28": "it \"takes the stream count, windows and header size from the preset\" do"
     },
     "source": "`src/amber/configuration/http2_config.cr`<br>`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
@@ -1724,8 +1726,8 @@
     "issue": null,
     "evidence": {
       "spec/amber/http2/dual_protocol_server_spec.cr:2106": "it \"handles #{bytesize} encoded bytes across #{continuations} continuations\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2548": "it \"takes the block, answers 431 for its decoded size and keeps serving the connection\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2560": "it \"ends the connection with GOAWAY ENHANCE_YOUR_CALM for #{description}\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2566": "it \"takes the block, answers 431 for its decoded size and keeps serving the connection\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2578": "it \"ends the connection with GOAWAY ENHANCE_YOUR_CALM for #{description}\" do"
     },
     "source": "`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/frame_parser.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
     "limits": "The public preset accepts 32,768 encoded bytes and 16 continuations, the internal preset 131,072 and 64. A block at both limits reaches the decoded-list check, which answers 431, and the connection keeps serving. One more byte or frame ends the connection with ENHANCE_YOUR_CALM.",
@@ -1739,7 +1741,7 @@
     "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1499",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1499": "it \"refuses max_streams_per_connection at 0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1499": "it \"refuses max_streams_per_connection at 0 when the settings are validated directly\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1820": "it \"sends GOAWAY at request #{limit} and ignores the next stream (§6.8)\" do",
       "spec/amber/configuration/http2_config_spec.cr:734": "it \"takes 10,000 streams from the public preset and 1,000,000 from the internal one when unset\" do",
       "spec/amber/configuration/http2_config_spec.cr:744": "it \"validate! accepts both, and Mica's limits take them\" do",
@@ -1788,7 +1790,7 @@
     "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1513",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1513": "it \"refuses idle_timeout_seconds at 0.0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1513": "it \"refuses idle_timeout_seconds at 0.0 when the settings are validated directly\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1534": "it \"accepts one millisecond for each server deadline\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1609": "it \"accepts SETTINGS at 300 ms, then serves another request inside the idle deadline (§§3.4, 9.1)\" do",
       "spec/amber/configuration/http2_config_spec.cr:129": "describe \"#idle_timeout_seconds=\" do",
@@ -1809,7 +1811,7 @@
     "spec": "spec/amber/http2/dual_protocol_server_spec.cr:1527",
     "issue": null,
     "evidence": {
-      "spec/amber/http2/dual_protocol_server_spec.cr:1527": "it \"refuses drain_timeout_seconds at 0.0 before binding\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:1527": "it \"refuses drain_timeout_seconds at 0.0 when the settings are validated directly\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2003": "it \"finishes the slow handler within a half-second drain (§6.8)\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2024": "it \"resets an unfinished stream at the half-second drain deadline (§6.8)\" do",
       "spec/amber/configuration/http2_config_spec.cr:207": "describe \"#drain_timeout_seconds=\" do",
@@ -1834,9 +1836,9 @@
     "evidence": {
       "spec/amber/http2/dual_protocol_server_spec.cr:2145": "it \"allows 65,535 unread bytes and resets just the stream on the next byte\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2174": "it \"sends exactly one 16,384-byte update at the acknowledgment threshold (§6.9.1)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2627": "it \"keeps both streams open with no connection credit, and returns all of it once the handlers have read\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2647": "it \"ends the connection with GOAWAY FLOW_CONTROL_ERROR and resets neither stream\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2662": "it \"credits the whole frame at its first byte, keeps the rest in the view, and counts only the next frame as pending\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2645": "it \"keeps both streams open with no connection credit, and returns all of it once the handlers have read\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2665": "it \"ends the connection with GOAWAY FLOW_CONTROL_ERROR and resets neither stream\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2680": "it \"credits the whole frame at its first byte, keeps the rest in the view, and counts only the next frame as pending\" do"
     },
     "source": "`src/amber/http2/request_body.cr`<br>`src/amber/http2/serve_connection.cr`",
     "limits": "The stream accepts 65,535 pending bytes and resets on the next. Two streams together fill a 65,535-byte connection window; one more byte ends the connection with FLOW_CONTROL_ERROR, and reading returns the full credit. WINDOW_UPDATE credits 16,384 bytes at the threshold. The first byte read of a DATA frame credits the whole frame while the chunk view still holds the rest, so the window bounds pending bytes and the view is storage beside it.",
@@ -1945,8 +1947,8 @@
       "spec/amber/http2/dual_protocol_server_spec.cr:1927": "it \"answers a required path and refuses a missing path on its own stream (§8.3.1)\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:480": "it \"gives the handler Host from :authority, joined cookies and the peer address\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1237": "it \"keeps every value of a repeated field in order, and :authority as Host\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2709": "it \"gives the handler Host from :authority\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2735": "it \"resets a request with #{description} before any handler runs, and serves the next stream\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2727": "it \"gives the handler Host from :authority\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2753": "it \"resets a request with #{description} before any handler runs, and serves the next stream\" do"
     },
     "source": "`src/amber/http2/stream.cr`<br>`lib/mica/src/mica/http2/field_rules.cr`",
     "limits": "Ordinary requests require one each of method, scheme and path before regular fields. A request without one of them, with a second method, scheme, authority or path, or with a regular field first is reset with PROTOCOL_ERROR before any handler runs. The handler gets Host from :authority when Host is absent.",
@@ -1963,9 +1965,9 @@
       "spec/amber/http2/dual_protocol_server_spec.cr:1335": "it \"accepts empty and visible fields, trailers and the exact declared length\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1393": "it \"refuses #{field.inspect} with PROTOCOL_ERROR and keeps serving\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1269": "it \"refuses a field HTTP/2 allows exactly when HTTP::Headers#add refuses it, as before\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2764": "it \"resets a request whose value has #{description} before any handler runs, and serves the stream beside it\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2789": "it \"gives the handler the field\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2809": "it \"resets a request whose field name has #{description} before any handler runs, and serves the next stream\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2782": "it \"resets a request whose value has #{description} before any handler runs, and serves the stream beside it\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2807": "it \"gives the handler the field\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2827": "it \"resets a request whose field name has #{description} before any handler runs, and serves the next stream\" do"
     },
     "source": "`src/amber/http2/stream.cr`<br>`src/amber/http2/checked_header_fields.cr`<br>`lib/mica/src/mica/hpack/header.cr`<br>`lib/mica/src/mica/http2/field_rules.cr`",
     "limits": "Lowercase names, no NUL, CR or LF, and no outer SP or HTAB. Examples send NUL, CR, LF, and a space or tab at either end; each resets its stream before any handler runs, and the stream beside it is served. Names with 0x21 and 0x7e are served; names with NUL, a space, 0x7f, 0x80, 0xff or a colon after the first byte are reset too. Others cover uppercase names, empty and visible values, and the separate standard library value check.",
@@ -2132,32 +2134,41 @@
     "rfc": "RFC 9113",
     "section": "RFC 9113 6.7 PING; 9.1 Connection Management",
     "feature": "Client: connect, read, idle and PING timeouts",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/http2/client/h2c_client_spec.cr:485",
-    "issue": 2328,
+    "issue": null,
     "evidence": {
       "spec/amber/http2/client/h2c_client_spec.cr:485": "it \"accepts the lowest usable read_timeout\" do",
       "spec/amber/http2/client/h2c_client_spec.cr:493": "it \"uses the maximum on a real request at construction and after assignment\" do",
       "spec/amber/http2/client/h2c_client_spec.cr:513": "it \"refuses #{too_long} at construction and preserves the last valid timeout\" do",
       "spec/amber/http2/client/h2c_client_spec.cr:528": "it \"rejects an invalid initial read_timeout\" do",
       "spec/amber/http2/client/h2c_client_spec.cr:535": "it \"preserves the previous read_timeout when assignment fails\" do",
-      "spec/amber/http2/client/request_lifecycle_spec.cr:952": "it \"times a stalled HTTP/2 head out at the response head timeout (times_out_a_stalled_http2_head_at_the_head_bound)\" do",
-      "spec/amber/http2/client/request_lifecycle_spec.cr:968": "it \"times a stalled HTTP/2 body out at the body read timeout, not the head bound (times_out_a_stalled_http2_body_at_the_body_bound)\" do",
-      "spec/amber/http2/client/request_lifecycle_spec.cr:1052": "it \"answers a request whose response is complete 1 ns before its request timeout\" do",
-      "spec/amber/http2/client/request_lifecycle_spec.cr:1061": "it \"gives the connection up #{instant}, and 1 ns before the limit still waits\" do",
-      "spec/amber/http2/client/request_lifecycle_spec.cr:1076": "it \"gives the connection of a WebSocket up at the limit, and 1 ns before the limit still waits\" do",
-      "spec/amber/http2/client/request_lifecycle_spec.cr:1112": "it \"answers the other request on the single dial when the #{leaving} times out\" do",
-      "spec/amber/http2/client/request_lifecycle_spec.cr:1126": "it \"gives a shared connection up once both requests timed out\" do",
+      "spec/amber/http2/client/request_lifecycle_spec.cr:1002": "it \"times a stalled HTTP/2 head out at the response head timeout (times_out_a_stalled_http2_head_at_the_head_bound)\" do",
+      "spec/amber/http2/client/request_lifecycle_spec.cr:1018": "it \"times a stalled HTTP/2 body out at the body read timeout, not the head bound (times_out_a_stalled_http2_body_at_the_body_bound)\" do",
+      "spec/amber/http2/client/request_lifecycle_spec.cr:1102": "it \"answers a request whose response is complete 1 ns before its request timeout\" do",
+      "spec/amber/http2/client/request_lifecycle_spec.cr:1111": "it \"gives the connection up #{instant}, and 1 ns before the limit still waits\" do",
+      "spec/amber/http2/client/request_lifecycle_spec.cr:1126": "it \"gives the connection of a WebSocket up at the limit, and 1 ns before the limit still waits\" do",
+      "spec/amber/http2/client/request_lifecycle_spec.cr:1162": "it \"answers the other request on the single dial when the #{leaving} times out\" do",
+      "spec/amber/http2/client/request_lifecycle_spec.cr:1176": "it \"gives a shared connection up once both requests timed out\" do",
       "spec/amber/http2/client/abandon_spec.cr:440": "it \"gives the connection up when the request is abandoned\" do",
       "spec/amber/http2/client/abandon_spec.cr:466": "it \"ends an abandoned request at once while the connect starts#{thread}, and the dial's fiber closes the socket\" do",
       "spec/amber/http2/client/abandon_spec.cr:514": "it \"answers the other request on the single dial when the #{leaving} is abandoned\" do",
       "spec/amber/http2/client/abandon_spec.cr:540": "it \"gives a shared connection up once both requests are abandoned\" do",
       "spec/amber/http2/client/hostile_server_spec.cr:141": "it \"fails a request within the PING timeout when the server never acknowledges a PING\" do",
       "spec/amber/http2/client/hostile_server_spec.cr:340": "it \"times out after a missing PING acknowledgment\" do",
-      "spec/amber/http2/client/hostile_server_spec.cr:306": "it \"allows a 300 ms wait inside the read and PING deadlines\" do"
+      "spec/amber/http2/client/hostile_server_spec.cr:306": "it \"allows a 300 ms wait inside the read and PING deadlines\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:603": "it \"sends GOAWAY at the idle timeout after the last response, and the next request opens a new connection\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:621": "it \"keeps the connection for a request that starts before the idle timeout and ends after it\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:664": "it \"takes {{ setting.id }} #{value} in the constructor and through the setter\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:677": "it \"refuses {{ setting.id }} #{value} in the constructor, and in the setter, which keeps the last value\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:689": "it \"takes nil for {{ setting.id }}, its default\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:700": "it \"takes http1_idle_timeout #{value}\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:713": "it \"refuses http1_idle_timeout #{value} and keeps the last value\" do",
+      "spec/amber/http2/client/h2c_client_spec.cr:723": "it \"answers requests with every timeout at its largest value (h2c: #{uses_h2c})\" do",
+      "spec/amber/http2/client/request_lifecycle_spec.cr:1221": "it \"gives up a server that never answers the connect, and connects once it does (h2c: #{uses_h2c})\" do"
     },
     "source": "`src/amber/http2/client.cr`",
-    "limits": "`DEFAULT_CONNECT_TIMEOUT` 10 s, `DEFAULT_READ_TIMEOUT` 60 s, `DEFAULT_IDLE_TIMEOUT` 90 s, `DEFAULT_PING_TIMEOUT` 20 s (`client.cr`). `request_timeout` and `abandon:` cover opening the connection (TCP and TLS). Missing examples cover connect and idle expiration and the accepted and refused bounds of the connect, idle and PING timeouts.",
+    "limits": "`DEFAULT_CONNECT_TIMEOUT` 10 s, `DEFAULT_READ_TIMEOUT` 60 s, `DEFAULT_IDLE_TIMEOUT` 90 s, `DEFAULT_PING_TIMEOUT` 20 s; each timeout takes one nanosecond through 2,147,483,647 milliseconds (`MAX_READ_TIMEOUT`, `client.cr`). `request_timeout` and `abandon:` cover opening the connection (TCP and TLS).",
     "group": "RFC 9113: HTTP/2"
   },
   {
@@ -2427,9 +2438,9 @@
       "spec/amber/configuration/server_config_spec.cr:89": "it \"rejects a block that trusts every address\" do",
       "spec/amber/configuration/server_config_spec.cr:99": "it \"rejects a bad entry while YAML loads\" do",
       "spec/amber/configuration/server_config_spec.cr:138": "it \"rejects an entry that is not an address when it is assigned\" do",
-      "spec/amber/configuration/server_config_spec.cr:900": "it \"is accepted from YAML and by assignment\" do",
-      "spec/amber/configuration/server_config_spec.cr:914": "it \"is refused from YAML\" do",
-      "spec/amber/configuration/server_config_spec.cr:921": "it \"is refused by assignment, which keeps the earlier list\" do"
+      "spec/amber/configuration/server_config_spec.cr:961": "it \"is accepted from YAML and by assignment\" do",
+      "spec/amber/configuration/server_config_spec.cr:975": "it \"is refused from YAML\" do",
+      "spec/amber/configuration/server_config_spec.cr:982": "it \"is refused by assignment, which keeps the earlier list\" do"
     },
     "source": "`src/amber/support/trusted_proxy_network.cr`<br>`src/amber/configuration/server_config.cr`",
     "limits": "`/0` and any network that holds the whole IPv4-mapped block are refused. Examples distinguish `::/80` from `::/81`, and `::ffff:0:0/96` from `/97` at load and on assignment",
@@ -3244,15 +3255,18 @@
   {
     "rfc": "RFC 6454",
     "section": "RFC 6454 6.2 ASCII Serialization of an Origin",
-    "feature": "Checks allowed origins at boot for a lowercase HTTP or HTTPS scheme and host, with no path or user info",
-    "status": "partial",
+    "feature": "Checks allowed origins at boot for a lowercase HTTP or HTTPS scheme and host, with no default port, path or user info",
+    "status": "yes",
     "spec": "spec/amber/websockets/authorization_boundaries_spec.cr:990",
-    "issue": 2327,
+    "issue": null,
     "evidence": {
-      "spec/amber/websockets/authorization_boundaries_spec.cr:990": "it \"refuses an entry in the settings that no browser could send\" do"
+      "spec/amber/websockets/authorization_boundaries_spec.cr:990": "it \"refuses an entry in the settings that no browser could send\" do",
+      "spec/amber/configuration/websockets_config_spec.cr:127": "it \"refuses #{entry}\" do",
+      "spec/amber/configuration/websockets_config_spec.cr:139": "it \"accepts #{entry}\" do",
+      "spec/amber/configuration/websockets_config_spec.cr:148": "it \"refuses #{entry.inspect}\" do"
     },
     "source": "`src/amber/configuration/websockets_config.cr`",
-    "limits": "Amber currently accepts explicit default ports even though browsers omit them. Boot validation lacks refusal examples for explicit default ports, user info, query, fragment, whitespace and a trailing dot or colon.",
+    "limits": "`:443` (https) and `:80` (http) refused; 442/444 and 79/81 accepted. User info, query, fragment, whitespace, trailing dot and colon refused.",
     "group": "RFC 6454: The Web Origin Concept"
   },
   {
@@ -4230,6 +4244,20 @@
     "group": "RFC 9562: Universally Unique IDentifiers (UUIDs)"
   },
   {
+    "rfc": "RFC 8141",
+    "section": "RFC 8141 3.1 Procedure (URN-Equivalence)",
+    "feature": "Accepts the `urn:uuid:` prefix of a UUID in any letter case, in a typed `UUID` field, `format: \"uuid\"` and `Validator::Format`",
+    "status": "n/a",
+    "spec": "spec/amber/schema/uuid_format_spec.cr:148",
+    "issue": null,
+    "evidence": {
+      "spec/amber/schema/uuid_format_spec.cr:148": "it \"is accepted by a typed field, format: \\\"uuid\\\" and Validator::Format\" do"
+    },
+    "source": "`src/amber/schema/type_coercion.cr`<br>`src/amber/schema/validators/format.cr`",
+    "limits": "The example gives the prefix in lowercase, uppercase and three mixed spellings.",
+    "group": "RFC 8141: Uniform Resource Names (URNs)"
+  },
+  {
     "rfc": "RFC 6265",
     "section": "RFC 6265 4.2.1 Syntax (Cookie)",
     "feature": "Splits the request `Cookie` header into pairs on `\"; \"`",
@@ -4440,10 +4468,12 @@
     "issue": null,
     "evidence": {
       "spec/amber/router/cookies_spec.cr:217": "it \"returns true if the cookie is delete\" do",
-      "spec/amber/router/cookies_spec.cr:201": "it \"deletes a cookie\" do"
+      "spec/amber/router/cookies_spec.cr:201": "it \"deletes a cookie\" do",
+      "spec/amber/router/cookies/store_encoded_names_spec.cr:26": "it \"expires a cookie set on this response under #{description}\" do",
+      "spec/amber/router/cookies/store_encoded_names_spec.cr:48": "it \"still expires a cookie named in its encoded form\" do"
     },
     "source": "`src/amber/router/cookies/store.cr`",
-    "limits": "Expires = Thu, 01 Jan 1970 00:00:00 GMT",
+    "limits": "Expires = Thu, 01 Jan 1970 00:00:00 GMT. The name given to `set` finds its URI-encoded cookie.",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
@@ -5342,7 +5372,8 @@
       "spec/amber/mailer/header_field_spec.cr:307": "it \"preserves an address literal\" do",
       "spec/amber/mailer/header_field_spec.cr:321": "it \"identifies the exact refused domain\" do",
       "spec/amber/mailer/header_field_spec.cr:312": "it \"allows four full labels\" do",
-      "spec/amber/configuration/mailer_config_spec.cr:7": "it \"has sensible default values\" do"
+      "spec/amber/configuration/mailer_config_spec.cr:7": "it \"has sensible default values\" do",
+      "spec/amber/mailer/invalid_utf8_spec.cr:37": "it \"refuses it as a HELO domain\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/smtp_adapter.cr`",
     "limits": "A one-letter domain works. Named labels allow 1–63 bytes and the domain at most 255. The examples reject empty, a 64-byte label and 256 total bytes, and accept an address literal. A 255-byte domain leaves EHLO within 512 bytes including CRLF. The default is localhost.",
@@ -5661,10 +5692,14 @@
       "spec/amber/mailer/mailbox_spec.cr:135": "it \"writes a display name outside ASCII as encoded words\" do",
       "spec/amber/mailer/header_field_spec.cr:122": "it \"writes a display name outside ASCII as an encoded word and keeps the address\" do",
       "spec/amber/mailer/mailbox_spec.cr:119": "it \"reads a display name and an address\" do",
-      "spec/amber/mailer/mailbox_spec.cr:128": "it \"reads a quoted display name and writes it back quoted\" do"
+      "spec/amber/mailer/mailbox_spec.cr:128": "it \"reads a quoted display name and writes it back quoted\" do",
+      "spec/amber/mailer/invalid_utf8_spec.cr:55": "it \"refuses it as a display name without quotes\" do",
+      "spec/amber/mailer/invalid_utf8_spec.cr:64": "it \"refuses it as a quoted display name\" do",
+      "spec/amber/mailer/invalid_utf8_spec.cr:70": "it \"refuses it as the display name of a mailbox built directly\" do",
+      "spec/amber/mailer/invalid_utf8_spec.cr:78": "it \"accepts display names outside ASCII, with and without quotes\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mailbox.cr`",
-    "limits": "Choose the representation from the characters in the name. The address line carries the folding budget.",
+    "limits": "Choose the representation from the characters in the name. The address line carries the folding budget. A name that is not valid UTF-8 is refused.",
     "group": "RFC 5322: Internet Message Format"
   },
   {
@@ -5719,7 +5754,8 @@
       "spec/amber/mailer/header_field_spec.cr:695": "it \"writes a name holding !, 9, ; or ~, alone or between letters\" do",
       "spec/amber/mailer/header_field_spec.cr:707": "it \"refuses each name before delivery\" do",
       "spec/amber/mailer/header_field_spec.cr:719": "it \"refuses each name before delivery\" do",
-      "spec/amber/mailer/header_field_spec.cr:731": "it \"delivers one Message-ID override, and refuses a blank or a second one before delivery\" do"
+      "spec/amber/mailer/header_field_spec.cr:731": "it \"delivers one Message-ID override, and refuses a blank or a second one before delivery\" do",
+      "spec/amber/mailer/invalid_utf8_spec.cr:19": "it \"refuses it as a custom header name\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mime.cr`",
     "limits": "Names use bytes 0x21 through 0x7E except colon. `!`, `9`, `;` and `~` are written, alone and between letters. Space, colon and DEL are refused, as are 0 and 65 bytes and the names the builder writes, in any case, all before delivery. One Message-ID override replaces the generated one. A blank or second one is refused.",
@@ -5821,7 +5857,8 @@
       "spec/amber/mailer/header_field_spec.cr:292": "it \"refuses an overlong field during preflight and serialization\" do",
       "spec/amber/mailer/header_field_spec.cr:224": "it \"accepts the shortest type and subtype in the attachment field\" do",
       "spec/amber/mailer/header_field_spec.cr:778": "it \"writes a/b as it is\" do",
-      "spec/amber/mailer/header_field_spec.cr:786": "it \"refuses each type before the attachment is encoded or the email delivered\" do"
+      "spec/amber/mailer/header_field_spec.cr:786": "it \"refuses each type before the attachment is encoded or the email delivered\" do",
+      "spec/amber/mailer/invalid_utf8_spec.cr:28": "it \"refuses it as an attachment media type\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mime.cr`",
     "limits": "Both tokens exclude space, controls, parentheses, angle brackets, @, comma, semicolon, colon, backslash, double quote, slash, brackets, ? and =. `a/b` is written as it is. A type without its first part, second part or slash, or with a forbidden character in either part, is refused before delivery. The entire Content-Type line includes the escaped filename and must fit 998 bytes.",
@@ -6016,7 +6053,7 @@
       "spec/amber/schema/cbor_spec.cr:394": "it \"refuses the initial byte 0x#{initial.to_s(16)}, whose additional information is #{initial & 0x1f}\" do"
     },
     "source": "`src/amber/schema/cbor.cr`",
-    "limits": "Additional information 27 reads its eight-byte argument, and an argument that ends early is refused. 28, 29, 30 and 31 are refused at the initial byte with the same exact error by the integer reader and the tree reader. An indefinite map is refused too.",
+    "limits": "Additional information 27 reads its eight-byte argument, and an argument that ends early is refused. In an unsigned integer, 28, 29, 30 and 31 are refused at the initial byte with the same exact error by the integer reader and the tree reader. An indefinite map is refused too.",
     "group": "RFC 8949: Concise Binary Object Representation (CBOR)"
   },
   {
@@ -6125,7 +6162,7 @@
       "spec/amber/schema/cbor_spec.cr:478": "it \"refuses #{hex}\" do"
     },
     "source": "`src/amber/schema/cbor.cr`",
-    "limits": "Simple values 20, 21 and 22 read as false, true and null; every other one, one-byte or two-byte, is refused, and so is a break without an open item. Each float width reads its largest finite value and refuses a missing last byte, both infinities and NaN.",
+    "limits": "Simple values 20, 21 and 22 read as false, true and null; 0, 18, 19 and 23 are refused, and so are 32 and 255 in two bytes, additional information 28, and a break without an open item. Each float width reads its largest finite value and refuses a missing last byte, both infinities and NaN.",
     "group": "RFC 8949: Concise Binary Object Representation (CBOR)"
   },
   {

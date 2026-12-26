@@ -10,6 +10,12 @@ module Amber::HTTP2
     # timeout when one is set). A caller that reads slowly holds the server back by flow
     # control, so at most the stream's window is ever buffered.
     #
+    # A request that ends before its body was read raises on the next read,
+    # also when every byte had already arrived: `StreamClosedError` once it
+    # was abandoned, which `Client#exec` turns into `AbandonedError`, and
+    # `TimeoutError` once its request timeout has passed. A body with no
+    # bytes left to read ends cleanly.
+    #
     # At the end of the body the trailer fields, if any, join the
     # response's headers. Closing the body before its end resets the
     # stream with CANCEL.
@@ -33,6 +39,10 @@ module Amber::HTTP2
             raise error
           end
           if count
+            if count > 0 && @clock.expired?
+              close
+              raise @clock.timeout_error("The HTTP/2 response body on stream #{@stream.id} was not read in time", RequestClock::Phase::ReadingBody)
+            end
             finish if count == 0
             return count
           end

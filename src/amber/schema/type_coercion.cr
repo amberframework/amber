@@ -401,9 +401,10 @@ module Amber::Schema
     end
 
     # The UUID that *text* spells, or `nil`. Accepts 32 hex digits, the
-    # 36-byte hyphenated form (RFC 9562 §4) and that form after a lowercase
-    # `urn:uuid:` prefix, with hex digits in either case. Typed `UUID` fields
-    # and the `format: "uuid"` check both use it, so they accept the same text.
+    # 36-byte hyphenated form (RFC 9562 §4) and that form after a `urn:uuid:`
+    # prefix, with the hex digits and the prefix in either case (RFC 8141 §3.1).
+    # Typed `UUID` fields, the `format: "uuid"` check and `Validator::Format`
+    # all use it, so they accept the same text.
     def self.parse_uuid?(text : String) : UUID?
       # Validate the URN payload through the same RFC 9562 §4 parser
       # as a bare UUID. Crystal's URN branch skips the separator bytes.
@@ -411,7 +412,8 @@ module Amber::Schema
       when 32, 36
         UUID.parse?(text)
       when 45
-        UUID.parse?(text.byte_slice(9, 36)) if text.starts_with?("urn:uuid:")
+        prefix = text.byte_slice(0, 9).downcase(Unicode::CaseOptions::ASCII)
+        UUID.parse?(text.byte_slice(9, 36)) if prefix == "urn:uuid:"
       end
     end
 

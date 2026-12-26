@@ -8,10 +8,14 @@ struct Amber::HTTP2::Client::RequestClock
   # How many times a wait asked whether the request timeout has passed.
   class_property spec_count_of_expiry_checks : UInt32 = 0_u32
 
+  # Called with each wait a clock chooses, before the stretch below.
+  class_property spec_as_it_chooses_a_wait : Proc(Phase, Time::Span, Nil)? = nil
+
   # A socket waits in real time, so while the clock is held it gets 5 s for
   # its wait whatever the held clock has left, as long as that is not zero.
   def next_wait(phase : Phase = Phase::SendingRequest) : Time::Span
     wait = previous_def
+    RequestClock.spec_as_it_chooses_a_wait.try &.call(phase, wait)
     RequestClock.spec_instant && wait.positive? ? Math.max(wait, 5.seconds) : wait
   end
 
@@ -173,6 +177,10 @@ class Amber::HTTP2::Client::UpstreamSocket
 
   class_property spec_connect_gate : SpecConnectGate? = nil
 
+  # A port that never answers a connect while it is set. No loopback listener
+  # does that on every system: macOS resets a connect to a full accept queue.
+  class_property spec_silent_port : Int32? = nil
+
   # The name of the fiber that closed this socket.
   getter spec_closing_fiber_name : String? = nil
   @spec_is_shut_down = false
@@ -191,6 +199,12 @@ class Amber::HTTP2::Client::UpstreamSocket
   # with the socket in use, so a `close` from another fiber meets what it
   # meets in a real connect.
   private def system_connect(addr, timeout = nil)
+    if addr.is_a?(Socket::Addrinfo) && addr.ip_address.port == UpstreamSocket.spec_silent_port
+      raise "the connect has no timeout" unless timeout
+      sleep timeout
+      # What stdlib's event loop returns once the timeout has passed.
+      return IO::TimeoutError.new("Connect timed out")
+    end
     gate = UpstreamSocket.spec_connect_gate
     if gate && addr.is_a?(Socket::Addrinfo) && addr.ip_address.port == gate.port
       gate.held_channel.send(nil) unless gate.opened_signal.closed?
