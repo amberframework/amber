@@ -175,7 +175,7 @@ class Amber::HTTP2::Client::UpstreamSocket
 
   # A port that never answers a connect while it is set. No loopback listener
   # does that on every system: macOS resets a connect to a full accept queue.
-  class_property spec_silent_port : Int32? = nil
+  class_property spec_silent_port : UInt16? = nil
 
   # The name of the fiber that closed this socket.
   getter spec_closing_fiber_name : String? = nil
