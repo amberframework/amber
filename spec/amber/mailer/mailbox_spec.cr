@@ -61,7 +61,7 @@ describe Amber::Mailer::Mailbox do
         label = "x" * 63
         longest = "#{"a" * 64}@#{label}.#{label}.#{"b" * 61}"
         longest.bytesize.should eq(254)
-        {"a@b", "!@example.com", "~@example.com", "a.b@example.com", "a@#{label}.b", longest}.each do |address|
+        {"a@b", "!#$%&'*+-/=?^_`{|}~09AZaz@example.com", "!@example.com", "~@example.com", "a.b@example.com", "a@#{label}.b", longest}.each do |address|
           Amber::Mailer::Mailbox.parse(address, "To").address.should eq(address)
         end
       end
@@ -229,5 +229,137 @@ describe "Amber::Mailer::Email address fields" do
 
     mime.split("\r\n\r\n", 2).first.split("\r\n").each { |line| line.size.should be <= 78 }
     header_value(mime, "To").should eq(list_of_recipients.join(", "))
+  end
+end
+
+# Each address field of an email with the words its refusals start with.
+private ADDRESS_FIELDS = {
+  "From"     => "The From address",
+  "To"       => "A To address",
+  "Cc"       => "A Cc address",
+  "Bcc"      => "A Bcc address",
+  "Reply-To" => "The Reply-To address",
+}
+
+# An email whose *field* is *address* and whose other addresses are valid.
+private def email_with_address(field : String, address : String) : Amber::Mailer::Email
+  case field
+  when "From"     then email_with(from: address)
+  when "To"       then email_with(to: [address])
+  when "Cc"       then email_with(cc: [address])
+  when "Bcc"      then email_with(bcc: [address])
+  when "Reply-To" then email_with(reply_to: address)
+  else                 raise ArgumentError.new("no address field named #{field}")
+  end
+end
+
+private def header_names(mime : String) : Array(String)
+  mime.split("\r\n\r\n", 2).first.split("\r\n").reject(&.starts_with?(' ')).map(&.split(':', 2).first)
+end
+
+# Expects *email* to be refused with *message* by the check itself, by the
+# memory adapter, which then stores nothing, and by the SMTP adapter, which
+# then opens no connection: the first one the listener accepts is the
+# example's own.
+private def expect_refusal_before_delivery(email : Amber::Mailer::Email, message : String) : Nil
+  error = expect_raises(Amber::Mailer::InvalidEmailError) { email.validate! }
+  error.message.should eq message
+  refusal = Amber::Mailer::DeliveryResult.new(is_successful: false, error: "Email was not sent: #{message}")
+
+  Amber::Mailer::MemoryAdapter.clear
+  Amber::Mailer::MemoryAdapter.new.deliver(email).should eq refusal
+  Amber::Mailer::MemoryAdapter.count.should eq 0
+
+  TCPServer.open("127.0.0.1", 0) do |listener|
+    port = listener.local_address.port
+    Amber::Mailer::SMTPAdapter.new(host: "127.0.0.1", port: port, use_tls: false, read_timeout: 1.second).deliver(email).should eq refusal
+    TCPSocket.open("127.0.0.1", port) do |own_client|
+      first_connection = listener.accept
+      begin
+        first_connection.remote_address.port.should eq own_client.local_address.port
+      ensure
+        first_connection.close
+      end
+    end
+  end
+end
+
+describe "The size of an address in every field (RFC 5321 section 4.5.3.1)" do
+  label = "d" * 63
+  {
+    {"a 64-byte local part", "#{"a" * 64}@#{label}.#{label}.#{"d" * 61}"},
+    {"a 252-byte domain", "a@#{label}.#{label}.#{label}.#{"d" * 60}"},
+  }.each do |description, longest_address|
+    ADDRESS_FIELDS.each do |field, described_as|
+      context "at the boundary: a 254-byte #{field} address with #{description}" do
+        it "is written whole into its header, its envelope place, or both" do
+          longest_address.bytesize.should eq 254
+          email = email_with_address(field, longest_address)
+          mime = email.to_mime
+
+          header_value(mime, field).should eq(field == "Bcc" ? nil : longest_address)
+          email.envelope.sender.should eq(field == "From" ? longest_address : "app@example.com")
+          email.envelope.list_of_recipients.should eq(
+            case field
+            when "To"        then [longest_address]
+            when "Cc", "Bcc" then ["alice@example.com", longest_address]
+            else                  ["alice@example.com"]
+            end)
+          mime.should_not contain(longest_address) if field == "Bcc"
+        end
+      end
+
+      context "just past the boundary: a #{field} address with #{description} and one byte more, 255 bytes" do
+        it "is refused by name before delivery" do
+          expect_refusal_before_delivery(email_with_address(field, "#{longest_address}d"),
+            "#{described_as} is 255 bytes; an address is at most 254 bytes (RFC 5321 section 4.5.3.1.3)")
+        end
+      end
+    end
+  end
+
+  ADDRESS_FIELDS.each do |field, described_as|
+    context "just past the boundary: a #{field} address with one part missing" do
+      it "is refused by name before delivery" do
+        {
+          "@example.com"     => "#{described_as} is not one address of the form name@domain",
+          "alice@"           => "#{described_as} is not one address of the form name@domain",
+          "aliceexample.com" => "#{described_as} is not one address of the form name@domain",
+          ""                 => "#{described_as} holds no address",
+        }.each do |address, message|
+          expect_refusal_before_delivery(email_with_address(field, address), message)
+        end
+      end
+    end
+  end
+end
+
+describe "Line breaks and NUL in every address field (RFC 5322 section 2.2)" do
+  ADDRESS_FIELDS.each do |field, described_as|
+    it "refuses a #{field} address with CR, LF or NUL inside or after it, before delivery" do
+      {'\r', '\n', '\0'}.each do |character|
+        {"vic#{character}tim@example.com", "victim@example.com#{character}", "victim@example.com#{character}Bcc: other@example.com"}.each do |address|
+          expect_refusal_before_delivery(email_with_address(field, address), "#{described_as} holds a line break or a NUL character")
+        end
+      end
+    end
+
+    it "accepts one valid mailbox in the #{field} field, in that field's header alone" do
+      email = email_with_address(field, "victim@example.com")
+      header_value(email.to_mime, field).should eq(field == "Bcc" ? nil : "victim@example.com")
+
+      list_of_names = ["MIME-Version", "Date", "Message-ID", "From", "To", "Subject"]
+      list_of_names << field if field == "Cc" || field == "Reply-To"
+      header_names(email.to_mime).should eq(list_of_names + ["Content-Type", "Content-Transfer-Encoding"])
+    end
+  end
+
+  it "names a missing From address and missing recipients, and allows Cc, Bcc and Reply-To to be absent" do
+    expect_refusal_before_delivery(Amber::Mailer::Email.new(to: ["alice@example.com"], text_body: "Body"), "The From address holds no address")
+    expect_refusal_before_delivery(Amber::Mailer::Email.new(from: "app@example.com", text_body: "Body"), "The email has no recipients")
+
+    email = Amber::Mailer::Email.new(to: ["alice@example.com"], from: "app@example.com", text_body: "Body")
+    email.envelope.should eq Amber::Mailer::Envelope.new("app@example.com", ["alice@example.com"])
+    header_names(email.to_mime).should eq ["MIME-Version", "Date", "Message-ID", "From", "To", "Subject", "Content-Type", "Content-Transfer-Encoding"]
   end
 end

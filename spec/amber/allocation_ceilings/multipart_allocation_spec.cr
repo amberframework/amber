@@ -29,7 +29,7 @@ private FIRST_PART_OPENING = "--#{MULTIPART_BOUNDARY}\r\nContent-Disposition: fo
 
 # A three-field form whose first part's boundary line and headers take
 # *first_part_header_bytesize* bytes and whose title is *title*.
-private def form_body(first_part_header_bytesize : Int32, title : String = "Groceries") : String
+private def form_body(first_part_header_bytesize : Int, title : String = "Groceries") : String
   padding = "a" * (first_part_header_bytesize - FIRST_PART_OPENING.bytesize - "\r\n\r\n".bytesize)
   "#{FIRST_PART_OPENING}#{padding}\r\n\r\n#{title}\r\n" \
   "--#{MULTIPART_BOUNDARY}\r\nContent-Disposition: form-data; name=\"body\"\r\n\r\nA short note.\r\n" \

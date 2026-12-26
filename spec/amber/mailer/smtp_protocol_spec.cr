@@ -5,6 +5,10 @@ require "../../spec_helper"
 # writes and can answer in any form RFC 5321 allows.
 private class RecordingSMTPServer
   getter received = IO::Memory.new
+  # Everything the server wrote before the client's first line, by connection.
+  getter list_of_greetings_sent = [] of String
+  # When true the server sends nothing after its greeting and reads on.
+  property? closes_after_greeting = false
   # How long `close` and `wait_for_conversation_to_end` wait.
   CLOSE_WAIT = 5.seconds
 
@@ -12,7 +16,9 @@ private class RecordingSMTPServer
   getter port : UInt16
   getter? has_stopped_serving = false
 
-  # Replies, written to the wire exactly as given.
+  # Replies, written to the wire exactly as given. A reply without its line end
+  # is cut off: the server ends its side of the connection after it and still
+  # records what the client sends. An empty one leaves the client waiting.
   property greeting = "220 ready\r\n"
   property ehlo_reply = "250-mail.example\r\n250 OK\r\n"
   property mail_reply = "250 OK\r\n"
@@ -144,8 +150,9 @@ private class RecordingSMTPServer
 
   private def converse(client : TCPSocket) : Nil
     client.read_timeout = 2.seconds
-    client << greeting
-    client.flush
+    answer(client, greeting)
+    list_of_greetings_sent << greeting
+    client.close_write if closes_after_greeting?
     is_reading_message = false
     while line = client.gets(chomp: false)
       received << line
@@ -158,29 +165,33 @@ private class RecordingSMTPServer
           next
         end
         sleep(acceptance_delay) unless acceptance_delay.zero?
-        client << accepted_reply
+        answer(client, accepted_reply)
       elsif line.starts_with?("EHLO")
-        client << ehlo_reply
+        answer(client, ehlo_reply)
       elsif line.starts_with?("MAIL FROM:")
-        client << mail_reply
+        answer(client, mail_reply)
       elsif line.starts_with?("RCPT TO:")
         sleep(rcpt_delay) unless rcpt_delay.zero?
-        client << rcpt_reply
+        answer(client, rcpt_reply)
       elsif line == "DATA\r\n"
         is_reading_message = true
-        client << data_reply
+        answer(client, data_reply)
       elsif line == "QUIT\r\n"
         sleep(quit_delay) unless quit_delay.zero?
         reply = quit_reply
         break unless reply
-        client << reply
-        client.flush
+        answer(client, reply)
         break
       else
-        client << "500 Unrecognized\r\n"
+        answer(client, "500 Unrecognized\r\n")
       end
-      client.flush
     end
+  end
+
+  private def answer(client : TCPSocket, reply : String) : Nil
+    client << reply
+    client.flush
+    client.close_write unless reply.empty? || reply.ends_with?('\n')
   end
 end
 
@@ -457,6 +468,49 @@ describe "Amber::Mailer::SMTPAdapter and server replies" do
       server.ehlo_reply = "250-mail.example\n250 OK\n"
 
       adapter_for(server).deliver(plain_email).is_successful.should be_true
+    end
+  end
+
+  {
+    {"the greeting", ->(server : RecordingSMTPServer, cut : String) { server.greeting = cut }, 220, ""},
+    {"the reply to EHLO", ->(server : RecordingSMTPServer, cut : String) { server.ehlo_reply = cut }, 250, "EHLO localhost\r\n"},
+    {"the reply to MAIL FROM", ->(server : RecordingSMTPServer, cut : String) { server.mail_reply = cut }, 250, "MAIL FROM:<app@example.com>\r\n"},
+    {"the reply to RCPT TO", ->(server : RecordingSMTPServer, cut : String) { server.rcpt_reply = cut }, 250, "RCPT TO:<alice@example.com>\r\n"},
+    {"the reply to DATA", ->(server : RecordingSMTPServer, cut : String) { server.data_reply = cut }, 354, "DATA\r\n"},
+    {"the reply to the final dot", ->(server : RecordingSMTPServer, cut : String) { server.accepted_reply = cut }, 250, "\r\n.\r\n"},
+  }.each do |reply_name, set_reply, code, last_command|
+    {"#{code}", "#{code} 2.0.0 Que", "#{code} OK\r", "#{code}-first\r\n#{code} la"}.each do |cut|
+      it "fails and sends nothing more when the connection closes inside #{reply_name}, after #{cut.inspect}" do
+        with_recording_server do |server|
+          set_reply.call(server, cut)
+
+          result = adapter_for(server).deliver(plain_email)
+
+          result.error.should eq("SMTP server closed connection unexpectedly")
+          result.is_successful.should be_false
+          server.wait_for_conversation_to_end
+          server.received.to_s.should end_with(last_command)
+          server.received.empty?.should eq(last_command.empty?)
+        end
+      end
+    end
+  end
+
+  it "counts the delivery as successful when the reply to QUIT is cut off" do
+    with_recording_server do |server|
+      server.quit_reply = "221 By"
+
+      adapter_for(server).deliver(plain_email).is_successful.should be_true
+    end
+  end
+
+  it "names the closed connection for a cut line of 4095 bytes, and the limit for one of 4096" do
+    {4095 => "SMTP server closed connection unexpectedly", 4096 => "SMTP reply line is longer than 4096 bytes"}.each do |bytes, error|
+      with_recording_server do |server|
+        server.accepted_reply = "250 " + "x" * (bytes - 4)
+
+        adapter_for(server).deliver(plain_email).error.should eq(error)
+      end
     end
   end
 
@@ -751,6 +805,75 @@ describe "RecordingSMTPServer, the fake server these specs use" do
       server.close_and_wait_for_serving_to_end.should be_true
     ensure
       client.close
+    end
+  end
+end
+
+# The exact bytes the client sends before the message to three distinct
+# recipients, and after it.
+private THREE_RECIPIENT_ENVELOPE = "EHLO localhost\r\nMAIL FROM:<app@example.com>\r\nRCPT TO:<to@example.com>\r\nRCPT TO:<cc@example.com>\r\nRCPT TO:<bcc@example.com>\r\nDATA\r\n"
+private END_OF_CONVERSATION      = "\r\n\r\nBody\r\n.\r\nQUIT\r\n"
+
+private def three_recipient_email : Amber::Mailer::Email
+  plain_email(to: ["to@example.com"], cc: ["cc@example.com"], bcc: ["bcc@example.com"])
+end
+
+describe "Amber::Mailer::SMTPAdapter and the server's greeting (RFC 5321 sections 3.1 and 4.3.2)" do
+  {
+    {"220 alone", "220\r\n"},
+    {"220 with text", "220 mail.example ESMTP ready\r\n"},
+    {"220 on three lines", "220-mail.example ESMTP\r\n220-Please wait\r\n220 ready\r\n"},
+  }.each do |description, greeting|
+    context "at the boundary: a greeting of #{description}" do
+      it "delivers with EHLO, the sender, To, Cc and Bcc in order, the message, its dot and QUIT" do
+        with_recording_server do |server|
+          server.greeting = greeting
+
+          adapter_for(server).deliver(three_recipient_email).should eq Amber::Mailer::DeliveryResult.new(is_successful: true)
+
+          server.wait_for_conversation_to_end
+          server.list_of_greetings_sent.should eq [greeting]
+          received = server.received.to_s
+          received.should start_with(THREE_RECIPIENT_ENVELOPE)
+          received.should end_with(END_OF_CONVERSATION)
+          received.scan("QUIT\r\n").size.should eq 1
+          server.message.should_not contain("bcc@example.com")
+        end
+      end
+    end
+  end
+
+  {
+    {"554, no service", "554 No SMTP service here\r\n", false, "Expected SMTP response 220, got: 554 No SMTP service here"},
+    {"221, one past 220", "221 mail.example closing\r\n", false, "Expected SMTP response 220, got: 221 mail.example closing"},
+    {"250, another success", "250 OK\r\n", false, "Expected SMTP response 220, got: 250 OK"},
+    {"554 on two lines", "554-No SMTP service here\r\n554 Go away\r\n", false, "Expected SMTP response 220, got: 554-No SMTP service here\n554 Go away"},
+    {"nothing before the connection closes", "", true, "SMTP server closed connection unexpectedly"},
+    {"a first line whose next line never comes", "220-mail.example ESMTP\r\n", true, "SMTP server closed connection unexpectedly"},
+  }.each do |description, greeting, closes_after_greeting, refusal|
+    context "just past the boundary: a greeting of #{description}" do
+      it "sends no command, says why, and delivers on the next connection" do
+        with_recording_server do |server|
+          valid_greeting = server.greeting
+          server.greeting = greeting
+          server.closes_after_greeting = closes_after_greeting
+          adapter = adapter_for(server)
+
+          adapter.deliver(three_recipient_email).should eq Amber::Mailer::DeliveryResult.new(is_successful: false, error: refusal)
+
+          server.wait_for_conversation_to_end
+          server.received.to_s.should eq ""
+
+          server.greeting = valid_greeting
+          server.closes_after_greeting = false
+          adapter.deliver(three_recipient_email).should eq Amber::Mailer::DeliveryResult.new(is_successful: true)
+
+          server.wait_for_conversation_to_end
+          server.received.to_s.should start_with(THREE_RECIPIENT_ENVELOPE)
+          server.received.to_s.should end_with(END_OF_CONVERSATION)
+          server.list_of_greetings_sent.should eq [greeting, valid_greeting]
+        end
+      end
     end
   end
 end

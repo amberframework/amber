@@ -17,7 +17,7 @@ private class LimitChannel < Amber::WebSockets::Channel
   class_property? refuse_next_join = false
   class_property? raise_in_on_error = false
 
-  def handle_joined(client_socket, message)
+  def handle_joined(client_socket, message) : Nil
     return unless @@refuse_next_join
 
     @@refuse_next_join = false
@@ -28,7 +28,7 @@ private class LimitChannel < Amber::WebSockets::Channel
     raise "the error hook failed" if @@raise_in_on_error
   end
 
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
     @@list_of_messages << msg.payload_as(LimitText).text
   end
 end

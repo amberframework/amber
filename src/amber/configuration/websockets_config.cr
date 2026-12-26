@@ -119,6 +119,10 @@ module Amber::Configuration
       return false unless scheme == "https" || scheme == "http"
       return false if authority.empty? || authority != authority.downcase
       return false if authority.ends_with?('.') || authority.ends_with?(':')
+      # A browser leaves the scheme's default port out of `Origin` (RFC 6454
+      # section 6.2), so an entry that names it would never match.
+      default_port = scheme == "https" ? ":443" : ":80"
+      return false if authority.ends_with?(default_port)
 
       authority.each_char.none? { |char| char.in?('/', '?', '#', '@') || char.whitespace? }
     end

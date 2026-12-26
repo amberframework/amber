@@ -796,6 +796,67 @@ module Amber::Configuration
           end
         end
       end
+
+      it "passes startup with the preset when http2.max_concurrent_streams is left out" do
+        config = ServerConfig.from_yaml("http2: {}")
+        config.check_connection_settings!.should be_nil
+        config.http2.max_concurrent_streams.should be_nil
+      end
+
+      it "accepts http2.max_concurrent_streams 1 and 1,000,000 at startup" do
+        {1, 1_000_000}.each do |count|
+          config = ServerConfig.from_yaml("http2:\n  max_concurrent_streams: #{count}\n")
+          config.check_connection_settings!.should be_nil
+          config.validate!.should be_nil
+        end
+      end
+
+      {0, 1_000_001}.each do |count|
+        it "refuses http2.max_concurrent_streams #{count} at startup as full validation does, naming it once" do
+          config = ServerConfig.from_yaml("http2:\n  max_concurrent_streams: #{count}\n")
+          message = "Configuration errors:\n" \
+                    "  - server.http2.max_concurrent_streams must be between 1 and 1000000, got #{count}"
+          at_startup = expect_raises(Amber::Exceptions::ConfigurationError) { config.check_connection_settings! }
+          at_startup.message.should eq message
+          validated = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+          validated.message.should eq message
+        end
+      end
+
+      it "accepts http2.header_table_size 0 and 65,536 at startup" do
+        {0, 65_536}.each do |bytes|
+          config = ServerConfig.new
+          config.http2.header_table_size = bytes
+          config.check_connection_settings!.should be_nil
+        end
+      end
+
+      {-1, 65_537}.each do |bytes|
+        it "refuses http2.header_table_size #{bytes} at startup" do
+          config = ServerConfig.new
+          config.http2.header_table_size = bytes
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { config.check_connection_settings! }
+          error.message.should eq "Configuration errors:\n" \
+                                  "  - server.http2.header_table_size must be between 0 and 65536, got #{bytes}"
+        end
+      end
+
+      it "names the connection settings first and each refused HTTP/2 setting after them, as full validation does" do
+        config = ServerConfig.new
+        config.write_timeout_seconds = -1
+        config.request_slots.count = 0
+        config.http2.max_concurrent_streams = 0
+        config.http2.max_streams_per_connection = 0
+        message = "Configuration errors:\n" \
+                  "  - server.write_timeout_seconds must be 0 (none) or more, got -1\n" \
+                  "  - server.request_slots.count must be between 1 and 16384, got 0\n" \
+                  "  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0\n" \
+                  "  - server.http2.max_streams_per_connection must be positive, got 0"
+        at_startup = expect_raises(Amber::Exceptions::ConfigurationError) { config.check_connection_settings! }
+        at_startup.message.should eq message
+        validated = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+        validated.message.should eq message
+      end
     end
   end
 
@@ -887,5 +948,51 @@ module Amber::Configuration
         end
       end
     end
+  end
+end
+
+describe "server.trusted_proxies and the block that holds every IPv4 address" do
+  whole_block_refusal = "server.trusted_proxies entry \"::ffff:0:0/96\" trusts every address, so any client could " \
+                        "choose its own scheme and address; list the proxy's own addresses or network instead"
+  low_half = Socket::IPAddress.new("127.255.255.255", 0)
+  high_half = Socket::IPAddress.new("128.0.0.0", 0)
+
+  context "at the boundary: a prefix length of 97, half of the IPv4 addresses" do
+    it "is accepted from YAML and by assignment" do
+      loaded = Amber::Configuration::ServerConfig.from_yaml(%(trusted_proxies: ["::ffff:0:0/97"]))
+      assigned = Amber::Configuration::ServerConfig.new
+      assigned.trusted_proxies = ["::ffff:0:0/97"]
+
+      {loaded, assigned}.each do |config|
+        config.trusted_proxies.should eq ["::ffff:0:0/97"]
+        config.trusted_proxy_networks.first.includes?(low_half).should be_true
+        config.trusted_proxy_networks.first.includes?(high_half).should be_false
+      end
+    end
+  end
+
+  context "just past the boundary: a prefix length of 96, all of them" do
+    it "is refused from YAML" do
+      error = expect_raises(Amber::Exceptions::ConfigurationError, whole_block_refusal) do
+        Amber::Configuration::ServerConfig.from_yaml(%(trusted_proxies: ["::ffff:0:0/96"]))
+      end
+      error.message.should eq whole_block_refusal
+    end
+
+    it "is refused by assignment, which keeps the earlier list" do
+      config = Amber::Configuration::ServerConfig.new
+      config.trusted_proxies = ["::ffff:0:0/97"]
+      error = expect_raises(Amber::Exceptions::ConfigurationError, whole_block_refusal) { config.trusted_proxies = ["::ffff:0:0/96"] }
+      error.message.should eq whole_block_refusal
+      config.trusted_proxies.should eq ["::ffff:0:0/97"]
+      config.trusted_proxy_networks.first.includes?(high_half).should be_false
+    end
+  end
+
+  it "trusts loopback only when the setting is omitted" do
+    config = Amber::Configuration::ServerConfig.from_yaml("port: 3000")
+    config.trusted_proxies.should eq ["127.0.0.0/8", "::1"]
+    config.trusted_proxy_networks.any?(&.includes?(low_half)).should be_true
+    config.trusted_proxy_networks.any?(&.includes?(high_half)).should be_false
   end
 end

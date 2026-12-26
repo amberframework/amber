@@ -110,8 +110,8 @@ end
 
 # The bytes one multipart part's boundary line and headers take, up to and
 # including the blank line that ends the headers.
-private def first_part_header_bytes(name : String) : Int32
-  "--#{BOUNDARY}\r\nContent-Disposition: form-data; name=\"#{name}\"\r\n\r\n".bytesize
+private def first_part_header_bytes(name : String) : UInt32
+  "--#{BOUNDARY}\r\nContent-Disposition: form-data; name=\"#{name}\"\r\n\r\n".bytesize.to_u32
 end
 
 private def json_request(body : String, config : Amber::Configuration::ParamsConfig) : HTTP::Request
@@ -155,7 +155,7 @@ end
 
 # Runs a server-side session over *frames* and returns the messages it
 # delivered and the bytes it wrote back.
-private def serve(frames : Bytes, max_message_bytes : Int) : Tuple(Array(String), Bytes)
+private def serve(frames : Bytes, max_message_bytes : UInt32) : Tuple(Array(String), Bytes)
   reply = IO::Memory.new
   io = IO::Stapled.new(IO::Memory.new(frames), reply)
   session = HTTP::WebSocket.new(Amber::WebSockets::BoundedProtocol.new(io, max_message_bytes, sync_close: false))
@@ -336,7 +336,7 @@ module Amber::Router::Parsers::FormData
     describe "#read" do
       it "delivers a complete Shift_JIS character in a single read" do
         source = IO::Memory.new(Bytes[0x82, 0xA0])
-        bounded = Amber::Router::Parsers::BoundedIO.new(source, 2_u8.to_i64, "max_form_body_bytes")
+        bounded = Amber::Router::Parsers::BoundedIO.new(source, 2_u8, "max_form_body_bytes")
         reader = UTF8Reader.new(bounded, Mica::Encoding::Codec::ShiftJIS.decoder)
         output = Bytes.new(3_u8)
 
@@ -348,7 +348,7 @@ module Amber::Router::Parsers::FormData
       context "at the boundary: a full block of replacement bytes" do
         it "delivers all 12,288 UTF-8 bytes before reading input byte 4,097" do
           source = IO::Memory.new(Bytes.new(4_097_u16, 0xFF_u8))
-          bounded = Amber::Router::Parsers::BoundedIO.new(source, 4_097_u16.to_i64, "max_form_body_bytes")
+          bounded = Amber::Router::Parsers::BoundedIO.new(source, 4_097_u16, "max_form_body_bytes")
           reader = UTF8Reader.new(bounded, Mica::Encoding::Codec::ShiftJIS.decoder)
           block = Bytes.new(12_288_u16)
 
@@ -367,7 +367,7 @@ module Amber::Router::Parsers::FormData
         it "drains a split character before refilling and flushes the last lead byte once" do
           source = IO::Memory.new(Bytes[0x82, 0xA0, 0x82])
           decoder = TracedShiftJISDecoder.new(source)
-          bounded = Amber::Router::Parsers::BoundedIO.new(TrickleIO.new(source, 1), 3_u8.to_i64, "max_form_body_bytes")
+          bounded = Amber::Router::Parsers::BoundedIO.new(TrickleIO.new(source, 1), 3_u8, "max_form_body_bytes")
           reader = UTF8Reader.new(bounded, decoder)
           byte = Bytes[0_u8]
           steps = decoder.list_of_steps
@@ -759,7 +759,7 @@ describe "request parameter limits, at the limit and one unit past it" do
       it "returns the original field before and after the final allowed epilogue byte, with and without Content-Length" do
         body = multipart_body([{"note", nil, "x"}])
         body.should end_with("--#{BOUNDARY}--\r\n")
-        maximum = body.bytesize.to_i64 + 2_i64
+        maximum = body.bytesize.to_u64 + 2
         config = limits_with(&.max_multipart_body_bytes = maximum)
         [false, true].each do |declared|
           {"", "x", "xy"}.each do |suffix|
@@ -776,7 +776,7 @@ describe "request parameter limits, at the limit and one unit past it" do
     context "just past the boundary: an extra byte after the closing delimiter" do
       it "charges the third epilogue byte and keeps the next request independent, with and without Content-Length" do
         body = multipart_body([{"note", nil, "x"}]) + "xy"
-        maximum = body.bytesize.to_i64
+        maximum = body.bytesize.to_u64
         config = limits_with(&.max_multipart_body_bytes = maximum)
         [false, true].each do |declared|
           accepted = multipart_request(body, config)
@@ -800,7 +800,7 @@ describe "request parameter limits, at the limit and one unit past it" do
 
     at_limit = multipart_body([{"note", nil, "x" * 10}])
     one_past = multipart_body([{"note", nil, "x" * 11}])
-    config = limits_with(&.max_multipart_body_bytes = at_limit.bytesize.to_i64)
+    config = limits_with(&.max_multipart_body_bytes = at_limit.bytesize.to_u64)
 
     it "checks the exact multipart body boundary with and without an explicit length" do
       [false, true].each do |declared|
@@ -842,7 +842,7 @@ describe "request parameter limits, at the limit and one unit past it" do
   end
 
   describe "max_file_bytes" do
-    config = limits_with(&.max_file_bytes = 16_i64)
+    config = limits_with(&.max_file_bytes = 16)
 
     it "accepts a 16-byte upload and rejects a 17-byte one through Multipart.parse" do
       request = multipart_request(multipart_body([{"doc", "a.txt", "f" * 16}]), config)
@@ -977,7 +977,7 @@ describe "request parameter limits, at the limit and one unit past it" do
   describe "ParamBudget#read_bounded around its 8,192-byte scratch buffer" do
     budget = budget_for(Amber::Configuration::ParamsConfig.new)
 
-    {8_191, 8_192, 8_193}.each do |limit|
+    {8_191_u32, 8_192_u32, 8_193_u32}.each do |limit|
       {"one read" => nil, "1,000-byte reads" => 1_000}.each do |delivery, step|
         it "accepts #{limit} bytes and rejects #{limit + 1} with the limit at #{limit} (#{delivery})" do
           at_limit = "r" * limit
@@ -1038,7 +1038,7 @@ describe "request parameter limits, at the limit and one unit past it" do
   describe "max_multipart_restore_bytes" do
     at_limit = multipart_body([{"note", nil, "x" * 10}])
     one_past = multipart_body([{"note", nil, "x" * 11}])
-    config = limits_with(&.max_multipart_restore_bytes = at_limit.bytesize.to_i64)
+    config = limits_with(&.max_multipart_restore_bytes = at_limit.bytesize.to_u64)
 
     it "restores a body of exactly the limit and leaves a body one byte longer drained" do
       request = multipart_request(at_limit, config, content_length: true)
@@ -1055,6 +1055,125 @@ describe "request parameter limits, at the limit and one unit past it" do
       body_copy.should be_nil
       request.body.as(IO).gets_to_end.should be_empty
       files.each_value(&.delete_tempfile)
+    end
+  end
+end
+
+# The names in the upload directory, where every upload of a request is kept.
+private def list_of_upload_names : Array(String)
+  Dir.children(Amber::Router::File.upload_directory).sort!
+end
+
+describe "max_form_body_bytes on the query string alone" do
+  config = limits_with(&.max_form_body_bytes = 16)
+  at_limit = "a=%41bcdefghijkl"
+  one_past = "a=%41bcdefghijklm"
+
+  [false, true].each do |uri_parsed|
+    context "at the boundary: 16 raw query bytes (URI parsed first: #{uri_parsed})" do
+      it "reads the decoded pair" do
+        at_limit.bytesize.should eq 16
+        request = query_request(at_limit, config, uri_parsed)
+        request.query_params.to_a.should eq [{"a", "Abcdefghijkl"}]
+        request.params["a"]?.should eq "Abcdefghijkl"
+      end
+    end
+
+    context "just past the boundary: 17 raw query bytes (URI parsed first: #{uri_parsed})" do
+      it "refuses the query on every read" do
+        one_past.bytesize.should eq 17
+        request = query_request(one_past, config, uri_parsed)
+        2.times do
+          expect_limit("max_form_body_bytes", "Request parameters exceed the max_form_body_bytes limit of 16.") { request.query_params }
+          expect_limit("max_form_body_bytes", "Request parameters exceed the max_form_body_bytes limit of 16.") { request.params["a"]? }
+        end
+      end
+    end
+  end
+
+  it "reads no pairs from a request without a query" do
+    request = HTTP::Request.new("GET", "/")
+    request.param_budget = budget_for(config)
+    request.query_params.to_a.should be_empty
+    request.params["a"]?.should be_nil
+  end
+end
+
+describe "max_value_bytes and max_file_bytes on one multipart body" do
+  config = limits_with do |limits|
+    limits.max_value_bytes = 16
+    limits.max_file_bytes = 17_i64
+  end
+
+  context "at the boundary: a 16-byte field and a 17-byte file" do
+    it "reads both and deletes the file with the request" do
+      list_of_names_before = list_of_upload_names
+      request = multipart_request(multipart_body([{"doc", "a.txt", "f" * 17}, {"note", nil, "v" * 16}]), config)
+      request.params.multipart_params.should eq({"note" => "v" * 16})
+      request.params.files["doc"].file.gets_to_end.should eq "f" * 17
+      request.delete_uploaded_files
+      list_of_upload_names.should eq list_of_names_before
+    end
+  end
+
+  {
+    "a 17-byte field" => {"max_value_bytes", 16, {"note", nil, "v" * 17}},
+    "an 18-byte file" => {"max_file_bytes", 17, {"more", "b.txt", "f" * 18}},
+  }.each do |description, (limit_name, limit, refused_part)|
+    context "just past the boundary: #{description} after a 17-byte file" do
+      it "names #{limit_name} and deletes the file it had stored" do
+        list_of_names_before = list_of_upload_names
+        list_of_parts = [{"doc", "a.txt", "f" * 17}] of Tuple(String, String?, String)
+        request = multipart_request(multipart_body(list_of_parts << refused_part), config)
+        expect_limit(limit_name, "Request parameters exceed the #{limit_name} limit of #{limit}.") { request.params.files }
+        list_of_upload_names.should eq list_of_names_before
+      end
+    end
+  end
+end
+
+# A file part, then a field named *second_name*. *preamble* stands before the
+# first boundary and *padding* between that boundary and its line end.
+private def two_part_body(preamble : String, padding : String, second_name : String) : String
+  "#{preamble}--#{BOUNDARY}#{padding}\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"a.txt\"\r\n\r\nfile\r\n" \
+  "--#{BOUNDARY}\r\nContent-Disposition: form-data; name=\"#{second_name}\"\r\n\r\nvalue\r\n--#{BOUNDARY}--\r\n"
+end
+
+describe "what max_part_header_bytes counts (RFC 2046 section 5.1.1)" do
+  # The first part's boundary line and headers, and 8 bytes more. Behind the
+  # first part, counting starts after the boundary, which ends that part's body.
+  limit = "--#{BOUNDARY}\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"a.txt\"\r\n\r\n".bytesize + 8
+  longest_second_name = "n" * (limit - "\r\nContent-Disposition: form-data; name=\"\"\r\n\r\n".bytesize)
+  config = limits_with(&.max_part_header_bytes = limit.to_u32)
+
+  it "accepts the body without a preamble, padding or a long name" do
+    request = multipart_request(two_part_body("", "", "n"), config)
+    request.params.multipart_params.should eq({"n" => "value"})
+    request.delete_uploaded_files
+  end
+
+  {
+    "the preamble"             => { {"123456\r\n", "", "n"}, {"1234567\r\n", "", "n"} },
+    "the transport padding"    => { {"", " \t" * 4, "n"}, {"", " \t" * 4 + " ", "n"} },
+    "the second part's header" => { {"", "", longest_second_name}, {"", "", longest_second_name + "n"} },
+  }.each do |counted, (at_limit, one_past)|
+    context "at the boundary: #{counted} fills the limit" do
+      it "reads the field and the file" do
+        request = multipart_request(two_part_body(*at_limit), config)
+        request.params.multipart_params.should eq({at_limit.last => "value"})
+        request.params.files["doc"].file.gets_to_end.should eq "file"
+        request.delete_uploaded_files
+      end
+    end
+
+    context "just past the boundary: #{counted} is one byte longer" do
+      it "names max_part_header_bytes and keeps no file" do
+        two_part_body(*one_past).bytesize.should eq two_part_body(*at_limit).bytesize + 1
+        list_of_names_before = list_of_upload_names
+        request = multipart_request(two_part_body(*one_past), config)
+        expect_limit("max_part_header_bytes", "Request parameters exceed the max_part_header_bytes limit of #{limit}.") { request.params.files }
+        list_of_upload_names.should eq list_of_names_before
+      end
     end
   end
 end

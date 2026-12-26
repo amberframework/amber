@@ -240,6 +240,8 @@ describe Amber::Jobs::JobEnvelope do
         "30 seconds"                   => {Time.local(2027, 1, 1, 0, 0, 29, location: Time::Location.fixed(30)), "2026-12-31T23:59:59Z"},
         "24 hours east"                => {Time.local(2027, 1, 1, 23, 59, 59, location: Time::Location.fixed(86_400)), "2026-12-31T23:59:59Z"},
         "24 hours west"                => {Time.local(2026, 12, 30, 23, 59, 59, location: Time::Location.fixed(-86_400)), "2026-12-31T23:59:59Z"},
+        "24 hours and 1 minute east"   => {Time.local(2027, 1, 2, 0, 0, 59, location: Time::Location.fixed(86_460)), "2026-12-31T23:59:59Z"},
+        "24 hours and 1 minute west"   => {Time.local(2026, 12, 30, 23, 58, 59, location: Time::Location.fixed(-86_460)), "2026-12-31T23:59:59Z"},
       }.each do |description, (time, text)|
         it "writes a time whose offset RFC 3339 does not have in UTC: #{description}" do
           envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}", scheduled_at: time)

@@ -1,6 +1,6 @@
 name: amber
 
-version: 2.0.0-beta.25
+version: 2.0.0-beta.26
 
 authors:
   - Amber Team and Contributors <amberframework.org>
@@ -28,13 +28,20 @@ ai_docs:
     - docs/guides/action-helpers.md
     - docs/guides/background-jobs.md
     - docs/guides/configuration.md
+    - docs/guides/cookies-and-sessions.md
+    - docs/guides/cookies.md
+    - docs/guides/http1.md
+    - docs/guides/http2-client.md
+    - docs/guides/http2.md
     - docs/guides/lsp-setup.md
     - docs/guides/mailer.md
     - docs/guides/markdown.md
     - docs/guides/performance.md
     - docs/guides/routing.md
     - docs/guides/schema-api.md
+    - docs/guides/security.md
     - docs/guides/testing.md
+    - docs/guides/uploads.md
     - docs/guides/websockets.md
   # Contributor files for working on amber itself; Minecart leaves them out of
   # applications (spec/amber/ai_docs_distribution_spec.cr holds this list).

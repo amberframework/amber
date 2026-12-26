@@ -24,6 +24,7 @@ end
 LIST_OF_LONE_STORIES = [
   "no limits", "answered just inside the limit", "at the limit", "just past the limit",
   "opened as the limit passes", "failed as the limit passes", "abandoned", "abandoned before its socket",
+  "abandoned as its connect starts", "abandoned as its connect starts, from another thread", "WebSocket at the limit",
   "failed as it is abandoned", "opened as it is abandoned", "abandoned after the answer",
 ]
 LIST_OF_SHARED_STORIES = [
@@ -47,7 +48,7 @@ key_file = File.join(chain_directory, "localhost_private_key.pem")
   (LIST_OF_LONE_STORIES + LIST_OF_SHARED_STORIES).each do |name|
     context = ::Beryl::TLS::Context::Client.new
     context.ca_certificates = ca_file
-    door = HeldConnectionDoor.new(address.port, hold_point: :handshake)
+    door = HeldConnectionDoor.new(address.port, hold_point: name.includes?("its connect starts") ? HeldConnectionStory.connect_hold_point(name) : HeldConnectionDoor::HoldPoint::Handshake)
     client = Amber::HTTP2::Client.new("127.0.0.1", door.port, context)
     # A lone HTTP/1.1 request runs on a dial that counts toward the cap.
     client.spec_know_http1_1 if protocol == "HTTP/1.1" && !name.starts_with?("shared")
