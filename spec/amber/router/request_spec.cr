@@ -1029,3 +1029,59 @@ module Amber::Router
     end
   end
 end
+
+describe "the schema reader on an array root (RFC 8259 section 9)" do
+  context "at the boundary: 512 nested arrays, the root counted" do
+    it "reads the whole array as the field data" do
+      nested = "[" * 512_u16 + "7" + "]" * 512_u16
+      value = Amber::Schema::Parser::JSONParser.parse_request(document_request(nested))["data"]
+      512_u16.times { value = value[0] }
+      value.as_i.should eq 7
+    end
+  end
+
+  context "just past the boundary: 513 nested arrays" do
+    it "refuses the body with HTTP 400 on every read, and a fresh request is read" do
+      request = document_request("[" * 513_u16 + "7" + "]" * 513_u16)
+      failure = expect_raises(Amber::Schema::RequestParseError, "Invalid JSON request body") do
+        Amber::Schema::Parser::JSONParser.parse_request(request)
+      end
+      failure.message.should eq "Invalid JSON request body"
+      failure.http_status.should eq 400
+      failure.code.should eq "invalid_request_body"
+      expect_raises(Amber::Schema::RequestParseError, "Invalid JSON request body") { request.params["_json"]? }.should be(failure)
+
+      Amber::Schema::Parser::JSONParser.parse_request(document_request("[7]"))["data"][0].as_i.should eq 7
+      document_request("[7]").params["_json"]?.should eq "[7]"
+    end
+  end
+end
+
+describe "the media type around one JSON document (RFC 9110 section 8.3.1)" do
+  body = %({"ids":[1]})
+
+  [" application/json", "application/json ", "\tApplication/JSON\t", " Application/Json ; charset=utf-8 "].each do |media_type|
+    it "reads the document for #{media_type.inspect} in both read orders" do
+      [true, false].each do |fields_first|
+        request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => media_type}, body)
+        request.params["ids"]?.should eq "[1]" if fields_first
+        request.params.json_as(SubmittedDocument).ids.should eq [1_u8]
+        request.params["ids"]?.should eq "[1]"
+      end
+    end
+  end
+
+  it "leaves the document untouched for application/ld+json in both read orders" do
+    [true, false].each do |fields_first|
+      request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/ld+json"}, body)
+      request.params["ids"]?.should be_nil if fields_first
+      failure = expect_raises(Amber::Exceptions::BadRequest, "Expected an application/json request body.") do
+        request.params.json_as(SubmittedDocument)
+      end
+      failure.message.should eq "Expected an application/json request body."
+      failure.status_code.should eq 400
+      request.params["ids"]?.should be_nil
+      request.read_document_body.should eq body
+    end
+  end
+end
