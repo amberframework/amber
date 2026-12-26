@@ -885,15 +885,18 @@
     "rfc": "RFC 9110",
     "section": "RFC 9110 15.5.6 405 Method Not Allowed",
     "feature": "`Static` answers a method other than GET or HEAD with 405 and `Allow: GET, HEAD` (stdlib) when `fallthrough` is false, its default in Amber",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/static_spec.cr:232",
-    "issue": 2358,
+    "issue": null,
     "evidence": {
       "spec/amber/pipes/static_spec.cr:232": "it \"attaches no asset headers to a method other than GET or HEAD\" do",
-      "spec/amber/pipes/static_spec.cr:1075": "it \"leaves a method other than GET or HEAD to the standard handler\" do"
+      "spec/amber/pipes/static_spec.cr:1075": "it \"leaves a method other than GET or HEAD to the standard handler\" do",
+      "spec/amber/pipes/static_spec.cr:1143": "it \"serves the file to GET and HEAD with the same status and fields when fallthrough is #{fallthrough}\" do",
+      "spec/amber/pipes/static_spec.cr:1158": "it \"refuses POST with 405 and Allow: GET, HEAD by default\" do",
+      "spec/amber/pipes/static_spec.cr:1170": "it \"passes POST to the next handler when fallthrough is true\" do"
     },
     "source": "`src/amber/pipes/static.cr`<br>`<stdlib>/http/server/handlers/static_file_handler.cr`",
-    "limits": "POST returns 405 or falls through to the dynamic handler. The standard handler sets `Allow: GET, HEAD` in source. Its exact value is unasserted.",
+    "limits": "GET and HEAD of one file answer 200 with the same fields and no `Allow`. POST answers 405 with exactly `Allow: GET, HEAD` by default and reaches the next handler when `fallthrough` is true",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -1251,16 +1254,17 @@
     "rfc": "RFC 9110",
     "section": "RFC 9110 8.8.3 ETag; 13.1.2 If-None-Match; 15.4.5 304 Not Modified",
     "feature": "`Static` sends a weak `ETag` from the modification time and answers `If-None-Match` (weak comparison by opaque value, or `*`) with 304, keeping `Cache-Control`",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/static_spec.cr:424",
-    "issue": 2358,
+    "issue": null,
     "evidence": {
       "spec/amber/pipes/static_spec.cr:424": "it \"compares weak and strong tags by opaque value (RFC 9110 section 13.1.2)\" do",
       "spec/amber/pipes/static_spec.cr:407": "it \"evaluates If-Match before dates and If-None-Match (RFC 9110 sections 13.1.1 and 13.2.2)\" do",
-      "spec/amber/pipes/static_spec.cr:318": "it \"keeps conditional requests working with immutable headers\" do"
+      "spec/amber/pipes/static_spec.cr:318": "it \"keeps conditional requests working with immutable headers\" do",
+      "spec/amber/pipes/static_spec.cr:1193": "it \"sends #{outcome}, with the weak tag of the original file\" do"
     },
     "source": "`src/amber/pipes/static.cr`<br>`<stdlib>/http/server/handlers/static_file_handler.cr`",
-    "limits": "A matching opaque value gives 304 and retains the cache policy. The source derives a weak tag from the original modification time. Star and equality across representations remain open.",
+    "limits": "The file, its gzip copy and its Brotli copy carry one weak tag, made from the original file's time in whole seconds. For each, `*` and the tag answer 304 and keep `Cache-Control`. A tag one second later and a missing field answer 200",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -1333,31 +1337,36 @@
     "rfc": "RFC 9110",
     "section": "RFC 9110 8.3 Content-Type",
     "feature": "Registers portable static MIME mappings and sends X-Content-Type-Options nosniff",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/static_spec.cr:281",
-    "issue": 2358,
+    "issue": null,
     "evidence": {
       "spec/amber/pipes/static_spec.cr:281": "it \"serves portable image, font, manifest, and source-map MIME types\" do",
       "spec/amber/pipes/static_spec.cr:139": "it \"serves the correct content type for serve file\" do",
-      "spec/amber/pipes/static_spec.cr:163": "it \"sets default response headers\" do"
+      "spec/amber/pipes/static_spec.cr:163": "it \"sets default response headers\" do",
+      "spec/amber/pipes/static_spec.cr:1248": "it \"covers every extension the pipe registers\" do",
+      "spec/amber/pipes/static_spec.cr:1253": "it \"serves #{extension} as #{media_type} with nosniff\" do",
+      "spec/amber/pipes/static_spec.cr:1264": "it \"serves an extension it does not know as application/octet-stream with nosniff\" do",
+      "spec/amber/pipes/static_spec.cr:1275": "it \"answers 404 for a missing file, or leaves it to the next handler without nosniff\" do"
     },
     "source": "`src/amber/pipes/static.cr`<br>`<stdlib>/http/server/handlers/static_file_handler.cr`",
-    "limits": "The source registers 33 types process-wide. The examples check a sample and nosniff. The standard handler supplies application/octet-stream for unknown extensions. The unknown-type fallback is unmeasured.",
+    "limits": "Examples serve each of the 33 registered extensions with its exact type and nosniff. An unknown extension is `application/octet-stream` with nosniff. A missing file answers 404 or goes to the next handler, without nosniff",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
     "rfc": "RFC 9110",
     "section": "RFC 9110 12.5.5 Vary",
     "feature": "Adds Accept-Encoding to Vary on static files",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/static_spec.cr:796",
-    "issue": 2358,
+    "issue": null,
     "evidence": {
       "spec/amber/pipes/static_spec.cr:796": "it \"serves precompressed files and varies on content encoding\" do",
-      "spec/amber/pipes/static_spec.cr:849": "it \"serves the identity file when Accept-Encoding refuses gzip with q=0\" do"
+      "spec/amber/pipes/static_spec.cr:849": "it \"serves the identity file when Accept-Encoding refuses gzip with q=0\" do",
+      "spec/amber/pipes/static_spec.cr:1309": "it \"names Accept-Encoding once for #{accept_encoding} after #{earlier_vary || \"no earlier Vary\"}\" do"
     },
     "source": "`src/amber/pipes/static.cr`",
-    "limits": "The examples establish presence on identity and compressed responses. They do not count tokens.",
+    "limits": "The identity file and both compressed copies name Accept-Encoding once when `Vary` was absent, was `Origin`, or already named it in another letter case. `Origin` stays",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -1399,10 +1408,10 @@
     "section": "RFC 9110 8.4.1.2 Deflate Coding; 8.4.1.3 Gzip Coding",
     "feature": "gzip and deflate level",
     "status": "yes",
-    "spec": "spec/amber/pipes/compression_spec.cr:352",
+    "spec": "spec/amber/pipes/compression_spec.cr:370",
     "issue": null,
     "evidence": {
-      "spec/amber/pipes/compression_spec.cr:352": "it \"compresses at level 6 by default and when given -1\" do",
+      "spec/amber/pipes/compression_spec.cr:370": "it \"compresses at level 6 by default and when given -1\" do",
       "spec/amber/pipes/compression_spec.cr:192": "it \"writes valid gzip and deflate streams at level #{level}\" do",
       "spec/amber/contract/method_contract_spec.cr:62": "it \"refuses the compression level one step below -1 with the exact range\" do",
       "spec/amber/contract/method_contract_spec.cr:54": "it \"is an ArgumentError whose message names the method, the parameter, the bound and the value\" do"
@@ -1415,16 +1424,18 @@
     "rfc": "RFC 9110",
     "section": "RFC 7932 (Brotli), as RFC 9110 8.4.1 registers `br`",
     "feature": "Brotli quality",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/compression_spec.cr:336",
-    "issue": 2358,
+    "issue": null,
     "evidence": {
       "spec/amber/pipes/compression_spec.cr:336": "it \"serves decodable Brotli at both ends of the declared range\" do",
       "spec/amber/pipes/compression_spec.cr:346": "it \"reports the contract and rejected value\" do",
-      "spec/amber/pipes/compression_spec.cr:149": "it \"offers gzip and deflate only when Brotli is switched off\" do"
+      "spec/amber/pipes/compression_spec.cr:149": "it \"offers gzip and deflate only when Brotli is switched off\" do",
+      "spec/amber/pipes/compression_spec.cr:352": "it \"uses Brotli quality 5 when brotli_quality is omitted\" do",
+      "spec/amber/pipes/compression_spec.cr:362": "it \"sends no Brotli when brotli_quality is nil, though the client accepts only Brotli\" do"
     },
     "source": "`src/amber/pipes/compression.cr`",
-    "limits": "The typed quality accepts 0 through 11. Both round-trip. 12 raises BoundaryError. Omission selects 5 in source. Explicit nil disables Brotli. No example asserts the omitted quality directly.",
+    "limits": "The typed quality accepts 0 through 11, and both ends round-trip. 12 raises BoundaryError. Omission gives 5 and the same bytes as 5. Explicit nil disables Brotli, also for a client that accepts nothing else",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -1480,15 +1491,16 @@
     "rfc": "RFC 9110",
     "section": "RFC 9110 10.2.4 Server",
     "feature": "The opt-in PoweredByAmber pipe sets X-Powered-By to Amber",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/powered_by_amber_spec.cr:20",
-    "issue": 2358,
+    "issue": null,
     "evidence": {
       "spec/amber/pipes/powered_by_amber_spec.cr:20": "it \"should contain X-Powered-By in response\" do",
-      "spec/amber/pipes/powered_by_amber_spec.cr:5": "describe PoweredByAmber do"
+      "spec/amber/pipes/powered_by_amber_spec.cr:5": "describe PoweredByAmber do",
+      "spec/amber/pipes/powered_by_amber_spec.cr:35": "it \"sends #{plugged ? \"X-Powered-By: Amber\" : \"no X-Powered-By\"} and no Server #{plugged ? \"with\" : \"without\"} the pipe\" do"
     },
     "source": "`src/amber/pipes/powered_by_amber.cr`",
-    "limits": "The example checks the opt-in field. It does not inspect Server. Amber supplies no Server field on this path by inspection.",
+    "limits": "A response has `X-Powered-By: Amber` with the pipe and no such field without it. Neither response has a `Server` field",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -3377,19 +3389,22 @@
     "rfc": "RFC 3986",
     "section": "RFC 3986 3.4 Query",
     "feature": "Scans the raw query into URI::Params under the shared budget",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/parsers/request_budget_spec.cr:100",
-    "issue": 2363,
+    "issue": null,
     "evidence": {
       "spec/amber/router/parsers/request_budget_spec.cr:100": "it \"parses an ordinary query once\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:497": "it \"accepts 3 query pairs and rejects 4 through query_params (URI parsed first: #{uri_parsed})\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:529": "it \"accepts a 16-byte query key and rejects a 17-byte one through query_params (URI parsed first: #{uri_parsed})\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:559": "it \"accepts a 16-byte query value and rejects a 17-byte one through query_params (URI parsed first: #{uri_parsed})\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:589": "it \"accepts a 3-level query key and rejects a 4-level one through query_params (URI parsed first: #{uri_parsed})\" do",
-      "spec/amber/router/parsers/request_budget_spec.cr:77": "it \"rejects an oversized query on every access, including after a caught error\" do"
+      "spec/amber/router/parsers/request_budget_spec.cr:77": "it \"rejects an oversized query on every access, including after a caught error\" do",
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:1074": "it \"reads the decoded pair\" do",
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:1083": "it \"refuses the query on every read\" do",
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:1094": "it \"reads no pairs from a request without a query\" do"
     },
     "source": "`src/amber/router/request.cr`<br>`<stdlib>/uri.cr`<br>`src/amber/router/parsers/form_scanner.cr`",
-    "limits": "The parser charges count, decoded key and value bytes and depth. The raw query also passes through the max_form_body_bytes check. The query alone still needs examples at the byte limit and one byte over.",
+    "limits": "The parser charges count, decoded key and value bytes and depth. The raw query is held to max_form_body_bytes: 16 raw bytes with an escape are read, 17 raise ParameterLimitExceeded on every read. A request without a query has no pairs",
     "group": "RFC 3986: Uniform Resource Identifier (URI): Generic Syntax"
   },
   {
@@ -3431,19 +3446,21 @@
     "rfc": "WHATWG URL Standard 5",
     "section": "WHATWG URL 5.1 (no number; Amber chooses 1 MiB)",
     "feature": "Caps decoded field values",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:570",
-    "issue": 2363,
+    "issue": null,
     "evidence": {
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:570": "it \"accepts a 16-byte URL-encoded value and rejects a 17-byte one through request.params\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:575": "it \"accepts a 16-byte multipart field value and rejects a 17-byte one through request.params\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:559": "it \"accepts a 16-byte query value and rejects a 17-byte one through query_params (URI parsed first: #{uri_parsed})\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:564": "it \"accepts a 16-byte query value and rejects a 17-byte one through request.params (URI parsed first: #{uri_parsed})\" do",
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:847": "it \"accepts a 16-byte upload and rejects a 17-byte one through Multipart.parse\" do",
-      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:858": "it \"accepts a 16-byte upload and rejects a 17-byte one through request.params\" do"
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:858": "it \"accepts a 16-byte upload and rejects a 17-byte one through request.params\" do",
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:1109": "it \"reads both and deletes the file with the request\" do",
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:1124": "it \"names #{limit_name} and deletes the file it had stored\" do"
     },
     "source": "`src/amber/router/parsers/param_budget.cr`",
-    "limits": "Fields at 16 bytes pass and 17 fail under a 16-byte value limit. Source routes file parts to max_file_bytes. The examples set the two limits separately. A file above the field limit but within the file limit remains open.",
+    "limits": "Fields at 16 bytes pass and 17 fail under a 16-byte value limit. In the same body a file is held to max_file_bytes instead: 17 bytes pass and 18 fail under a 17-byte limit. A refused body leaves no stored file",
     "group": "WHATWG URL Standard 5: application/x-www-form-urlencoded"
   },
   {
@@ -3730,15 +3747,18 @@
     "rfc": "RFC 7578",
     "section": "RFC 7578 4.8 Other \"Content-\" Header Fields; RFC 2046 5.1.1",
     "feature": "Caps each part's boundary line and headers (the preamble and transport padding count in the first segment)",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:873",
-    "issue": 2363,
+    "issue": null,
     "evidence": {
       "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:873": "it \"accepts a part whose boundary line and headers fill the limit and rejects one byte more\" do",
-      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:881": "it \"accepts and rejects the same way through request.params\" do"
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:881": "it \"accepts and rejects the same way through request.params\" do",
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:1149": "it \"accepts the body without a preamble, padding or a long name\" do",
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:1161": "it \"reads the field and the file\" do",
+      "spec/amber/router/parsers/parameter_limits_one_past_spec.cr:1170": "it \"names max_part_header_bytes and keeps no file\" do"
     },
     "source": "`src/amber/router/parsers/multipart.cr`<br>`src/amber/router/parsers/bounded_io.cr`",
-    "limits": "The first header fits exactly and one more byte raises ParameterLimitExceeded. Counting of preamble, transport padding and later parts follows from source and lacks isolated pairs.",
+    "limits": "The first header, the preamble, the transport padding and the second part's header each fill the limit exactly, and one more byte raises ParameterLimitExceeded and leaves no stored file. For a later part, counting starts after its boundary, which ends the body before it",
     "group": "RFC 7578: Returning Values from Forms: multipart/form-data"
   },
   {
@@ -3760,18 +3780,23 @@
     "rfc": "RFC 7578",
     "section": "RFC 7578 4.2 Content-Disposition Header Field for Each Part",
     "feature": "Reads `name`, `filename`, dates and `size` from each part's `Content-Disposition`; a missing header or name answers 400",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/parsers/multipart_spec.cr:43",
-    "issue": 2363,
+    "issue": null,
     "evidence": {
       "spec/amber/router/parsers/multipart_spec.cr:43": "it \"retains the case and semicolon in a field name\" do",
       "spec/amber/router/parsers/multipart_spec.cr:121": "it \"preserves a quoted semicolon and an escaped quote in the filename\" do",
       "spec/amber/router/parsers/multipart_spec.cr:134": "it \"preserves the decoded filename and the complete payload at 128 bytes\" do",
       "spec/amber/router/parsers/multipart_spec.cr:174": "it \"reports HTTP 400 when the name is missing\" do",
-      "spec/amber/router/parsers/request_budget_spec.cr:266": "it \"answers malformed part metadata with a bad request\" do"
+      "spec/amber/router/parsers/multipart_spec.cr:211": "it \"reads the declared size\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:223": "it \"answers 400 and logs the header reader's message\" do",
+      "spec/amber/router/parsers/request_budget_spec.cr:266": "it \"answers malformed part metadata with a bad request\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:93": "it \"transfers three independent dates and the original bytes to a one-character upload\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:260": "it \"rejects a missing header with the exact HTTP 400 error\" do",
+      "spec/amber/router/parsers/multipart_spec.cr:667": "it \"answers 400 to a part #{description}, deletes the file and accepts the corrected body\" do"
     },
     "source": "`src/amber/router/parsers/multipart.cr`",
-    "limits": "Quoted names and filenames survive. A missing name and a malformed size produce 400. The missing disposition and date metadata still need examples.",
+    "limits": "Quoted names and filenames survive, and the three dates are read to the second. `size` reads up to 18446744073709551615 and one more answers 400. A missing disposition, a missing name and a malformed size each answer 400 and delete the file stored before them. The corrected body is then read",
     "group": "RFC 7578: Returning Values from Forms: multipart/form-data"
   },
   {
@@ -3986,16 +4011,20 @@
     "rfc": "RFC 8259",
     "section": "RFC 8259 9 Parsers (\"An implementation may set limits on ... the maximum depth of nesting\")",
     "feature": "JSON nesting depth for request bodies (router and schema)",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/request_spec.cr:250",
-    "issue": 2363,
+    "issue": null,
     "evidence": {
       "spec/amber/router/request_spec.cr:250": "it \"honors the 512-container field limit in both read orders (#1749)\" do",
       "spec/amber/router/parsers/json_spec.cr:92": "it \"parses the field on both paths\" do",
-      "spec/amber/router/parsers/json_spec.cr:105": "it \"answers HTTP 400 on both paths\" do"
+      "spec/amber/router/parsers/json_spec.cr:105": "it \"answers HTTP 400 on both paths\" do",
+      "spec/amber/router/request_spec.cr:278": "it \"decodes the whole array root in both read orders\" do",
+      "spec/amber/router/request_spec.cr:290": "it \"refuses it with HTTP 400 and repeats the same failure in both read orders\" do",
+      "spec/amber/router/request_spec.cr:1035": "it \"reads the whole array as the field data\" do",
+      "spec/amber/router/request_spec.cr:1044": "it \"refuses the body with HTTP 400 on every read, and a fresh request is read\" do"
     },
     "source": "`src/amber/router/json_request_object.cr`<br>`src/amber/router/parsers/json.cr`<br>`src/amber/schema/parsers/json_parser.cr`",
-    "limits": "An object member accepts 512 nested containers and rejects 513 with 400 through router and schema. The root object is excluded. A non-object root counts in full by source and lacks this pair.",
+    "limits": "An object member accepts 512 nested containers and rejects 513 with 400 through router and schema. The root object is excluded. An array root counts: 512 containers with the root are read and 513 answer 400, through router and schema",
     "group": "RFC 8259: The JavaScript Object Notation (JSON) Data Interchange Format"
   },
   {
@@ -4021,15 +4050,17 @@
     "rfc": "RFC 8259",
     "section": "RFC 9110 8.3.1 Media Type; RFC 8259 11 IANA Considerations",
     "feature": "Recognizes application/json before any media type parameters",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/request_spec.cr:336",
-    "issue": 2363,
+    "issue": null,
     "evidence": {
       "spec/amber/router/request_spec.cr:336": "it \"recognizes the same JSON media type in both read orders (RFC 9110 section 8.3.1)\" do",
-      "spec/amber/router/request_spec.cr:348": "it \"leaves a valid body untouched for a missing or neighboring media type\" do"
+      "spec/amber/router/request_spec.cr:348": "it \"leaves a valid body untouched for a missing or neighboring media type\" do",
+      "spec/amber/router/request_spec.cr:1064": "it \"reads the document for #{media_type.inspect} in both read orders\" do",
+      "spec/amber/router/request_spec.cr:1074": "it \"leaves the document untouched for application/ld+json in both read orders\" do"
     },
     "source": "`src/amber/router/params.cr`",
-    "limits": "Mixed case and parameters work. Missing Content-Type and application/jsonx leave the body untouched. Source trims the media type and requires an exact match, excluding application/ld+json. The whitespace and suffix cases remain open.",
+    "limits": "Mixed case, parameters, and spaces or tabs around the media type work in both read orders. Missing Content-Type, application/jsonx and application/ld+json leave the body untouched",
     "group": "RFC 8259: The JavaScript Object Notation (JSON) Data Interchange Format"
   },
   {
