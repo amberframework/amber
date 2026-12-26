@@ -207,7 +207,8 @@ module Amber::HTTP2
       # Copies response body bytes of *stream* into *slice* and credits them
       # back to the server: returns the count, 0 at the end of the body, or
       # nil when the caller must wait. Raises when the stream was reset or
-      # the connection failed before the body ended.
+      # the connection failed before the body ended, and when the stream was
+      # released with body bytes unread, also after the server had ended it.
       def read_body(stream : Stream, slice : Bytes) : Int32?
         count = nil
         has_outbound_bytes = false
@@ -219,7 +220,7 @@ module Amber::HTTP2
               has_outbound_bytes = @core.outbound_bytes > 0
             end
             count = taken
-          elsif stream.has_ended?
+          elsif stream.has_ended? && !stream.has_dropped_body_bytes?
             count = 0
           else
             raise_stream_failure(stream)
@@ -231,9 +232,14 @@ module Amber::HTTP2
 
       # Called once a request is done with *stream*, whether its response
       # was read to the end or not. A stream still open is reset with
-      # CANCEL; body bytes left unread are credited back to the server. A
-      # fiber still reading or sending on it (a WebSocket session aborted
-      # from another fiber) wakes and gets `StreamClosedError`.
+      # CANCEL; body bytes left unread are dropped and credited back to the
+      # server. A fiber still reading or sending on it (a request abandoned,
+      # or a WebSocket session aborted, from another fiber) wakes and gets
+      # `StreamClosedError`; a body that was read whole still ends cleanly.
+      #
+      # Once the connection is over, a tunnel keeps its unread bytes: a
+      # WebSocket whose close could not be sent any more still reads the
+      # messages that had arrived.
       def release(stream : Stream) : Nil
         @lock.synchronize do
           return unless @streams.delete(stream.id)
@@ -242,13 +248,12 @@ module Amber::HTTP2
           # finds the stream gone at once.
           stream.mark_released
           stream.wake_all
+          unread_bytesize = @is_over && stream.carries_tunnel? ? 0 : stream.discard
           unless @is_over
             begin
               if @core.stream_state(stream.id).closed?
-                unread_bytesize = stream.discard
                 @core.acknowledge_received_data(stream.id, unread_bytesize) if unread_bytesize > 0
               else
-                stream.discard
                 @core.reset_stream(stream.id, ErrorCode::Cancel)
               end
             rescue error : H2::ConnectionStateError
