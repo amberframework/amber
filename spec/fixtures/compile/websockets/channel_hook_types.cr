@@ -42,7 +42,7 @@ module HookFromAModule
     def handle_joined(client_socket, message : String) : Nil
     end
   {% elsif flag?(:joined_is_abstract_in_a_module) %}
-    abstract def handle_joined(client_socket, message) : Nil
+    abstract def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Amber::WebSockets::Message) : Nil
   {% elsif flag?(:message_is_abstract_below_a_good_parent) %}
     abstract def handle_message(client_socket, msg) : Nil
   {% elsif flag?(:message_in_a_module) %}
@@ -62,7 +62,7 @@ abstract class HookBaseChannel < Amber::WebSockets::Channel
     def handle_joined(client_socket, message) : Nil
     end
   {% elsif flag?(:joined_is_abstract_in_a_parent) %}
-    abstract def handle_joined(client_socket, message) : Nil
+    abstract def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Amber::WebSockets::Message) : Nil
   {% elsif flag?(:message_in_a_parent) %}
     def handle_message(client_socket, msg : String) : Nil
     end
