@@ -365,3 +365,153 @@ describe "CBOR serializable key size" do
     output.to_s.should contain("Amber::Schema::CBOR::Serializable keys are at most 999 bytes")
   end
 end
+
+describe "Amber::Schema::CBOR::Reader arguments (RFC 8949 section 3)" do
+  context "at the boundary: additional information 27 and its eight bytes" do
+    {
+      {"1b0000000000000001", 1_i64},
+      {"1b0000000100000000", 4_294_967_296_i64},
+      {"3b0000000100000000", -4_294_967_297_i64},
+    }.each do |hex, number|
+      it "reads #{hex} as #{number}" do
+        cbor_reader(hex.hexbytes).read_int.should eq(number)
+        cbor_reader(hex.hexbytes).read_json.as_i64.should eq(number)
+      end
+    end
+  end
+
+  context "just past the boundary: an argument that ends early" do
+    {"1b", "1b00", "1b00000001000000"}.each do |hex|
+      it "refuses #{hex} because its eight-byte argument is incomplete" do
+        expect_cbor_refusal("unexpected end of input") { cbor_reader(hex.hexbytes).read_int }
+        expect_cbor_refusal("unexpected end of input") { cbor_reader(hex.hexbytes).read_json }
+      end
+    end
+  end
+
+  context "just past the boundary: additional information 28 to 31" do
+    {0x1c_u8, 0x1d_u8, 0x1e_u8, 0x1f_u8}.each do |initial|
+      it "refuses the initial byte 0x#{initial.to_s(16)}, whose additional information is #{initial & 0x1f}" do
+        # Eight more bytes follow, so the refusal comes from the initial byte.
+        wire = Bytes.new(9)
+        wire[0] = initial
+        reason = "indefinite-length and reserved items are unsupported"
+        expect_cbor_refusal(reason) { cbor_reader(wire).read_int }
+        expect_cbor_refusal(reason) { cbor_reader(wire).read_json }
+      end
+    end
+  end
+end
+
+describe "Amber::Schema::CBOR map keys (RFC 8949 section 5.6)" do
+  context "at the boundary: a text key of no bytes" do
+    it "reads an empty key beside a key of one letter" do
+      Amber::Schema::CBOR.decode_object("a26001616102".hexbytes)
+        .should eq({"" => JSON::Any.new(1_i64), "a" => JSON::Any.new(2_i64)})
+    end
+  end
+
+  context "just past the boundary: a key that is no text string" do
+    {
+      {"an empty byte string", "a14001"},
+      {"the byte string a", "a1416101"},
+      {"an empty array", "a18001"},
+    }.each do |name, hex|
+      it "refuses #{name} as a key" do
+        expect_cbor_refusal("expected text string") { Amber::Schema::CBOR.decode_object(hex.hexbytes) }
+      end
+    end
+  end
+
+  context "just past the boundary: a map that ends before a key it declares" do
+    {"a1", "a2616101"}.each do |hex|
+      it "refuses #{hex} because a declared key is absent" do
+        expect_cbor_refusal("unexpected end of input") { Amber::Schema::CBOR.decode_object(hex.hexbytes) }
+      end
+    end
+  end
+end
+
+describe "Amber::Schema::CBOR::Reader simple values and floats (RFC 8949 section 3.3)" do
+  context "at the boundary: simple values 20, 21 and 22" do
+    { {0xf4_u8, false}, {0xf5_u8, true}, {0xf6_u8, nil} }.each do |initial, expected|
+      it "reads 0x#{initial.to_s(16)} as #{expected.inspect}" do
+        cbor_reader(Bytes[initial]).read_json.raw.should eq(expected)
+      end
+    end
+  end
+
+  context "just past the boundary: simple values 19 and 23, and the others that JSON has no value for" do
+    {"f3", "f7", "e0", "f2", "f820", "f8ff", "fc", "ff"}.each do |hex|
+      it "refuses #{hex}" do
+        expect_cbor_refusal("unsupported simple or floating-point value") { cbor_reader(hex.hexbytes).read_json }
+      end
+    end
+  end
+
+  context "at the boundary: the largest finite float of each width" do
+    {
+      {"f97bff", 65504.0},
+      {"fa7f7fffff", Float32::MAX.to_f64},
+      {"fb7fefffffffffffff", Float64::MAX},
+    }.each do |hex, number|
+      it "reads #{hex}" do
+        cbor_reader(hex.hexbytes).read_json.as_f.should eq(number)
+      end
+    end
+  end
+
+  context "just past the boundary: a float without its last byte" do
+    {"f97b", "fa7f7fff", "fb7fefffffffffff"}.each do |hex|
+      it "refuses #{hex}" do
+        expect_cbor_refusal("unexpected end of input") { cbor_reader(hex.hexbytes).read_json }
+      end
+    end
+  end
+
+  context "just past the boundary: infinity and NaN in each width" do
+    {
+      "f97c00", "f9fc00", "f97e00",
+      "fa7f800000", "faff800000", "fa7fc00000",
+      "fb7ff0000000000000", "fbfff0000000000000", "fb7ff8000000000000",
+    }.each do |hex|
+      it "refuses #{hex}" do
+        expect_cbor_refusal("non-finite float") { cbor_reader(hex.hexbytes).read_json }
+      end
+    end
+  end
+end
+
+describe "Amber::Schema::CBOR.write_head for a text length (RFC 8949 section 4.2.1)" do
+  context "at the boundary: the last length of each head width" do
+    {
+      {0_u64, "60"},
+      {23_u64, "77"},
+      {255_u64, "78ff"},
+      {65_535_u64, "79ffff"},
+      {4_294_967_295_u64, "7affffffff"},
+      {UInt64::MAX, "7bffffffffffffffff"},
+    }.each do |length, hex|
+      it "writes #{length} as #{hex}" do
+        io = IO::Memory.new
+        Amber::Schema::CBOR.write_head(io, 3_u8, length)
+        io.to_slice.should eq(hex.hexbytes)
+      end
+    end
+  end
+
+  context "just past the boundary: the first length of each wider head" do
+    {
+      {24_u64, "7818"},
+      {256_u64, "790100"},
+      {65_536_u64, "7a00010000"},
+      {4_294_967_296_u64, "7b0000000100000000"},
+    }.each do |length, hex|
+      it "writes #{length} as #{hex}" do
+        io = IO::Memory.new
+        Amber::Schema::CBOR.write_head(io, 3_u8, length)
+        io.to_slice.should eq(hex.hexbytes)
+      end
+    end
+  end
+end

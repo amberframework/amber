@@ -342,3 +342,17 @@ describe "an endpoint without a configured subprotocol" do
     expect_upgrade_without_subprotocol(handler, "/ws/offers_in_turn", nil)
   end
 end
+
+describe "RFC 6455 section 4.2.2, the server's opening handshake" do
+  it "answers the published nonce with 101 and exactly Upgrade, Connection and the published Sec-WebSocket-Accept" do
+    handler = Amber::WebSockets::Server.create_endpoint("/ws/published-nonce", UserSocket)
+    response = response_for_handshake(handler, websocket_handshake_request("/ws/published-nonce"))
+    response.status_code.should eq 101
+    response.headers.should eq HTTP::Headers{
+      "Upgrade"              => "websocket",
+      "Connection"           => "Upgrade",
+      "Sec-WebSocket-Accept" => "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
+    }
+    response.upgrade_handler.should_not be_nil
+  end
+end
