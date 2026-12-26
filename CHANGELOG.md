@@ -11,6 +11,8 @@
   that the block returns after the halt is no longer sent. Update a test that
   compares this body. To send a page with the status of a halt, call `halt!`
   before `respond_with` or beside its formats.
+- A WebSocket client that sends a frame with a reserved opcode now receives a
+  close frame with 1002, and `on_close` gets 1002 instead of 1006 (#2317).
 
 ### Fixed
 
@@ -24,6 +26,9 @@
   the halt's own body stands too, where the body was "Response Not
   Acceptable." before. `context.halted?` tells whether `halt!` has answered. A
   status set without a halt, then `respond_with`, still logs the line (#2389).
+- The server closes a WebSocket connection with 1002 at a reserved opcode (3 to
+  7, 11 to 15), over HTTP/1.1 and HTTP/2, as RFC 6455 section 5.2 requires. It
+  dropped the connection without a close frame (#2317).
 
 ## 2.0.0-beta.25 (2026-12-24)
 
