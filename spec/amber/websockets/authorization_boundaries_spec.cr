@@ -951,6 +951,15 @@ module Amber
         end
       end
 
+      it "drops the default port :80 from an http origin and from Host, and refuses another port or scheme" do
+        handler = Amber::WebSockets::Server.create_endpoint("/authz/origin_port_80", SessionBoundSocket)
+
+        handshake_status(handler, "/authz/origin_port_80", "http://app.example:80").should eq 101
+        handshake_status(handler, "/authz/origin_port_80", "http://app.example", host: "app.example:80").should eq 101
+        handshake_status(handler, "/authz/origin_port_80", "http://app.example:81").should eq 403
+        handshake_status(handler, "/authz/origin_port_80", "ftp://app.example").should eq 403
+      end
+
       it "is refused when a page loaded over plain HTTP opens a socket to the application reached over HTTPS" do
         handler = Amber::WebSockets::Server.create_endpoint("/authz/origin_downgrade", SessionBoundSocket)
 

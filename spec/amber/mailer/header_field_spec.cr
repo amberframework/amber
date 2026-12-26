@@ -64,6 +64,16 @@ describe "Amber::Mailer message headers" do
         email_with(attachments: [attachment]).to_mime
       end
     end
+
+    it "refuses an attachment file name holding a NUL character (RFC 2183 section 2.3)" do
+      Amber::Mailer::HeaderField.file_name_parameter("filename", "ab").should eq("filename=\"ab\"")
+      attachment = Amber::Mailer::Attachment.new("a\u0000b", "x".to_slice, "text/plain")
+
+      error = expect_raises(Amber::Mailer::InvalidEmailError) do
+        email_with(attachments: [attachment]).to_mime
+      end
+      error.message.should eq("Attachment file name holds a line break or a NUL character")
+    end
   end
 
   it "refuses a custom header name that is not a header name" do

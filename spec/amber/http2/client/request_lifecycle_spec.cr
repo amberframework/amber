@@ -793,26 +793,76 @@ describe "Amber::HTTP2::Client request lifecycle" do
   end
 
   describe "settings" do
-    it "reads them once, when a request starts" do
+    it "keeps the read timeout a request started with, and gives the next request the new one" do
+      body_is_awaited = Channel(Nil).new(8)
+      list_of_resets = Channel({UInt32, H2::ErrorCode?}).new(1)
       server = HTTP2HostileServer.new do |peer, _index|
         peer.send_settings
+        block = HPACK::Encoder.new.encode([HPACK::Header.new(":status", "200")])
         if request = peer.next_request
-          block = HPACK::Encoder.new.encode([HPACK::Header.new(":status", "200")])
           peer.write_frame(H2::HeadersFrame.new(request.stream_id.to_u32, block, end_stream: false, end_headers: true))
-          sleep 400.milliseconds
+          body_is_awaited.receive
           peer.write_frame(H2::DataFrame.new(request.stream_id.to_u32, "late".to_slice, end_stream: true))
-          sleep 100.milliseconds
+        end
+        # The second response has a head and no body.
+        if request = peer.next_request
+          peer.write_frame(H2::HeadersFrame.new(request.stream_id.to_u32, block, end_stream: false, end_headers: true))
+          while frame = peer.next_frame
+            if frame.is_a?(H2::RstStreamFrame)
+              list_of_resets.send({frame.stream_id, frame.error_code})
+              break
+            end
+          end
+        end
+      end
+      list_of_body_waits = [] of Time::Span
+      Amber::HTTP2::Client::RequestClock.spec_as_it_chooses_a_wait = ->(phase : Amber::HTTP2::Client::RequestClock::Phase, wait : Time::Span) do
+        if phase.reading_body?
+          list_of_body_waits << wait
+          body_is_awaited.send(nil)
         end
       end
       client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, read_timeout: 2.seconds)
-      body = client.get("/") do |response|
-        # A change made while the request runs applies to later requests.
-        client.read_timeout = 100.milliseconds
-        response.body_io.gets_to_end
+      begin
+        # While the clock is held, each socket wait lasts at least 5 s of
+        # real time, so a slow machine gets the same result.
+        Amber::HTTP2::Client::RequestClock.spec_instant = Time.instant
+        body = client.get("/first") do |response|
+          client.read_timeout.should eq 2.seconds
+          client.read_timeout = 100.milliseconds
+          client.read_timeout.should eq 100.milliseconds
+          response.body_io.gets_to_end
+        end
+        body.should eq "late"
+        client.read_timeout.should eq 100.milliseconds
+        list_of_body_waits.uniq.should eq [2.seconds]
+
+        list_of_body_waits.clear
+        error = expect_raises(Amber::HTTP2::Client::TimeoutError) do
+          client.get("/second") do |response|
+            # The head has arrived: the body read waits in real time.
+            Amber::HTTP2::Client::RequestClock.spec_instant = nil
+            response.body_io.gets_to_end
+          end
+        end
+        error.message.should eq "No HTTP/2 response bytes arrived on stream 3 within the read timeout of 00:00:00.100000000"
+        list_of_body_waits.should eq [100.milliseconds]
+        select
+        when reset = list_of_resets.receive
+          reset.should eq({3_u32, H2::ErrorCode::Cancel})
+        when timeout(5.seconds)
+          fail "the client did not reset stream 3"
+        end
+      ensure
+        Amber::HTTP2::Client::RequestClock.spec_instant = nil
+        Amber::HTTP2::Client::RequestClock.spec_as_it_chooses_a_wait = nil
+        client.close
+        server.close
       end
-      body.should eq "late"
-      client.close
-      server.close
+
+      fresh_client = h2c_client(server.port)
+      fresh_client.read_timeout.should eq Amber::HTTP2::Client::DEFAULT_READ_TIMEOUT
+      fresh_client.close
     end
   end
 
@@ -1163,5 +1213,412 @@ describe "Amber::HTTP2::Client request timeout while connecting" do
                                           "Connecting to 127.0.0.1:#{port} failed: #{cause}"
     client.spec_connection_state.should eq given_up_connection_state
     client.close
+  end
+end
+
+describe "Amber::HTTP2::Client connect timeout" do
+  {false, true}.each do |uses_h2c|
+    it "gives up a server that never answers the connect, and connects once it does (h2c: #{uses_h2c})" do
+      server = HTTP::Server.new { |context| context.response.print "ok" } unless uses_h2c
+      hostile_server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        answer_every_request(peer)
+      end
+      port = hostile_server.port
+      if server
+        port = server.bind_tcp("127.0.0.1", 0).port
+        spawn { server.listen }
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: uses_h2c, connect_timeout: 200.milliseconds)
+      begin
+        Amber::HTTP2::Client::UpstreamSocket.spec_silent_port = port
+        started_at = Time.instant
+        error = expect_raises(Amber::HTTP2::Client::TimeoutError) { client.get("/") }
+        elapsed = Time.instant - started_at
+        error.message.should eq "Connecting to 127.0.0.1:#{port} took longer than 00:00:00.200000000"
+        elapsed.should be >= 200.milliseconds
+        # `connect_timeout` is 200 ms here. Its default is 10 s, so the bound shows that the setting is used.
+        elapsed.should be < 5.seconds
+        client.spec_connection_state.should eq given_up_connection_state
+        Amber::HTTP2::Client::UpstreamSocket.spec_silent_port = nil
+        client.get("/").body.should eq "ok"
+      ensure
+        Amber::HTTP2::Client::UpstreamSocket.spec_silent_port = nil
+        client.close
+        hostile_server.close
+        server.try(&.close)
+      end
+    end
+  end
+end
+
+# Lets a spec see how far a stream has come, under the lock that guards it.
+class Amber::HTTP2::Client::Connection
+  # The one stream the connection has open.
+  def spec_only_stream : Stream
+    @lock.synchronize { @streams.values.first }
+  end
+
+  def spec_has_ended?(stream : Stream) : Bool
+    @lock.synchronize { stream.has_ended? }
+  end
+
+  def spec_was_released?(stream : Stream) : Bool
+    @lock.synchronize { stream.was_released? }
+  end
+end
+
+class Amber::HTTP2::Client::WebSocketSession
+  def spec_tunnel : StreamTunnel
+    @tunnel
+  end
+end
+
+# A client that calls the spec once the response's head has arrived and before
+# the form without a block reads the first byte of the body.
+private class ClientStoppedBeforeTheBody < Amber::HTTP2::Client
+  property before_the_body : Proc(Nil) = -> { }
+
+  private def read_whole_body(body_io : IO, max_bytesize : Int64) : String
+    before_the_body.call
+    super
+  end
+end
+
+private REPORT_BODY = "hello world"
+
+# The request timeout of the examples whose clock the spec holds.
+private HELD_REQUEST_TIMEOUT = 100.milliseconds
+
+# Waits until the block returns true; fails the example after 5 seconds.
+private def wait_until(failure_message : String, & : -> Bool) : Nil
+  deadline = Time.instant + 5.seconds
+  until yield
+    fail failure_message if Time.instant >= deadline
+    sleep 1.millisecond
+  end
+end
+
+private def open_connection(client : Amber::HTTP2::Client) : Amber::HTTP2::Client::Connection
+  client.spec_connection || fail "the client has no HTTP/2 connection"
+end
+
+# Waits until the server's whole response has arrived on the only stream of
+# *client*, and returns that stream.
+private def wait_for_whole_response(client : Amber::HTTP2::Client) : Amber::HTTP2::Client::Stream
+  connection = open_connection(client)
+  stream = connection.spec_only_stream
+  wait_until("the response never ended") { connection.spec_has_ended?(stream) }
+  stream
+end
+
+# Fires *abandon* once the whole response has arrived, and returns when the
+# client has released the stream.
+private def abandon_whole_response(client : Amber::HTTP2::Client, abandon : Channel(Nil)) : Nil
+  connection = open_connection(client)
+  stream = wait_for_whole_response(client)
+  abandon.close
+  wait_until("the abandoned stream was never released") { connection.spec_was_released?(stream) }
+end
+
+# Yields a client and a server that answers every request with *body*. With
+# *trailer* the response ends with that `x-checksum` field.
+private def with_report_server(body : String = REPORT_BODY, trailer : String? = nil, request_timeout : Time::Span? = nil, &)
+  server = HTTP2HostileServer.new do |peer, _index|
+    peer.send_settings
+    while request = peer.next_request
+      peer.respond(request.stream_id, body: body, list_of_trailers: trailer ? [{"x-checksum", trailer}] : nil)
+    end
+  end
+  client = ClientStoppedBeforeTheBody.new("127.0.0.1", server.port, h2c: true, request_timeout: request_timeout)
+  begin
+    yield client
+  ensure
+    client.close
+    server.close
+  end
+end
+
+# Holds every request clock at one instant and yields it.
+private def holding_the_request_clock(& : Time::Instant ->) : Nil
+  started_at = Time.instant
+  Amber::HTTP2::Client::RequestClock.spec_instant = started_at
+  yield started_at
+ensure
+  Amber::HTTP2::Client::RequestClock.spec_instant = nil
+end
+
+# Checks the whole error of a request abandoned on stream 1.
+private def should_be_abandoned(error : Amber::HTTP2::Client::AbandonedError) : Nil
+  error.message.should eq "GET /report was abandoned by its caller"
+  cause = error.cause.should be_a(Amber::HTTP2::Client::StreamClosedError)
+  cause.message.should eq "HTTP/2 stream 1 was released by the client"
+end
+
+private REQUEST_TIMEOUT_MESSAGE = "The HTTP/2 response body on stream 1 was not read in time: " \
+                                  "the request took longer than its request timeout of 00:00:00.100000000"
+
+describe "Amber::HTTP2::Client request that ends between the head and the body" do
+  report_request = -> { HTTP::Request.new("GET", "/report") }
+
+  context "the signal fires after the head of a finished response and before its body is read" do
+    it "raises AbandonedError, and the connection answers the next request" do
+      with_report_server do |client|
+        abandon = Channel(Nil).new
+        client.before_the_body = -> { abandon_whole_response(client, abandon) }
+        error = expect_raises(Amber::HTTP2::Client::AbandonedError) { client.exec(report_request.call, abandon: abandon) }
+        should_be_abandoned(error)
+        connection = client.spec_connection
+        client.before_the_body = -> { }
+        client.get("/report").body.should eq REPORT_BODY
+        client.spec_connection.should be(connection)
+      end
+    end
+
+    it "raises AbandonedError in the block form" do
+      with_report_server do |client|
+        abandon = Channel(Nil).new
+        error = expect_raises(Amber::HTTP2::Client::AbandonedError) do
+          client.exec(report_request.call, abandon: abandon) do |response|
+            abandon_whole_response(client, abandon)
+            response.body_io.gets_to_end
+          end
+        end
+        should_be_abandoned(error)
+      end
+    end
+
+    it "raises AbandonedError when the server has closed the connection after its response" do
+      has_arrived = Channel(Nil).new
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        if request = peer.next_request
+          peer.respond(request.stream_id, body: REPORT_BODY)
+          has_arrived.receive?
+        end
+      end
+      client = h2c_client(server.port)
+      begin
+        abandon = Channel(Nil).new
+        error = expect_raises(Amber::HTTP2::Client::AbandonedError) do
+          client.exec(report_request.call, abandon: abandon) do |response|
+            connection = open_connection(client)
+            wait_for_whole_response(client)
+            has_arrived.close
+            wait_until("the connection never ended") { connection.over? }
+            abandon_whole_response(client, abandon)
+            response.body_io.gets_to_end
+          end
+        end
+        should_be_abandoned(error)
+      ensure
+        has_arrived.close
+        client.close
+        server.close
+      end
+    end
+
+    it "gives the dropped bytes back to the connection's window, so a second long response fits" do
+      # Three DATA frames of 16,000 bytes; two such responses pass 65,535.
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        while request = peer.next_request
+          stream_id = request.stream_id.to_u32
+          block = HPACK::Encoder.new.encode([HPACK::Header.new(":status", "200")])
+          peer.write_frame(H2::HeadersFrame.new(stream_id, block, end_stream: false, end_headers: true))
+          3.times { |index| peer.write_frame(H2::DataFrame.new(stream_id, Bytes.new(16_000, 0x61_u8), end_stream: index == 2)) }
+        end
+      end
+      client = ClientStoppedBeforeTheBody.new("127.0.0.1", server.port, h2c: true,
+        limits: H2::ConnectionLimits.custom(connection_window_size: 65_535, initial_window_size: 65_535))
+      begin
+        abandon = Channel(Nil).new
+        client.before_the_body = -> { abandon_whole_response(client, abandon) }
+        error = expect_raises(Amber::HTTP2::Client::AbandonedError) { client.exec(report_request.call, abandon: abandon) }
+        should_be_abandoned(error)
+        connection = client.spec_connection
+        client.before_the_body = -> { }
+        client.get("/report").body.bytesize.should eq 48_000
+        client.spec_connection.should be(connection)
+      ensure
+        client.close
+        server.close
+      end
+    end
+  end
+
+  context "the request timeout ends the request at the same moment" do
+    {"at the limit" => 0.nanoseconds, "1 ns past the limit" => 1.nanosecond}.each do |instant, excess|
+      it "raises TimeoutError #{instant}" do
+        with_report_server(request_timeout: HELD_REQUEST_TIMEOUT) do |client|
+          holding_the_request_clock do |started_at|
+            client.before_the_body = -> do
+              wait_for_whole_response(client)
+              Amber::HTTP2::Client::RequestClock.spec_instant = started_at + HELD_REQUEST_TIMEOUT + excess
+              nil
+            end
+            error = expect_raises(Amber::HTTP2::Client::TimeoutError) { client.exec(report_request.call) }
+            error.message.should eq REQUEST_TIMEOUT_MESSAGE
+          end
+        end
+      end
+    end
+
+    it "returns the whole body 1 ns before the limit" do
+      with_report_server(request_timeout: HELD_REQUEST_TIMEOUT) do |client|
+        holding_the_request_clock do |started_at|
+          client.before_the_body = -> do
+            wait_for_whole_response(client)
+            Amber::HTTP2::Client::RequestClock.spec_instant = started_at + HELD_REQUEST_TIMEOUT - 1.nanosecond
+            nil
+          end
+          client.exec(report_request.call).body.should eq REPORT_BODY
+        end
+      end
+    end
+  end
+
+  context "part of the body was read before the signal" do
+    {1, REPORT_BODY.bytesize - 1}.each do |read_bytesize|
+      it "raises AbandonedError on the next read after #{read_bytesize} of #{REPORT_BODY.bytesize} bytes" do
+        with_report_server do |client|
+          abandon = Channel(Nil).new
+          first_part = ""
+          has_read_on = false
+          error = expect_raises(Amber::HTTP2::Client::AbandonedError) do
+            client.exec(report_request.call, abandon: abandon) do |response|
+              first_part = response.body_io.read_string(read_bytesize)
+              abandon_whole_response(client, abandon)
+              response.body_io.read(Bytes.new(REPORT_BODY.bytesize))
+              has_read_on = true
+            end
+          end
+          should_be_abandoned(error)
+          first_part.should eq REPORT_BODY[0, read_bytesize]
+          has_read_on.should be_false
+        end
+      end
+    end
+
+    it "raises TimeoutError on the next read once the request timeout has passed" do
+      with_report_server(request_timeout: HELD_REQUEST_TIMEOUT) do |client|
+        holding_the_request_clock do |started_at|
+          first_part = ""
+          error = expect_raises(Amber::HTTP2::Client::TimeoutError) do
+            client.exec(report_request.call) do |response|
+              first_part = response.body_io.read_string(5)
+              wait_for_whole_response(client)
+              Amber::HTTP2::Client::RequestClock.spec_instant = started_at + HELD_REQUEST_TIMEOUT
+              response.body_io.gets_to_end
+            ensure
+              # The failed read gave the stream back.
+              response.body_io.closed?.should be_true if response
+            end
+          end
+          error.message.should eq REQUEST_TIMEOUT_MESSAGE
+          first_part.should eq "hello"
+        end
+      end
+    end
+  end
+
+  context "a response whose body is empty, and one read to its end" do
+    it "ends an empty body cleanly when the signal fires before it is read" do
+      with_report_server(body: "") do |client|
+        abandon = Channel(Nil).new
+        client.before_the_body = -> { abandon_whole_response(client, abandon) }
+        response = client.exec(report_request.call, abandon: abandon)
+        response.status_code.should eq 200
+        response.body.should eq ""
+      end
+    end
+
+    it "ends an empty body cleanly when the request timeout passes before it is read" do
+      with_report_server(body: "", request_timeout: HELD_REQUEST_TIMEOUT) do |client|
+        holding_the_request_clock do |started_at|
+          client.before_the_body = -> do
+            wait_for_whole_response(client)
+            Amber::HTTP2::Client::RequestClock.spec_instant = started_at + HELD_REQUEST_TIMEOUT
+            nil
+          end
+          client.exec(report_request.call).body.should eq ""
+        end
+      end
+    end
+
+    it "ends a body cleanly, with its trailers, when the signal fires after its last byte was read" do
+      with_report_server(trailer: "abc") do |client|
+        abandon = Channel(Nil).new
+        client.exec(report_request.call, abandon: abandon) do |response|
+          response.body_io.read_string(REPORT_BODY.bytesize).should eq REPORT_BODY
+          abandon_whole_response(client, abandon)
+          2.times { response.body_io.read(Bytes.new(1)).should eq 0 }
+          response.headers["x-checksum"].should eq "abc"
+        end
+      end
+    end
+
+    it "ends a body cleanly when the request timeout passes after its last byte was read" do
+      with_report_server(request_timeout: HELD_REQUEST_TIMEOUT) do |client|
+        holding_the_request_clock do |started_at|
+          client.exec(report_request.call) do |response|
+            response.body_io.read_string(REPORT_BODY.bytesize).should eq REPORT_BODY
+            wait_for_whole_response(client)
+            Amber::HTTP2::Client::RequestClock.spec_instant = started_at + HELD_REQUEST_TIMEOUT
+            2.times { response.body_io.read(Bytes.new(1)).should eq 0 }
+          end
+        end
+      end
+    end
+  end
+end
+
+describe "Amber::HTTP2::Client WebSocket whose stream is released with bytes unread" do
+  # Yields a session whose server sent the text message "bye" and ended its
+  # side, and a channel that makes the server close the connection.
+  with_ended_session = ->(example : Proc(Amber::HTTP2::Client, Amber::HTTP2::Client::WebSocketSession, Channel(Nil), Nil)) do
+    must_close = Channel(Nil).new
+    server = HTTP2HostileServer.new do |peer, _index|
+      peer.send_settings([H2::Setting.new(H2::SettingId::EnableConnectProtocol, 1_u32)])
+      while frame = peer.next_frame
+        peer.take_request(frame)
+        next unless frame.is_a?(H2::HeadersFrame)
+        peer.respond(frame.stream_id.to_i, body: "\x81\x03bye")
+        must_close.receive?
+        break
+      end
+    end
+    client = h2c_client(server.port)
+    begin
+      session = client.open_websocket("/ws")
+      wait_for_whole_response(client)
+      example.call(client, session, must_close)
+    ensure
+      must_close.close
+      client.close
+      server.close
+    end
+  end
+
+  it "raises StreamClosedError from the tunnel's next read" do
+    with_ended_session.call(->(client : Amber::HTTP2::Client, session : Amber::HTTP2::Client::WebSocketSession, _must_close : Channel(Nil)) do
+      connection = open_connection(client)
+      connection.release(connection.spec_only_stream)
+      error = expect_raises(Amber::HTTP2::Client::StreamClosedError) { session.spec_tunnel.read(Bytes.new(8)) }
+      error.message.should eq "HTTP/2 stream 1 was released by the client"
+      nil
+    end)
+  end
+
+  it "still reads the message that had arrived when the connection ended before its close" do
+    with_ended_session.call(->(client : Amber::HTTP2::Client, session : Amber::HTTP2::Client::WebSocketSession, must_close : Channel(Nil)) do
+      connection = open_connection(client)
+      must_close.close
+      wait_until("the connection never ended") { connection.over? }
+      expect_raises(Amber::HTTP2::Client::ConnectionLostError, "The server ended HTTP/2 stream 1; nothing more can be sent") { session.close }
+      session.receive?.should eq "bye"
+      session.receive?.should be_nil
+      nil
+    end)
   end
 end

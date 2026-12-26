@@ -422,6 +422,45 @@ module Amber::Configuration
       end
     end
 
+    describe "the bytes at each edge of the header value grammar (RFC 9110 section 5.5)" do
+      it "accepts tab, space, tilde and obs-text on assignment" do
+        {0x09_u8, 0x20_u8, 0x7e_u8, 0x80_u8, 0xff_u8}.each do |byte|
+          value = String.new(Bytes[0x61, byte, 0x62])
+          config = SecurityHeadersConfig.new
+          config.permissions_policy = value
+          config.permissions_policy.should eq value
+        end
+      end
+
+      it "refuses 0x08, 0x1F and DEL on assignment and keeps the old value" do
+        {0x08_u8, 0x1f_u8, 0x7f_u8}.each do |byte|
+          config = SecurityHeadersConfig.new
+          previous = config.permissions_policy
+          error = expect_raises(Amber::Exceptions::ConfigurationError) do
+            config.permissions_policy = String.new(Bytes[0x61, byte, 0x62])
+          end
+          error.message.should eq "security_headers.permissions_policy must not contain a line break or another control character"
+          config.permissions_policy.should eq previous
+        end
+      end
+
+      it "accepts tab, space, tilde, U+0080 and U+00FF while loading" do
+        { {"\\t", "\t"}, {" ", " "}, {"~", "~"}, {"\\x80", "\u0080"}, {"\\u00FF", "\u00FF"} }.each do |written, loaded|
+          config = SecurityHeadersConfig.from_yaml(%(permissions_policy: "a#{written}b"))
+          config.permissions_policy.should eq "a#{loaded}b"
+        end
+      end
+
+      it "refuses 0x08, 0x1F and DEL while loading" do
+        {"\\x08", "\\x1F", "\\x7F"}.each do |written|
+          error = expect_raises(Amber::Exceptions::ConfigurationError) do
+            SecurityHeadersConfig.from_yaml(%(permissions_policy: "a#{written}b"))
+          end
+          error.message.should eq "Configuration errors:\n  - security_headers.permissions_policy must not contain a line break or another control character"
+        end
+      end
+    end
+
     describe "YAML loading" do
       it "raises for a control character while loading" do
         expect_raises(Amber::Exceptions::ConfigurationError, /security_headers\.frame_options/) do

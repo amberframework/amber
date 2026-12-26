@@ -35,6 +35,9 @@ CLI that pins it passes the vision gate.
    `success`, with `Crystal 1.22.1 on macos-15`, the macOS linkage job and the
    `macOS` check green. Tag only that commit (step 3); if the branch gains a
    commit, run macOS again on the new one.
+   The release notes keep an "Apps with Grant or asset_pipeline" section that
+   names the versions to use with this release: the installation guides send
+   readers there.
 3. Publish the framework prerelease with its tag commit and source archive
    checksum (`scripts/release_checksums.sh`).
 4. Move the Amber CLI's generated-app pin to it and release the CLI
