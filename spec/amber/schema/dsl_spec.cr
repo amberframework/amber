@@ -193,6 +193,16 @@ module Amber::Schema::DSLSpec
     field :upload, ::Hash(::String, ::JSON::Any)
   end
 
+  class ElementSpellingsSchema < Definition
+    include DSL
+
+    array :words, of: (String)
+    array :pairs, of: {String, Int32}
+    array :named, of: {a: Int32}
+    array :triples, of: Int32[3]
+    array :pairs_or_nils, of: {String, Int32} | Nil
+  end
+
   class AnyArraySchema < Definition
     include DSL
 
@@ -308,6 +318,23 @@ describe "Amber::Schema field type names that the macros record (#2254)" do
 
   it "names an array of any value as before, with its `::`" do
     Amber::Schema::DSLSpec::AnyArraySchema.fields["anything"].type.should eq("Array(::JSON::Any)")
+  end
+
+  it "names an array by its element type as the compiler reads it, however `of:` spells it" do
+    Amber::Schema::DSLSpec::ElementSpellingsSchema.fields.transform_values(&.type).should eq({
+      "words"         => "Array(String)",
+      "pairs"         => "Array(::Tuple(String, Int32))",
+      "named"         => "Array(::NamedTuple(a: Int32))",
+      "triples"       => "Array(::StaticArray(Int32, 3))",
+      "pairs_or_nils" => "Array(::Tuple(String, Int32) | Nil)",
+    })
+  end
+
+  it "accepts an array whose element type is written in parentheses" do
+    schema = Amber::Schema::DSLSpec::ElementSpellingsSchema.new(Hash(String, JSON::Any).from_json(%({"words":["a","b"]})))
+
+    schema.validate.success?.should be_true
+    schema.words.should eq(["a", "b"])
   end
 
   it "names a nested and an embedded array field's type as before" do
