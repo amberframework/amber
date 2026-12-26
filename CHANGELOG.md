@@ -5,23 +5,23 @@
 ### Upgrade notes
 
 - **Every channel's `handle_message` states `: Nil` now** (#2206). Write
-  `def handle_message(client_socket, msg) : Nil`. The parameters may stay
-  untyped, or be `Amber::WebSockets::ClientSocket` and
-  `Amber::WebSockets::Message`. Without `: Nil` the compiler names the method
-  and asks for the return type. `handle_joined` returns `Nil` too; an override
-  that leaves the return type out still compiles.
-- A channel whose `handle_joined` does not accept every `ClientSocket` and
-  every `Message` no longer compiles (#2206). Its join check did not run for
-  every join: with another message type, such as `message : String`, Amber
-  never called it, and with one socket class, such as
-  `client_socket : UserSocket`, Amber called it for that class only. Every
-  other join was accepted. Leave both parameters untyped, or write
-  `Amber::WebSockets::ClientSocket` and `Amber::WebSockets::Message` in full,
-  and narrow a socket inside with `client_socket.is_a?(UserSocket)`. The same
-  holds for a `handle_joined` in a parent class or an included module. A
-  shortened name, an alias or a wider name such as `Object` is refused as well,
-  although its check did run. Start the full names with `::` where the
-  channel's own namespace has an `Amber` too.
+  `def handle_message(client_socket, msg) : Nil`. Without `: Nil` the compiler
+  names the method and asks for the return type. `handle_joined` returns `Nil`
+  too; an override that leaves the return type out still compiles.
+- **A type on a parameter of `handle_joined` or `handle_message` starts with
+  `::` now** (#2206). Leave both parameters untyped, or write
+  `::Amber::WebSockets::ClientSocket` and `::Amber::WebSockets::Message`. An app
+  that wrote `Amber::WebSockets::Message` adds the `::`; without it the name can
+  mean an `Amber` of the app's own, and the hook would never run. An alias, a
+  shorter name and a wider one such as `Object` are refused too.
+- A channel whose `handle_joined` or `handle_message` does not accept every
+  `ClientSocket` and every `Message` no longer compiles (#2206). Such a hook was
+  passed over without a word. With `message : String`, Amber never called it,
+  and with one socket class, such as `client_socket : UserSocket`, Amber called
+  it for that class only. Every other join was accepted without its check, and
+  every other message went to a parent's or a module's hook. Narrow a socket
+  inside the hook with `client_socket.is_a?(UserSocket)`. The same holds for a
+  hook in a parent class or an included module.
 - `Channel#subscribe_to_channel` takes a `ClientSocket` and a `Message`. A
   test that passed `"{}"` passes
   `Amber::WebSockets::Message.new("join", "room:1")` (#2206).

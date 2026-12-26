@@ -1,6 +1,7 @@
 # A small app with one channel. The flag chooses the hook the channel gets;
 # channel_hook_types_spec.cr type-checks it once per flag.
 require "../../../../src/amber"
+require "./private_amber_channels"
 
 struct HookSocket < Amber::WebSockets::ClientSocket
   channel "room:*", HookChannel
@@ -9,6 +10,9 @@ struct HookSocket < Amber::WebSockets::ClientSocket
   channel "annex:*", Annex::Channel
   channel "square:*", Square::Channel
   channel "own:*", OwnAmberChannel
+  channel "file:*", PrivateAmberChannel
+  channel "namesake:*", PrivateNamespaceChannel
+  channel "generic:*", GenericChannel(String)
 
   def on_connect : Bool
     true
@@ -18,6 +22,12 @@ end
 module HookFromAModule
   {% if flag?(:joined_in_a_module) %}
     def handle_joined(client_socket, message : String) : Nil
+    end
+  {% elsif flag?(:message_in_a_module) %}
+    def handle_message(client_socket, msg : String) : Nil
+    end
+  {% elsif flag?(:message_takes_a_string_beside_a_good_module) %}
+    def handle_message(client_socket, msg) : Nil
     end
   {% end %}
 end
@@ -29,17 +39,26 @@ abstract class HookBaseChannel < Amber::WebSockets::Channel
   {% elsif flag?(:joined_takes_a_string_below_a_good_parent) %}
     def handle_joined(client_socket, message) : Nil
     end
+  {% elsif flag?(:message_in_a_parent) %}
+    def handle_message(client_socket, msg : String) : Nil
+    end
+  {% elsif flag?(:message_takes_a_string_below_a_good_parent) || flag?(:message_takes_one_socket_class_below_a_good_parent) %}
+    def handle_message(client_socket, msg) : Nil
+    end
   {% end %}
 end
 
 class HookChannel < HookBaseChannel
   include HookFromAModule
 
-  {% if flag?(:message_takes_a_string) %}
+  {% if flag?(:message_takes_a_string) || flag?(:message_takes_a_string_below_a_good_parent) || flag?(:message_takes_a_string_beside_a_good_module) %}
     def handle_message(client_socket, msg : String) : Nil
     end
-  {% elsif flag?(:message_takes_one_socket_class) %}
+  {% elsif flag?(:message_takes_one_socket_class) || flag?(:message_takes_one_socket_class_below_a_good_parent) %}
     def handle_message(client_socket : HookSocket, msg) : Nil
+    end
+  {% elsif flag?(:message_takes_the_short_message) %}
+    def handle_message(client_socket, msg : Amber::WebSockets::Message) : Nil
     end
   {% elsif flag?(:message_without_nil) %}
     def handle_message(client_socket, msg)
@@ -54,6 +73,12 @@ class HookChannel < HookBaseChannel
     end
   {% elsif flag?(:joined_takes_one_socket_class) %}
     def handle_joined(client_socket : HookSocket, message) : Nil
+    end
+  {% elsif flag?(:joined_takes_the_short_message) %}
+    def handle_joined(client_socket, message : Amber::WebSockets::Message) : Nil
+    end
+  {% elsif flag?(:joined_takes_the_short_socket) %}
+    def handle_joined(client_socket : Amber::WebSockets::ClientSocket, message) : Nil
     end
   {% elsif flag?(:joined_takes_one_parameter) %}
     def handle_joined(client_socket) : Nil
@@ -105,11 +130,16 @@ module Chat
     end
   end
 
-  class Channel < Amber::WebSockets::Channel
+  abstract class BaseChannel < Amber::WebSockets::Channel
     def handle_message(client_socket, msg) : Nil
     end
+  end
 
-    {% if flag?(:joined_takes_an_app_request) %}
+  class Channel < BaseChannel
+    {% if flag?(:message_takes_an_app_message_below_a_good_parent) %}
+      def handle_message(client_socket, msg : Message) : Nil
+      end
+    {% elsif flag?(:joined_takes_an_app_request) %}
       def handle_joined(client_socket, message : Request) : Nil
       end
     {% elsif flag?(:joined_takes_an_app_message) %}
@@ -225,6 +255,42 @@ class OwnAmberChannel < ::Amber::WebSockets::Channel
 
   {% if flag?(:joined_takes_the_channels_own_amber) %}
     def handle_joined(client_socket, message : Amber::WebSockets::Message) : Nil
+    end
+  {% else %}
+    def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Amber::WebSockets::Message) : Nil
+    end
+  {% end %}
+end
+
+# A public namesake of the private module in private_amber_channels.cr.
+module Depot
+end
+
+module GenericHook(T)
+  {% if flag?(:joined_in_a_generic_module) %}
+    def handle_joined(client_socket, message : T) : Nil
+    end
+  {% end %}
+end
+
+abstract class GenericBaseChannel(T) < Amber::WebSockets::Channel
+  def handle_message(client_socket, msg) : Nil
+  end
+
+  {% if flag?(:joined_in_a_generic_parent) %}
+    def handle_joined(client_socket, message : T) : Nil
+    end
+  {% end %}
+end
+
+class GenericChannel(T) < GenericBaseChannel(T)
+  include GenericHook(T)
+
+  {% if flag?(:message_in_a_generic_channel) %}
+    def handle_message(client_socket, msg : T) : Nil
+    end
+  {% elsif flag?(:joined_in_a_generic_channel) %}
+    def handle_joined(client_socket, message : T) : Nil
     end
   {% else %}
     def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Amber::WebSockets::Message) : Nil
