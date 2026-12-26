@@ -8,10 +8,14 @@ struct Amber::HTTP2::Client::RequestClock
   # How many times a wait asked whether the request timeout has passed.
   class_property spec_count_of_expiry_checks : UInt32 = 0_u32
 
+  # Called with each wait a clock chooses, before the stretch below.
+  class_property spec_as_it_chooses_a_wait : Proc(Phase, Time::Span, Nil)? = nil
+
   # A socket waits in real time, so while the clock is held it gets 5 s for
   # its wait whatever the held clock has left, as long as that is not zero.
   def next_wait(phase : Phase = Phase::SendingRequest) : Time::Span
     wait = previous_def
+    RequestClock.spec_as_it_chooses_a_wait.try &.call(phase, wait)
     RequestClock.spec_instant && wait.positive? ? Math.max(wait, 5.seconds) : wait
   end
 

@@ -793,26 +793,76 @@ describe "Amber::HTTP2::Client request lifecycle" do
   end
 
   describe "settings" do
-    it "reads them once, when a request starts" do
+    it "keeps the read timeout a request started with, and gives the next request the new one" do
+      body_is_awaited = Channel(Nil).new(8)
+      list_of_resets = Channel({UInt32, H2::ErrorCode?}).new(1)
       server = HTTP2HostileServer.new do |peer, _index|
         peer.send_settings
+        block = HPACK::Encoder.new.encode([HPACK::Header.new(":status", "200")])
         if request = peer.next_request
-          block = HPACK::Encoder.new.encode([HPACK::Header.new(":status", "200")])
           peer.write_frame(H2::HeadersFrame.new(request.stream_id.to_u32, block, end_stream: false, end_headers: true))
-          sleep 400.milliseconds
+          body_is_awaited.receive
           peer.write_frame(H2::DataFrame.new(request.stream_id.to_u32, "late".to_slice, end_stream: true))
-          sleep 100.milliseconds
+        end
+        # The second response has a head and no body.
+        if request = peer.next_request
+          peer.write_frame(H2::HeadersFrame.new(request.stream_id.to_u32, block, end_stream: false, end_headers: true))
+          while frame = peer.next_frame
+            if frame.is_a?(H2::RstStreamFrame)
+              list_of_resets.send({frame.stream_id, frame.error_code})
+              break
+            end
+          end
+        end
+      end
+      list_of_body_waits = [] of Time::Span
+      Amber::HTTP2::Client::RequestClock.spec_as_it_chooses_a_wait = ->(phase : Amber::HTTP2::Client::RequestClock::Phase, wait : Time::Span) do
+        if phase.reading_body?
+          list_of_body_waits << wait
+          body_is_awaited.send(nil)
         end
       end
       client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, read_timeout: 2.seconds)
-      body = client.get("/") do |response|
-        # A change made while the request runs applies to later requests.
-        client.read_timeout = 100.milliseconds
-        response.body_io.gets_to_end
+      begin
+        # While the clock is held, each socket wait lasts at least 5 s of
+        # real time, so a slow machine gets the same result.
+        Amber::HTTP2::Client::RequestClock.spec_instant = Time.instant
+        body = client.get("/first") do |response|
+          client.read_timeout.should eq 2.seconds
+          client.read_timeout = 100.milliseconds
+          client.read_timeout.should eq 100.milliseconds
+          response.body_io.gets_to_end
+        end
+        body.should eq "late"
+        client.read_timeout.should eq 100.milliseconds
+        list_of_body_waits.uniq.should eq [2.seconds]
+
+        list_of_body_waits.clear
+        error = expect_raises(Amber::HTTP2::Client::TimeoutError) do
+          client.get("/second") do |response|
+            # The head has arrived: the body read waits in real time.
+            Amber::HTTP2::Client::RequestClock.spec_instant = nil
+            response.body_io.gets_to_end
+          end
+        end
+        error.message.should eq "No HTTP/2 response bytes arrived on stream 3 within the read timeout of 00:00:00.100000000"
+        list_of_body_waits.should eq [100.milliseconds]
+        select
+        when reset = list_of_resets.receive
+          reset.should eq({3_u32, H2::ErrorCode::Cancel})
+        when timeout(5.seconds)
+          fail "the client did not reset stream 3"
+        end
+      ensure
+        Amber::HTTP2::Client::RequestClock.spec_instant = nil
+        Amber::HTTP2::Client::RequestClock.spec_as_it_chooses_a_wait = nil
+        client.close
+        server.close
       end
-      body.should eq "late"
-      client.close
-      server.close
+
+      fresh_client = h2c_client(server.port)
+      fresh_client.read_timeout.should eq Amber::HTTP2::Client::DEFAULT_READ_TIMEOUT
+      fresh_client.close
     end
   end
 
