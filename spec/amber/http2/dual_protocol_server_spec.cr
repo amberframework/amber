@@ -245,6 +245,19 @@ private def h2c_client(port : Int32, initial_window_size : Int32 = 65_535) : HTT
   HTTP2TestClient.new(socket, initial_window_size)
 end
 
+# Opens a stream and gets it reset: by the client's RST_STREAM (Rapid Reset),
+# or by the server's own, which a WINDOW_UPDATE past 2^31-1 forces
+# (MadeYouReset).
+private def reset_a_stream(client : HTTP2TestClient, made_you_reset : Bool) : Nil
+  stream_id = client.send_request("POST", "/echo", sends_body_later: true)
+  if made_you_reset
+    client.write_frame(Mica::HTTP2::WindowUpdateFrame.new(stream_id.to_u32, 0x7fff_ffff_u32))
+    client.response(stream_id).reset_code.should eq Mica::HTTP2::ErrorCode::FlowControlError.value
+  else
+    client.send_reset(stream_id)
+  end
+end
+
 # Opens an h2c connection that raises its windows to the maximum, asks for
 # /huge and then never reads or sends again.
 private def stalled_reader(port : Int32) : TCPSocket
@@ -1468,63 +1481,63 @@ describe "HTTP/2 server limits from RFC 9113" do
     end
   end
 
-  it "refuses max_concurrent_streams at 0 before binding" do
+  it "refuses max_concurrent_streams at 0 when the settings are validated directly" do
     config = http2_config { |settings| settings.max_concurrent_streams = 0 }
     message = "Configuration errors:\n  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses max_concurrent_streams at 1000001 before binding" do
+  it "refuses max_concurrent_streams at 1000001 when the settings are validated directly" do
     config = http2_config { |settings| settings.max_concurrent_streams = 1000001 }
     message = "Configuration errors:\n  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 1000001"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses initial_window_size at 0 before binding" do
+  it "refuses initial_window_size at 0 when the settings are validated directly" do
     config = http2_config { |settings| settings.initial_window_size = 0 }
     message = "Configuration errors:\n  - server.http2.initial_window_size must be between 1 and 2147483647, got 0"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses connection_window_size at 65534 before binding" do
+  it "refuses connection_window_size at 65534 when the settings are validated directly" do
     config = http2_config { |settings| settings.connection_window_size = 65534 }
     message = "Configuration errors:\n  - server.http2.connection_window_size must be between 65535 and 2147483647, got 65534"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses max_streams_per_connection at 0 before binding" do
+  it "refuses max_streams_per_connection at 0 when the settings are validated directly" do
     config = http2_config { |settings| settings.max_streams_per_connection = 0 }
     message = "Configuration errors:\n  - server.http2.max_streams_per_connection must be positive, got 0"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses preface_timeout_seconds at 0.0 before binding" do
+  it "refuses preface_timeout_seconds at 0.0 when the settings are validated directly" do
     config = http2_config { |settings| settings.preface_timeout_seconds = 0.0 }
     message = "Configuration errors:\n  - server.http2.preface_timeout_seconds must be positive, got 0.0"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses idle_timeout_seconds at 0.0 before binding" do
+  it "refuses idle_timeout_seconds at 0.0 when the settings are validated directly" do
     config = http2_config { |settings| settings.idle_timeout_seconds = 0.0 }
     message = "Configuration errors:\n  - server.http2.idle_timeout_seconds must be positive, got 0.0"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses ping_timeout_seconds at 0.0 before binding" do
+  it "refuses ping_timeout_seconds at 0.0 when the settings are validated directly" do
     config = http2_config { |settings| settings.ping_timeout_seconds = 0.0 }
     message = "Configuration errors:\n  - server.http2.ping_timeout_seconds must be positive, got 0.0"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses drain_timeout_seconds at 0.0 before binding" do
+  it "refuses drain_timeout_seconds at 0.0 when the settings are validated directly" do
     config = http2_config { |settings| settings.drain_timeout_seconds = 0.0 }
     message = "Configuration errors:\n  - server.http2.drain_timeout_seconds must be positive, got 0.0"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
@@ -2099,6 +2112,29 @@ describe "RFC 9113 limits after the initial exchange" do
       end
     end
   end
+
+  {false, true}.each do |made_you_reset|
+    it "accepts 200 stream resets in a window and ends the connection at the 201st (#{made_you_reset ? "MadeYouReset" : "Rapid Reset"}, §10.5)" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        begin
+          # Enough answered streams that the count alone decides, not the
+          # share of streams that were reset.
+          202.times { client.response(client.send_request("GET", "/hello")).status.should eq 200 }
+          200.times { reset_a_stream(client, made_you_reset) }
+          client.response(client.send_request("GET", "/hello")).status.should eq 200
+          client.list_of_goaways.should be_empty
+          reset_a_stream(client, made_you_reset)
+          client.wait_until_closed(10.seconds).should be_true
+          goaway = client.list_of_goaways.last
+          goaway.error_code.should eq Mica::HTTP2::ErrorCode::EnhanceYourCalm
+          String.new(goaway.debug_data).should eq "More than 200 stream resets in a window"
+        ensure
+          client.close
+        end
+      end
+    end
+  end
 end
 
 describe "HTTP/2 header block accounting (RFC 9113 §10.5)" do
@@ -2445,6 +2481,24 @@ describe "Amber::HTTP2::DualProtocolServer#bind_http2_only_tcp after a valid pre
 
       expect_hello_after_preface_and_empty_settings(port)
       handler.count_of_requests.get.should eq 1
+    end
+  end
+
+  {"after the whole preface" => ::Mica::HTTP2::PREFACE, "inside the preface" => ::Mica::HTTP2::PREFACE[0, 23]}.each do |place, first_bytes|
+    it "closes a connection that falls silent #{place} at a shorter idle deadline with GOAWAY NO_ERROR (§3.4)" do
+      handler = CountHelloRequests.new
+      config = http2_config do |settings|
+        settings.preface_timeout_seconds = 3.0
+        settings.header_timeout_seconds = 3.0
+        settings.idle_timeout_seconds = 0.3
+      end
+      serving_http2_only(handler, config) do |port|
+        elapsed, list_of_goaways = time_and_goaways_until_close(port, first_bytes)
+        elapsed.should be >= 250.milliseconds
+        elapsed.should be < 2.seconds
+        list_of_goaways.map(&.error_code).should eq [::Mica::HTTP2::ErrorCode::NoError]
+        handler.count_of_requests.get.should eq 0
+      end
     end
   end
 

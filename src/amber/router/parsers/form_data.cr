@@ -21,7 +21,7 @@ module Amber::Router::Parsers
       body = request.body
       return HTTP::Params.new unless body
 
-      max_form_body_bytes = budget.limits.max_form_body_bytes.to_i64
+      max_form_body_bytes = budget.limits.max_form_body_bytes
       declared_length = request.declared_content_length
       if declared_length && declared_length > max_form_body_bytes
         return parse_stream(request, body, budget)
@@ -37,7 +37,7 @@ module Amber::Router::Parsers
     # Reads *body*, declared to be *declared_length* bytes long, into memory.
     # A body longer than that is returned as the bytes read so far followed
     # by the rest.
-    def self.copy_body(body : IO, declared_length : Int64) : IO
+    def self.copy_body(body : IO, declared_length : UInt64) : IO
       copy = IO::Memory.new(RecordingReader.first_block_bytes(declared_length))
       copied_length = ::IO.copy(body, copy, declared_length + 1)
       copy.rewind
@@ -59,7 +59,7 @@ module Amber::Router::Parsers
 
       # WHATWG Encoding §6. Keep the raw and decoded byte limits on
       # opposite sides of the decoder. An incomplete character can span reads.
-      raw_body = BoundedIO.new(body, budget.limits.max_form_body_bytes.to_i64, "max_form_body_bytes")
+      raw_body = BoundedIO.new(body, budget.limits.max_form_body_bytes, "max_form_body_bytes")
       codec = Mica::Encoding.lookup!(encoding.name)
       budget.parse_form(UTF8Reader.new(raw_body, codec.decoder(Mica::Encoding::ErrorMode::Replacement)))
     rescue ex
@@ -93,9 +93,9 @@ module Amber::Router::Parsers
       end
 
       # The first block's size for a body of *declared_length* bytes.
-      def self.first_block_bytes(declared_length : Int64?) : Int32
+      def self.first_block_bytes(declared_length : UInt64?) : Int32
         return UNKNOWN_LENGTH_BLOCK unless declared_length
-        declared_length.clamp(SMALLEST_BLOCK.to_i64, BLOCK_BYTES.to_i64).to_i32
+        declared_length.clamp(SMALLEST_BLOCK.to_u64, BLOCK_BYTES.to_u64).to_i32
       end
 
       def read(slice : Bytes) : Int32

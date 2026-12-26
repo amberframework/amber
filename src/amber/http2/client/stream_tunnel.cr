@@ -47,7 +47,9 @@ module Amber::HTTP2
       #
       # A read waiting in another fiber when `abort` runs returns 0, or
       # raises `StreamClosedError` (an `IO::Error`) when it reaches the
-      # connection just after the stream was released.
+      # connection just after the stream was released. A read after a `close`
+      # that failed raises `StreamClosedError` too when that dropped bytes
+      # the server had sent.
       def read(slice : Bytes) : Int32
         return 0 if slice.empty?
         loop do

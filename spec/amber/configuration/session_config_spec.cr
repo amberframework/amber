@@ -78,6 +78,23 @@ module Amber::Configuration
         config.validate! # should not raise
       end
 
+      it "accepts store: encrypted_cookie and store: redis" do
+        {"encrypted_cookie", "redis"}.each do |store|
+          config = SessionConfig.new
+          config.store = store
+          config.validate!
+        end
+      end
+
+      it "refuses a store name that differs by case or a trailing space" do
+        {"Redis", "redis "}.each do |store|
+          config = SessionConfig.new
+          config.store = store
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+          error.message.should eq "session.store must be one of signed_cookie, encrypted_cookie, adapter, redis, got '#{store}'"
+        end
+      end
+
       it "raises when max_memory_sessions is below 1" do
         config = SessionConfig.new
         config.max_memory_sessions = 0

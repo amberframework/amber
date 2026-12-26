@@ -41,7 +41,7 @@ describe Amber::Configuration::ParamsConfig do
     end
 
     context "at the boundary: control capacity through 1 GiB" do
-      {125, 1_073_741_824}.each do |size|
+      {125_u32, 1_073_741_824_u32}.each do |size|
         it "accepts #{size} bytes" do
           config = Amber::Configuration::ParamsConfig.new
           config.max_websocket_message_bytes = size
@@ -52,7 +52,7 @@ describe Amber::Configuration::ParamsConfig do
     end
 
     context "just past the boundary: one byte outside either end" do
-      {124, 1_073_741_825}.each do |size|
+      {124_u32, 1_073_741_825_u32}.each do |size|
         it "refuses #{size} bytes" do
           config = Amber::Configuration::ParamsConfig.new
           config.max_websocket_message_bytes = size
@@ -304,6 +304,15 @@ struct UserSocket
     @pongs << at if answered
     check_alive!
   end
+
+  # Runs the production heartbeat once.
+  def beat_for_spec : Nil
+    beat
+  end
+
+  def heartbeat_times_for_spec : {Array(Time), Array(Time)}
+    {@pings.dup, @pongs.dup}
+  end
 end
 
 module Amber
@@ -347,6 +356,40 @@ module Amber
   end
 
   describe "RFC 6455 section 5.5.2 heartbeat observations" do
+    it "keeps the last three of five pings and five pongs that beat and on_pong record" do
+      from_peer, to_server = IO.pipe
+      web_socket = HTTP::WebSocket.new(IO::Stapled.new(from_peer, IO::Memory.new))
+      socket = UserSocket.new(web_socket, create_context(HTTP::Request.new("GET", "/")))
+      spawn { web_socket.run }
+      begin
+        list_of_round_ends = [] of Time
+        5.times do
+          previous = socket.heartbeat_times_for_spec[1].last?
+          # A masked pong with no payload.
+          to_server.write(Bytes[0x8a, 0x80, 0, 0, 0, 0])
+          to_server.flush
+          give_up_at = Time.instant + 10.seconds
+          while socket.heartbeat_times_for_spec[1].last? == previous
+            fail "the pong was not recorded" if Time.instant > give_up_at
+            Fiber.yield
+          end
+          socket.beat_for_spec
+          list_of_round_ends << Time.utc
+          sleep 1.millisecond
+        end
+        list_of_pings, list_of_pongs = socket.heartbeat_times_for_spec
+        list_of_pings.size.should eq 3
+        list_of_pongs.size.should eq 3
+        # Nothing from the first two rounds is left.
+        list_of_pings.first.should be > list_of_round_ends[1]
+        list_of_pongs.first.should be > list_of_round_ends[1]
+        web_socket.closed?.should be_false
+      ensure
+        to_server.close
+        from_peer.close
+      end
+    end
+
     {true, false}.each do |answered|
       it "checks for a pong on exactly the third heartbeat (answers #{answered})" do
         peer, socket = create_user_socket
@@ -375,6 +418,24 @@ module Amber
           socket.record_heartbeat_for_spec(now, true)
           socket.record_heartbeat_for_spec(now + 1.second, false)
           peer.closed?.should be_false
+          socket.record_heartbeat_for_spec(now + 100.seconds + late.nanoseconds, false)
+          peer.closed?.should eq(late == 1)
+          WebSockets::ClientSockets.client_sockets.has_key?(socket.id).should eq(late == 0)
+        ensure
+          socket.disconnect! unless peer.closed?
+          WebSockets::ClientSockets.clear_disconnected_connections
+        end
+      end
+    end
+
+    {0_u8, 1_u8}.each do |late|
+      it "measures the 100 seconds from the oldest retained pong, not the newest (#{late} ns)" do
+        peer, socket = create_user_socket
+        WebSockets::ClientSockets.add_client_socket(socket)
+        begin
+          now = Time.utc
+          socket.record_heartbeat_for_spec(now, true)
+          socket.record_heartbeat_for_spec(now + 1.second, true)
           socket.record_heartbeat_for_spec(now + 100.seconds + late.nanoseconds, false)
           peer.closed?.should eq(late == 1)
           WebSockets::ClientSockets.client_sockets.has_key?(socket.id).should eq(late == 0)

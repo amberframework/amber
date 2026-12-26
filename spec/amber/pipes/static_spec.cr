@@ -46,6 +46,18 @@ module Amber
       end
     end
 
+    describe "Cache-Control when none is configured" do
+      it "is no-cache for a file with no content hash in its name" do
+        static = Static.new PUBLIC_PATH, headers: {} of String => String
+        request = HTTP::Request.new("GET", "/index.html")
+
+        response = create_request_and_return_io(static, request)
+
+        response.status_code.should eq 200
+        response.headers["Cache-Control"].should eq "no-cache"
+      end
+    end
+
     describe ".accepts_gzip?" do
       it "accepts gzip or x-gzip named with a quality above 0" do
         ["gzip", "gzip, deflate, br", "br;q=1, gzip;q=0.001", "x-gzip", "GZIP;Q=1"].each do |value|

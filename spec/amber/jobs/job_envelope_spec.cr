@@ -255,10 +255,12 @@ describe Amber::Jobs::JobEnvelope do
       end
 
       {
-        "one second after 9999 UTC"  => Time.local(9999, 12, 31, 20, 29, 45, location: Time::Location.fixed(-12_615)),
-        "one second before 0001 UTC" => Time.local(1, 1, 1, 3, 30, 14, location: Time::Location.fixed(12_615)),
+        "one second after 9999 UTC"                 => Time.local(9999, 12, 31, 20, 29, 45, location: Time::Location.fixed(-12_615)),
+        "one second before 0001 UTC"                => Time.local(1, 1, 1, 3, 30, 14, location: Time::Location.fixed(12_615)),
+        "24 hours west, one second after 9999 UTC"  => Time.local(9999, 12, 31, 0, 0, 0, location: Time::Location.fixed(-86_400)),
+        "24 hours east, one second before 0001 UTC" => Time.local(1, 1, 1, 23, 59, 59, location: Time::Location.fixed(86_400)),
       }.each do |description, time|
-        it "raises for a time whose offset has seconds and whose UTC year has no four digits: #{description}" do
+        it "raises for a time whose offset RFC 3339 does not have and whose UTC year has no four digits: #{description}" do
           envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}", scheduled_at: time)
 
           expect_raises(ArgumentError, "Invalid time: seconds out of range") { envelope.to_json }

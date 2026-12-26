@@ -124,7 +124,7 @@ module Amber::Router::Parsers
       body_copy_identity = nil
       # The copy stops one byte past the declared length, so the bound here is
       # never reached; the wrapper tells a failed read from a failed write.
-      readable_body = BoundedIO.new(body, Int64::MAX, "max_multipart_body_bytes")
+      readable_body = BoundedIO.new(body, UInt64::MAX, "max_multipart_body_bytes")
       begin
         body_copy_identity = body_copy.info
         copied_length = ::IO.copy(readable_body, body_copy, declared_length + 1)

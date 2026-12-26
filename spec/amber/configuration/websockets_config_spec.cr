@@ -16,6 +16,33 @@ rescue ex : Amber::Exceptions::ConfigurationError
   ex.list_of_errors
 end
 
+# The whole message of the error that refuses one `allowed_origins` entry.
+private def refusal_of_origin(entry : String) : String
+  "Configuration errors:\n  - websockets.allowed_origins: #{entry.inspect} is not an origin; " \
+  "write it as a browser sends it, for example \"https://app.example\" " \
+  "(lowercase, scheme and host, a port only when it is not the default, no path)"
+end
+
+# Expects both ways an entry reaches the settings to refuse it: the settings
+# file, checked by `validate!`, and assignment.
+private def expect_origin_refused(entry : String) : Nil
+  message = refusal_of_origin(entry)
+  config = websockets_config_from({"allowed_origins" => [entry]}.to_yaml)
+  error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+  error.message.should eq message
+  error = expect_raises(Amber::Exceptions::ConfigurationError) do
+    Amber::Configuration::WebSocketsConfig.new.allowed_origins = [entry]
+  end
+  error.message.should eq message
+end
+
+private def expect_origin_accepted(entry : String) : Nil
+  errors_validating(websockets_config_from({"allowed_origins" => [entry]}.to_yaml)).should be_empty
+  config = Amber::Configuration::WebSocketsConfig.new
+  config.allowed_origins = [entry]
+  config.allowed_origins.should eq [entry]
+end
+
 module Amber::Configuration
   describe WebSocketsConfig do
     describe "defaults" do
@@ -91,6 +118,35 @@ module Amber::Configuration
           end
           expect_raises(Amber::Exceptions::ConfigurationError, "websockets.max_subscribers_per_channel: -1 is outside 1 to 1000000") do
             websockets_config_from("max_subscribers_per_channel: -1").validate!
+          end
+        end
+      end
+
+      context "just past the boundary: an allowed origin that names its scheme's default port" do
+        {"https://app.example:443", "http://app.example:80", "https://[::1]:443", "http://[::1]:80"}.each do |entry|
+          it "refuses #{entry}" do
+            expect_origin_refused(entry)
+          end
+        end
+      end
+
+      context "at the boundary: the ports of an allowed origin" do
+        {"https://app.example:80", "http://app.example:443",
+         "https://app.example:442", "https://app.example:444",
+         "http://app.example:79", "http://app.example:81",
+         "https://app.example:8443", "http://app.example:8080",
+         "https://[::1]", "https://[::1]:8443", "http://[::80]"}.each do |entry|
+          it "accepts #{entry}" do
+            expect_origin_accepted(entry)
+          end
+        end
+      end
+
+      context "just past the boundary: an allowed origin that is not scheme, host and port" do
+        {"https://user@app.example", "https://app.example?q", "https://app.example#f",
+         "https://app .example", "https://app.example.", "https://app.example:"}.each do |entry|
+          it "refuses #{entry.inspect}" do
+            expect_origin_refused(entry)
           end
         end
       end

@@ -616,9 +616,9 @@ server:
     extended_connect: true
 ```
 
-When `extended_connect` is `true`, Amber advertises `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1` in its initial `SETTINGS` frame (`spec/amber/http2/websocket_over_http2_spec.cr:1112`).
+When `extended_connect` is `true`, Amber advertises `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1` in its initial `SETTINGS` frame (`spec/amber/http2/websocket_over_http2_spec.cr:1131`).
 
-When `extended_connect` is `false`, Amber does not advertise the setting, and any incoming extended `CONNECT` stream is reset with `RST_STREAM PROTOCOL_ERROR` (`spec/amber/http2/websocket_over_http2_spec.cr:1112`, `spec/amber/http2/websocket_over_http2_spec.cr:1146`). Browsers then fall back to an HTTP/1.1 `Upgrade` handshake.
+When `extended_connect` is `false`, Amber does not advertise the setting, and any incoming extended `CONNECT` stream is reset with `RST_STREAM PROTOCOL_ERROR` (`spec/amber/http2/websocket_over_http2_spec.cr:1131`, `spec/amber/http2/websocket_over_http2_spec.cr:1165`). Browsers then fall back to an HTTP/1.1 `Upgrade` handshake.
 
 ### What the Client Must Send
 
@@ -637,15 +637,15 @@ ensure
 end
 ```
 
-`Amber::HTTP2::Client#open_websocket` implements the client side of RFC 8441 over both `h2` (TLS ALPN, `spec/amber/http2/client/tls_websocket_spec.cr:58`) and `h2c` (`spec/amber/http2/websocket_over_http2_spec.cr:1129`).
+`Amber::HTTP2::Client#open_websocket` implements the client side of RFC 8441 over both `h2` (TLS ALPN, `spec/amber/http2/client/tls_websocket_spec.cr:58`) and `h2c` (`spec/amber/http2/websocket_over_http2_spec.cr:1148`).
 
 Any RFC 8441 client connecting to Amber must follow these rules:
 
-- **Wait for `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1`:** Do not send an extended `CONNECT` before the server advertises the setting (`spec/amber/http2/websocket_over_http2_spec.cr:1112`). `Amber::HTTP2::Client#open_websocket` raises `Amber::HTTP2::Client::ExtendedConnectUnavailableError` if the server did not advertise it (`spec/amber/http2/websocket_over_http2_spec.cr:1146`).
-- **Required pseudo-headers and headers:** Send `:method CONNECT`, `:protocol websocket` (matched case-insensitively), `:scheme`, `:authority`, `:path`, and `sec-websocket-version: 13`, without `sec-websocket-key` (`spec/amber/http2/websocket_over_http2_spec.cr:980`, `spec/amber/http2/websocket_over_http2_spec.cr:1129`).
-- **Protocol errors:** Sending `:protocol` on a method other than `CONNECT`, sending duplicate `:protocol` fields, or omitting `:path` resets only that stream with `PROTOCOL_ERROR` (`spec/amber/http2/websocket_over_http2_spec.cr:1001`, `spec/amber/http2/websocket_over_http2_spec.cr:1165`).
-- **Handshake status codes:** An accepted handshake answers `200` (not `101`, and with no `Sec-WebSocket-Accept` header) (`spec/amber/http2/websocket_over_http2_spec.cr:1129`). An unsupported `sec-websocket-version` answers `426` with `Sec-WebSocket-Version: 13` (`spec/amber/http2/websocket_over_http2_spec.cr:1023`), a disallowed cross-site `Origin` answers `403` (`spec/amber/http2/websocket_over_http2_spec.cr:1040`), and a path with no socket route answers `404` (`spec/amber/http2/websocket_over_http2_spec.cr:1376`).
-- **Framing, flow control, and shutdown:** Once accepted, WebSocket frames travel inside HTTP/2 `DATA` frames under stream and connection flow control (`spec/amber/http2/websocket_over_http2_spec.cr:1386`). A server send that stalls past `server.http2.ping_timeout_seconds` resets the stream (`spec/amber/http2/websocket_over_http2_spec.cr:1604`), and during graceful shutdown Amber sends a `1001` close frame before closing each open stream (`spec/amber/http2/websocket_over_http2_spec.cr:1769`).
+- **Wait for `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1`:** Do not send an extended `CONNECT` before the server advertises the setting (`spec/amber/http2/websocket_over_http2_spec.cr:1131`). `Amber::HTTP2::Client#open_websocket` raises `Amber::HTTP2::Client::ExtendedConnectUnavailableError` if the server did not advertise it (`spec/amber/http2/websocket_over_http2_spec.cr:1165`).
+- **Required pseudo-headers and headers:** Send `:method CONNECT`, `:protocol websocket` (matched case-insensitively), `:scheme`, `:authority`, `:path`, and `sec-websocket-version: 13`, without `sec-websocket-key` (`spec/amber/http2/websocket_over_http2_spec.cr:980`, `spec/amber/http2/websocket_over_http2_spec.cr:1148`).
+- **Protocol errors:** Sending `:protocol` on a method other than `CONNECT`, sending duplicate `:protocol` fields, or omitting `:path` resets only that stream with `PROTOCOL_ERROR` (`spec/amber/http2/websocket_over_http2_spec.cr:1001`, `spec/amber/http2/websocket_over_http2_spec.cr:1184`).
+- **Handshake status codes:** An accepted handshake answers `200` (not `101`, and with no `Sec-WebSocket-Accept` header) (`spec/amber/http2/websocket_over_http2_spec.cr:1148`). An unsupported `sec-websocket-version` answers `426` with `Sec-WebSocket-Version: 13` (`spec/amber/http2/websocket_over_http2_spec.cr:1042`), a disallowed cross-site `Origin` answers `403` (`spec/amber/http2/websocket_over_http2_spec.cr:1059`), and a path with no socket route answers `404` (`spec/amber/http2/websocket_over_http2_spec.cr:1395`).
+- **Framing, flow control, and shutdown:** Once accepted, WebSocket frames travel inside HTTP/2 `DATA` frames under stream and connection flow control (`spec/amber/http2/websocket_over_http2_spec.cr:1405`). A server send that stalls past `server.http2.ping_timeout_seconds` resets the stream (`spec/amber/http2/websocket_over_http2_spec.cr:1623`), and during graceful shutdown Amber sends a `1001` close frame before closing each open stream (`spec/amber/http2/websocket_over_http2_spec.cr:1788`).
 
 ## Testing WebSockets
 

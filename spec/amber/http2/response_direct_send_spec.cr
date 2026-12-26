@@ -1230,3 +1230,43 @@ describe "The HTTP/2 unread answer budget (RFC 9113 §10.5)" do
     end
   end
 end
+
+describe "The HTTP/2 unread answer budget of the internal_server preset (RFC 9113 §10.5)" do
+  it "allows exactly 4 MiB of pending answers and stops at one byte over" do
+    config = Amber::Configuration::HTTP2Config.new
+    config.limits = "internal_server"
+    policy = Amber::HTTP2::ConnectionPolicy.new(config)
+    policy.limits.max_outbound_queue_bytes.should eq 4_194_304
+    settings = H2::SettingsFrame.new([] of H2::Setting).to_slice(max_frame_size: 16_384)
+    ping = H2::PingFrame.new(1_u64, ack: false).to_slice(max_frame_size: 16_384)
+    {true, false}.each do |exact|
+      core = H2::Connection.new(:server, policy.limits)
+      core.receive_data(H2::PREFACE + settings)
+      core.data_to_send
+      # Nine-byte SETTINGS ACKs and seventeen-byte PING replies:
+      # 9 and 246,719 cost 4,194,304 bytes; 11 and 246,718 cost one more.
+      (exact ? 9 : 11).times { core.receive_data(settings) }
+      count = exact ? 246_719_u32 : 246_718_u32
+      (count - 1).times do |i|
+        core.tick((i.to_i64 * 20).milliseconds) if i % 500 == 0
+        core.receive_data(ping) do |event|
+          fail "unexpected event before the last reply: #{event}" unless event.is_a?(H2::PingReceived)
+        end
+      end
+      core.closed?.should be_false
+      core.outbound_bytes.should eq(exact ? 4_194_287 : 4_194_288)
+      events = core.receive_data(ping)
+      if exact
+        events.size.should eq 1
+        events.first.should be_a(H2::PingReceived)
+        core.outbound_bytes.should eq 4_194_304
+        core.closed?.should be_false
+      else
+        ended = events.last.as?(H2::ConnectionTerminated) || fail("missing connection error")
+        ended.error_code.should eq H2::ErrorCode::EnhanceYourCalm
+        String.new(ended.additional_data).should eq "The peer left 4194305 bytes of answers unread"
+        core.closed?.should be_true
+      end
+    end
+  end
+end

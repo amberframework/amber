@@ -58,6 +58,87 @@
   `_started_at` first, when it is present.
 - A WebSocket client that sends a frame with a reserved opcode now receives a
   close frame with 1002, and `on_close` gets 1002 instead of 1006 (#2317).
+- The limits of `settings.params` have unsigned types: `UInt16` for
+  `max_nesting_depth`, `UInt64` for `max_multipart_body_bytes` and
+  `max_multipart_restore_bytes`, and `UInt32` for every other limit,
+  `max_file_bytes` included. A plain number such as
+  `settings.params.max_params = 500` compiles as before. An app that sets a
+  limit from an `Int32` or `Int64` variable no longer compiles; convert it:
+  `settings.params.max_params = value.to_u32` (`.to_u16` for
+  `max_nesting_depth`, `.to_u64` for the two multipart limits). A number with a
+  signed suffix, such as `67_108_864_i64`, no longer compiles either; drop the
+  suffix. The ranges, defaults, YAML keys and environment names are unchanged
+  (#2314).
+- `Amber::Exceptions::ParameterLimitExceeded#limit_value` is a `UInt64`, and
+  its constructor takes one. Code that builds these types itself passes
+  unsigned limits too: `ParamBudget`, `BoundedIO`,
+  `WebSockets::BoundedProtocol`, `Decoders::BinaryDecoder` (`max_frame_bytes`),
+  `Router::File` (`max_bytes`), and `max_document_body_bytes` of the CBOR and
+  COSE readers (#2314).
+- `ParamsConfig::RANGES` replaces `INT32_RANGES` and `INT64_RANGES` (#2314).
+- `Amber::Pipe::CORS#origins` returns a copy of the allowed origins, and so does
+  `origins=`. An app that added to or removed from that array, such as
+  `cors.origins << "https://admin.example"`, now changes only its copy: a
+  request from the added origin is answered 403, and a removed origin stays
+  allowed. It compiles as before, so search for these calls. Assign the whole
+  list with `origins=`:
+  `cors.origins = cors.origins << "https://admin.example"`
+  (#2426).
+- `Amber::Pipe::CORS#methods` and `#headers` return copies, and so do
+  `methods=` and `headers=`. The pipe also copies the arrays given to the
+  constructor for `methods`, `headers` and `expose_headers`. An app that changed
+  one of these arrays in place, such as `cors.methods << "PROPFIND"`, now changes
+  only its own array. It compiles as before, so search for these calls. Assign
+  the whole list with `methods=` or `headers=`:
+  `cors.methods = cors.methods << "PROPFIND"`. Give `expose_headers` its whole
+  list in the constructor (#2440).
+- The server now checks every `server.http2` setting before it binds a
+  listener, also when `server.http2.enabled` is `false`. An app with a value
+  outside its range stops at start with
+  `Amber::Exceptions::ConfigurationError`, such as `Configuration errors:`
+  followed by
+  `- server.http2.max_concurrent_streams must be between 1 and 1000000, got 0`.
+  Fix the named value, or remove it to get the preset's. Several of these
+  values started the server before: a `limits` other than `public_server` or
+  `internal_server` ran with the public limits; a `max_concurrent_streams`,
+  `initial_window_size` or `max_header_list_bytes` of 0, more than 1,000,000
+  streams and a `header_table_size` above 65,536 were accepted; and a
+  timeout of 0 or, in the environment file, above 86,400 seconds was accepted
+  too. A `connection_window_size` below 65,535, a
+  `max_streams_per_connection` below 1 and a negative `header_table_size`
+  already stopped the start, with an `ArgumentError` that did not name the
+  `server.http2` key (#2350).
+- A `websockets.allowed_origins` entry that names its scheme's default port,
+  `:443` for `https` or `:80` for `http`, stops the app at boot. Remove the
+  port. A browser never sends it, so the entry never matched (#2327).
+- `Amber::Schema::Validator::Format` with `:uuid` accepts 32 hex digits and the
+  `urn:uuid:` form, as a typed `UUID` field does. To require hyphens, use a
+  `pattern:` (#2251).
+- A `resources` name with a leading, trailing or repeated slash now gives the
+  path without it. Update a test that compares `//users` or `/users//:id`
+  (#2252).
+- Every timeout of `Amber::HTTP2::Client` must be one nanosecond through
+  2,147,483,647 milliseconds, as `read_timeout` already was: `connect_timeout`,
+  `idle_timeout`, `ping_timeout`, `response_head_timeout`, `body_read_timeout`,
+  `request_timeout` and `http1_idle_timeout`. Zero, a negative span and a longer
+  one raise `ArgumentError`, in the constructor and when set later. An app that
+  set zero to turn a timeout off: `response_head_timeout`, `body_read_timeout`
+  and `request_timeout` take nil for that. For the others give the time you want
+  to wait. An app that set `http1_idle_timeout` to zero, so that no connection
+  is reused, sets `1.nanosecond` (#2451).
+- A request of `Amber::HTTP2::Client` over HTTP/2 with a `request_timeout`
+  raises `TimeoutError` when a block reads body bytes after that time, also
+  when they had all arrived before. It did so over HTTP/1.1 already. An app
+  whose block works on a long body between reads sets a longer
+  `request_timeout`, or uses `body_read_timeout` to bound each read (#2452).
+
+### Changed
+
+- A `params` limit outside its range raises
+  `Amber::Exceptions::ConfigurationError` while the YAML or the
+  `AMBER_PARAMS_*` variables are read, as the `server` limits do. The error
+  lists every refused limit of that source. An environment variable no longer
+  replaces an out-of-range number in the YAML: correct the YAML (#2314).
 
 ### Security
 
@@ -103,6 +184,64 @@
 - The server closes a WebSocket connection with 1002 at a reserved opcode (3 to
   7, 11 to 15), over HTTP/1.1 and HTTP/2, as RFC 6455 section 5.2 requires. It
   dropped the connection without a close frame (#2317).
+- One YAML anchor can set `params` limits of different types, and a `params`
+  limit can use an anchor of another section. An alias failed with `Error
+  deserializing alias` when the two settings had different types (#2314).
+- Adding to the array that `Amber::Pipe::CORS#origins` or `origins=` returns no
+  longer changes the pipe. The addition skipped the check of `origins=`, so
+  `cors.origins << "null"` on a pipe with credentials sent
+  `Access-Control-Allow-Credentials: true` to the origin `null`, which any page
+  can send (#2426).
+- A change to an array of `Amber::Pipe::CORS` methods or headers no longer
+  changes the pipe. With the defaults, `cors.methods << "PROPFIND"` added to the
+  constant `ALLOW_METHODS`, so every pipe built with the defaults allowed the
+  method; `cors.headers <<` did the same to `ALLOW_HEADERS` (#2440).
+- `Amber::Server#start` and `BuildHTTPServer#perform` refuse an invalid
+  `server.http2` setting before a listener exists, with the message
+  `HTTP2Config#validate!` gives, after any refused connection, TLS or request
+  slot settings. Until now only a direct call or full validation reported it
+  (#2350).
+- A custom header name, attachment media type, SMTP HELO domain or display name
+  that is not valid UTF-8 is refused with `InvalidEmailError`. These raised
+  `ArgumentError`, which `deliver` did not turn into a failed result. A quoted
+  display name with such bytes was sent with `U+FFFD` in their place; it is
+  refused too (#2255).
+- `allowed_origins` refuses an entry with a default port (#2327).
+- `cookies.delete` expires a cookie set under a name that is URI-encoded on the
+  wire, such as one with a space or `%`, and `cookies.deleted?` answers for it.
+  `delete` returned `nil` and the cookie stayed. When a request carries both
+  `100%` and `100%25`, `delete("100%")` expires `100%25`, the one
+  `set("100%", ...)` writes (#2250).
+- An `Amber::Jobs::Worker` that is stopped and started again runs one loop at
+  a time. A `start` while the worker still finishes a job begins polling when
+  that job is done; before, two loops could run. A `stop` before the first
+  `start` no longer causes a second poll at once, and a `stop` ends the wait
+  between polls of its own run only. `Amber::Jobs.start` builds new workers, so
+  only an app that restarts a worker it built was affected (#2249).
+- A typed `UUID` field, `format: "uuid"` and `Validator::Format` accept the same
+  text, and the `urn:uuid:` prefix in any letter case (#2251).
+- `resources "users"`, `"/users"`, `:users` and `"users/"` draw the same routes,
+  in the block too (#2252).
+- The uploads guide says that a body over `max_multipart_restore_bytes` is
+  parsed and left drained, where the other limits in its table refuse the
+  request (#2315).
+- Minecart gives applications every guide in `docs/guides`, including those for
+  uploads, security, cookies and sessions, HTTP/1.1 and HTTP/2 (#2302).
+- The installation, getting started and migration guides take Grant and
+  asset_pipeline versions from the notes of the release you move to, so a new
+  release leaves no old pin in them (#2383).
+- An HTTP/2 connection of `Amber::HTTP2::Client` closes `idle_timeout` after its
+  last request ends. It stayed open until the next PING check was due, up to
+  `ping_timeout` (20 seconds) later, when `idle_timeout` was the shorter one
+  (#2451).
+- A request over HTTP/2 that is abandoned after its response head and before
+  its body is read raises `AbandonedError`. When the server had already sent the
+  whole response it returned `200` with an empty body, or with only the part
+  read before (#2452).
+- A read of a WebSocket tunnel (`Amber::HTTP2::Client::StreamTunnel`) whose
+  stream was released with bytes unread raises `StreamClosedError` instead of
+  reporting the end of the stream. `WebSocketSession#receive?` returns nil as
+  before (#2452).
 
 ## 2.0.0-beta.26 (2026-12-25)
 

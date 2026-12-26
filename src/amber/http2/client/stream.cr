@@ -30,6 +30,9 @@ module Amber::HTTP2
       getter? has_ended = false
       # Whether the client released the stream (`Connection#release`).
       getter? was_released = false
+      # Whether body bytes were dropped unread (`#discard`): a read then finds
+      # none left, and what the caller read is not the whole body.
+      getter? has_dropped_body_bytes = false
 
       @list_of_chunks = Deque(Bytes).new
       # Bytes of the first chunk already read.
@@ -41,6 +44,11 @@ module Amber::HTTP2
       # A stream that *carries_tunnel* gets a second wakeup, for its sender.
       def initialize(@id : Int32, carries_tunnel : Bool = false)
         @send_wakeup = Channel(Nil).new(1) if carries_tunnel
+      end
+
+      # Whether the stream carries a tunnel (a WebSocket session).
+      def carries_tunnel? : Bool
+        !@send_wakeup.nil?
       end
 
       # Whether the server or the client reset the stream.
@@ -146,6 +154,7 @@ module Amber::HTTP2
         bytesize = @list_of_chunks.sum(&.size) - @first_chunk_offset
         @list_of_chunks.clear
         @first_chunk_offset = 0
+        @has_dropped_body_bytes = true if bytesize > 0
         bytesize
       end
 
