@@ -2390,10 +2390,10 @@ private def expect_hello_after_preface_and_empty_settings(port : Int32) : Nil
 end
 
 # Sends *opening*, reads until the server closes, and returns the time that
-# took and the code of every GOAWAY received. The socket is bare because
+# took and every GOAWAY received. The socket is bare because
 # HTTP2TestClient would acknowledge the server's SETTINGS, and those bytes
 # would continue the opening.
-private def time_and_goaway_codes_until_close(port : Int32, opening : Bytes) : {Time::Span, Array(::Mica::HTTP2::ErrorCode)}
+private def time_and_goaways_until_close(port : Int32, opening : Bytes) : {Time::Span, Array(::Mica::HTTP2::GoawayFrame)}
   silent = TCPSocket.new("127.0.0.1", port)
   begin
     silent.read_timeout = 5.seconds
@@ -2405,11 +2405,11 @@ private def time_and_goaway_codes_until_close(port : Int32, opening : Bytes) : {
     elapsed = Time.instant - started_at
 
     parser = ::Mica::HTTP2::FrameParser.new(limits: ::Mica::HTTP2::FrameLimits::CLIENT, expect_preface: false)
-    list_of_codes = [] of ::Mica::HTTP2::ErrorCode
+    list_of_goaways = [] of ::Mica::HTTP2::GoawayFrame
     parser.feed(received.to_slice) do |frame|
-      list_of_codes << frame.error_code if frame.is_a?(::Mica::HTTP2::GoawayFrame)
+      list_of_goaways << frame if frame.is_a?(::Mica::HTTP2::GoawayFrame)
     end
-    {elapsed, list_of_codes}
+    {elapsed, list_of_goaways}
   ensure
     silent.close
   end
@@ -2419,9 +2419,9 @@ describe "Amber::HTTP2::DualProtocolServer#bind_http2_only_tcp after a valid pre
   it "closes a connection that sends no SETTINGS at the preface deadline with GOAWAY NO_ERROR and serves the next client (§3.4)" do
     handler = CountHelloRequests.new
     serving_http2_only(handler, http2_config(&.preface_timeout_seconds = 0.2)) do |port|
-      elapsed, list_of_codes = time_and_goaway_codes_until_close(port, ::Mica::HTTP2::PREFACE)
+      elapsed, list_of_goaways = time_and_goaways_until_close(port, ::Mica::HTTP2::PREFACE)
       elapsed.should be >= 150.milliseconds
-      list_of_codes.should eq [::Mica::HTTP2::ErrorCode::NoError]
+      list_of_goaways.map(&.error_code).should eq [::Mica::HTTP2::ErrorCode::NoError]
       handler.count_of_requests.get.should eq 0
 
       expect_hello_after_preface_and_empty_settings(port)
@@ -2438,9 +2438,9 @@ describe "Amber::HTTP2::DualProtocolServer#bind_http2_only_tcp after a valid pre
       settings.header_timeout_seconds = 0.2
     end
     serving_http2_only(handler, config) do |port|
-      elapsed, list_of_codes = time_and_goaway_codes_until_close(port, ::Mica::HTTP2::PREFACE[0, 23])
+      elapsed, list_of_goaways = time_and_goaways_until_close(port, ::Mica::HTTP2::PREFACE[0, 23])
       elapsed.should be >= 150.milliseconds
-      list_of_codes.should eq [::Mica::HTTP2::ErrorCode::NoError]
+      list_of_goaways.map(&.error_code).should eq [::Mica::HTTP2::ErrorCode::NoError]
       handler.count_of_requests.get.should eq 0
 
       expect_hello_after_preface_and_empty_settings(port)
