@@ -547,3 +547,189 @@ describe Amber::HTTP2::Client do
     error.message.should eq "read_timeout must be positive"
   end
 end
+
+require "../../../support/http2_hostile_server"
+
+# Lets a spec count how often the watchdog of a connection looks at its
+# deadlines.
+class Amber::HTTP2::Client::Connection
+  getter spec_count_of_deadline_checks : UInt32 = 0_u32
+
+  private def check_deadlines : Time::Span?
+    @spec_count_of_deadline_checks += 1_u32
+    previous_def
+  end
+end
+
+class Amber::HTTP2::Client
+  def spec_count_of_deadline_checks : UInt32
+    connection = @connection_lock.synchronize { @connection }
+    raise "the client has no HTTP/2 connection" unless connection
+    connection.spec_count_of_deadline_checks
+  end
+end
+
+# When a server read a GOAWAY, and the frame.
+private record GoawayArrival, frame : Mica::HTTP2::GoawayFrame, arrived_at : Time::Instant
+
+# A server that answers "ok", after *slow_answer_time* for the path `/slow`,
+# and sends each GOAWAY it reads to *arrivals*.
+private def goaway_watching_server(arrivals : Channel(GoawayArrival), slow_answer_time : Time::Span = Time::Span.zero) : HTTP2HostileServer
+  HTTP2HostileServer.new do |peer, _index|
+    peer.send_settings
+    while frame = peer.next_frame
+      arrivals.send(GoawayArrival.new(frame, Time.instant)) if frame.is_a?(Mica::HTTP2::GoawayFrame)
+      if request = peer.take_request(frame)
+        sleep slow_answer_time if request.path == "/slow"
+        peer.respond(request.stream_id, body: "ok")
+      end
+    end
+  end
+end
+
+private def wait_for_goaway(arrivals : Channel(GoawayArrival)) : GoawayArrival
+  select
+  when arrival = arrivals.receive
+    arrival
+  when timeout(5.seconds)
+    fail "no GOAWAY arrived within 5 s"
+  end
+end
+
+# RFC 9113 section 9.1: a client may close an idle connection, and sends
+# GOAWAY first. The PING timeout stays at its default of 20 s, far past the
+# 5 s these examples wait.
+describe "Amber::HTTP2::Client idle timeout" do
+  it "sends GOAWAY at the idle timeout after the last response, and the next request opens a new connection" do
+    arrivals = Channel(GoawayArrival).new(4)
+    server = goaway_watching_server(arrivals)
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, idle_timeout: 300.milliseconds)
+    begin
+      started_at = Time.instant
+      client.get("/").body.should eq "ok"
+      arrival = wait_for_goaway(arrivals)
+      arrival.frame.error_code.should eq Mica::HTTP2::ErrorCode::NoError
+      (arrival.arrived_at - started_at).should be >= 300.milliseconds
+      client.get("/").body.should eq "ok"
+      server.connection_count.get.should eq 2
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "keeps the connection for a request that starts before the idle timeout and ends after it" do
+    arrivals = Channel(GoawayArrival).new(4)
+    server = goaway_watching_server(arrivals, slow_answer_time: 700.milliseconds)
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, idle_timeout: 800.milliseconds)
+    begin
+      client.get("/").body.should eq "ok"
+      sleep 200.milliseconds
+      started_at = Time.instant
+      client.get("/slow").body.should eq "ok"
+      server.connection_count.get.should eq 1
+      # The idle time counts again from the end of the second request.
+      arrival = wait_for_goaway(arrivals)
+      (arrival.arrived_at - started_at).should be >= 1.5.seconds
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "leaves the watchdog asleep while another request is still open" do
+    server = goaway_watching_server(Channel(GoawayArrival).new(4))
+    client = h2c_client(server.port)
+    begin
+      client.get("/held") do |_response|
+        client.get("/").body.should eq "ok"
+        sleep 50.milliseconds
+        count = client.spec_count_of_deadline_checks
+        5.times { client.get("/").body.should eq "ok" }
+        sleep 50.milliseconds
+        client.spec_count_of_deadline_checks.should eq count
+      end
+    ensure
+      client.close
+      server.close
+    end
+  end
+end
+
+private LONGEST_CLIENT_TIMEOUT = 2_147_483_647.milliseconds
+
+describe "Amber::HTTP2::Client timeout values" do
+  {% for setting in %w(connect_timeout read_timeout idle_timeout ping_timeout response_head_timeout body_read_timeout request_timeout) %}
+    {1.nanosecond, LONGEST_CLIENT_TIMEOUT}.each do |value|
+      it "takes {{ setting.id }} #{value} in the constructor and through the setter" do
+        Amber::HTTP2::Client.new("localhost", {{ setting.id }}: value).{{ setting.id }}.should eq value
+        client = Amber::HTTP2::Client.new("localhost")
+        client.{{ setting.id }} = value
+        client.{{ setting.id }}.should eq value
+      end
+    end
+
+    { {-1.nanosecond, "{{ setting.id }} must be positive"},
+     {Time::Span.zero, "{{ setting.id }} must be positive"},
+     {LONGEST_CLIENT_TIMEOUT + 1.nanosecond, "{{ setting.id }} must be at most 2147483647 milliseconds"},
+     {Time::Span::MAX, "{{ setting.id }} must be at most 2147483647 milliseconds"},
+    }.each do |value, message|
+      it "refuses {{ setting.id }} #{value} in the constructor, and in the setter, which keeps the last value" do
+        error = expect_raises(ArgumentError) { Amber::HTTP2::Client.new("localhost", {{ setting.id }}: value) }
+        error.message.should eq message
+        client = Amber::HTTP2::Client.new("localhost", {{ setting.id }}: 1.second)
+        error = expect_raises(ArgumentError) { client.{{ setting.id }} = value }
+        error.message.should eq message
+        client.{{ setting.id }}.should eq 1.second
+      end
+    end
+  {% end %}
+
+  {% for setting in %w(response_head_timeout body_read_timeout request_timeout) %}
+    it "takes nil for {{ setting.id }}, its default" do
+      Amber::HTTP2::Client.new("localhost").{{ setting.id }}.should be_nil
+      client = Amber::HTTP2::Client.new("localhost", {{ setting.id }}: 1.second)
+      client.{{ setting.id }} = nil
+      client.{{ setting.id }}.should be_nil
+      Amber::HTTP2::Client.new("localhost", {{ setting.id }}: nil).{{ setting.id }}.should be_nil
+    end
+  {% end %}
+
+  # A property only: the constructor has no such option.
+  {1.nanosecond, LONGEST_CLIENT_TIMEOUT}.each do |value|
+    it "takes http1_idle_timeout #{value}" do
+      client = Amber::HTTP2::Client.new("localhost")
+      client.http1_idle_timeout.should eq 30.seconds
+      client.http1_idle_timeout = value
+      client.http1_idle_timeout.should eq value
+    end
+  end
+
+  { {-1.nanosecond, "http1_idle_timeout must be positive"},
+   {Time::Span.zero, "http1_idle_timeout must be positive"},
+   {LONGEST_CLIENT_TIMEOUT + 1.nanosecond, "http1_idle_timeout must be at most 2147483647 milliseconds"},
+   {Time::Span::MAX, "http1_idle_timeout must be at most 2147483647 milliseconds"},
+  }.each do |value, message|
+    it "refuses http1_idle_timeout #{value} and keeps the last value" do
+      client = Amber::HTTP2::Client.new("localhost")
+      client.http1_idle_timeout = 1.second
+      error = expect_raises(ArgumentError) { client.http1_idle_timeout = value }
+      error.message.should eq message
+      client.http1_idle_timeout.should eq 1.second
+    end
+  end
+
+  {false, true}.each do |uses_h2c|
+    it "answers requests with every timeout at its largest value (h2c: #{uses_h2c})" do
+      serving_client_spec(ClientSpecHandler.new) do |port|
+        longest = LONGEST_CLIENT_TIMEOUT
+        client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: uses_h2c, connect_timeout: longest, read_timeout: longest,
+          request_timeout: longest, response_head_timeout: longest, body_read_timeout: longest,
+          idle_timeout: longest, ping_timeout: longest)
+        client.http1_idle_timeout = longest
+        2.times { client.get("/hello").body.should eq "hello" }
+        client.close
+      end
+    end
+  end
+end
