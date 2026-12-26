@@ -41,7 +41,7 @@ describe Amber::Configuration::ParamsConfig do
     end
 
     context "at the boundary: control capacity through 1 GiB" do
-      {125, 1_073_741_824}.each do |size|
+      {125_u32, 1_073_741_824_u32}.each do |size|
         it "accepts #{size} bytes" do
           config = Amber::Configuration::ParamsConfig.new
           config.max_websocket_message_bytes = size
@@ -52,7 +52,7 @@ describe Amber::Configuration::ParamsConfig do
     end
 
     context "just past the boundary: one byte outside either end" do
-      {124, 1_073_741_825}.each do |size|
+      {124_u32, 1_073_741_825_u32}.each do |size|
         it "refuses #{size} bytes" do
           config = Amber::Configuration::ParamsConfig.new
           config.max_websocket_message_bytes = size
@@ -111,7 +111,7 @@ describe Amber::WebSockets::Decoders::BinaryDecoder do
     context "at the boundary: the smallest whole message" do
       it "decodes an empty event and topic in 30 bytes" do
         decoder = Amber::WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 30)
-        encoded = decoder.encode({"event" => "", "topic" => ""})
+        encoded = decoder.encode(Amber::WebSockets::Message.new("", ""))
         decoder.decode(encoded).to_json.should eq %({"event":"","topic":""})
       end
     end
