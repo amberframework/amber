@@ -99,6 +99,31 @@
   the whole list with `methods=` or `headers=`:
   `cors.methods = cors.methods << "PROPFIND"`. Give `expose_headers` its whole
   list in the constructor (#2440).
+- The server now checks every `server.http2` setting before it binds a
+  listener, also when `server.http2.enabled` is `false`. An app with a value
+  outside its range stops at start with
+  `Amber::Exceptions::ConfigurationError`, such as `Configuration errors:`
+  followed by
+  `- server.http2.max_concurrent_streams must be between 1 and 1000000, got 0`.
+  Fix the named value, or remove it to get the preset's. Several of these
+  values started the server before: a `limits` other than `public_server` or
+  `internal_server` ran with the public limits; a `max_concurrent_streams`,
+  `initial_window_size` or `max_header_list_bytes` of 0, more than 1,000,000
+  streams and a `header_table_size` above 65,536 were accepted; and a
+  timeout of 0 or, in the environment file, above 86,400 seconds was accepted
+  too. A `connection_window_size` below 65,535, a
+  `max_streams_per_connection` below 1 and a negative `header_table_size`
+  already stopped the start, with an `ArgumentError` that did not name the
+  `server.http2` key (#2350).
+- A `websockets.allowed_origins` entry that names its scheme's default port,
+  `:443` for `https` or `:80` for `http`, stops the app at boot. Remove the
+  port. A browser never sends it, so the entry never matched (#2327).
+- `Amber::Schema::Validator::Format` with `:uuid` accepts 32 hex digits and the
+  `urn:uuid:` form, as a typed `UUID` field does. To require hyphens, use a
+  `pattern:` (#2251).
+- A `resources` name with a leading, trailing or repeated slash now gives the
+  path without it. Update a test that compares `//users` or `/users//:id`
+  (#2252).
 
 ### Changed
 
@@ -164,6 +189,32 @@
   changes the pipe. With the defaults, `cors.methods << "PROPFIND"` added to the
   constant `ALLOW_METHODS`, so every pipe built with the defaults allowed the
   method; `cors.headers <<` did the same to `ALLOW_HEADERS` (#2440).
+- `Amber::Server#start` and `BuildHTTPServer#perform` refuse an invalid
+  `server.http2` setting before a listener exists, with the message
+  `HTTP2Config#validate!` gives, after any refused connection, TLS or request
+  slot settings. Until now only a direct call or full validation reported it
+  (#2350).
+- A custom header name, attachment media type, SMTP HELO domain or display name
+  that is not valid UTF-8 is refused with `InvalidEmailError`. These raised
+  `ArgumentError`, which `deliver` did not turn into a failed result. A quoted
+  display name with such bytes was sent with `U+FFFD` in their place; it is
+  refused too (#2255).
+- `allowed_origins` refuses an entry with a default port (#2327).
+- `cookies.delete` expires a cookie set under a name that is URI-encoded on the
+  wire, such as one with a space or `%`, and `cookies.deleted?` answers for it.
+  `delete` returned `nil` and the cookie stayed. When a request carries both
+  `100%` and `100%25`, `delete("100%")` expires `100%25`, the one
+  `set("100%", ...)` writes (#2250).
+- An `Amber::Jobs::Worker` that is stopped and started again runs one loop at
+  a time. A `start` while the worker still finishes a job begins polling when
+  that job is done; before, two loops could run. A `stop` before the first
+  `start` no longer causes a second poll at once, and a `stop` ends the wait
+  between polls of its own run only. `Amber::Jobs.start` builds new workers, so
+  only an app that restarts a worker it built was affected (#2249).
+- A typed `UUID` field, `format: "uuid"` and `Validator::Format` accept the same
+  text, and the `urn:uuid:` prefix in any letter case (#2251).
+- `resources "users"`, `"/users"`, `:users` and `"users/"` draw the same routes,
+  in the block too (#2252).
 
 ## 2.0.0-beta.26 (2026-12-25)
 
