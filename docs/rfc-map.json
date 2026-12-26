@@ -994,6 +994,7 @@
     "issue": null,
     "evidence": {
       "spec/amber/controller/respond_with_spec.cr:169": "it \"uses header order for a capped weight and respects the maximum (RFC 9110 section 12.4.2)\" do",
+      "spec/amber/controller/respond_with_spec.cr:177": "it \"keeps the first format when a later weight exceeds one\" do",
       "spec/amber/controller/respond_with_spec.cr:228": "it \"refuses a type whose weight is below 0.001 or not a plain decimal\" do",
       "spec/amber/controller/respond_with_spec.cr:235": "it \"answers a type with the smallest quality above 0 (q=0.001)\" do",
       "spec/amber/controller/respond_with_spec.cr:264": "it \"treats an unreadable quality as a refusal\" do",
@@ -4768,59 +4769,66 @@
     "rfc": "OWASP ASVS 4.0.3 V3",
     "section": "ASVS 3.2.2 (at least 64 bits of entropy); 3.2.4 (approved CSPRNG)",
     "feature": "Generates session identifiers for adapter and cookie stores",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/session/session_security_spec.cr:84",
-    "issue": 2367,
+    "issue": null,
     "evidence": {
       "spec/amber/router/session/session_security_spec.cr:84": "it \"generates a new UUID format session ID\" do",
       "spec/amber/router/session/cookie_store_spec.cr:177": "it \"returns a UUID\" do",
       "spec/amber/router/session/cookie_store_spec.cr:10": "it \"returns a UUID\" do",
-      "spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr:262": "it \"gives an empty session in the adapter store, while the current form is read\" do"
+      "spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr:262": "it \"gives an empty session in the adapter store, while the current form is read\" do",
+      "spec/amber/router/session/session_security_spec.cr:221": "it \"is a version 4 UUID after the key in the adapter store, new for each visitor and each regeneration\" do",
+      "spec/amber/router/session/session_security_spec.cr:236": "it \"travels after the issue time in the adapter store's cookie\" do",
+      "spec/amber/router/session/session_security_spec.cr:252": "it \"is a version 4 UUID in the id field of the #{kind} cookie store, new for each visitor and each regeneration\" do"
     },
     "source": "`src/amber/router/session/adapter_session_store.cr`<br>`src/amber/router/session/cookie_store.cr`",
-    "limits": "Both stores use UUID.random by inspection. The adapter seals the issuance time and key-prefixed ID. The cookie store keeps an id field. Examples check length and prefix, without verifying version or variant bits.",
+    "limits": "Both stores give a version 4, RFC variant UUID, different for each visitor without a cookie and after each regeneration. The adapter cookie holds the issue time, a vertical bar and the key-prefixed ID. The cookie stores send the ID in the `id` field",
     "group": "OWASP ASVS 4.0.3 V3: Session Management"
   },
   {
     "rfc": "OWASP ASVS 4.0.3 V3",
     "section": "ASVS 3.4.1 Secure; 3.4.2 HttpOnly; 3.4.3 SameSite; 3.4.4 `__Host-` prefix",
     "feature": "Applies HttpOnly, SameSite=Lax and environment-specific Secure to session cookies",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/session_and_cookie_emission_spec.cr:21",
-    "issue": 2367,
+    "issue": null,
     "evidence": {
       "spec/amber/pipes/session_and_cookie_emission_spec.cr:21": "it \"sends HttpOnly and SameSite=Lax on plain HTTP in test\" do",
-      "spec/amber/pipes/session_and_cookie_emission_spec.cr:35": "it \"sends Secure only over HTTPS and withholds the cookie on production HTTP\" do"
+      "spec/amber/pipes/session_and_cookie_emission_spec.cr:35": "it \"sends Secure only over HTTPS and withholds the cookie on production HTTP\" do",
+      "spec/amber/pipes/session_and_cookie_emission_spec.cr:330": "it \"is amber.session with #{sent_attributes.join(\"; \")} for #{store} over #{scheme} in #{environment}\" do",
+      "spec/amber/pipes/session_and_cookie_emission_spec.cr:339": "it \"is withheld for #{store} over http in production\" do"
     },
     "source": "`src/amber/router/session/adapter_session_store.cr`<br>`src/amber/router/session/cookie_store.cr`<br>`src/amber/configuration/session_config.cr`",
-    "limits": "Production HTTPS sends Secure and production HTTP withholds the cookie. Test HTTP omits Secure. Sources also exempt development and default to amber.session. The examples set spec.session.",
+    "limits": "With no key configured the cookie is `amber.session`, without the `__Host-` prefix. For all three stores, HttpOnly and SameSite=Lax are always sent. HTTP in development and test omits Secure, production HTTPS sends it, and production HTTP withholds the cookie. Other examples set the key `spec.session`",
     "group": "OWASP ASVS 4.0.3 V3: Session Management"
   },
   {
     "rfc": "OWASP ASVS 4.0.3 V3",
     "section": "ASVS 3 (resource bound; no section number); Amber choice",
     "feature": "Memory adapter keeps at most `max_sessions`, dropping the least recently used",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/adapters/memory_session_adapter_spec.cr:5",
-    "issue": 2367,
+    "issue": null,
     "evidence": {
       "spec/amber/adapters/memory_session_adapter_spec.cr:5": "it \"evicts the first session on the second insertion and preserves the new value\" do",
       "spec/amber/adapters/memory_session_adapter_spec.cr:21": "it \"reports the exact capacity error\" do",
       "spec/amber/adapters/memory_session_adapter_spec.cr:45": "it \"stays at max_sessions, since the oldest is evicted\" do",
       "spec/amber/adapters/memory_session_adapter_spec.cr:318": "it \"defaults to 10,000 sessions\" do",
-      "spec/amber/adapters/memory_session_adapter_spec.cr:330": "it \"drops the session used longest ago first\" do"
+      "spec/amber/adapters/memory_session_adapter_spec.cr:330": "it \"drops the session used longest ago first\" do",
+      "spec/amber/adapters/memory_session_adapter_spec.cr:386": "it \"is accepted, and a session is stored under it\" do",
+      "spec/amber/adapters/memory_session_adapter_spec.cr:397": "it \"does not compile\" do"
     },
     "source": "`src/amber/adapters/memory_session_adapter.cr`<br>`src/amber/configuration/session_config.cr`",
-    "limits": "The constructor accepts positive Int32 capacity, default 10,000. Zero raises ArgumentError. Examples cover 1 and LRU eviction at 3. The largest representable capacity lacks a direct assertion.",
+    "limits": "The capacity is an Int32 of at least 1, default 10,000. Examples cover 0, which raises ArgumentError, 1, `Int32::MAX`, and one more, which does not compile. Reading a session keeps it through the next eviction at a capacity of 3",
     "group": "OWASP ASVS 4.0.3 V3: Session Management"
   },
   {
     "rfc": "OWASP ASVS 4.0.3 V3",
     "section": "ASVS 3.2.1 (new token on authentication)",
     "feature": "Regenerates a session when the action requests it",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/session_and_cookie_emission_spec.cr:169",
-    "issue": 2367,
+    "issue": null,
     "evidence": {
       "spec/amber/pipes/session_and_cookie_emission_spec.cr:169": "it \"gives the visitor a new session id when the action regenerates the session at sign-in\" do",
       "spec/amber/router/session/session_security_spec.cr:57": "it \"destroys the old session after regeneration\" do",
@@ -4828,10 +4836,21 @@
       "spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr:146": "it \"lists a session once it was signed in through regenerate_id\" do",
       "spec/amber/router/session/sign_in_rotates_csrf_token_spec.cr:150": "it \"drops only the CSRF token at sign-in and keeps every other value, under a new id\" do",
       "spec/amber/router/session/sign_in_rotates_csrf_token_spec.cr:191": "it \"gives the session a new id and keeps its other values, in every store\" do",
-      "spec/amber/router/session/sign_in_rotates_csrf_token_spec.cr:114": "it \"refuses the pre-login token after a sign-in form POST, and accepts the victim's fresh token (PersistentToken)\" do"
+      "spec/amber/router/session/sign_in_rotates_csrf_token_spec.cr:114": "it \"refuses the pre-login token after a sign-in form POST, and accepts the victim's fresh token (PersistentToken)\" do",
+      "spec/amber/pipes/session_and_cookie_emission_spec.cr:364": "it \"gives an empty #{store} session its first id and adds no data\" do",
+      "spec/amber/pipes/session_and_cookie_emission_spec.cr:376": "it \"gives a populated #{store} session a new id and keeps its data\" do",
+      "spec/amber/pipes/session_and_cookie_emission_spec.cr:398": "it \"still reads an anonymous visitor's old cookie after sign-in and after a later sign-out, which refuses the new one\" do",
+      "spec/amber/pipes/session_and_cookie_emission_spec.cr:421": "it \"refuses a signed-in session's old cookie once it has a new id, and still after a sign-out\" do",
+      "spec/amber/pipes/session_and_cookie_emission_spec.cr:442": "it \"refuses the old cookie once a sign-out follows in the same request\" do",
+      "spec/amber/pipes/session_and_cookie_emission_spec.cr:457": "it \"sends no session cookie to a parallel request with the replaced cookie, unless that request writes to its session\" do",
+      "spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr:283": "it \"is refused from that moment and after a later sign-out\" do",
+      "spec/amber/router/session/revocation_capacity_and_issue_time_spec.cr:317": "it \"adds nothing to the list when the session was anonymous\" do",
+      "spec/amber/router/session/session_security_spec.cr:97": "it \"handles regeneration with empty session\" do",
+      "spec/amber/router/session/session_lifetime_and_sign_out_spec.cr:37": "it \"is read\" do",
+      "spec/amber/router/session/session_lifetime_and_sign_out_spec.cr:48": "it \"is read as empty, and the empty session replaces the cookie\" do"
     },
     "source": "`src/amber/router/context.cr`<br>`src/amber/router/session/adapter_session_store.cr`<br>`src/amber/router/session/cookie_store.cr`",
-    "limits": "An explicit regenerate_session! call gives the session a new ID in every store, keeps its other values and drops the CSRF token, so a token from before sign-in gets 403. The adapter store refuses the old ID. The old ID of a cookie session requires a separate assertion.",
+    "limits": "An explicit regenerate_session! call gives an empty or populated session a new ID in every store, keeps its other values and drops the CSRF token, so a token from before sign-in gets 403. The adapter store refuses the old ID at once. A cookie store refuses the old cookie of a signed-in session at once, with the list in the process or in a shared adapter. The old cookie of an anonymous session is still read, with the data it held, until its lifetime ends, unless a sign-out follows in the same request",
     "group": "OWASP ASVS 4.0.3 V3: Session Management"
   },
   {

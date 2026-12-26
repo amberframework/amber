@@ -44,6 +44,7 @@ if [ "$1" = --merge ]; then
   exit 0
 fi
 echo "include $1" >> "$STUB_LOG"
+echo "collector resends signals: ${GC_RETRY_SIGNALS-unset}" >> "$STUB_LOG"
 shift
 out="$1" binary="$2"
 name="$(basename "$binary")"
@@ -119,6 +120,9 @@ if grep -n '^entry: ' "$STUB_LOG" | tail -1 | grep -qF "require \"../spec/two_sp
 if grep '^build ' "$STUB_LOG" | grep -q '_spec\.cr'; then list_of_failures+=("no spec file is passed to the build as an argument"); else passes=$((passes + 1)); fi
 
 expect_output "kcov counts the canonical src folder" "include --include-path=$project/src"
+expect_output "the collector waits for slow signals under kcov (#2378)" "collector resends signals: 0"
+expect "a caller's GC_RETRY_SIGNALS does not turn resending back on" 0 "STUB_GROUP_JSON_1=$half" GC_RETRY_SIGNALS=1
+expect_output "a caller's GC_RETRY_SIGNALS is replaced" "collector resends signals: 0"
 ln -s "$project" "$scratch/project-link"
 : > "$STUB_LOG"
 if (cd "$scratch/project-link" && env "STUB_GROUP_JSON_1=$half" scripts/coverage.sh > "$scratch/out" 2>&1) \
@@ -163,6 +167,7 @@ printf '#!/usr/bin/env bash\necho\necho spec/a/one_spec.cr\necho "  "\necho spec
 chmod +x "$project/scripts/groups"
 expect "two groups after blank lines are merged" 0 COVERAGE_GROUPS_COMMAND=scripts/groups \
   "STUB_GROUP_JSON_1=$(json_for x.cr 1 1000)" "STUB_GROUP_JSON_2=$(json_for x.cr 2 1000)" "STUB_MERGED_JSON=$half"
+if [ "$(grep -cxF "collector resends signals: 0" "$STUB_LOG")" = 2 ]; then passes=$((passes + 1)); else list_of_failures+=("the collector waits for slow signals in every group"); fi
 expect_output "the groups are numbered without the blank lines" "group 2 of 2 (1 spec files)"
 expect_output "the merged report is read" "543 of 1000 lines"
 
@@ -184,6 +189,9 @@ expect_no_build "a groups command that prints only blank lines builds nothing"
 expect "a failing spec fails the run with its status" 5 "STUB_GROUP_JSON_1=$half" STUB_KCOV_STATUS_1=5
 expect_output "a failing spec still prints the coverage it reached" "543 of 1000 lines"
 expect_output "a failing spec names its status" "coverage: the specs failed under kcov (status 5)"
+expect "a failing first group fails the run although the second passes" 6 COVERAGE_GROUPS_COMMAND="printf 'spec/a/one_spec.cr\nspec/two_spec.cr\n'" \
+  "STUB_GROUP_JSON_1=$half" "STUB_GROUP_JSON_2=$half" "STUB_MERGED_JSON=$half" STUB_KCOV_STATUS_1=6
+expect_output "the group after a failing one still runs" "kcov specs-2"
 
 two_folders="$(printf '{"files": [{"file": "%s/src/cli.cr", "covered_lines": "60", "total_lines": "100"}, {"file": "%s/src/lsp/a.cr", "covered_lines": "30", "total_lines": "100"}]}' "$project" "$project")"
 echo "30.0" > "$project/.coverage-floor-lsp"
