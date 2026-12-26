@@ -2144,7 +2144,7 @@
     "feature": "Client: connect, read, idle and PING timeouts",
     "status": "partial",
     "spec": "spec/amber/http2/client/h2c_client_spec.cr:485",
-    "issue": 2328,
+    "issue": 2451,
     "evidence": {
       "spec/amber/http2/client/h2c_client_spec.cr:485": "it \"accepts the lowest usable read_timeout\" do",
       "spec/amber/http2/client/h2c_client_spec.cr:493": "it \"uses the maximum on a real request at construction and after assignment\" do",
