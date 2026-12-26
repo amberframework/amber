@@ -81,21 +81,21 @@ module Amber::Router::Parsers
     # 64 KiB) and later blocks are 64 KiB, so keeping the bytes allocates
     # about as much as was read, with no growth by doubling.
     private class RecordingReader < IO
-      private BLOCK_BYTES          = 65_536
-      private SMALLEST_BLOCK       =    512
-      private UNKNOWN_LENGTH_BLOCK =  4_096
+      private BLOCK_BYTES          = 65_536_u32
+      private SMALLEST_BLOCK       =    512_u32
+      private UNKNOWN_LENGTH_BLOCK =  4_096_u32
 
       @list_of_blocks = [] of Bytes
       @block : Bytes = Bytes.empty
       @block_used = 0
 
-      def initialize(@io : IO, @first_block_bytes : Int32)
+      def initialize(@io : IO, @first_block_bytes : UInt32)
       end
 
       # The first block's size for a body of *declared_length* bytes.
-      def self.first_block_bytes(declared_length : UInt64?) : Int32
+      def self.first_block_bytes(declared_length : UInt64?) : UInt32
         return UNKNOWN_LENGTH_BLOCK unless declared_length
-        declared_length.clamp(SMALLEST_BLOCK.to_u64, BLOCK_BYTES.to_u64).to_i32
+        declared_length.clamp(SMALLEST_BLOCK.to_u64, BLOCK_BYTES.to_u64).to_u32
       end
 
       def read(slice : Bytes) : Int32

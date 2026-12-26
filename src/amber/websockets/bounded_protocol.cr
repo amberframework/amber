@@ -20,7 +20,7 @@ module Amber
       @data_message_bytes = 0_u32
       @control_frame_bytes = 0_u32
 
-      def initialize(io : IO, @max_message_bytes : UInt32, sync_close = true)
+      def initialize(io : IO, @max_message_bytes : UInt32, sync_close : Bool = true)
         super(io, sync_close: sync_close)
       end
 

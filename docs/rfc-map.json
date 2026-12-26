@@ -2958,7 +2958,7 @@
       "spec/amber/websockets/websocket_limits_spec.cr:56": "it \"refuses #{size} bytes\" do"
     },
     "source": "`src/amber/configuration/params_config.cr`",
-    "limits": "125..1_073_741_824 (`INT32_RANGES`, `params_config.cr`)",
+    "limits": "125..1_073_741_824 (`RANGES`, `params_config.cr`)",
     "group": "RFC 6455: The WebSocket Protocol"
   },
   {
