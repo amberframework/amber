@@ -14,6 +14,12 @@
 
 ### Fixed
 
+- A `validates_if` or `validate` block with a second argument no longer compiles.
+  Nothing ever set that argument: remove it (#2254).
+- `validates_if` without a block stops compilation with a message that says it
+  needs one. The schema macros, `ControllerIntegration` and `CBOR::Serializable`
+  name standard library and Amber types from the root, so an app namespace with
+  its own `JSON`, `String` or `Amber` can use them (#2254).
 - A `halt!` or `redirect_to` inside the accepted format's block of
   `respond_with` is the whole answer: its status, its body and `text/plain`.
   The body was the status as text, such as `403` (#2389).
