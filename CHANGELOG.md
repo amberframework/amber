@@ -14,6 +14,8 @@
   that wrote `Amber::WebSockets::Message` adds the `::`; without it the name can
   mean an `Amber` of the app's own, and the hook would never run. An alias, a
   shorter name and a wider one such as `Object` are refused too.
+  A union may hold the `::` name at any depth; write it as `A | B` or
+  `::Union(A, B)`, since `Union(A, B)` without the `::` is refused.
 - A channel whose `handle_joined` or `handle_message` does not accept every
   `ClientSocket` and every `Message` no longer compiles (#2206). Such a hook was
   passed over without a word. With `message : String`, Amber never called it,

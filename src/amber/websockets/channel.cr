@@ -152,6 +152,9 @@ module Amber
       # A type counts only when it is written with the leading `::`. A macro here
       # cannot look a name up where the hook was written, and `Amber::` without
       # the `::` can name an `Amber` of the app, which may be private to its file.
+      # The type may be a member of a union at any depth, since Crystal flattens
+      # it: `(A | B)?` or `::Union(A, B)`. `Union(A, B)` without the `::` can name
+      # a type of the app in the same way, and is refused.
       # collar: none, compiled into every join (channel_hook_types_spec.cr)
       private def refuse_uncallable_hooks : Nil
         {% for type in ([@type] + @type.ancestors).reject { |type| ::Amber::WebSockets::Channel <= type } %}
@@ -167,9 +170,12 @@ module Amber
                    if splat && index >= splat
                      accepted = false if method.args[splat].name.empty? || !method.args[splat].restriction.is_a?(Nop)
                    elsif parameter = method.args[index]
-                     restriction = parameter.restriction
-                     list_of_types = restriction.is_a?(Union) ? restriction.types : [restriction]
-                     accepted = false unless restriction.is_a?(Nop) || list_of_types.any? { |written| written.stringify == passed }
+                     list_of_types = [parameter.restriction]
+                     list_of_types.each do |written|
+                       written.types.each { |member| list_of_types << member } if written.is_a?(Union)
+                       written.type_vars.each { |member| list_of_types << member } if written.is_a?(Generic) && written.name.stringify == "::Union"
+                     end
+                     accepted = false unless parameter.restriction.is_a?(Nop) || list_of_types.any? { |written| written.stringify == passed }
                    else
                      accepted = false
                    end

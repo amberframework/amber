@@ -42,7 +42,7 @@ abstract class HookBaseChannel < Amber::WebSockets::Channel
   {% elsif flag?(:message_in_a_parent) %}
     def handle_message(client_socket, msg : String) : Nil
     end
-  {% elsif flag?(:message_takes_a_string_below_a_good_parent) || flag?(:message_takes_one_socket_class_below_a_good_parent) %}
+  {% elsif flag?(:message_takes_a_string_below_a_good_parent) || flag?(:message_takes_one_socket_class_below_a_good_parent) || flag?(:message_takes_a_nested_union_without_message) %}
     def handle_message(client_socket, msg) : Nil
     end
   {% end %}
@@ -56,6 +56,9 @@ class HookChannel < HookBaseChannel
     end
   {% elsif flag?(:message_takes_one_socket_class) || flag?(:message_takes_one_socket_class_below_a_good_parent) %}
     def handle_message(client_socket : HookSocket, msg) : Nil
+    end
+  {% elsif flag?(:message_takes_a_nested_union_without_message) %}
+    def handle_message(client_socket, msg : ((String | Int32) | ::Union(Nil, Array(::Amber::WebSockets::Message)))?) : Nil
     end
   {% elsif flag?(:message_takes_the_short_message) %}
     def handle_message(client_socket, msg : Amber::WebSockets::Message) : Nil
@@ -107,6 +110,9 @@ class HookChannel < HookBaseChannel
   {% elsif flag?(:joined_takes_a_union_without_message) %}
     def handle_joined(client_socket, message : String | Nil) : Nil
     end
+  {% elsif flag?(:joined_takes_a_nested_union_without_message) %}
+    def handle_joined(client_socket, message : ((String | Int32) | ::Union(Nil, Array(::Amber::WebSockets::Message)))?) : Nil
+    end
   {% elsif flag?(:joined_takes_a_generic) %}
     def handle_joined(client_socket, message : Array(String)) : Nil
     end
@@ -120,6 +126,9 @@ module Chat
   end
 
   class Message
+  end
+
+  class Union(T)
   end
 
   struct Guest < Amber::WebSockets::ClientSocket
@@ -141,6 +150,9 @@ module Chat
       end
     {% elsif flag?(:joined_takes_an_app_request) %}
       def handle_joined(client_socket, message : Request) : Nil
+      end
+    {% elsif flag?(:joined_takes_a_union_of_the_apps_own) %}
+      def handle_joined(client_socket, message : Union(::Amber::WebSockets::Message)) : Nil
       end
     {% elsif flag?(:joined_takes_an_app_message) %}
       def handle_joined(client_socket, message : Message) : Nil

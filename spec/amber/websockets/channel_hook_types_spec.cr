@@ -132,6 +132,36 @@ private class RoomStoreJoinChannel < CountingJoinChannel
   end
 end
 
+private class NilableJoinChannel < CountingJoinChannel
+  def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : (::Amber::WebSockets::Message | String)?) : Nil
+    list_of_joins << message.topic if message.is_a?(::Amber::WebSockets::Message)
+  end
+end
+
+private class NestedLastJoinChannel < CountingJoinChannel
+  def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : String | (Int32 | ::Amber::WebSockets::Message)) : Nil
+    list_of_joins << message.topic if message.is_a?(::Amber::WebSockets::Message)
+  end
+end
+
+private class UnionJoinChannel < CountingJoinChannel
+  def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Union(::Amber::WebSockets::Message, String)) : Nil
+    list_of_joins << message.topic if message.is_a?(::Amber::WebSockets::Message)
+  end
+end
+
+private class NilableUnionJoinChannel < CountingJoinChannel
+  def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Union(::Amber::WebSockets::Message, String)?) : Nil
+    list_of_joins << message.topic if message.is_a?(::Amber::WebSockets::Message)
+  end
+end
+
+private class NestedSocketJoinChannel < CountingJoinChannel
+  def handle_joined(client_socket : (::Amber::WebSockets::ClientSocket | String)?, message) : Nil
+    list_of_joins << message.topic
+  end
+end
+
 # Each channel below gives a parent that already handles messages a hook of its
 # own, so a hook that Amber passes over shows as "parent".
 private class CountingMessageChannel < Amber::WebSockets::Channel
@@ -192,6 +222,30 @@ private class GenericModuleMessageChannel < CountingMessageChannel
   include GenericMessageHook(Int32)
 end
 
+private class NilableMessageChannel < CountingMessageChannel
+  def handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : (::Amber::WebSockets::Message | String)?) : Nil
+    list_of_messages << msg.topic if msg.is_a?(::Amber::WebSockets::Message)
+  end
+end
+
+private class NestedLastMessageChannel < CountingMessageChannel
+  def handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : String | (Int32 | ::Amber::WebSockets::Message)) : Nil
+    list_of_messages << msg.topic if msg.is_a?(::Amber::WebSockets::Message)
+  end
+end
+
+private class UnionMessageChannel < CountingMessageChannel
+  def handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : ::Union(::Amber::WebSockets::Message, String)) : Nil
+    list_of_messages << msg.topic if msg.is_a?(::Amber::WebSockets::Message)
+  end
+end
+
+private class NilableUnionMessageChannel < CountingMessageChannel
+  def handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : ::Union(::Amber::WebSockets::Message, String)?) : Nil
+    list_of_messages << msg.topic if msg.is_a?(::Amber::WebSockets::Message)
+  end
+end
+
 describe Amber::WebSockets::Channel do
   describe "the types of its hooks" do
     join = Amber::WebSockets::Message.new("join", "room:1")
@@ -213,6 +267,11 @@ describe Amber::WebSockets::Channel do
       "a generic module's hook"        => GenericModuleJoinChannel,
       "Enumerable(Int32) beside it"    => EnumerableJoinChannel,
       "a generic helper beside it"     => RoomStoreJoinChannel,
+      "a union in parentheses and ?"   => NilableJoinChannel,
+      "a type deep in a union"         => NestedLastJoinChannel,
+      "::Union"                        => UnionJoinChannel,
+      "::Union in a union"             => NilableUnionJoinChannel,
+      "a nested union for the socket"  => NestedSocketJoinChannel,
     }.each do |description, channel_class|
       it "calls a handle_joined with #{description}" do
         _, socket = create_user_socket
@@ -242,6 +301,10 @@ describe Amber::WebSockets::Channel do
       "one overload that takes them" => OverloadedMessageChannel,
       "types in a generic channel"   => GenericMessageChannel(String),
       "a generic module's hook"      => GenericModuleMessageChannel,
+      "a union in parentheses and ?" => NilableMessageChannel,
+      "a type deep in a union"       => NestedLastMessageChannel,
+      "::Union"                      => UnionMessageChannel,
+      "::Union in a union"           => NilableUnionMessageChannel,
     }.each do |description, channel_class|
       it "calls a handle_message with #{description}, not its parent's" do
         _, socket = create_user_socket
@@ -268,6 +331,8 @@ describe Amber::WebSockets::Channel do
         "joined_takes_a_splat_of_strings"                    => "HookChannel#handle_joined must accept",
         "joined_needs_a_block"                               => "HookChannel#handle_joined must accept",
         "joined_takes_a_union_without_message"               => "HookChannel#handle_joined must accept",
+        "joined_takes_a_nested_union_without_message"        => "HookChannel#handle_joined must accept",
+        "joined_takes_a_union_of_the_apps_own"               => "Chat::Channel#handle_joined must accept",
         "joined_takes_a_generic"                             => "HookChannel#handle_joined must accept",
         "joined_takes_a_string_below_a_good_parent"          => "HookChannel#handle_joined must accept",
         "joined_in_a_module"                                 => "HookFromAModule#handle_joined must accept",
@@ -289,6 +354,7 @@ describe Amber::WebSockets::Channel do
         "message_without_nil"                                => "this method overrides Amber::WebSockets::Channel#handle_message(client_socket : ClientSocket, msg : Message) which has an explicit return type of Nil",
         "message_takes_the_short_message"                    => "HookChannel#handle_message must accept",
         "message_takes_a_string_below_a_good_parent"         => "HookChannel#handle_message must accept every (client_socket : ::Amber::WebSockets::ClientSocket, msg : ::Amber::WebSockets::Message): leave both untyped or write these names with the leading `::`; a message that it does not take would go to another hook or to none",
+        "message_takes_a_nested_union_without_message"       => "HookChannel#handle_message must accept",
         "message_takes_one_socket_class_below_a_good_parent" => "HookChannel#handle_message must accept",
         "message_takes_an_app_message_below_a_good_parent"   => "Chat::Channel#handle_message must accept",
         "message_takes_a_string_beside_a_good_module"        => "HookChannel#handle_message must accept",
