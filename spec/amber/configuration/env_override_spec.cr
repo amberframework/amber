@@ -1175,11 +1175,12 @@ module Amber::Configuration
         end
 
         describe "an Int64 setting (AMBER_PARAMS_MAX_FILE_BYTES)" do
-          {"-9223372036854775808" => Int64::MIN, "9223372036854775807" => Int64::MAX}.each do |written, bytes|
+          {"-9223372036854775808", "9223372036854775807"}.each do |written|
             context "at the boundary: #{written}" do
-              it "sets params.max_file_bytes" do
+              it "reads the number and refuses it with the range of params.max_file_bytes" do
                 with_env({"AMBER_PARAMS_MAX_FILE_BYTES" => written}) do
-                  EnvOverride.apply_all(AppConfig.new).params.max_file_bytes.should eq bytes
+                  error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
+                  error.message.should eq "Configuration errors:\n  - params.max_file_bytes must be between 1 and 1073741824, got #{written}"
                 end
               end
             end
@@ -1249,10 +1250,9 @@ module Amber::Configuration
 
           {"0", "1048577"}.each do |written|
             context "just past the boundary: #{written}" do
-              it "sets a limit that validation refuses with the whole message" do
+              it "raises with the whole message" do
                 with_env({"AMBER_PARAMS_MAX_PART_HEADER_BYTES" => written}) do
-                  params = EnvOverride.apply_all(AppConfig.new).params
-                  error = expect_raises(Amber::Exceptions::ConfigurationError) { params.validate! }
+                  error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_all(AppConfig.new) }
                   error.list_of_errors.should eq ["params.max_part_header_bytes must be between 1 and 1048576, got #{written}"]
                 end
               end
@@ -1336,12 +1336,16 @@ module Amber::Configuration
       end
 
       context "at the boundary: AMBER_PARAMS_MAX_PARAMS=2147483647 and AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES=9223372036854775807" do
-        it "sets both" do
+        it "reads both numbers, lists both ranges and keeps both limits" do
           with_env({"AMBER_PARAMS_MAX_PARAMS" => "2147483647", "AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES" => "9223372036854775807"}) do
             config = ParamsConfig.new
-            EnvOverride.apply_params(config)
-            config.max_params.should eq Int32::MAX
-            config.max_multipart_body_bytes.should eq Int64::MAX
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { EnvOverride.apply_params(config) }
+            error.list_of_errors.should eq [
+              "params.max_params must be between 1 and 1000000, got 2147483647",
+              "params.max_multipart_body_bytes must be between 1 and 68719476736, got 9223372036854775807",
+            ]
+            config.max_params.should eq 1_000
+            config.max_multipart_body_bytes.should eq 134_217_728
           end
         end
       end
