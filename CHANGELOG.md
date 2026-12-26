@@ -8,6 +8,44 @@
   Nothing ever set that argument: remove it. `validate :check do ... end`, with a
   method name and a block, no longer compiles either. The block never ran: keep
   the method name, or keep the block (#2254).
+- **Every channel's `handle_message` states `: Nil` now** (#2206). Write
+  `def handle_message(client_socket, msg) : Nil`. Without `: Nil` the compiler
+  names the method and asks for the return type. `handle_joined` returns `Nil`
+  too; an override that leaves the return type out still compiles.
+- **A type on a parameter of `handle_joined` or `handle_message` starts with
+  `::` now** (#2206). Leave both parameters untyped, or write
+  `::Amber::WebSockets::ClientSocket` and `::Amber::WebSockets::Message`. An app
+  that wrote `Amber::WebSockets::Message` adds the `::`; without it the name can
+  mean an `Amber` of the app's own, and the hook would never run. An alias, a
+  shorter name and a wider one such as `Object` are refused too, and so is a
+  union.
+- Each `handle_joined` and `handle_message` takes exactly these two parameters
+  (#2206). One with other types, a third parameter, a splat, `**options` or a
+  block no longer compiles, and neither does a class or module with two
+  declarations of a hook that differ in their types. Give a helper with other
+  parameters another name. Amber could pass such a hook over without a word.
+  With `message : String`, Amber never called it,
+  and with one socket class, such as `client_socket : UserSocket`, Amber called
+  it for that class only. Every other join was accepted without its check, and
+  every other message went to a parent's or a module's hook. Narrow a socket
+  inside the hook with `client_socket.is_a?(UserSocket)`. The same holds for a
+  hook in a parent class or an included module. An `abstract def` of one of them
+  that the channel leaves undefined no longer compiles.
+- A later declaration of a hook with the same types replaces the earlier one,
+  as everywhere in Crystal, so a join check in the earlier one no longer runs.
+  Call `previous_def` in the later one to keep it (#2206).
+- An app that reopens `Amber::WebSockets::Channel` to declare a hook, or
+  includes a module with one there, no longer compiles (#2206). Declare the hook
+  in a channel of your own and inherit from that. One case still compiles: a
+  hook in the reopened class with both `::` types, which replaces Amber's own.
+- `Channel#subscribe_to_channel` takes a `ClientSocket` and a `Message`. A
+  test that passed `"{}"` passes
+  `Amber::WebSockets::Message.new("join", "room:1")` (#2206).
+- The WebSocket decoders no longer encode a `Hash` (#2206). Replace
+  `decoder.encode({"event" => "message", "topic" => "room:1"})` with
+  `decoder.encode(Amber::WebSockets::Message.new("message", "room:1"))`. A
+  custom decoder no longer needs `encode(payload : Hash)`; one that keeps it
+  still compiles.
 - Cookie sessions use the new session key `_started_at` (#2447). An app that
   keeps its own value under that key in a cookie session renames it before the
   upgrade. An app that reads `_issued_at` as the time of the sign-in reads
