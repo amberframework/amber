@@ -2629,4 +2629,41 @@ require "../../support/fragmented_request"
     wire.should contain "\r\nConnection: close\r\n"
     wire.should end_with "\r\n\r\n#{status}\n"
   end
+
+  # Serves each of *list_of_fields* as the field line of its own connection to
+  # one request loop, with the well-formed next request behind it. Returns the
+  # bytes written and the X value of each dispatched request, by connection.
+  private def serve_field_connections(list_of_fields : Array(String)) : Array({String, Array(String?)})
+    list_of_values = [] of String?
+    processor = Amber::Server::RequestLoop.new { |context| list_of_values << context.request.headers["X"]? }
+    list_of_fields.map do |field|
+      list_of_values.clear
+      output = IO::Memory.new
+      processor.process(IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n#{field}\r\n\r\n" + NEXT_REQUEST), output)
+      {output.to_s, list_of_values.dup}
+    end
+  end
+
+  describe Amber::Server::RequestLoop do
+    # RFC 9112 §5: field-line = field-name ":" OWS field-value OWS
+    context "RFC 9112 §5 field separator over successive connections" do
+      served = {"HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" * 2, ["v", nil] of String?}
+
+      context "at the boundary: a one-letter name directly before the colon" do
+        it "dispatches \"X: v\" and the request after it" do
+          serve_field_connections(["X: v"]).should eq [served]
+        end
+      end
+
+      context "just past the boundary: no name, a space before the colon, or no colon" do
+        {": v", "X : v", "X"}.each do |field|
+          it "answers #{field.inspect} with 400 and close, and serves the next connection" do
+            refusal = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\n" \
+                      "Content-Length: 16\r\nConnection: close\r\n\r\n400 Bad Request\n"
+            serve_field_connections([field, "X: v"]).should eq [{refusal, [] of String?}, served]
+          end
+        end
+      end
+    end
+  end
 {% end %}
