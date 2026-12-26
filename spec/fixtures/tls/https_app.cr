@@ -16,9 +16,12 @@ require "../../../src/amber/server/ssl"
 require "../../../src/amber/tls"
 require "../../../src/amber/server/http_server_with_connection_limits"
 require "../../../src/amber/mailer"
+require "../../../src/amber/configuration/mailer_config"
+require "json"
 require "http/client/response"
 require "../../support/http_server_that_records_listener"
 require "../../support/listen_backlog_reader"
+require "./recording_mail_server"
 
 private alias BerylTLS = ::Beryl::TLS
 
@@ -417,4 +420,87 @@ handshake_failure_alert = Bytes[21, 3, 3, 0, 2, 2, 40]
   adapter = Amber::Mailer::SMTPAdapter.new(host: "localhost", port: start_tls_1_2_mail_server(reply), use_tls: true, ca_certificates_file: ca_file)
   result = adapter.deliver(email)
   STDOUT.puts "#{label}=#{result.is_successful ? "delivered" : result.error}"
+end
+
+# The conversations below are written down line by line. Each prints
+# `NAME=` with the delivery's result and `NAME_lines=` with the lines as JSON.
+recorded_email = Amber::Mailer::Email.new(to: ["recipient@example.com"], from: "sender@example.com", subject: "Recorded", text_body: RecordingMailServer::BODY)
+
+report_result = ->(name : String, result : Amber::Mailer::DeliveryResult) do
+  STDOUT.puts "#{name}=#{result.is_successful ? "delivered" : result.error}"
+end
+
+# STARTTLS that ends in five ways short of a verified session, each followed
+# by a delivery to the same server with valid settings.
+{
+  {"starttls_refused", "localhost", ca_file, "454 TLS not available\r\n"},
+  {"starttls_wrong_success", "localhost", ca_file, "250 ready\r\n"},
+  {"starttls_closed", "localhost", ca_file, nil},
+  {"starttls_untrusted_root", "localhost", nil, "220 ready\r\n"},
+  {"starttls_mismatched_host", "0.0.0.0", ca_file, "220 ready\r\n"},
+}.each do |name, host, trusted_file, starttls_reply|
+  mail_server = RecordingMailServer.new(chain_file, key_file, [
+    RecordingMailServer::Script.new(starttls_reply: starttls_reply),
+    RecordingMailServer::Script.new,
+  ])
+  {
+    {name, host, trusted_file},
+    {"#{name}_then_valid", "localhost", ca_file},
+  }.each do |step, step_host, step_trusted_file|
+    adapter = Amber::Mailer::SMTPAdapter.new(host: step_host, port: mail_server.port, use_tls: true,
+      ca_certificates_file: step_trusted_file, read_timeout: 5.seconds)
+    report_result.call(step, adapter.deliver(recorded_email))
+    STDOUT.puts "#{step}_lines=#{mail_server.next_transcript.to_json}"
+  end
+end
+
+# Authentication responses, all on one server: the byte counts of the
+# username and the password. The two values that are too long by themselves
+# come before the last conversation: had one of them connected, it would hold
+# that conversation in its place.
+auth_cases = [
+  {"recorded_login_minimum", "LOGIN", 1_u16, 1_u16},
+  {"recorded_login_long_password", "LOGIN", 1_u16, 9213_u16},
+  {"recorded_login_long_username", "LOGIN", 9213_u16, 1_u16},
+  {"recorded_plain_minimum", "PLAIN", 1_u16, 1_u16},
+  {"recorded_plain_maximum", "PLAIN", 1_u16, 9210_u16},
+  {"recorded_plain_over", "PLAIN", 1_u16, 9211_u16},
+  {"recorded_plain_over_with_login", "PLAIN LOGIN", 1_u16, 9211_u16},
+  {"recorded_after_refusals", "PLAIN LOGIN", 1_u16, 1_u16},
+]
+list_of_auth_scripts = auth_cases.map do |auth_case|
+  RecordingMailServer::Script.new(is_implicit_tls: true, list_of_extensions: ["AUTH #{auth_case[1]}"])
+end
+auth_server = RecordingMailServer.new(chain_file, key_file, list_of_auth_scripts)
+deliver_with_sizes = ->(username_bytes : UInt16, password_bytes : UInt16) do
+  Amber::Mailer::SMTPAdapter.new(host: "localhost", port: auth_server.port, use_implicit_tls: true,
+    ca_certificates_file: ca_file, username: "u" * username_bytes, password: "p" * password_bytes,
+    read_timeout: 5.seconds).deliver(recorded_email)
+end
+auth_cases.each do |name, _, username_bytes, password_bytes|
+  if name == "recorded_after_refusals"
+    report_result.call("recorded_username_over", deliver_with_sizes.call(9214_u16, 1_u16))
+    report_result.call("recorded_password_over", deliver_with_sizes.call(1_u16, 9214_u16))
+  end
+  report_result.call(name, deliver_with_sizes.call(username_bytes, password_bytes))
+  STDOUT.puts "#{name}_lines=#{auth_server.next_transcript.to_json}"
+end
+
+# The mailer settings with `use_implicit_tls` left out, false and true, each
+# built into an adapter for the same configured port.
+settings_server = RecordingMailServer.new(chain_file, key_file, [
+  RecordingMailServer::Script.new,
+  RecordingMailServer::Script.new,
+  RecordingMailServer::Script.new(is_implicit_tls: true),
+])
+{
+  "implicit_tls_omitted" => "",
+  "implicit_tls_false"   => "  use_implicit_tls: false\n",
+  "implicit_tls_true"    => "  use_implicit_tls: true\n",
+}.each do |name, setting|
+  mailer_settings = Amber::Configuration::MailerConfig.from_yaml(
+    "adapter: smtp\nsmtp:\n  host: localhost\n  port: #{settings_server.port}\n  ca_certificates_file: #{ca_file.to_json}\n  read_timeout: 5\n#{setting}")
+  configured_adapter = Amber::Mailer::Configuration.from_settings(mailer_settings).build_adapter
+  report_result.call(name, configured_adapter.deliver(recorded_email))
+  STDOUT.puts "#{name}_lines=#{settings_server.next_transcript.to_json}"
 end
