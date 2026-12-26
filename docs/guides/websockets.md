@@ -9,11 +9,11 @@ Define a channel, a client socket, and wire them up in your routes:
 ```crystal
 # src/channels/chat_channel.cr
 class ChatChannel < Amber::WebSockets::Channel
-  def handle_joined(client_socket, message)
+  def handle_joined(client_socket, message) : Nil
     # Called when a client joins this channel
   end
 
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
     # Broadcast the message to all subscribers
     rebroadcast!(msg)
   end
@@ -53,18 +53,24 @@ one above accepts everyone.
 ## Channels
 
 Channels handle the communication logic for a specific topic. Each channel class inherits from `Amber::WebSockets::Channel` and must implement `handle_message`.
+Both `handle_message` and `handle_joined` return `Nil`. Their parameters may stay
+untyped, or be typed with a leading `::`, as `::Amber::WebSockets::ClientSocket`
+and `::Amber::WebSockets::Message`. A hook that takes one socket class only,
+another message type, or a type written without the `::` fails to compile, also
+when a parent or an included module has a hook that takes everything. Narrow a
+socket inside the hook with `client_socket.is_a?(UserSocket)`.
 
 ### Lifecycle Callbacks
 
 ```crystal
 class RoomChannel < Amber::WebSockets::Channel
   # Required: handle incoming messages
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
     rebroadcast!(msg)
   end
 
   # Optional: called when a client joins this channel
-  def handle_joined(client_socket, message)
+  def handle_joined(client_socket, message) : Nil
     # Authorization, welcome messages, etc.
   end
 
@@ -107,7 +113,7 @@ struct ChatPayload
 end
 
 class ChatChannel < Amber::WebSockets::Channel
-  def handle_message(client_socket, message)
+  def handle_message(client_socket, message) : Nil
     chat = message.payload_as(ChatPayload)
     rebroadcast!(message) unless chat.text.blank?
   end
@@ -128,7 +134,7 @@ struct ChatNotice
 end
 
 class ChatChannel < Amber::WebSockets::Channel
-  def handle_message(client_socket, message)
+  def handle_message(client_socket, message) : Nil
     # Send the message, as it is, to every subscriber of its topic
     rebroadcast!(message)
 
@@ -311,10 +317,6 @@ class MsgPackDecoder < Amber::WebSockets::Decoders::Decoder
     # Decode MessagePack into a Message
   end
 
-  def encode(payload : Hash) : String
-    # Encode Hash to MessagePack string
-  end
-
   def encode(message : Amber::WebSockets::Message) : String
     # Encode a Message to MessagePack string
   end
@@ -358,7 +360,7 @@ Amber automatically tracks which sockets are present in each channel, across all
 
 ```crystal
 class ChatChannel < Amber::WebSockets::Channel
-  def handle_joined(client_socket, message)
+  def handle_joined(client_socket, message) : Nil
     # Get the list of present sockets
     list = presence_list
     # => Hash(String, Hash(String, String))
@@ -504,7 +506,7 @@ Errors in one channel are isolated and do not affect other channels or crash the
 
 ```crystal
 class ChatChannel < Amber::WebSockets::Channel
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
     # If this raises, only this channel is affected
     raise "Something went wrong"
   end
@@ -576,10 +578,10 @@ struct ChatSocket < Amber::WebSockets::ClientSocket
 end
 
 class ChatChannel < Amber::WebSockets::Channel
-  def handle_joined(client_socket, message)
+  def handle_joined(client_socket, message) : Nil
   end
 
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
   end
 
   def handle_leave(client_socket)

@@ -1468,63 +1468,63 @@ describe "HTTP/2 server limits from RFC 9113" do
     end
   end
 
-  it "refuses max_concurrent_streams at 0 before binding" do
+  it "refuses max_concurrent_streams at 0 when the settings are validated directly" do
     config = http2_config { |settings| settings.max_concurrent_streams = 0 }
     message = "Configuration errors:\n  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses max_concurrent_streams at 1000001 before binding" do
+  it "refuses max_concurrent_streams at 1000001 when the settings are validated directly" do
     config = http2_config { |settings| settings.max_concurrent_streams = 1000001 }
     message = "Configuration errors:\n  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 1000001"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses initial_window_size at 0 before binding" do
+  it "refuses initial_window_size at 0 when the settings are validated directly" do
     config = http2_config { |settings| settings.initial_window_size = 0 }
     message = "Configuration errors:\n  - server.http2.initial_window_size must be between 1 and 2147483647, got 0"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses connection_window_size at 65534 before binding" do
+  it "refuses connection_window_size at 65534 when the settings are validated directly" do
     config = http2_config { |settings| settings.connection_window_size = 65534 }
     message = "Configuration errors:\n  - server.http2.connection_window_size must be between 65535 and 2147483647, got 65534"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses max_streams_per_connection at 0 before binding" do
+  it "refuses max_streams_per_connection at 0 when the settings are validated directly" do
     config = http2_config { |settings| settings.max_streams_per_connection = 0 }
     message = "Configuration errors:\n  - server.http2.max_streams_per_connection must be positive, got 0"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses preface_timeout_seconds at 0.0 before binding" do
+  it "refuses preface_timeout_seconds at 0.0 when the settings are validated directly" do
     config = http2_config { |settings| settings.preface_timeout_seconds = 0.0 }
     message = "Configuration errors:\n  - server.http2.preface_timeout_seconds must be positive, got 0.0"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses idle_timeout_seconds at 0.0 before binding" do
+  it "refuses idle_timeout_seconds at 0.0 when the settings are validated directly" do
     config = http2_config { |settings| settings.idle_timeout_seconds = 0.0 }
     message = "Configuration errors:\n  - server.http2.idle_timeout_seconds must be positive, got 0.0"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses ping_timeout_seconds at 0.0 before binding" do
+  it "refuses ping_timeout_seconds at 0.0 when the settings are validated directly" do
     config = http2_config { |settings| settings.ping_timeout_seconds = 0.0 }
     message = "Configuration errors:\n  - server.http2.ping_timeout_seconds must be positive, got 0.0"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
     error.message.should eq message
   end
 
-  it "refuses drain_timeout_seconds at 0.0 before binding" do
+  it "refuses drain_timeout_seconds at 0.0 when the settings are validated directly" do
     config = http2_config { |settings| settings.drain_timeout_seconds = 0.0 }
     message = "Configuration errors:\n  - server.http2.drain_timeout_seconds must be positive, got 0.0"
     error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
