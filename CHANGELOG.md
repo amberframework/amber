@@ -4,6 +4,13 @@
 
 ### Upgrade notes
 
+- A request of `Amber::HTTP2::Client` whose connection is still opening at its
+  `request_timeout` raises `TimeoutError` then. Before, it waited for the
+  connection first, and raised the connection's own error, such as `IO::Error`,
+  when that failed. The client closes a connection that no request waits for
+  any more, so a later request opens a new one. Set `request_timeout` longer
+  than your server needs to accept a connection.
+
 - An app that calls `halt!` or `redirect_to` inside a format's block of
   `respond_with` sends another body now. `html { halt!(403, "Forbidden") }`
   sent the text `403` as `text/html`; it sends `Forbidden` as `text/plain`. A
@@ -14,6 +21,11 @@
 
 ### Fixed
 
+- A request of `Amber::HTTP2::Client` stops waiting for its connection to open
+  when its `request_timeout` passes, with `TimeoutError`, or when its `abandon:`
+  signal fires, with `AbandonedError`. It waited for the TCP connect or the TLS
+  handshake to end before. Other requests that wait for the same connection
+  keep waiting for it; when the last one leaves, the client closes it (#2353).
 - A `halt!` or `redirect_to` inside the accepted format's block of
   `respond_with` is the whole answer: its status, its body and `text/plain`.
   The body was the status as text, such as `403` (#2389).
