@@ -29,8 +29,8 @@ private def cookie_store(value : String, list : Amber::Router::Session::RevokedS
   Amber::Router::Session::CookieStore.new(signed, "ses", 0, max_age_seconds: MAX_AGE, revoked_sessions: list, now: now)
 end
 
-private def revoked_list(capacity : Int32) : {Amber::Router::Session::RevokedSessionsInProcess, Amber::Router::Session::RevokedSessionList}
-  in_process = Amber::Router::Session::RevokedSessionsInProcess.new(capacity)
+private def revoked_list(capacity : Int32, clock : Time) : {RevokedSessionsWithSetClock, Amber::Router::Session::RevokedSessionList}
+  in_process = RevokedSessionsWithSetClock.new(capacity, clock)
   {in_process, Amber::Router::Session::RevokedSessionList.new("memory", in_process)}
 end
 
@@ -50,7 +50,7 @@ describe Amber::Router::Session::RevokedSessionsInProcess do
 
   context "one past the boundary: capacity + 1 revoked ids" do
     it "forgets no sign-out: every session issued at or before that moment is refused" do
-      list = Amber::Router::Session::RevokedSessionsInProcess.new(5)
+      list = RevokedSessionsWithSetClock.new(5, now)
       5.times { |index| list.revoke("s#{index}", 60, now) }
       list.revoke("s5", 60, now)
 
@@ -91,7 +91,7 @@ end
 describe "sign-out under memory pressure" do
   it "keeps a stolen copy refused after 10,000 other sign-outs" do
     now = Time.utc
-    in_process, list = revoked_list(10_000)
+    in_process, list = revoked_list(10_000, now)
     victim_copy = bound_session({"user_id" => "42", "id" => "victim", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
 
     cookie_store(victim_copy, list, now).destroy
@@ -113,7 +113,7 @@ end
 describe "sign-outs of sessions that never signed in" do
   it "add nothing to the revoked list, so 10,001 of them refuse no one" do
     now = Time.utc
-    in_process, list = revoked_list(10_000)
+    in_process, list = revoked_list(10_000, now)
     signed_in = bound_session({"user_id" => "42", "id" => "user", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
 
     10_001.times do |index|
@@ -128,7 +128,7 @@ describe "sign-outs of sessions that never signed in" do
 
   it "add nothing when 10,000 of them are in the form written by 2.0.0-beta.21, which reads as no session" do
     now = Time.utc
-    in_process, list = revoked_list(10_000)
+    in_process, list = revoked_list(10_000, now)
     signed_in = bound_session({"user_id" => "42", "id" => "user", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
 
     10_000.times do |index|
@@ -145,7 +145,7 @@ describe "sign-outs of sessions that never signed in" do
 
   it "lists a session once it was signed in through regenerate_id" do
     now = Time.utc
-    in_process, list = revoked_list(10)
+    in_process, list = revoked_list(10, now)
     store = cookie_store(bound_session({"csrf.token" => "agentc-placeholder:local-dev-only", "id" => "before", "_issued_at" => now.to_unix.to_s}), list, now)
     signed_in_id = store.regenerate_id
     store.destroy
@@ -159,7 +159,7 @@ end
 describe "a signed-out session issued ahead of the clock" do
   it "stays refused until its own end, CLOCK_SKEW_SECONDS past max_age_seconds from now" do
     now = Time.utc
-    _, list = revoked_list(10)
+    _, list = revoked_list(10, now)
     issued_at = now.to_unix + SKEW
     copy = bound_session({"user_id" => "42", "id" => "ahead", "_issued_at" => issued_at.to_s, "_signed_in" => "1"})
     cookie_store(copy, list, now).destroy
@@ -173,7 +173,7 @@ end
 
 describe "an issue time ahead of the clock" do
   now = Time.utc
-  _, list = revoked_list(100)
+  _, list = revoked_list(100, now)
 
   context "at the boundary: issued CLOCK_SKEW_SECONDS ahead" do
     it "is read by the cookie store" do
@@ -239,7 +239,7 @@ describe "a session cookie in the form written by 2.0.0-beta.21 (signed with no 
     "a session with no id"                    => {"user_id" => "7"},
   }.each do |shape, session|
     it "gives an empty session for #{shape}, while the same session in the current form is read" do
-      _, list = revoked_list(100)
+      _, list = revoked_list(100, now)
       current_form = session.merge({"_issued_at" => now.to_unix.to_s})
 
       store = cookie_store(old_form_session(session), list, now)
@@ -250,7 +250,7 @@ describe "a session cookie in the form written by 2.0.0-beta.21 (signed with no 
   end
 
   it "adds nothing to the revoked list when it signs out, and stays no session" do
-    in_process, list = revoked_list(100)
+    in_process, list = revoked_list(100, now)
     old_copy = old_form_session({"user_id" => "7", "id" => "o4", "_signed_in" => "1"})
     cookie_store(old_copy, list, now).destroy
 
@@ -282,7 +282,7 @@ end
 describe "a signed-in session that is given a new id" do
   it "is refused from that moment and after a later sign-out" do
     now = Time.utc
-    in_process, list = revoked_list(10)
+    in_process, list = revoked_list(10, now)
     earlier_copy = bound_session({"user_id" => "42", "id" => "earlier", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
     store = cookie_store(earlier_copy, list, now)
     store["user_id"].should eq("42")
@@ -303,7 +303,7 @@ describe "a signed-in session that is given a new id" do
 
   it "stays listed until its own end, not the new session's" do
     now = Time.utc
-    _, list = revoked_list(10)
+    _, list = revoked_list(10, now)
     issued_at = now.to_unix - MAX_AGE + 60
     earlier_copy = bound_session({"user_id" => "42", "id" => "earlier", "_issued_at" => issued_at.to_s, "_signed_in" => "1"})
     cookie_store(earlier_copy, list, now).regenerate_id
@@ -316,7 +316,7 @@ describe "a signed-in session that is given a new id" do
 
   it "adds nothing to the list when the session was anonymous" do
     now = Time.utc
-    in_process, list = revoked_list(10)
+    in_process, list = revoked_list(10, now)
     anonymous = bound_session({"cart" => "3 items", "id" => "anonymous", "_issued_at" => now.to_unix.to_s})
     cookie_store(anonymous, list, now).regenerate_id
 
@@ -327,7 +327,7 @@ describe "a signed-in session that is given a new id" do
   context "at the boundary: the list has room for one more id" do
     it "lists the earlier id and refuses no other session" do
       now = Time.utc
-      in_process, list = revoked_list(2)
+      in_process, list = revoked_list(2, now)
       list.revoke("other", 60, now)
       earlier_copy = bound_session({"user_id" => "42", "id" => "earlier", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
       cookie_store(earlier_copy, list, now).regenerate_id
@@ -341,7 +341,7 @@ describe "a signed-in session that is given a new id" do
   context "one past the boundary: the list is full" do
     it "refuses every session issued up to then, the earlier one included" do
       now = Time.utc
-      in_process, list = revoked_list(1)
+      in_process, list = revoked_list(1, now)
       list.revoke("other", 60, now)
       earlier_copy = bound_session({"user_id" => "42", "id" => "earlier", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
       new_id = cookie_store(earlier_copy, list, now).regenerate_id
@@ -358,7 +358,7 @@ describe "a signed-in session that is given a new id" do
     {"a second new id" => false, "a sign-out" => true}.each do |second_step, signs_out|
       it "keeps the first id (#{title}) listed to its own end when #{second_step} follows in the same request" do
         now = Time.utc
-        in_process, list = revoked_list(10)
+        in_process, list = revoked_list(10, now)
         issued_at = now.to_unix + seconds_ahead
         earlier_copy = bound_session({"user_id" => "42", "id" => "earlier", "_issued_at" => issued_at.to_s, "_signed_in" => "1"})
         store = cookie_store(earlier_copy, list, now)
@@ -385,5 +385,273 @@ describe "a signed-in session that is given a new id" do
       in_process.revoked?("s", now.to_unix, now + 59.seconds).should be_true
       in_process.revoked?("s", now.to_unix, now + 60.seconds).should be_false
     end
+  end
+end
+
+# The list of this process with a clock the spec sets, and a step that runs
+# each time that clock has been read, while the caller still holds the time.
+private class RevokedSessionsWithSetClock < Amber::Router::Session::RevokedSessionsInProcess
+  property clock : Time
+  property after_clock_read : Proc(Nil) = -> { }
+
+  def initialize(capacity : Int32, @clock : Time)
+    super(capacity)
+  end
+
+  private def current_time : Time
+    time = @clock
+    @after_clock_read.call
+    time
+  end
+end
+
+private def signed_in_copy(id : String, issued_at : Time) : String
+  bound_session({"user_id" => "42", "id" => id, "_issued_at" => issued_at.to_unix.to_s, "_signed_in" => "1"})
+end
+
+# The cookie value the visitor holds after *store* answers.
+private def cookie_after(store : Amber::Router::Session::CookieStore) : String
+  store.set_session
+  bound_session(Hash(String, String).from_json(store.session.to_json))
+end
+
+describe "the second a full revoked list records (#2447)" do
+  # An hour ahead of the server's clock, so a time taken from that clock
+  # instead of the list's shows.
+  start = Time.unix(Time.utc.to_unix) + 1.hour
+
+  {"signs out" => true, "renews its session" => false}.each do |last_step, signs_out|
+    it "keeps an ended session refused when a request that read its session before that one was issued #{last_step}" do
+      in_process, list = revoked_list(1, start)
+      slow_request = cookie_store(signed_in_copy("a", start), list, start)
+
+      copy = signed_in_copy("b", start + 3.seconds)
+      in_process.clock = start + 5.seconds
+      cookie_store(copy, list, start + 5.seconds).destroy
+      cookie_store(copy, list, start + 5.seconds).empty?.should be_true
+
+      in_process.clock = start + 10.seconds
+      signs_out ? slow_request.destroy : slow_request.regenerate_id
+
+      in_process.revoked_before.should eq((start + 10.seconds).to_unix)
+      cookie_store(copy, list, start + 10.seconds).empty?.should be_true
+      cookie_store(signed_in_copy("a", start), list, start + 10.seconds).empty?.should be_true
+    end
+  end
+
+  it "refuses a session issued in the second of the overflow and reads one issued in the next" do
+    in_process, list = revoked_list(1, start + 10.seconds)
+    cookie_store(signed_in_copy("a", start), list, start).destroy
+    cookie_store(signed_in_copy("b", start), list, start).destroy
+
+    now = start + 11.seconds
+    cookie_store(signed_in_copy("c", start + 9.seconds), list, now).empty?.should be_true
+    cookie_store(signed_in_copy("c", start + 10.seconds), list, now).empty?.should be_true
+    cookie_store(signed_in_copy("c", start + 11.seconds), list, now)["user_id"].should eq("42")
+    in_process.revoked_before.should eq((start + 10.seconds).to_unix)
+  end
+
+  it "never moves backward: a second overflow at an earlier time keeps the later second" do
+    list = RevokedSessionsWithSetClock.new(1, start + 10.seconds)
+    list.revoke("a", 60, start)
+    list.revoke("b", 60, start)
+    list.revoked_before.should eq((start + 10.seconds).to_unix)
+
+    list.clock = start + 5.seconds
+    list.revoke("c", 60, start)
+    list.revoke("d", 60, start)
+    list.revoked_before.should eq((start + 10.seconds).to_unix)
+
+    list.clock = start + 11.seconds
+    list.revoke("e", 60, start)
+    list.revoke("f", 60, start)
+    list.revoked_before.should eq((start + 11.seconds).to_unix)
+  end
+
+  {"the listed session" => 0, "the session that overflows the list" => 1}.each do |title, position|
+    it "covers #{title} when it was issued before the clock stepped backward" do
+      in_process, list = revoked_list(1, start)
+      copies = Array.new(2) { |index| signed_in_copy("s#{index}", index == position ? start + 60.seconds : start) }
+      copies.each { |copy| cookie_store(copy, list, start).destroy }
+
+      in_process.revoked_before.should eq((start + 60.seconds).to_unix)
+      copies.each do |copy|
+        cookie_store(copy, list, start + 1.second).empty?.should be_true
+        cookie_store(copy, list, start + 61.seconds).empty?.should be_true
+      end
+
+      # Nobody waits for the clock to catch up: a new sign-in is read at once.
+      signed_in = cookie_store("", list, start + 1.second)
+      signed_in["user_id"] = "7"
+      signed_in.regenerate_id
+      cookie_store(cookie_after(signed_in), list, start + 1.second)["user_id"].should eq("7")
+    end
+  end
+
+  {"the first" => 1, "the second" => 2}.each do |title, capacity|
+    it "forgets neither id of one request when listing #{title} overflows the list" do
+      in_process, list = revoked_list(capacity, start)
+      earlier_copy = signed_in_copy("earlier", start)
+      # The session gets a new id under the same request, without listing the
+      # earlier one, so the sign-out lists both.
+      store = cookie_store(earlier_copy, list, start)
+      store["id"] = "later"
+      later_copy = cookie_after(store)
+      cookie_store(signed_in_copy("other", start), list, start).destroy
+
+      in_process.clock = start + 10.seconds
+      store.destroy
+
+      in_process.revoked_before.should eq((start + 10.seconds).to_unix)
+      in_process.size.should eq(2 - capacity)
+      [earlier_copy, later_copy, signed_in_copy("other", start)].each do |copy|
+        cookie_store(copy, list, start + 10.seconds).empty?.should be_true
+      end
+    end
+  end
+
+  it "keeps the renewed session of the request that overflows the list, until that session is ended" do
+    in_process, list = revoked_list(1, start)
+    list.revoke("other", 60, start)
+    earlier_copy = signed_in_copy("a", start)
+    store = cookie_store(earlier_copy, list, start)
+    store.regenerate_id
+    renewed = cookie_after(store)
+
+    in_process.revoked_before.should eq(start.to_unix)
+    store["_issued_at"].should eq((start.to_unix + 1).to_s)
+    cookie_store(earlier_copy, list, start).empty?.should be_true
+    cookie_store(renewed, list, start)["user_id"].should eq("42")
+    cookie_store(renewed, list, start + 1.second)["user_id"].should eq("42")
+
+    # The renewed session is issued one second ahead of the clock. It stays
+    # ended when the list overflows again in the same second.
+    cookie_store(renewed, list, start).destroy
+    in_process.size.should eq(1)
+    cookie_store(signed_in_copy("b", start + 1.second), list, start).destroy
+    in_process.size.should eq(0)
+    in_process.revoked_before.should eq(start.to_unix + 1)
+    cookie_store(renewed, list, start + 2.seconds).empty?.should be_true
+  end
+
+  it "keeps what a request writes after the sign-out that overflows the list" do
+    _, list = revoked_list(1, start)
+    list.revoke("other", 60, start)
+    store = cookie_store(signed_in_copy("a", start), list, start)
+    store.destroy
+    store["notice"] = "Signed out"
+
+    cookie_store(cookie_after(store), list, start)["notice"].should eq("Signed out")
+  end
+
+  it "gives a new session the clock's second once the clock has passed the overflow" do
+    in_process, list = revoked_list(1, start)
+    2.times { |index| list.revoke("s#{index}", 60, start) }
+    in_process.clock = start + 1.second
+    first = cookie_store("", list, start + 1.second)
+    first.regenerate_id
+    first["_issued_at"].should eq((start.to_unix + 1).to_s)
+
+    in_process.clock = start + 2.seconds
+    second = cookie_store("", list, start + 2.seconds)
+    second.regenerate_id
+    second["_issued_at"].should eq((start.to_unix + 2).to_s)
+  end
+
+  it "is recorded once when two fibers find the list full at once, and the second id is listed" do
+    list = RevokedSessionsWithSetClock.new(1, start)
+    list.revoke("a", 60, start)
+    list.after_clock_read = -> { Fiber.yield }
+    done = Channel(Nil).new(2)
+    {"b", "c"}.each do |session_id|
+      spawn do
+        list.revoke(session_id, 60, start)
+        done.send(nil)
+      end
+    end
+    2.times { done.receive }
+
+    list.revoked_before.should eq(start.to_unix)
+    list.size.should eq(1)
+    {"a", "b", "c"}.each { |session_id| list.revoked?(session_id, start.to_unix, start).should be_true }
+  end
+
+  it "is read under the lock: a session another fiber ends meanwhile stays refused" do
+    list = RevokedSessionsWithSetClock.new(2, start)
+    list.revoke("a", 60, start)
+    list.revoke("b", 60, start)
+    done = Channel(Nil).new(1)
+    list.after_clock_read = -> do
+      list.after_clock_read = -> { }
+      spawn do
+        list.clock = start + 1.second
+        list.revoke("c", 60, start + 1.second)
+        done.send(nil)
+      end
+      Fiber.yield
+    end
+    list.revoke("d", 60, start)
+    select
+    when done.receive
+    when timeout(5.seconds)
+      fail "the overflow did not read the clock"
+    end
+
+    list.revoked_before.should eq(start.to_unix)
+    list.size.should eq(1)
+    list.revoked?("c", start.to_unix + 1, start + 1.second).should be_true
+  end
+
+  it "is waited for by a session that starts in another fiber meanwhile, which stays readable" do
+    in_process, list = revoked_list(1, start)
+    list.revoke("a", 60, start)
+    signed_in = cookie_store("", list, start)
+    done = Channel(Nil).new(1)
+    in_process.after_clock_read = -> do
+      in_process.after_clock_read = -> { }
+      spawn do
+        signed_in.regenerate_id
+        done.send(nil)
+      end
+      Fiber.yield
+    end
+    list.revoke("b", 60, start)
+    select
+    when done.receive
+    when timeout(5.seconds)
+      fail "the overflow did not read the clock"
+    end
+
+    signed_in["_issued_at"].should eq((start.to_unix + 1).to_s)
+    list.revoked?(signed_in["id"], signed_in["_issued_at"].to_s.to_i64, start).should be_false
+  end
+
+  it "comes from the server's clock, not from the time the request read its session" do
+    list = Amber::Router::Session::RevokedSessionsInProcess.new(1)
+    before = Time.utc.to_unix
+    2.times { |index| list.revoke("s#{index}", 60, Time.unix(before - 100)) }
+
+    (before..Time.utc.to_unix).covers?(list.revoked_before.not_nil!).should be_true
+  end
+
+  it "does not exist for a shared adapter, which lists every id and keeps the clock's issue time" do
+    now = Time.utc
+    adapter = Amber::Adapters::MemorySessionAdapter.new
+    Amber::Adapters::AdapterFactory.register_session_adapter("cut_off_2447") { adapter.as(Amber::Adapters::SessionAdapter) }
+    in_process = RevokedSessionsWithSetClock.new(1, now + 100.seconds)
+    list = Amber::Router::Session::RevokedSessionList.new("cut_off_2447", in_process)
+    copies = Array.new(3) { |index| signed_in_copy("shared-#{index}", now) }
+    renewed = copies.map do |copy|
+      store = cookie_store(copy, list, now)
+      store.regenerate_id
+      (now.to_unix..Time.utc.to_unix).covers?(store["_issued_at"].to_s.to_i64).should be_true
+      cookie_after(store)
+    end
+
+    in_process.size.should eq(0)
+    in_process.revoked_before.should be_nil
+    copies.each { |copy| cookie_store(copy, list, now).empty?.should be_true }
+    renewed.each { |copy| cookie_store(copy, list, now)["user_id"].should eq("42") }
+    cookie_store(signed_in_copy("bystander", now), list, now)["user_id"].should eq("42")
   end
 end

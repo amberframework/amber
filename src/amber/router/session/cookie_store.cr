@@ -146,13 +146,16 @@ module Amber::Router::Session
     # `revoked_sessions` for the rest of their lifetime, as `destroy` does,
     # so a copy of the earlier cookie is read as empty from here on and
     # after a later sign-out. An anonymous session's id is not listed.
+    #
+    # The new issue time is `RevokedSessionList#issue_time`, so the renewed
+    # session stays readable when listing the earlier id overflows the list.
     def regenerate_id : String
       end_websocket_connections
       revoke_session_ids
       new_id = UUID.random.to_s
       session.delete(Amber::Pipe::CSRF::CSRF_KEY)
       session["id"] = new_id
-      session[ISSUED_AT_KEY] = Time.utc.to_unix.to_s
+      session[ISSUED_AT_KEY] = revoked_sessions.issue_time.to_s
       session[SIGNED_IN_KEY] = "1"
       new_id
     end
@@ -180,7 +183,7 @@ module Amber::Router::Session
       longest_seconds = max_age_seconds.to_i64 + Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS + 1
       seconds = remaining_seconds.clamp(1_i64, longest_seconds).to_i32
       [@id_from_request, session["id"]].compact.uniq.each do |session_id|
-        revoked_sessions.revoke(session_id, seconds, now)
+        revoked_sessions.revoke(session_id, seconds, now, issued_at)
       end
     end
 
@@ -198,7 +201,7 @@ module Amber::Router::Session
       # the cookie.
       unless session.empty?
         id
-        session[ISSUED_AT_KEY] ||= Time.utc.to_unix.to_s
+        session[ISSUED_AT_KEY] ||= revoked_sessions.issue_time.to_s
       end
 
       store.set(key, session.to_json,

@@ -812,8 +812,12 @@ Valid `store` values: `"signed_cookie"`, `"encrypted_cookie"`, `"adapter"`, `"re
   would have expired. Calling `regenerate_session!` on a session that was
   signed in that way already lists its earlier id too. With `adapter: memory`
   the list lives in each process and holds up to `max_memory_sessions` ids;
-  when one more finds it full, every cookie session issued up to then is
-  refused and those visitors sign in again. A restart empties that list, so an
+  when one more finds it full, every cookie session issued up to and including
+  that second is refused and those visitors sign in again. The second is read
+  from the server's clock when the list overflows, not when the request read
+  its session, and a later overflow never moves it back. A session that starts
+  after the overflow is accepted, the new one of the request that filled the
+  list included. A restart empties that list, so an
   ended cookie reads as signed in again until `max_age_seconds`; a shared
   adapter keeps the list. An app that runs more than one process uses a shared
   adapter for sign-outs to reach every process (the server warns at startup
