@@ -31,14 +31,26 @@ end
 # for the dial.
 class Amber::HTTP2::Client::PendingDial
   property spec_as_it_finishes : Proc(Nil)? = nil
+  # The socket the dial used last, also once the dial has let go of it.
+  getter spec_last_socket : UpstreamSocket? = nil
 
   def spec_has_a_socket? : Bool
+    !spec_last_socket.nil?
+  end
+
+  # Whether `stop_opening` would still reach a socket.
+  def spec_holds_a_socket? : Bool
     @socket_lock.synchronize { !@socket.nil? }
   end
 
   def spec_has_an_open_socket? : Bool
-    socket = @socket_lock.synchronize { @socket }
+    socket = spec_last_socket
     socket ? !socket.closed? : false
+  end
+
+  def hold(socket : UpstreamSocket) : Nil
+    @spec_last_socket = socket
+    previous_def
   end
 
   def open(transport : Connection | HTTP1Session) : Bool
@@ -92,12 +104,15 @@ class Amber::HTTP2::Client
 
   # What the client holds: dials started, requests waiting for one, dials
   # counted toward the cap, whether later requests would join one, dials
-  # with an open socket, and HTTP/1.1 sessions busy and idle.
-  def spec_connection_state : String
+  # with an open socket, and HTTP/1.1 sessions busy and idle. Without
+  # *shows_open_sockets* it leaves the open sockets out: the dial's fiber
+  # closes its socket some time after the last request has left.
+  def spec_connection_state(*, shows_open_sockets : Bool = true) : String
     callers = spec_count_of_callers
+    open_sockets = shows_open_sockets ? " open_sockets=#{spec_list_of_dials.count(&.spec_has_an_open_socket?)}" : ""
     @connection_lock.synchronize do
       "dials=#{spec_list_of_dials.size} callers=#{callers} counted=#{@http1_dial_count} " \
-      "joinable=#{!@pending_dial.nil?} open_sockets=#{spec_list_of_dials.count(&.spec_has_an_open_socket?)} " \
+      "joinable=#{!@pending_dial.nil?}#{open_sockets} " \
       "busy=#{@list_of_busy_sessions.size} idle=#{@list_of_idle_sessions.size}"
     end
   end
@@ -148,24 +163,42 @@ class HeldConnectionHandler
   end
 end
 
-# Lets a spec hold a dial in its TCP connect.
+# Lets a spec hold a dial in its TCP connect, and see which fiber closed its
+# socket.
 class Amber::HTTP2::Client::UpstreamSocket
-  # The gate the connects to one port wait at.
-  record SpecConnectGate, port : Int32, held_channel : Channel(Nil), opened_signal : Channel(Nil)
+  # The gate the connects to one port wait at. A connect the kernel keeps
+  # waiting ends when its socket is shut down; one that has not started to
+  # wait yet does not (*ends_at_a_shutdown*).
+  record SpecConnectGate, port : Int32, held_channel : Channel(Nil), opened_signal : Channel(Nil), ends_at_a_shutdown : Bool
 
   class_property spec_connect_gate : SpecConnectGate? = nil
 
-  # Waits at the gate until it opens or the client closes this socket, as a
-  # connect the kernel keeps waiting does, then connects.
-  def connect(address, timeout = nil, &)
+  # The name of the fiber that closed this socket.
+  getter spec_closing_fiber_name : String? = nil
+  @spec_is_shut_down = false
+
+  def close_write : Nil
+    @spec_is_shut_down = true
+    super
+  end
+
+  def close : Nil
+    @spec_closing_fiber_name = Fiber.current.name || "a fiber without a name" unless closed?
+    super
+  end
+
+  # Waits at the gate, then connects. It waits where stdlib's connect does,
+  # with the socket in use, so a `close` from another fiber meets what it
+  # meets in a real connect.
+  private def system_connect(addr, timeout = nil)
     gate = UpstreamSocket.spec_connect_gate
-    if gate && address.is_a?(Socket::Addrinfo) && address.ip_address.port == gate.port
+    if gate && addr.is_a?(Socket::Addrinfo) && addr.ip_address.port == gate.port
       gate.held_channel.send(nil) unless gate.opened_signal.closed?
-      until gate.opened_signal.closed? || closed?
+      until gate.opened_signal.closed? || (gate.ends_at_a_shutdown && @spec_is_shut_down)
         sleep 1.millisecond
       end
     end
-    super(address, timeout) { |error| yield error }
+    super
   end
 end
 
@@ -180,6 +213,10 @@ class HeldConnectionDoor
   enum HoldPoint
     # In its connect, at a gate in front of the real connect.
     Connect
+    # In its connect, at the same gate, before the connect starts to wait: a
+    # shutdown does not end it. `let_the_connect_run` opens that gate alone;
+    # the door then holds a TLS handshake as `Handshake` does.
+    ConnectStart
     # In its connect, by the kernel: the listener's accept queue is full.
     # Some kernels reset such a connect; `AcceptQueueHoldsNoConnect` then.
     AcceptQueue
@@ -192,6 +229,7 @@ class HeldConnectionDoor
 
   @listener : TCPServer
   @opened_signal = Channel(Nil).new
+  @connect_signal = Channel(Nil).new
   @held_channel = Channel(Nil).new(16)
   @list_of_queue_fillers = [] of TCPSocket
 
@@ -203,9 +241,10 @@ class HeldConnectionDoor
     else
       spawn(name: "held door") { accept_connections }
     end
-    if @hold_point.connect?
+    if @hold_point.connect? || @hold_point.connect_start?
       Amber::HTTP2::Client::UpstreamSocket.spec_connect_gate =
-        Amber::HTTP2::Client::UpstreamSocket::SpecConnectGate.new(@port, @held_channel, @opened_signal)
+        Amber::HTTP2::Client::UpstreamSocket::SpecConnectGate.new(@port, @held_channel, @connect_signal,
+          ends_at_a_shutdown: @hold_point.connect?)
     end
   end
 
@@ -219,8 +258,14 @@ class HeldConnectionDoor
     end
   end
 
+  # Lets the connects at the gate run.
+  def let_the_connect_run : Nil
+    @connect_signal.close
+  end
+
   # Lets every connection through, those already waiting included.
   def open : Nil
+    let_the_connect_run
     return if @opened_signal.closed?
     @opened_signal.close
     @list_of_queue_fillers.each(&.close)
@@ -230,7 +275,7 @@ class HeldConnectionDoor
   def close : Nil
     open
     @listener.close
-    Amber::HTTP2::Client::UpstreamSocket.spec_connect_gate = nil if @hold_point.connect?
+    Amber::HTTP2::Client::UpstreamSocket.spec_connect_gate = nil if @hold_point.connect? || @hold_point.connect_start?
   end
 
   # Waits up to 5 s until the block is true.
@@ -307,28 +352,36 @@ class HeldConnectionStory
   def initialize(@client : Amber::HTTP2::Client, @door : HeldConnectionDoor)
   end
 
+  # Where a story called *name* that is held in the TCP connect waits.
+  def self.connect_hold_point(name : String) : HeldConnectionDoor::HoldPoint
+    name.starts_with?("abandoned as its connect starts") ? HeldConnectionDoor::HoldPoint::ConnectStart : HeldConnectionDoor::HoldPoint::Connect
+  end
+
   # Runs the story called *name* and gives real time back afterward.
   def tell(name : String) : String
     case name
-    when "no limits"                      then tell_no_limits
-    when "answered just inside the limit" then tell_answered_inside_the_limit
-    when "at the limit"                   then tell_past_the_limit(REQUEST_TIMEOUT)
-    when "just past the limit"            then tell_past_the_limit(REQUEST_TIMEOUT + 1.nanosecond)
-    when "opened as the limit passes"     then tell_opened_as_the_limit_passes
-    when "failed as the limit passes"     then tell_failed_as_the_limit_passes
-    when "abandoned"                      then tell_abandoned
-    when "abandoned before its socket"    then tell_abandoned_before_its_socket
-    when "failed as it is abandoned"      then tell_failed_as_it_is_abandoned
-    when "opened as it is abandoned"      then tell_opened_as_it_is_abandoned
-    when "abandoned after the answer"     then tell_abandoned_after_the_answer
-    when "shared, starter abandons"       then tell_shared_and_one_abandons(starter_leaves: true)
-    when "shared, joiner abandons"        then tell_shared_and_one_abandons(starter_leaves: false)
-    when "shared, joiner abandons late"   then tell_shared_and_joiner_abandons_as_it_opens
-    when "shared, starter times out"      then tell_shared_and_one_times_out(starter_leaves: true)
-    when "shared, joiner times out"       then tell_shared_and_one_times_out(starter_leaves: false)
-    when "shared, both abandon"           then tell_shared_and_both_abandon
-    when "shared, both time out"          then tell_shared_and_both_time_out
-    else                                       raise ArgumentError.new("no story is called #{name}")
+    when "no limits"                                            then tell_no_limits
+    when "answered just inside the limit"                       then tell_answered_inside_the_limit
+    when "at the limit"                                         then tell_past_the_limit(REQUEST_TIMEOUT)
+    when "just past the limit"                                  then tell_past_the_limit(REQUEST_TIMEOUT + 1.nanosecond)
+    when "opened as the limit passes"                           then tell_opened_as_the_limit_passes
+    when "failed as the limit passes"                           then tell_failed_as_the_limit_passes
+    when "abandoned"                                            then tell_abandoned
+    when "abandoned before its socket"                          then tell_abandoned_before_its_socket
+    when "abandoned as its connect starts"                      then tell_abandoned_as_its_connect_starts(on_its_own_thread: false)
+    when "abandoned as its connect starts, from another thread" then tell_abandoned_as_its_connect_starts(on_its_own_thread: true)
+    when "WebSocket at the limit"                               then tell_websocket_past_the_limit
+    when "failed as it is abandoned"                            then tell_failed_as_it_is_abandoned
+    when "opened as it is abandoned"                            then tell_opened_as_it_is_abandoned
+    when "abandoned after the answer"                           then tell_abandoned_after_the_answer
+    when "shared, starter abandons"                             then tell_shared_and_one_abandons(starter_leaves: true)
+    when "shared, joiner abandons"                              then tell_shared_and_one_abandons(starter_leaves: false)
+    when "shared, joiner abandons late"                         then tell_shared_and_joiner_abandons_as_it_opens
+    when "shared, starter times out"                            then tell_shared_and_one_times_out(starter_leaves: true)
+    when "shared, joiner times out"                             then tell_shared_and_one_times_out(starter_leaves: false)
+    when "shared, both abandon"                                 then tell_shared_and_both_abandon
+    when "shared, both time out"                                then tell_shared_and_both_time_out
+    else                                                             raise ArgumentError.new("no story is called #{name}")
     end
     @list_of_steps.join('\n')
   ensure
@@ -363,7 +416,18 @@ class HeldConnectionStory
     note "1 ns before the limit"
     move_the_clock_to(instant)
     note_outcome "GET", answer
-    finish_after_everyone_left
+    finish_after_everyone_left(names_the_closing_fiber: true)
+  end
+
+  private def tell_websocket_past_the_limit : Nil
+    hold_the_clock
+    answer = hold_get(start_websocket)
+    move_the_clock_to(REQUEST_TIMEOUT - 1.nanosecond)
+    wait_for_an_expiry_check
+    note "1 ns before the limit"
+    move_the_clock_to(REQUEST_TIMEOUT)
+    note_outcome "WebSocket", answer
+    finish_after_everyone_left(names_the_closing_fiber: true)
   end
 
   private def tell_opened_as_the_limit_passes : Nil
@@ -391,7 +455,19 @@ class HeldConnectionStory
     answer = start_held_get(abandon)
     abandon.close
     note_outcome "GET", answer
-    finish_after_everyone_left
+    finish_after_everyone_left(names_the_closing_fiber: true)
+  end
+
+  # The request leaves while the dial's connect has not started to wait, so
+  # nothing can end that connect; then the connect runs and succeeds.
+  private def tell_abandoned_as_its_connect_starts(*, on_its_own_thread : Bool) : Nil
+    abandon = Channel(Nil).new
+    answer = hold_get(start_get(abandon, on_its_own_thread: on_its_own_thread))
+    abandon.close
+    note_outcome "GET", answer
+    note "the connect goes on"
+    @door.let_the_connect_run
+    finish_after_everyone_left(names_the_closing_fiber: true)
   end
 
   private def tell_abandoned_before_its_socket : Nil
@@ -403,7 +479,7 @@ class HeldConnectionStory
     abandon.close
     note_outcome "GET", answer
     @client.spec_released_dial_channel.send(nil)
-    finish_after_everyone_left
+    finish_after_everyone_left(names_the_closing_fiber: true)
   end
 
   private def tell_failed_as_it_is_abandoned : Nil
@@ -491,7 +567,7 @@ class HeldConnectionStory
     note "one left"
     second_abandon.close
     note_outcome "the second", joiner
-    finish_after_everyone_left
+    finish_after_everyone_left(names_the_closing_fiber: true)
   end
 
   private def tell_shared_and_both_time_out : Nil
@@ -501,17 +577,23 @@ class HeldConnectionStory
     move_the_clock_to(REQUEST_TIMEOUT)
     note_outcome "the first", starter
     note_outcome "the second", joiner
-    finish_after_everyone_left
+    finish_after_everyone_left(names_the_closing_fiber: true)
   end
 
   # The state as the last request leaves, then once the dial's fiber has
-  # ended; then the door lets late setups through and a new GET runs.
-  private def finish_after_everyone_left : Nil
-    note "everyone left"
+  # ended, with the fiber that closed its socket when the connection never
+  # opened (*names_the_closing_fiber*); then the door lets late setups
+  # through and a new GET runs.
+  private def finish_after_everyone_left(*, names_the_closing_fiber : Bool = false) : Nil
+    @list_of_steps << "everyone left: #{@client.spec_connection_state(shows_open_sockets: false)}"
     HeldConnectionDoor.wait_until("the dial of requests that left never ended") do
       @client.spec_count_of_ended_dials == @client.spec_list_of_dials.size
     end
     note "the dial ended"
+    if names_the_closing_fiber
+      closing_fiber_name = @client.spec_list_of_dials.first.spec_last_socket.try(&.spec_closing_fiber_name)
+      @list_of_steps << "its socket was closed by: #{closing_fiber_name}"
+    end
     @client.spec_as_dials_finish = nil
     @client.request_timeout = nil
     @door.open
@@ -520,7 +602,11 @@ class HeldConnectionStory
 
   # Starts a GET that opens a connection and returns once the door holds it.
   private def start_held_get(abandon : Channel(Nil)? = nil) : Channel(String)
-    answer = start_get(abandon)
+    hold_get(start_get(abandon))
+  end
+
+  # Returns *answer* once the door holds the connection its request opens.
+  private def hold_get(answer : Channel(String)) : Channel(String)
     HeldConnectionDoor.wait_until("the GET started no dial") { !@client.spec_list_of_dials.empty? }
     @door.wait_until_held(@client.spec_list_of_dials.first)
     note "held"
@@ -535,10 +621,29 @@ class HeldConnectionStory
     answer
   end
 
-  private def start_get(abandon : Channel(Nil)? = nil) : Channel(String)
+  # Starts a GET in a fiber of this thread, or on a thread of its own; its
+  # dial runs in the default execution context either way.
+  private def start_get(abandon : Channel(Nil)? = nil, *, on_its_own_thread : Bool = false) : Channel(String)
     answer = Channel(String).new(2)
-    spawn(name: "held connection GET") { answer.send(get(abandon)) }
+    if on_its_own_thread
+      Fiber::ExecutionContext::Isolated.new("held connection GET") { answer.send(get(abandon)) }
+    else
+      spawn(name: "held connection GET") { answer.send(get(abandon)) }
+    end
     answer
+  end
+
+  private def start_websocket : Channel(String)
+    answer = Channel(String).new(2)
+    spawn(name: "held connection WebSocket") { answer.send(open_websocket) }
+    answer
+  end
+
+  private def open_websocket : String
+    @client.open_websocket("/socket").close
+    "opened"
+  rescue error
+    "#{error.class}: #{error.message}"
   end
 
   private def get(abandon : Channel(Nil)? = nil) : String

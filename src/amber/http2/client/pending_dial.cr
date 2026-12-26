@@ -7,11 +7,13 @@ module Amber::HTTP2
     # requests that need a connection join the dial in progress instead of
     # opening their own, so concurrent first requests share one connection.
     # A caller may leave at any time; the dial goes on for the others, and
-    # the last one to leave ends it.
+    # the last one to leave tells it to stop.
     #
     # The caller count and the state change under the client's connection
-    # lock, which is never held while the connection opens. The socket has a
-    # lock of its own, so the dial's fiber can hand it over at any time.
+    # lock, which is never held while the connection opens. Until the
+    # connection is open, only the dial's fiber closes the socket; the last
+    # caller to leave shuts it down, under a lock of its own, so the socket is
+    # neither closed nor replaced by the next address's meanwhile.
     class PendingDial
       # Where the dial stands. It leaves `Opening` once, and `Opened` once.
       enum State
@@ -49,7 +51,7 @@ module Amber::HTTP2
       @transport : Connection | HTTP1Session | Nil = nil
       @socket_lock = Mutex.new
       @socket : UpstreamSocket? = nil
-      @is_socket_unwanted = false
+      @is_unwanted = false
 
       def initialize(@generation : Int32, *, @is_counted_toward_http1_cap : Bool)
       end
@@ -101,25 +103,50 @@ module Amber::HTTP2
       end
 
       # Records *socket* as the one the dial opens its connection on, before
-      # it connects, so `#close_socket` can reach it. When that was called
-      # already, closes *socket* and raises `ConnectionLostError`, which
-      # stops the dial before it tries this address or another.
+      # it connects, so `#stop_opening` can reach it. Raises as
+      # `#raise_if_unwanted` does, which stops the dial before it tries this
+      # address or another. Called by the dial's fiber.
       def hold(socket : UpstreamSocket) : Nil
-        is_unwanted = @socket_lock.synchronize do
-          @socket = socket
-          @is_socket_unwanted
-        end
-        return unless is_unwanted
-        socket.close
+        @socket_lock.synchronize { @socket = socket }
+        raise_if_unwanted
+      end
+
+      # Raises `ConnectionLostError` once `#stop_opening` was called. The
+      # dial's fiber asks before and after each connect: a socket shut down
+      # while it connects can look connected.
+      def raise_if_unwanted : Nil
+        return unless @socket_lock.synchronize { @is_unwanted }
         raise ConnectionLostError.new("Every request that waited for the connection has left")
       end
 
-      # Closes the socket the dial runs on, which wakes a TCP connect or a
-      # TLS handshake in progress, and any socket it still comes to open.
+      # Tells the dial that no request wants its connection any more, and
+      # returns at once. Called by the last caller to leave, from any thread.
+      # It shuts the socket down, which wakes a TCP connect or a TLS
+      # handshake that waits, and leaves closing it to the dial's fiber.
+      # A shutdown that comes just before the connect starts has no effect
+      # on it: that connect runs on until the server answers or
+      # `Client#connect_timeout` passes, and the dial ends then.
+      def stop_opening : Nil
+        @socket_lock.synchronize do
+          @is_unwanted = true
+          if socket = @socket
+            Client.shut_down_reading(socket)
+            Client.shut_down_writing(socket)
+          end
+        end
+      rescue error : IO::Error
+        Log.debug { "HTTP/2 client dial: #{error.message}" }
+      end
+
+      # Closes the socket once its connect or handshake is over. Only the
+      # dial's fiber calls this. A close from another thread just before the
+      # connect starts to wait would block that thread's fiber until the
+      # connect ends, and leave the socket's place in the event loop taken.
       def close_socket : Nil
         socket = @socket_lock.synchronize do
-          @is_socket_unwanted = true
-          @socket
+          held_socket = @socket
+          @socket = nil
+          held_socket
         end
         socket.close if socket
       rescue error : IO::Error

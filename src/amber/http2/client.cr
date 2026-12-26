@@ -148,7 +148,9 @@ module Amber::HTTP2
     getter brotli_decode_limits : BrotliLimits
     # How long opening a connection (TCP and TLS) may take. A request with a
     # `request_timeout` stops waiting for the connection when that runs out
-    # first. Set before the first request.
+    # first. A connect that no request waits for any more ends at once in
+    # nearly every case, and within this time in all of them. Set before the
+    # first request.
     property connect_timeout : Time::Span
     # How long each wait of a request may take: for a free stream or
     # flow-control window, for the response's header block, for each read
@@ -793,11 +795,13 @@ module Amber::HTTP2
     # Opens the connection of *dial*, outside the connection lock, and
     # records it, or why it failed, for the callers. When they have all left
     # meanwhile, whatever came of it is dropped: an open connection is
-    # closed, and a failure is the closed socket's.
+    # closed, and a failure is the shutdown's. This fiber closes the socket
+    # of every dial that opened no connection.
     private def run_dial(dial : PendingDial, settings : SettingsSnapshot) : Nil
       transport = begin
         open_transport(dial, settings)
       rescue error
+        dial.close_socket
         @connection_lock.synchronize do
           if dial.state.opening?
             forget_dial(dial)
@@ -876,8 +880,9 @@ module Amber::HTTP2
 
     # Takes one caller away from *dial*. The last one to leave ends a dial
     # no caller took anything from: its place under the cap is given back at
-    # once and its socket is closed, or the connection when it opened at
-    # that very moment.
+    # once, and the dial is told to stop, or the connection is closed when it
+    # opened at that very moment. The dial's fiber closes the socket, soon
+    # after this returns and within `connect_timeout` at the latest.
     private def leave_dial(dial : PendingDial) : Nil
       transport = nil
       has_ended = @connection_lock.synchronize do
@@ -891,7 +896,7 @@ module Amber::HTTP2
       if opened_transport = transport
         opened_transport.close
       else
-        dial.close_socket
+        dial.stop_opening
       end
     end
 

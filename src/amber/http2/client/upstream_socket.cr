@@ -36,17 +36,18 @@ module Amber::HTTP2
       # Connects to *host* on *port* for *dial*, trying each address *host*
       # resolves to in turn, each for at most *connect_timeout*, as
       # `TCPSocket.new` does. *dial* gets the socket before each connect, so
-      # it can close it while the connect waits; it raises here once it has
-      # no caller left.
+      # its last caller to leave can end a connect that waits; it raises here
+      # once it has no caller left. The dial's fiber closes the socket then.
       def initialize(host : String, port : Int32, connect_timeout : Time::Span, dial : PendingDial)
         ::Socket::Addrinfo.tcp(host, port) do |address|
           super(address.family, address.type, address.protocol)
           dial.hold(self)
           connect(address, timeout: connect_timeout) do |error|
-            close
+            dial.close_socket
             error
           end
         end
+        dial.raise_if_unwanted
       end
 
       # Bytes the kernel has accepted on this socket so far.

@@ -14,7 +14,7 @@ module HeldConnectionStories
   # Returns the steps of the story called *name* over *setup* ("TCP" or
   # "TLS") and *protocol* ("HTTP/1.1" or "HTTP/2").
   def self.tell(setup : String, protocol : String, name : String) : String
-    setup == "TLS" ? tell_over_tls(protocol, name) : tell_over_tcp(protocol, name, HeldConnectionDoor::HoldPoint::Connect)
+    setup == "TLS" ? tell_over_tls(protocol, name) : tell_over_tcp(protocol, name, HeldConnectionStory.connect_hold_point(name))
   end
 
   # Returns the steps of the story called *name* over plaintext, held at

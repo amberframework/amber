@@ -24,7 +24,10 @@
   when its `request_timeout` passes, with `TimeoutError`, or when its `abandon:`
   signal fires, with `AbandonedError`. It waited for the TCP connect or the TLS
   handshake to end before. Other requests that wait for the same connection
-  keep waiting for it; when the last one leaves, the client closes it (#2353).
+  keep waiting for it. When the last one leaves, the client ends the connect or
+  the handshake and closes the socket, usually at once and within
+  `connect_timeout` at the latest. The request itself waits for neither, also
+  when it runs on another thread than the connect (#2353).
 - A `halt!` or `redirect_to` inside the accepted format's block of
   `respond_with` is the whole answer: its status, its body and `text/plain`.
   The body was the status as text, such as `403` (#2389).
