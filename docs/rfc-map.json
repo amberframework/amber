@@ -2788,7 +2788,7 @@
     "evidence": {
       "spec/amber/websockets/server_spec.cr:202": "it \"routes #{upgrade} and returns the published challenge response\" do",
       "spec/amber/websockets/server_spec.cr:155": "it \"selects the websocket protocol for an RFC 6455 section 4.2.1 handshake\" do",
-      "spec/amber/websockets/server_spec.cr:300": "it \"answers the published nonce with 101 and exactly Upgrade, Connection and the published Sec-WebSocket-Accept\" do",
+      "spec/amber/websockets/server_spec.cr:347": "it \"answers the published nonce with 101 and exactly Upgrade, Connection and the published Sec-WebSocket-Accept\" do",
       "spec/amber/websockets/server_spec.cr:265": "it \"refuses a 15-byte, 17-byte, malformed or absent nonce (#{key.inspect}) with 400\" do"
     },
     "source": "`src/amber/websockets/server.cr`",
@@ -2798,15 +2798,17 @@
   {
     "rfc": "RFC 6455",
     "section": "RFC 6455 4.2.2 (`Sec-WebSocket-Protocol`); 1.9 Subprotocols Using the WebSocket Protocol",
-    "feature": "Consults the inherited subprotocol selector during an upgrade",
-    "status": "no",
-    "spec": "spec/amber/websockets/server_spec.cr:202",
-    "issue": 2316,
+    "feature": "Declines every offered subprotocol: 101 without `Sec-WebSocket-Protocol`",
+    "status": "yes",
+    "spec": "spec/amber/websockets/server_spec.cr:326",
+    "issue": null,
     "evidence": {
-      "spec/amber/websockets/server_spec.cr:202": "it \"routes #{upgrade} and returns the published challenge response\" do"
+      "spec/amber/websockets/server_spec.cr:326": "it \"answers a handshake that offers no subprotocol with 101 and no Sec-WebSocket-Protocol\" do",
+      "spec/amber/websockets/server_spec.cr:332": "it \"answers an offer of chat with 101 and no Sec-WebSocket-Protocol\" do",
+      "spec/amber/websockets/server_spec.cr:338": "it \"answers an offer of chat, news and then no offer with the same 101 header\" do"
     },
     "source": "`src/amber/websockets/server.cr`",
-    "limits": "The endpoint registers no supported protocol list. An explicit offer and response-header assertion is still missing.",
+    "limits": "An endpoint has no setting for a supported subprotocol. The examples compare the whole response header for no offer, one offer and two offers.",
     "group": "RFC 6455: The WebSocket Protocol"
   },
   {
@@ -2827,30 +2829,32 @@
   {
     "rfc": "RFC 6455",
     "section": "RFC 6455 5.1 Overview; 5.3 Client-to-Server Masking",
-    "feature": "Reads masked client frames through the inherited reader",
-    "status": "partial",
-    "spec": "spec/amber/websockets/rfc6455_spec.cr:150",
-    "issue": 2317,
+    "feature": "Reads masked client frames; an unmasked one gets close 1002 and is not delivered",
+    "status": "yes",
+    "spec": "spec/amber/websockets/rfc6455_spec.cr:367",
+    "issue": null,
     "evidence": {
-      "spec/amber/websockets/rfc6455_spec.cr:150": "it \"joins a split UTF-8 character around a ping\" do"
+      "spec/amber/websockets/rfc6455_spec.cr:367": "it \"delivers a masked text frame once and sends no close frame\" do",
+      "spec/amber/websockets/rfc6455_spec.cr:377": "it \"answers an unmasked text frame with a 1002 close frame, reports 1006 and reads nothing after its header\" do"
     },
-    "source": "`src/amber/websockets/frame_protocol.cr`<br>`src/amber/websockets/connection.cr`",
-    "limits": "The masked case is exercised. A direct server-side missing-mask assertion is absent.",
+    "source": "`src/amber/websockets/bounded_protocol.cr`<br>`src/amber/websockets/connection.cr`",
+    "limits": "Checked with a text frame. The close callback gets 1006: Crystal refuses the frame with a plain exception, which Amber counts as a failed read.",
     "group": "RFC 6455: The WebSocket Protocol"
   },
   {
     "rfc": "RFC 6455",
     "section": "RFC 6455 5.2 (Opcode); 7.1.7 Fail the WebSocket Connection",
-    "feature": "Delegates opcode decoding to the inherited frame reader",
-    "status": "no",
-    "spec": "spec/amber/websockets/rfc6455_spec.cr:183",
-    "issue": 2317,
+    "feature": "Closes with 1002 at a reserved opcode and reads nothing after its header",
+    "status": "yes",
+    "spec": "spec/amber/websockets/rfc6455_spec.cr:413",
+    "issue": null,
     "evidence": {
-      "spec/amber/websockets/rfc6455_spec.cr:183": "it \"rejects a second data opcode #{second} before the final continuation\" do",
-      "spec/amber/websockets/rfc6455_spec.cr:188": "it \"forgets the old opcode immediately after a complete message\" do"
+      "spec/amber/websockets/rfc6455_spec.cr:413": "it \"delivers the binary message, then fails the connection with 1002 at opcode #{opcode}\" do",
+      "spec/amber/websockets/rfc6455_spec.cr:424": "it \"accepts the pong, then fails the connection with 1002 at opcode #{opcode}\" do",
+      "spec/amber/http2/websocket_over_http2_spec.cr:2955": "it \"closes the tunnel with 1002 at a reserved opcode, and reads no further\" do"
     },
     "source": "`src/amber/websockets/frame_protocol.cr`<br>`src/amber/websockets/connection.cr`",
-    "limits": "The examples check data opcodes during and after fragmentation. A direct server assertion for a reserved opcode is missing.",
+    "limits": "Opcodes 3 to 7 and 11 to 15; opcodes 2 and 10 beside them are accepted. Over HTTP/2 the example sends opcode 3.",
     "group": "RFC 6455: The WebSocket Protocol"
   },
   {

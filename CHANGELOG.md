@@ -56,6 +56,8 @@
   keeps its own value under that key in a cookie session renames it before the
   upgrade. An app that reads `_issued_at` as the time of the sign-in reads
   `_started_at` first, when it is present.
+- A WebSocket client that sends a frame with a reserved opcode now receives a
+  close frame with 1002, and `on_close` gets 1002 instead of 1006 (#2317).
 
 ### Security
 
@@ -98,6 +100,9 @@
   the handshake and closes the socket, usually at once and within
   `connect_timeout` at the latest. The request itself waits for neither, also
   when it runs on another thread than the connect (#2353).
+- The server closes a WebSocket connection with 1002 at a reserved opcode (3 to
+  7, 11 to 15), over HTTP/1.1 and HTTP/2, as RFC 6455 section 5.2 requires. It
+  dropped the connection without a close frame (#2317).
 
 ## 2.0.0-beta.26 (2026-12-25)
 
