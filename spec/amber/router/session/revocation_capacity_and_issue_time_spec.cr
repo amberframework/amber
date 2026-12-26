@@ -732,3 +732,17 @@ describe "the second a full revoked list records (#2447)" do
     cookie_store(signed_in_copy("bystander", now), list, now)["user_id"].should eq("42")
   end
 end
+
+describe "a session that signs out in the last second it is read" do
+  it "is listed for one second, so a copy is refused in that second" do
+    last_second = Time.utc(2024, 1, 1)
+    in_process, list = revoked_list(1, last_second)
+    copy = signed_in_copy("last", last_second - MAX_AGE.seconds)
+    cookie_store(copy, list, last_second)["user_id"].should eq("42")
+
+    cookie_store(copy, list, last_second).destroy
+    in_process.revoked?("last", nil, last_second).should be_true
+    in_process.revoked?("last", nil, last_second + 1.second).should be_false
+    cookie_store(copy, list, last_second).empty?.should be_true
+  end
+end

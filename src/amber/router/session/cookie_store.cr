@@ -179,8 +179,8 @@ module Amber::Router::Session
       issued_at = issued_at_unix
       # A session exactly `max_age_seconds` old is still read, so the entry
       # outlives that second by one.
-      remaining_seconds = (issued_at ? max_age_seconds - (now.to_unix - issued_at) : max_age_seconds.to_i64) + 1
-      longest_seconds = max_age_seconds + (revoked_sessions.latest_readable_issue_time(now) - now.to_unix) + 1
+      remaining_seconds = max_age_seconds.to_i64 - (issued_at ? now.to_unix - issued_at : 0_i64) + 1
+      longest_seconds = max_age_seconds.to_i64 + (revoked_sessions.latest_readable_issue_time(now) - now.to_unix) + 1
       seconds = remaining_seconds.clamp(1_i64, Math.min(longest_seconds, Int32::MAX.to_i64)).to_i32
       [@id_from_request, session["id"]].compact.uniq.each do |session_id|
         revoked_sessions.revoke(session_id, seconds, now, issued_at)
