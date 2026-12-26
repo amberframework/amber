@@ -189,8 +189,8 @@ module Amber::HTTP2
     # knowledge, for a proxy that is configured to send h2c: every
     # connection goes to the HTTP/2 loop, and none is read as HTTP/1.1. A
     # connection that does not open with the preface and then SETTINGS is
-    # closed, and a GOAWAY that arrives carries PROTOCOL_ERROR. One that sends
-    # the preface and no SETTINGS is closed after
+    # closed, and a GOAWAY that arrives carries PROTOCOL_ERROR. One that stops
+    # partway, such as after the preface, is closed after
     # `server.http2.preface_timeout_seconds`, with GOAWAY NO_ERROR. Each
     # accepted connection gets `TCP_NODELAY` when *tcp_nodelay* is true.
     # Returns the address it listens on.
