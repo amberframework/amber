@@ -488,6 +488,82 @@ describe "the second a full revoked list records (#2447)" do
     end
   end
 
+  # Someone signs in and out while the clock is ahead, the clock is
+  # corrected, and the list overflows before it catches up. SKEW is how far
+  # ahead an issue time is read when no overflow recorded a later second.
+  [SKEW - 1, SKEW, SKEW + 1, 3_600].each do |step|
+    it "lets people sign in at once after the clock was corrected backward by #{step} s, and keeps their sign-outs" do
+      ahead = start + step.seconds
+      in_process, list = revoked_list(1, ahead)
+      ended_copy = signed_in_copy("ended", ahead)
+      cookie_store(ended_copy, list, ahead).destroy
+
+      in_process.clock = start
+      cookie_store(signed_in_copy("overflows", start), list, start).destroy
+      in_process.revoked_before.should eq(ahead.to_unix)
+      cookie_store(ended_copy, list, start).empty?.should be_true
+
+      signed_in = cookie_store("", list, start)
+      signed_in["user_id"] = "7"
+      signed_in.regenerate_id
+      signed_in["_issued_at"].should eq((ahead.to_unix + 1).to_s)
+      copy = cookie_after(signed_in)
+      last_second = ahead + 1.second + MAX_AGE.seconds
+      cookie_store(copy, list, start)["user_id"].should eq("7")
+      cookie_store(copy, list, last_second)["user_id"].should eq("7")
+
+      cookie_store(copy, list, start).destroy
+      in_process.size.should eq(1)
+      cookie_store(copy, list, start).empty?.should be_true
+      cookie_store(copy, list, last_second).empty?.should be_true
+    end
+  end
+
+  it "is where the CLOCK_SKEW_SECONDS a session may be ahead are counted from, until the clock passes it" do
+    in_process, list = revoked_list(1, start + 1.hour)
+    2.times { |index| list.revoke("s#{index}", 60, start) }
+    cut_off = start + 1.hour
+    in_process.revoked_before.should eq(cut_off.to_unix)
+
+    {start, cut_off}.each do |now|
+      cookie_store(signed_in_copy("last", cut_off + SKEW.seconds), list, now)["user_id"].should eq("42")
+      cookie_store(signed_in_copy("beyond", cut_off + (SKEW + 1).seconds), list, now).empty?.should be_true
+    end
+    later = cut_off + 1.second
+    cookie_store(signed_in_copy("last", later + SKEW.seconds), list, later)["user_id"].should eq("42")
+    cookie_store(signed_in_copy("beyond", later + (SKEW + 1).seconds), list, later).empty?.should be_true
+  end
+
+  it "does not move the CLOCK_SKEW_SECONDS limit of a shared adapter" do
+    adapter = Amber::Adapters::MemorySessionAdapter.new
+    Amber::Adapters::AdapterFactory.register_session_adapter("skew_2447") { adapter.as(Amber::Adapters::SessionAdapter) }
+    in_process = RevokedSessionsWithSetClock.new(1, start + 1.hour)
+    2.times { |index| in_process.revoke("s#{index}", 60, start) }
+    in_process.revoked_before.should eq((start + 1.hour).to_unix)
+    list = Amber::Router::Session::RevokedSessionList.new("skew_2447", in_process)
+
+    cookie_store(signed_in_copy("last", start + SKEW.seconds), list, start)["user_id"].should eq("42")
+    cookie_store(signed_in_copy("beyond", start + (SKEW + 1).seconds), list, start).empty?.should be_true
+  end
+
+  # From the start of 2024 to the start of 2100 is more seconds than an Int32
+  # holds, so the entry's time to live stops at Int32::MAX, 68 years.
+  it "signs out a session that is further ahead than an Int32 of seconds" do
+    now = Time.utc(2024, 1, 1)
+    ahead = Time.utc(2100, 1, 1)
+    in_process, list = revoked_list(1, ahead)
+    2.times { |index| list.revoke("s#{index}", 60, now) }
+    in_process.clock = now
+    copy = signed_in_copy("ahead", ahead + 1.second)
+    cookie_store(copy, list, now)["user_id"].should eq("42")
+
+    cookie_store(copy, list, now).destroy
+    in_process.size.should eq(1)
+    last_second = now + (Int32::MAX - 1).seconds
+    cookie_store(copy, list, last_second).empty?.should be_true
+    cookie_store(copy, list, last_second + 1.second)["user_id"].should eq("42")
+  end
+
   {"the first" => 1_u32, "the second" => 2_u32}.each do |title, capacity|
     it "forgets neither id of one request when listing #{title} overflows the list" do
       in_process, list = revoked_list(capacity, start)

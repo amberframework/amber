@@ -12,6 +12,8 @@ When the list in the process is full, the id that is one too many makes the list
 
 A session issued in the second of the cut-off is refused. A session that starts after the overflow gets the clock's second as its issue time, or the second after the cut-off when the clock has not passed the cut-off yet. So the renewed session of the request that overflows the list stays readable.
 
+A cookie session issued more than 300 seconds ahead is read as empty (decision record 0009). When the cut-off is ahead of the clock, those 300 seconds are counted from the cut-off. So after a clock that ran ahead is corrected, people can sign in at once, however large the correction was. The revoked list keeps such a session's id until the session's own end.
+
 A shared adapter has no cut-off. It lists every id, and a new session's issue time is the server's clock.
 
 ## Why
@@ -37,6 +39,7 @@ Record 0009 says that filling the list takes `session.max_memory_sessions` sign-
 - Keeping the earlier ids inside the cookie and listing them at sign-out: the earlier copy would work until then, and the cookie would grow with each new id.
 - Listing anonymous sessions too: any visitor could fill the list, which record 0009 rules out, and the anonymous copy holds nothing of the signed-in person.
 - Taking the cut-off from the overflowing request, as before #2447: that request can be older than a session that was ended meanwhile.
+- Counting the 300 seconds from the clock alone: after a correction of an hour, an overflow would keep everyone from signing in for 55 minutes.
 - Giving the renewed session the clock's second: the request that overflows the list would always sign its own visitor out.
 
 ## What would change it

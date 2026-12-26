@@ -169,8 +169,8 @@ module Amber::Router::Session
 
     # Lists the id the cookie carried, and the id the session holds now,
     # as revoked until the session's lifetime ends (`max_age_seconds` from
-    # its issue time, which may be up to
-    # `SessionConfig::CLOCK_SKEW_SECONDS` ahead), when the session was
+    # its issue time, which may be as far ahead as
+    # `RevokedSessionList#latest_readable_issue_time`), when the session was
     # signed in through `regenerate_id`; any other session lists nothing.
     private def revoke_session_ids : Nil
       return unless session[SIGNED_IN_KEY]
@@ -180,8 +180,8 @@ module Amber::Router::Session
       # A session exactly `max_age_seconds` old is still read, so the entry
       # outlives that second by one.
       remaining_seconds = (issued_at ? max_age_seconds - (now.to_unix - issued_at) : max_age_seconds.to_i64) + 1
-      longest_seconds = max_age_seconds.to_i64 + Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS + 1
-      seconds = remaining_seconds.clamp(1_i64, longest_seconds).to_i32
+      longest_seconds = max_age_seconds + (revoked_sessions.latest_readable_issue_time(now) - now.to_unix) + 1
+      seconds = remaining_seconds.clamp(1_i64, Math.min(longest_seconds, Int32::MAX.to_i64)).to_i32
       [@id_from_request, session["id"]].compact.uniq.each do |session_id|
         revoked_sessions.revoke(session_id, seconds, now, issued_at)
       end
@@ -222,8 +222,8 @@ module Amber::Router::Session
     end
 
     # Reads the session from the cookie as empty when it cannot be used at
-    # *now*: revoked, older than `max_age_seconds`, issued
-    # more than `SessionConfig::CLOCK_SKEW_SECONDS` after *now*, or with no
+    # *now*: revoked, older than `max_age_seconds`, issued after
+    # `RevokedSessionList#latest_readable_issue_time`, or with no
     # issue time. A cookie written before signed and encrypted values were
     # bound to their cookie name (decision record 0010) never reaches this
     # check: the store reads it as no cookie at all.
@@ -238,9 +238,8 @@ module Amber::Router::Session
       issued_at = issued_at_unix
       return end_read_session if issued_at.nil?
 
-      now_unix = now.to_unix
-      return end_read_session if issued_at > now_unix + Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS
-      return end_read_session if now_unix - issued_at > max_age_seconds
+      return end_read_session if issued_at > revoked_sessions.latest_readable_issue_time(now)
+      return end_read_session if now.to_unix - issued_at > max_age_seconds
       @session = SessionHash.new if revoked_sessions.revoked?(session["id"], issued_at, now)
     end
 

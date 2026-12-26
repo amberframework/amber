@@ -805,7 +805,10 @@ Valid `store` values: `"signed_cookie"`, `"encrypted_cookie"`, `"adapter"`, `"re
   `max_age_seconds` take 0 (1 for `max_age_seconds`) to 34,560,000 seconds
   (400 days); the server does not start with a value outside that range.
 - A session issued more than 300 seconds ahead of the server's clock is read
-  as empty; keep the clocks of servers that share a secret within that.
+  as empty; keep the clocks of servers that share a secret within that. When
+  the full revoked list in memory (below) refused sessions up to a second that
+  is still ahead of the clock, the cookie stores count the 300 seconds from
+  that second.
 - `session.destroy` (sign-out) also ends a cookie session for every copy of
   its cookie when the session was signed in with `regenerate_session!`, so
   call it at sign-in: the session id is listed as revoked until the session

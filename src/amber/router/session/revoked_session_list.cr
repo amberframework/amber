@@ -72,6 +72,18 @@ module Amber::Router::Session
       in_process? ? @revoked_in_process.issue_time : Time.utc.to_unix
     end
 
+    # The latest issue time (Unix seconds) at which a session is still read
+    # at *now*, this server's clock: `SessionConfig::CLOCK_SKEW_SECONDS`
+    # ahead. With the list in this process it is counted from
+    # `RevokedSessionsInProcess#revoked_before` when that is later than *now*,
+    # so a session that starts after an overflow is read however far the
+    # clock was corrected backward.
+    def latest_readable_issue_time(now : Time) : Int64
+      latest_second = now.to_unix
+      latest_second = Math.max(latest_second, @revoked_in_process.revoked_before || latest_second) if in_process?
+      latest_second + Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS
+    end
+
     # The time to live of a shared entry for a session that ends *seconds*
     # after *now*: the padded form (*seconds* plus the skew on both sides),
     # or longer when the store's clock puts the session's end plus the skew
