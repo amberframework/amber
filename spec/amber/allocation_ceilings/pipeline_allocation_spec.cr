@@ -14,7 +14,7 @@ require "../../spec_helper"
 private PIPELINE_GET_CEILING          = 45_056_u64 # measured 35,440 to 35,603
 private PIPELINE_FORM_LIMIT_CEILING   = 79_872_u64 # measured 62,419 to 63,049
 private PIPELINE_FORM_REFUSED_CEILING = 48_128_u64 # measured 37,216 to 37,876
-private PIPELINE_FORM_LIMIT           =      4_096
+private PIPELINE_FORM_LIMIT           =  4_096_u32
 
 private class AllocationCeilingController < Amber::Controller::Base
   def show : String
@@ -29,7 +29,7 @@ end
 # Parses *raw* as the server does, sends it through *pipeline* and returns
 # the response status. *form_limit*, when given, becomes the request's
 # `max_form_body_bytes`.
-private def send_through(pipeline : Amber::Pipe::Pipeline, raw : String, form_limit : Int32? = nil) : Int32
+private def send_through(pipeline : Amber::Pipe::Pipeline, raw : String, form_limit : UInt32? = nil) : Int32
   request = HTTP::Request.from_io(IO::Memory.new(raw))
   fail "expected a request, got #{request.inspect}" unless request.is_a?(HTTP::Request)
   if form_limit
@@ -45,7 +45,7 @@ end
 
 # Sends *raw* like `send_through` and returns the whole response, for the
 # assertions made outside a measurement.
-private def response_to(pipeline : Amber::Pipe::Pipeline, raw : String, form_limit : Int32) : HTTP::Client::Response
+private def response_to(pipeline : Amber::Pipe::Pipeline, raw : String, form_limit : UInt32) : HTTP::Client::Response
   request = HTTP::Request.from_io(IO::Memory.new(raw))
   fail "expected a request, got #{request.inspect}" unless request.is_a?(HTTP::Request)
   limits = Amber::Configuration::ParamsConfig.new
@@ -60,7 +60,7 @@ private def response_to(pipeline : Amber::Pipe::Pipeline, raw : String, form_lim
 end
 
 # A URL-encoded POST whose body, `title=` included, is *body_bytesize* bytes.
-private def form_post_bytes(body_bytesize : Int32) : String
+private def form_post_bytes(body_bytesize : Int) : String
   body = body_bytesize.zero? ? "" : "title=#{"t" * (body_bytesize - "title=".bytesize)}"
   "POST /allocation-ceilings HTTP/1.1\r\nHost: example.com\r\n" \
   "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"

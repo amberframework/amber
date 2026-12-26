@@ -477,3 +477,310 @@ module Amber::Pipe
     end
   end
 end
+
+describe "Amber::Pipe::CORS with an origin rule" do
+  it "echoes the origin the rule accepts, refuses its neighbor and passes on a request without one" do
+    list_of_paths_reached = [] of String
+    rule = Amber::Pipe::CORS::OriginRule.new { |origin| origin == APP_ORIGIN }
+    cors = Amber::Pipe::CORS.new(origins: [rule])
+    cors.next = ->(context : HTTP::Server::Context) { list_of_paths_reached << context.request.path; nil }
+    accepted = context_for(HTTP::Request.new("GET", "/accepted", HTTP::Headers{"Origin" => APP_ORIGIN}))
+    neighbor = context_for(HTTP::Request.new("GET", "/neighbor", HTTP::Headers{"Origin" => "#{APP_ORIGIN}:8443"}))
+    without_origin = context_for(HTTP::Request.new("GET", "/without-origin"))
+
+    {accepted, neighbor, without_origin}.each { |context| cors.call(context) }
+
+    accepted.response.status_code.should eq 200
+    allow_origin(accepted).should eq APP_ORIGIN
+    neighbor.response.status_code.should eq 403
+    neighbor.response.headers.map(&.first).select(&.starts_with?("Access-Control-")).should be_empty
+    without_origin.response.status_code.should eq 200
+    allow_origin(without_origin).should be_nil
+    list_of_paths_reached.should eq ["/accepted", "/without-origin"]
+  end
+end
+
+describe "Amber::Pipe::CORS after a setter refused credentials for an open origin" do
+  {
+    "*"    => "Amber::Pipe::CORS cannot allow credentials for any origin (\"*\"): list the origins that may send credentials, for example origins: [\"https://app.example\"]",
+    "null" => "Amber::Pipe::CORS cannot allow credentials for the origin \"null\": any page can send it, so list the origins that may send credentials, for example origins: [\"https://app.example\"]",
+  }.each do |open_origin, refusal|
+    it "leaves credentials off while #{open_origin.inspect} is listed, and turns them on for a named origin" do
+      cors = cors_for_app(origins: [open_origin])
+      error = expect_raises(ArgumentError, refusal) { cors.credentials = true }
+      error.message.should eq refusal
+      cors.credentials.should be_false
+      open_answer = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => "null"}))
+      cors.call(open_answer)
+      allow_origin(open_answer).should eq open_origin
+      open_answer.response.headers["Access-Control-Allow-Credentials"]?.should be_nil
+
+      cors.origins = [APP_ORIGIN]
+      cors.credentials = true
+      named_answer = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => APP_ORIGIN}))
+      cors.call(named_answer)
+      allow_origin(named_answer).should eq APP_ORIGIN
+      named_answer.response.headers["Access-Control-Allow-Credentials"].should eq "true"
+    end
+
+    it "keeps the named origin when #{open_origin.inspect} is refused beside credentials" do
+      cors = cors_for_app(origins: [APP_ORIGIN], credentials: true)
+      error = expect_raises(ArgumentError, refusal) { cors.origins = [open_origin] }
+      error.message.should eq refusal
+      cors.origins.should eq Amber::Pipe::CORS::OriginList{APP_ORIGIN}
+      cors.credentials.should be_true
+      refused = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => "null"}))
+      cors.call(refused)
+      refused.response.status_code.should eq 403
+      allow_origin(refused).should be_nil
+    end
+  end
+end
+
+private def answer_of(cors : Amber::Pipe::CORS, origin : String) : {Int32, String?, String?}
+  context = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => origin}))
+  cors.call(context)
+  {context.response.status_code, allow_origin(context), context.response.headers["Access-Control-Allow-Credentials"]?}
+end
+
+# Counts the calls of the public reader, to show that a request makes none.
+private class CORSThatCountsReads < Amber::Pipe::CORS
+  getter number_of_reads : UInt32 = 0_u32
+
+  def origins : Amber::Pipe::CORS::OriginList
+    @number_of_reads += 1_u32
+    super
+  end
+end
+
+describe "Amber::Pipe::CORS and arrays of origins held by the app" do
+  {"null", "*", EVIL_ORIGIN}.each do |added_origin|
+    it "keeps its origins when #{added_origin.inspect} is added to the array `origins` returns" do
+      cors = cors_for_app(origins: [APP_ORIGIN], credentials: true)
+
+      cors.origins << added_origin
+
+      cors.origins.should eq Amber::Pipe::CORS::OriginList{APP_ORIGIN}
+      answer_of(cors, added_origin).should eq({403, nil, nil})
+      answer_of(cors, APP_ORIGIN).should eq({200, APP_ORIGIN, "true"})
+    end
+
+    it "keeps its origins when #{added_origin.inspect} is added to the array `origins=` returns" do
+      cors = cors_for_app(origins: [EVIL_ORIGIN + ":8443"], credentials: true)
+
+      returned = (cors.origins = [APP_ORIGIN])
+      returned.should eq Amber::Pipe::CORS::OriginList{APP_ORIGIN}
+      returned << added_origin
+
+      cors.origins.should eq Amber::Pipe::CORS::OriginList{APP_ORIGIN}
+      answer_of(cors, added_origin).should eq({403, nil, nil})
+    end
+
+    it "keeps its origins when #{added_origin.inspect} is added to the array given to the constructor" do
+      list_of_given_origins = Amber::Pipe::CORS::OriginList{APP_ORIGIN}
+      cors = cors_for_app(origins: list_of_given_origins, credentials: true)
+
+      list_of_given_origins << added_origin
+
+      answer_of(cors, added_origin).should eq({403, nil, nil})
+      answer_of(cors, APP_ORIGIN).should eq({200, APP_ORIGIN, "true"})
+    end
+
+    it "keeps its origins when #{added_origin.inspect} is added to the array given to `origins=`" do
+      cors = cors_for_app(origins: [EVIL_ORIGIN + ":8443"], credentials: true)
+      list_of_given_origins = Amber::Pipe::CORS::OriginList{APP_ORIGIN}
+      cors.origins = list_of_given_origins
+
+      list_of_given_origins << added_origin
+
+      answer_of(cors, added_origin).should eq({403, nil, nil})
+      answer_of(cors, APP_ORIGIN).should eq({200, APP_ORIGIN, "true"})
+    end
+  end
+
+  it "keeps its origins when the array `origins` returns is emptied" do
+    cors = cors_for_app(origins: [APP_ORIGIN])
+
+    cors.origins.clear
+
+    answer_of(cors, APP_ORIGIN).should eq({200, APP_ORIGIN, nil})
+  end
+
+  it "allows one more origin once `origins=` assigns the whole list with it" do
+    cors = cors_for_app(origins: [APP_ORIGIN], credentials: true)
+    answer_of(cors, EVIL_ORIGIN).should eq({403, nil, nil})
+
+    cors.origins = cors.origins << EVIL_ORIGIN
+
+    answer_of(cors, EVIL_ORIGIN).should eq({200, EVIL_ORIGIN, "true"})
+    answer_of(cors, APP_ORIGIN).should eq({200, APP_ORIGIN, "true"})
+  end
+
+  it "answers a request and a preflight from its own list, without the copying reader" do
+    cors = CORSThatCountsReads.new(origins: [APP_ORIGIN])
+    cors.next = ->(_context : HTTP::Server::Context) { }
+
+    answer_of(cors, APP_ORIGIN).should eq({200, APP_ORIGIN, nil})
+    cors.call(context_for(preflight(APP_ORIGIN)))
+
+    cors.number_of_reads.should eq 0_u32
+  end
+end
+
+private DEFAULT_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
+private DEFAULT_HEADERS = ["Accept", "Content-Type"]
+
+private def preflight_status(cors : Amber::Pipe::CORS, method : String = "POST", requested_headers : String? = nil) : Int32
+  context = context_for(preflight(APP_ORIGIN, method, requested_headers))
+  cors.call(context)
+  context.response.status_code
+end
+
+private def exposed_by(cors : Amber::Pipe::CORS) : String?
+  context = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => APP_ORIGIN}))
+  cors.call(context)
+  context.response.headers["Access-Control-Expose-Headers"]?
+end
+
+# A subclass that decides what a preflight allows through the public readers.
+private class CORSWithItsOwnLists < Amber::Pipe::CORS
+  def methods : Array(String)
+    ["PUT"]
+  end
+
+  def headers : Array(String)
+    ["X-Only"]
+  end
+end
+
+describe "Amber::Pipe::CORS and the arrays of methods and headers held by the app" do
+  it "keeps the constant and every pipe when a method is added to the array `methods` returns" do
+    cors = cors_for_app(origins: [APP_ORIGIN])
+    other_cors = cors_for_app(origins: [APP_ORIGIN])
+
+    cors.methods << "PROPFIND"
+
+    Amber::Pipe::CORS::ALLOW_METHODS.should eq DEFAULT_METHODS
+    cors.methods.should eq DEFAULT_METHODS
+    {cors, other_cors, cors_for_app(origins: [APP_ORIGIN])}.each do |pipe|
+      preflight_status(pipe, method: "PROPFIND").should eq 403
+    end
+  ensure
+    Amber::Pipe::CORS::ALLOW_METHODS.delete("PROPFIND")
+  end
+
+  it "keeps the constant and every pipe when a header is added to the array `headers` returns" do
+    cors = cors_for_app(origins: [APP_ORIGIN])
+    other_cors = cors_for_app(origins: [APP_ORIGIN])
+
+    cors.headers << "X-Token"
+
+    Amber::Pipe::CORS::ALLOW_HEADERS.should eq DEFAULT_HEADERS
+    cors.headers.should eq DEFAULT_HEADERS
+    {cors, other_cors, cors_for_app(origins: [APP_ORIGIN])}.each do |pipe|
+      preflight_status(pipe, requested_headers: "X-Token").should eq 403
+    end
+  ensure
+    Amber::Pipe::CORS::ALLOW_HEADERS.delete("X-Token")
+  end
+
+  it "keeps its methods when one is added to the array `methods=` returns" do
+    cors = cors_for_app(origins: [APP_ORIGIN])
+
+    returned = (cors.methods = ["PUT"])
+    returned.should eq ["PUT"]
+    returned << "PROPFIND"
+
+    preflight_status(cors, method: "PROPFIND").should eq 403
+  end
+
+  it "keeps its headers when one is added to the array `headers=` returns" do
+    cors = cors_for_app(origins: [APP_ORIGIN])
+
+    returned = (cors.headers = ["Accept"])
+    returned.should eq ["Accept"]
+    returned << "X-Token"
+
+    preflight_status(cors, requested_headers: "X-Token").should eq 403
+  end
+
+  it "keeps its methods when the array given to the constructor changes" do
+    list_of_given_methods = ["PUT"]
+    cors = cors_for_app(origins: [APP_ORIGIN], methods: list_of_given_methods)
+
+    list_of_given_methods << "PROPFIND"
+
+    preflight_status(cors, method: "PROPFIND").should eq 403
+    preflight_status(cors, method: "PUT").should eq 200
+  end
+
+  it "keeps its headers when the array given to the constructor changes" do
+    list_of_given_headers = ["Accept"]
+    cors = cors_for_app(origins: [APP_ORIGIN], headers: list_of_given_headers)
+
+    list_of_given_headers << "X-Token"
+
+    preflight_status(cors, requested_headers: "X-Token").should eq 403
+    preflight_status(cors, requested_headers: "Accept").should eq 200
+  end
+
+  it "keeps its methods when the array given to `methods=` changes" do
+    cors = cors_for_app(origins: [APP_ORIGIN])
+    list_of_given_methods = ["PUT"]
+    cors.methods = list_of_given_methods
+
+    list_of_given_methods << "PROPFIND"
+
+    preflight_status(cors, method: "PROPFIND").should eq 403
+    preflight_status(cors, method: "PUT").should eq 200
+  end
+
+  it "keeps its headers when the array given to `headers=` changes" do
+    cors = cors_for_app(origins: [APP_ORIGIN])
+    list_of_given_headers = ["Accept"]
+    cors.headers = list_of_given_headers
+
+    list_of_given_headers << "X-Token"
+
+    preflight_status(cors, requested_headers: "X-Token").should eq 403
+    preflight_status(cors, requested_headers: "Accept").should eq 200
+  end
+
+  it "keeps its exposed headers when the array given to the constructor changes" do
+    list_of_given_headers = ["X-Page"]
+    cors = cors_for_app(origins: [APP_ORIGIN], expose_headers: list_of_given_headers)
+
+    list_of_given_headers << "X-Secret"
+
+    exposed_by(cors).should eq "X-Page"
+  end
+
+  it "allows one more method once `methods=` assigns the whole list with it" do
+    cors = cors_for_app(origins: [APP_ORIGIN])
+    preflight_status(cors, method: "PROPFIND").should eq 403
+
+    cors.methods = cors.methods << "PROPFIND"
+
+    preflight_status(cors, method: "PROPFIND").should eq 200
+    preflight_status(cors, method: "DELETE").should eq 200
+  end
+
+  it "allows one more header once `headers=` assigns the whole list with it" do
+    cors = cors_for_app(origins: [APP_ORIGIN])
+    preflight_status(cors, requested_headers: "X-Token").should eq 403
+
+    cors.headers = cors.headers << "X-Token"
+
+    preflight_status(cors, requested_headers: "X-Token").should eq 200
+    preflight_status(cors, requested_headers: "Accept").should eq 200
+  end
+
+  it "judges a preflight by the lists a subclass returns from `methods` and `headers`" do
+    cors = CORSWithItsOwnLists.new(origins: [APP_ORIGIN])
+    cors.next = ->(_context : HTTP::Server::Context) { }
+
+    preflight_status(cors, method: "DELETE").should eq 403
+    preflight_status(cors, method: "PUT", requested_headers: "Content-Type").should eq 403
+    preflight_status(cors, method: "PUT", requested_headers: "X-Only").should eq 200
+  end
+end

@@ -173,7 +173,8 @@ module Amber::HTTP2
             return nil
           rescue error : Exception
             # Stdlib raises a plain `Exception` for a masked frame (after
-            # sending close 1002 itself) and for a reserved opcode; any
+            # sending close 1002 itself), and `FrameProtocol` raises
+            # `FrameError` for a reserved opcode and other bad frames; any
             # other error is not the server's.
             raise error unless error.class == Exception || error.is_a?(::Amber::WebSockets::FrameProtocol::FrameError)
             close_for_protocol_error

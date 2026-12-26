@@ -444,6 +444,39 @@ module Amber::Schema
         schema.raw_data.has_key?("scheduled_for").should be_true
       end
 
+      # The getter reads a `Time`, which starts at year 1. Decision 0075
+      # keeps a year 0000 string in the validated data all the same.
+      [
+        {case_name: "a missing value", sent: nil, is_accepted: true, read: nil},
+        {case_name: "year 0000", sent: "0000-01-01T00:00:00Z", is_accepted: true, read: nil},
+        {case_name: "year 0001", sent: "0001-01-01T00:00:00Z", is_accepted: true, read: Time.utc(1, 1, 1)},
+        {case_name: "the end of year 0999", sent: "0999-12-31T23:59:59Z", is_accepted: true, read: Time.utc(999, 12, 31, 23, 59, 59)},
+        {case_name: "year 1000", sent: "1000-01-01T00:00:00Z", is_accepted: true, read: Time.utc(1000, 1, 1)},
+        {case_name: "the end of year 9999", sent: "9999-12-31T23:59:59Z", is_accepted: true, read: Time.utc(9999, 12, 31, 23, 59, 59)},
+        {case_name: "year 10000", sent: "10000-01-01T00:00:00Z", is_accepted: false, read: nil},
+      ].each do |row|
+        it "reads the typed getter and the validated data for #{row[:case_name]}" do
+          data = {} of String => JSON::Any
+          if sent = row[:sent]
+            data["created_at"] = JSON::Any.new(sent)
+          end
+
+          schema = SchemaWithTimeAndUUID.new(data)
+          schema.created_at.should eq(row[:read])
+          result = schema.validate
+          schema.created_at.should eq(row[:read])
+
+          if row[:is_accepted]
+            result.errors.should be_empty
+            result.data.should eq(data)
+          else
+            result.data.should be_nil
+            result.errors.map(&.class).should eq([TypeMismatchError])
+            result.errors.map(&.to_h).should eq([TypeMismatchError.new("created_at", "Time", "String").to_h])
+          end
+        end
+      end
+
       it "handles UUID values" do
         uuid = UUID.random
         data = {"uuid" => JSON::Any.new(uuid.to_s)}
