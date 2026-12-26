@@ -132,6 +132,14 @@ module Amber::Router::Session
   # overflow may be one the emptied list held: it is refused. A session that
   # starts after the overflow gets a later issue time (`session_start`), so it
   # is read even when it starts in that same second.
+  #
+  # An entry ends when the clock reaches its end. The clock that ended it may
+  # have run ahead and be corrected later, so the list remembers the latest
+  # end and the latest issue time among the entries it dropped. `revoke`,
+  # `revoked?` and `session_start` each read the clock under the lock. The
+  # first one to find it before that end raises `revoked_before` to that issue
+  # time, so every dropped session stays refused. Sessions issued up to that
+  # second are refused with them.
   class RevokedSessionsInProcess
     Log = ::Log.for(self)
 
@@ -149,7 +157,21 @@ module Amber::Router::Session
     # The most ids held at once.
     getter capacity : Int32
 
-    @expiry_of_session_id = {} of String => Int64
+    # One revoked session: the second in which its entry ends, and the second
+    # in which it was issued. Several dropped entries are remembered as one.
+    private record Entry, ends_at : Int64, issued_at : Int64 do
+      # The later end and the later issue time of this entry and *other*.
+      def latest_with(other : Entry?) : Entry
+        return self if other.nil?
+
+        Entry.new(ends_at: Math.max(ends_at, other.ends_at), issued_at: Math.max(issued_at, other.issued_at))
+      end
+    end
+
+    @entry_of_session_id = {} of String => Entry
+    # The latest end and the latest issue time among the entries dropped since
+    # `revoked_before` last covered them, or `nil` when there are none.
+    @latest_of_dropped : Entry?
     @revoked_before : Int64?
     # The latest issue time of any session revoked here. It can be ahead of
     # the clock: after the clock stepped backward, or when `session_start`
@@ -162,86 +184,124 @@ module Amber::Router::Session
     end
 
     # Unix seconds at or before which every session is refused, or `nil`
-    # while the list has never overflowed: the second of the latest overflow,
-    # or a later one when a session revoked here was issued later than that or
-    # an earlier overflow recorded a later second.
+    # while the list has never had to refuse sessions it does not hold: the
+    # second of the latest overflow, or a later one when a session revoked here
+    # was issued later than that. It also rises to the latest issue time among
+    # the dropped entries when the clock is found to be before their latest
+    # end. It never moves backward. Reading it does not read the clock.
     def revoked_before : Int64?
       @mutex.synchronize { @revoked_before }
     end
 
     # The number of ids held now.
     def size : Int32
-      @mutex.synchronize { @expiry_of_session_id.size }
+      @mutex.synchronize { @entry_of_session_id.size }
     end
 
     # Lists *session_id*, issued at *issued_at* (Unix seconds, `nil` when it
     # is not known), as revoked for *seconds* from *now*. An id that is listed
     # already keeps the later of its two ends.
     #
+    # An unknown issue time counts as the second in which the entry ends, the
+    # latest it can be by the clock that *now* comes from. A correction after
+    # such an entry was dropped then refuses every session issued up to its end.
+    #
     # *now* is the time *seconds* is counted from, which may be earlier than
     # the clock: a cookie store passes the time it read the session. A full
-    # list drops the entries that ended by *now*; when it is still full, the
-    # clock itself is read for `revoked_before`.
+    # list drops the entries that ended by *now* and remembers their latest end
+    # and issue time; when it is still full, `revoked_before` rises to the
+    # clock itself.
     def revoke(session_id : String, seconds : Int32, now : Time = Time.utc, issued_at : Int64? = nil) : Nil
       now_unix = now.to_unix
+      ends_at = now_unix + seconds
+      entry = Entry.new(ends_at: ends_at, issued_at: issued_at || ends_at)
       @mutex.synchronize do
+        clock_unix = current_time.to_unix
+        refuse_dropped_sessions(clock_unix)
         @latest_issued_at = Math.max(@latest_issued_at, issued_at) if issued_at
-        unless @expiry_of_session_id.has_key?(session_id)
-          drop_ended_entries(now_unix) if @expiry_of_session_id.size >= @capacity
-          if @expiry_of_session_id.size >= @capacity
+        unless @entry_of_session_id.has_key?(session_id)
+          drop_ended_entries(now_unix) if @entry_of_session_id.size >= @capacity
+          if @entry_of_session_id.size >= @capacity
             # No listed session, nor this one, has a known issue time after this.
-            cut_off = Math.max(current_time.to_unix, @latest_issued_at)
-            @revoked_before = Math.max(cut_off, @revoked_before || cut_off)
+            raise_revoked_before(Math.max(clock_unix, @latest_issued_at))
             Log.warn do
               "The revoked session list is full (#{@capacity} ended sessions within one session lifetime), " \
               "so every cookie session issued until now is refused; raise session.max_memory_sessions or use a shared session adapter."
             end
-            @expiry_of_session_id.clear
+            @entry_of_session_id.clear
             return
           end
         end
-        expiry = now_unix + seconds
-        @expiry_of_session_id[session_id] = Math.max(expiry, @expiry_of_session_id.fetch(session_id, expiry))
+        @entry_of_session_id[session_id] = entry.latest_with(@entry_of_session_id[session_id]?)
       end
     end
 
     # Returns `true` when the session *session_id*, issued at *issued_at*
     # (`nil` when it carries no issue time), must be read as empty at *now*:
     # it is listed and its entry has not ended, or it was issued at or before
-    # `revoked_before`.
+    # `revoked_before`. The clock is read first, so a session whose entry was
+    # dropped while the clock ran ahead is refused once the clock is corrected.
     def revoked?(session_id : String?, issued_at : Int64?, now : Time = Time.utc) : Bool
       @mutex.synchronize do
+        refuse_dropped_sessions(current_time.to_unix)
         if revoked_before = @revoked_before
           return true if issued_at.nil? || issued_at <= revoked_before
         end
         return false if session_id.nil?
 
-        expiry = @expiry_of_session_id[session_id]?
-        !expiry.nil? && now.to_unix < expiry
+        entry = @entry_of_session_id[session_id]?
+        !entry.nil? && now.to_unix < entry.ends_at
       end
     end
 
     # The issue time and the start of a session that starts now. The start is
     # the clock's second. The issue time is that second too, or the second
     # after `revoked_before` when the clock has not passed that, so a session
-    # that starts after an overflow is not refused by it.
+    # that starts after an overflow or a correction of the clock is not
+    # refused by it.
     def session_start : SessionStart
       @mutex.synchronize do
         now_unix = current_time.to_unix
+        refuse_dropped_sessions(now_unix)
         revoked_before = @revoked_before
         issued_at = revoked_before ? Math.max(now_unix, revoked_before + 1) : now_unix
         SessionStart.new(issued_at: issued_at, started_at: now_unix)
       end
     end
 
-    # The clock `revoke` reads when the list overflows, and `session_start`.
+    # The clock `revoke`, `revoked?` and `session_start` read, under the lock.
     # A spec overrides it to step the clock.
     private def current_time : Time
       Time.utc
     end
 
     private def drop_ended_entries(now_unix : Int64) : Nil
-      @expiry_of_session_id.reject! { |_, expiry| expiry <= now_unix }
+      @entry_of_session_id.reject! do |_, entry|
+        next false if now_unix < entry.ends_at
+
+        @latest_of_dropped = entry.latest_with(@latest_of_dropped)
+        true
+      end
+    end
+
+    # Refuses the dropped sessions again when the clock is before the latest
+    # end among them, which means that it ran ahead when they were dropped.
+    # `revoked_before` covers them from then on, so they need no remembering.
+    private def refuse_dropped_sessions(clock_unix : Int64) : Nil
+      dropped = @latest_of_dropped
+      return if dropped.nil? || clock_unix >= dropped.ends_at
+
+      @latest_of_dropped = nil
+      raise_revoked_before(dropped.issued_at)
+      Log.warn do
+        "The server's clock was corrected backward after the revoked session list dropped ended sessions, " \
+        "so every cookie session issued up to the latest of them (Unix second #{dropped.issued_at}) is refused."
+      end
+    end
+
+    # Moves `revoked_before` forward to *cut_off*, never backward.
+    private def raise_revoked_before(cut_off : Int64) : Nil
+      @revoked_before = Math.max(cut_off, @revoked_before || cut_off)
     end
   end
 end
