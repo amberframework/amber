@@ -8,6 +8,10 @@
   Nothing ever set that argument: remove it. `validate :check do ... end`, with a
   method name and a block, no longer compiles either. The block never ran: keep
   the method name, or keep the block (#2254).
+- Cookie sessions use the new session key `_started_at` (#2447). An app that
+  keeps its own value under that key in a cookie session renames it before the
+  upgrade. An app that reads `_issued_at` as the time of the sign-in reads
+  `_started_at` first, when it is present.
 
 ### Security
 
@@ -24,6 +28,17 @@
   the clock's second is kept beside it in the new session key `_started_at`.
   It ends `max_age_seconds` after that start. A shared adapter was not
   affected. Decision record 0085 (#2447).
+- With the `signed_cookie` and `encrypted_cookie` stores and
+  `session.adapter: memory`, a session that was signed out or replaced stays
+  refused when the server's clock ran ahead and is corrected. While the clock
+  is ahead, a full list of revoked sessions drops entries whose sessions have
+  not really ended. Before, a copy of such a session's cookie was read as
+  signed in again after the correction. The list now remembers the latest end
+  and the latest issue time among the entries it dropped. When the clock is
+  found to be before that end, every cookie session issued up to that issue
+  time is refused and a warning is logged. A session that starts after the
+  correction is read. A shared adapter was not affected. Decision record 0085
+  (#2453).
 
 ### Fixed
 
