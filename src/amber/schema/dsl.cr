@@ -23,7 +23,7 @@ module Amber::Schema
     end
 
     macro hash(name, required = false, **options)
-      field {{name}}, Hash(String, JSON::Any), required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
+      field {{name}}, Hash(String, ::JSON::Any), required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
     end
 
     macro datetime(name, required = false, **options)
@@ -32,19 +32,19 @@ module Amber::Schema
 
     macro validates_length(field, min = nil, max = nil)
       {% unless min.is_a?(NilLiteral) %}
-        declared_by_this_schema.fields[{{field.id.stringify}}].options["min_length"] = JSON::Any.new({{min}})
+        declared_by_this_schema.fields[{{field.id.stringify}}].options["min_length"] = ::JSON::Any.new({{min}})
       {% end %}
       {% unless max.is_a?(NilLiteral) %}
-        declared_by_this_schema.fields[{{field.id.stringify}}].options["max_length"] = JSON::Any.new({{max}})
+        declared_by_this_schema.fields[{{field.id.stringify}}].options["max_length"] = ::JSON::Any.new({{max}})
       {% end %}
     end
 
     macro validates_range(field, min = nil, max = nil)
       {% unless min.is_a?(NilLiteral) %}
-        declared_by_this_schema.fields[{{field.id.stringify}}].options["min"] = JSON::Any.new({{min}})
+        declared_by_this_schema.fields[{{field.id.stringify}}].options["min"] = ::JSON::Any.new({{min}})
       {% end %}
       {% unless max.is_a?(NilLiteral) %}
-        declared_by_this_schema.fields[{{field.id.stringify}}].options["max"] = JSON::Any.new({{max}})
+        declared_by_this_schema.fields[{{field.id.stringify}}].options["max"] = ::JSON::Any.new({{max}})
       {% end %}
     end
 
@@ -53,20 +53,20 @@ module Amber::Schema
       {% unless %w(email url uri uuid iso8601 datetime date time ipv4 ipv6 hostname).includes?(format_value) %}
         ::Amber::Schema::PatternEngine.use_regex
       {% end %}
-      declared_by_this_schema.fields[{{field.id.stringify}}].options["format"] = JSON::Any.new({{format_value}})
+      declared_by_this_schema.fields[{{field.id.stringify}}].options["format"] = ::JSON::Any.new({{format_value}})
     end
 
     macro validates_pattern(field, pattern, message = nil)
       ::Amber::Schema::PatternEngine.use_regex
-      declared_by_this_schema.fields[{{field.id.stringify}}].options["pattern"] = JSON::Any.new({{pattern}})
+      declared_by_this_schema.fields[{{field.id.stringify}}].options["pattern"] = ::JSON::Any.new({{pattern}})
     end
 
     macro validates_enum(field, values)
-      declared_by_this_schema.fields[{{field.id.stringify}}].options["enum"] = JSON::Any.new([
+      declared_by_this_schema.fields[{{field.id.stringify}}].options["enum"] = ::JSON::Any.new([
         {% for value in values %}
-          JSON::Any.new({{value}}),
+          ::JSON::Any.new({{value}}),
         {% end %}
-      ] of JSON::Any)
+      ] of ::JSON::Any)
     end
 
     # Adds a custom validator. With *field*, the block receives the field's
@@ -122,7 +122,7 @@ module Amber::Schema
 
     macro embedded_array(name, schema_class, required = false, **options)
       {% field_name = name.id.stringify %}
-      field {{name}}, Array(Hash(String, JSON::Any)), required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
+      field {{name}}, Array(Hash(String, ::JSON::Any)), required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
       declared_by_this_schema.nested_array_schemas[{{field_name}}] = {{schema_class}}
 
       declared_by_this_schema.validators << ::Amber::Schema::Validator::NestedField.new({{field_name}}) do |context|
@@ -146,7 +146,18 @@ module Amber::Schema
       end
     end
 
+    # Adds a validator that runs only when *condition* is true. The condition
+    # reads the `Validator::Context` as `context`. The block receives it too,
+    # named by the block's argument or, when the block takes none, available as
+    # `context`. The block takes zero or one argument; a missing block or a
+    # second argument is a compile-time error.
     macro validates_if(condition, &block)
+      {% unless block %}
+        {% raise "validates_if needs a block, such as validates_if condition do |context| ... end" %}
+      {% end %}
+      {% if block.args.size > 1 %}
+        {% raise "validates_if passes one argument to its block, the validation context; this block takes #{block.args.size} (#{block.args.join(", ").id})" %}
+      {% end %}
       {% block_argument = block.args.empty? ? nil : block.args.first %}
       declared_by_this_schema.validators << ::Amber::Schema::Validator::Conditional.new(
         ->(context : ::Amber::Schema::Validator::Context) { {{condition}} },

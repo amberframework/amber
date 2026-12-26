@@ -517,7 +517,10 @@ module Amber::Schema
       end
     end
 
-    # Add a custom validator
+    # Adds a custom validator: the method named *method_name*, or a block. The
+    # block receives the `Validator::Context`, named by the block's argument or,
+    # when the block takes none, available as `context`. The block takes zero or
+    # one argument; a second argument is a compile-time error.
     macro validate(method_name = nil, &block)
       {% if method_name %}
         # For method-based validators, create a wrapper that calls the method
@@ -546,6 +549,9 @@ module Amber::Schema
       {% else %}
         {% if block.is_a?(Nop) %}
           {% raise "validate requires a method name or a block" %}
+        {% end %}
+        {% if block.args.size > 1 %}
+          {% raise "validate passes one argument to its block, the validation context; this block takes #{block.args.size} (#{block.args.join(", ").id})" %}
         {% end %}
         {% block_argument = block.args.empty? ? nil : block.args.first %}
         declared_by_this_schema.validators << ::Amber::Schema::Validator::Custom.new do |{% if block_argument %}{{block_argument.id}}{% else %}context{% end %}|

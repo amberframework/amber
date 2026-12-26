@@ -47,8 +47,8 @@ class TopLevelEmbeddedArraySchema1551 < Amber::Schema::Definition
   embedded_array :previous_addresses, TopLevelAddressSchema1551
 end
 
-# Each block form `validates` and `validates_if` accept: no block argument,
-# and a block argument under a name of the caller's choosing (#1551).
+# Each block form `validates`, `validates_if` and `validate` accept: no block
+# argument, and a block argument under a name of the caller's choosing (#1551).
 class TopLevelBlockArgumentsSchema1551 < Amber::Schema::Definition
   include Amber::Schema::DSL
 
@@ -75,6 +75,22 @@ class TopLevelBlockArgumentsSchema1551 < Amber::Schema::Definition
   validates_if context.field_value("kind").try(&.as_s?) == "special" do
     if context.field_value("note").try(&.as_s?).to_s.empty?
       context.add_error(Amber::Schema::CustomValidationError.new("note", "Note is required for special kind"))
+    end
+  end
+
+  validates_if context.field_value("kind").try(&.as_s?) == "named" do |ctx|
+    ctx.add_error(Amber::Schema::CustomValidationError.new("kind", "Kind is named"))
+  end
+
+  validate do
+    if context.field_value("kind").try(&.as_s?) == "bare"
+      context.add_error(Amber::Schema::CustomValidationError.new("kind", "Kind is bare"))
+    end
+  end
+
+  validate do |ctx|
+    if ctx.field_value("kind").try(&.as_s?) == "argument"
+      ctx.add_error(Amber::Schema::CustomValidationError.new("kind", "Kind is an argument"))
     end
   end
 end
@@ -124,6 +140,18 @@ describe "Amber::Schema::DSL declared outside Amber::Schema (#1551)" do
     it "gives a validates_if block with no argument the context" do
       block_arguments_errors_1551({"amount" => "12", "kind" => "special"}).should eq [{"note", "Note is required for special kind"}]
       block_arguments_errors_1551({"amount" => "12", "kind" => "special", "note" => "ok"}).should be_empty
+    end
+
+    it "gives a validates_if block the context under the caller's name" do
+      block_arguments_errors_1551({"amount" => "12", "kind" => "named"}).should eq [{"kind", "Kind is named"}]
+    end
+
+    it "gives a validate block with no argument the context" do
+      block_arguments_errors_1551({"amount" => "12", "kind" => "bare"}).should eq [{"kind", "Kind is bare"}]
+    end
+
+    it "gives a validate block the context under the caller's name" do
+      block_arguments_errors_1551({"amount" => "12", "kind" => "argument"}).should eq [{"kind", "Kind is an argument"}]
     end
   end
 end
