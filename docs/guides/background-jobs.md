@@ -256,6 +256,11 @@ worker = Amber::Jobs::Worker.new(
 worker.start
 ```
 
+A worker you built can be stopped and started again. `stop` returns at once,
+and the worker finishes the job it is running. A `start` during that job
+returns at once too, and polling begins again when the job is done, so one
+worker never runs two jobs at the same time.
+
 ### Work Stealing
 
 When work stealing is enabled, the system spawns additional workers that only process jobs when no HTTP requests are pending. This allows idle web server instances to contribute to job processing without impacting request latency.

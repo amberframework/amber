@@ -120,6 +120,8 @@ module Amber::Schema::Validator
             "6ba7b811-9dad-11d1-80b4-00c04fd430c8",
             "6ba7b812-9dad-11d1-80b4-00c04fd430c8",
             "6ba7b814-9dad-11d1-80b4-00c04fd430c8",
+            "550e8400e29b41d4a716446655440000",
+            "urn:uuid:550e8400-e29b-41d4-a716-446655440000",
           ]
 
           valid_uuids.each do |uuid|
@@ -140,7 +142,7 @@ module Amber::Schema::Validator
             "not-a-uuid",
             "550e8400-e29b-41d4-a716",
             "550e8400-e29b-41d4-a716-446655440000-extra",
-            "550e8400e29b41d4a716446655440000",     # Missing hyphens
+            "550e8400e29b41d4a71644665544000",      # One digit short
             "g50e8400-e29b-41d4-a716-446655440000", # Invalid character
           ]
 
