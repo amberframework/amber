@@ -1144,7 +1144,7 @@ describe "what max_part_header_bytes counts (RFC 2046 section 5.1.1)" do
   # first part, counting starts after the boundary, which ends that part's body.
   limit = "--#{BOUNDARY}\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"a.txt\"\r\n\r\n".bytesize + 8
   longest_second_name = "n" * (limit - "\r\nContent-Disposition: form-data; name=\"\"\r\n\r\n".bytesize)
-  config = limits_with(&.max_part_header_bytes = limit)
+  config = limits_with(&.max_part_header_bytes = limit.to_u32)
 
   it "accepts the body without a preamble, padding or a long name" do
     request = multipart_request(two_part_body("", "", "n"), config)
