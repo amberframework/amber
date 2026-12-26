@@ -143,3 +143,49 @@ describe "HTTP/2 request pseudo-header bytes on Crystal #{Crystal::VERSION}" do
     end
   end
 end
+
+# Serves each of *list_of_lines* as the request line of its own connection to
+# one server, with the well-formed next request behind it. Returns the bytes
+# written and the targets served, by connection.
+private def serve_connections(list_of_lines : Array(String), deadlines : Bool) : Array({String, Array(String)})
+  timeouts = deadlines ? Amber::Server::ConnectionTimeouts.framework_default : Amber::Server::ConnectionTimeouts.new
+  server = Amber::HTTP2::DualProtocolServer.new(request_line_pipeline, Amber::Configuration::HTTP2Config.new, timeouts: timeouts)
+  list_of_lines.map do |line|
+    LIST_OF_SERVED_TARGETS.clear
+    output = IO::Memory.new
+    server.@processor.process(IO::Memory.new("#{line}\r\nHost: x\r\n\r\n#{NEXT_REQUEST}"), output)
+    {output.to_s, LIST_OF_SERVED_TARGETS.dup}
+  end
+end
+
+private VALID_LINE    = "GET /request-line/valid HTTP/1.1"
+private REFUSED_BYTES = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\n" \
+                        "Content-Length: 16\r\nConnection: close\r\n\r\n400 Bad Request\n"
+
+# RFC 9112 §3.2: "No whitespace is allowed in the request-target."
+describe "HTTP/1 request target characters over successive connections" do
+  {false, true}.each do |deadlines|
+    context "with connection deadlines #{deadlines ? "on" : "off"}" do
+      context "at the boundary: the visible bytes ! and ~ inside a segment" do
+        {"/request-line/a!b", "/request-line/a~b"}.each do |target|
+          it "hands #{target} to the action unchanged" do
+            bytes, list_of_targets = serve_connections(["GET #{target} HTTP/1.1"], deadlines).first
+            list_of_targets.should eq [target, "/request-line/next"]
+            status_lines(bytes).should eq ["HTTP/1.1 200 OK", "HTTP/1.1 200 OK"]
+          end
+        end
+      end
+
+      context "just past the boundary: a raw space or DEL in the target, or no target" do
+        {"GET /request-line/a b HTTP/1.1", "GET /request-line/a\x7Fb HTTP/1.1", "GET  HTTP/1.1"}.each do |line|
+          it "answers #{line.inspect} with 400 and close, and serves the next connection" do
+            refused, valid = serve_connections([line, VALID_LINE], deadlines)
+            refused.should eq({REFUSED_BYTES, [] of String})
+            valid[1].should eq ["/request-line/valid", "/request-line/next"]
+            status_lines(valid[0]).should eq ["HTTP/1.1 200 OK", "HTTP/1.1 200 OK"]
+          end
+        end
+      end
+    end
+  end
+end

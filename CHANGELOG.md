@@ -21,15 +21,23 @@
   union.
 - Each `handle_joined` and `handle_message` takes exactly these two parameters
   (#2206). One with other types, a third parameter, a splat, `**options` or a
-  block no longer compiles, and neither does a class or module that
-  declares a hook twice. Give a helper with other parameters another name. Amber
-  could pass such a hook over without a word. With `message : String`, Amber never called it,
+  block no longer compiles, and neither does a class or module with two
+  declarations of a hook that differ in their types. Give a helper with other
+  parameters another name. Amber could pass such a hook over without a word.
+  With `message : String`, Amber never called it,
   and with one socket class, such as `client_socket : UserSocket`, Amber called
   it for that class only. Every other join was accepted without its check, and
   every other message went to a parent's or a module's hook. Narrow a socket
   inside the hook with `client_socket.is_a?(UserSocket)`. The same holds for a
   hook in a parent class or an included module. An `abstract def` of one of them
   that the channel leaves undefined no longer compiles.
+- A later declaration of a hook with the same types replaces the earlier one,
+  as everywhere in Crystal, so a join check in the earlier one no longer runs.
+  Call `previous_def` in the later one to keep it (#2206).
+- An app that reopens `Amber::WebSockets::Channel` to declare a hook, or
+  includes a module with one there, no longer compiles (#2206). Declare the hook
+  in a channel of your own and inherit from that. One case still compiles: a
+  hook in the reopened class with both `::` types, which replaces Amber's own.
 - `Channel#subscribe_to_channel` takes a `ClientSocket` and a `Message`. A
   test that passed `"{}"` passes
   `Amber::WebSockets::Message.new("join", "room:1")` (#2206).
@@ -44,6 +52,37 @@
   when that failed. The client closes a connection that no request waits for
   any more, so a later request opens a new one. Set `request_timeout` longer
   than your server needs to accept a connection (#2353).
+- Cookie sessions use the new session key `_started_at` (#2447). An app that
+  keeps its own value under that key in a cookie session renames it before the
+  upgrade. An app that reads `_issued_at` as the time of the sign-in reads
+  `_started_at` first, when it is present.
+
+### Security
+
+- With the `signed_cookie` and `encrypted_cookie` stores and
+  `session.adapter: memory`, a session that was signed out or replaced stays
+  refused when the full list of revoked sessions overflows. The list now
+  refuses every session issued up to the second in which it overflows. Before,
+  it used the second in which the overflowing request read its session, so a
+  session that was issued and ended in between could be read again from a copy
+  of its cookie. A later overflow never moves that second back. The request
+  that overflows the list keeps its own renewed session. A session that starts
+  while that second is not over yet, or still ahead of a clock that was
+  corrected backward, is read at once: its issue time is the next second, and
+  the clock's second is kept beside it in the new session key `_started_at`.
+  It ends `max_age_seconds` after that start. A shared adapter was not
+  affected. Decision record 0085 (#2447).
+- With the `signed_cookie` and `encrypted_cookie` stores and
+  `session.adapter: memory`, a session that was signed out or replaced stays
+  refused when the server's clock ran ahead and is corrected. While the clock
+  is ahead, a full list of revoked sessions drops entries whose sessions have
+  not really ended. Before, a copy of such a session's cookie was read as
+  signed in again after the correction. The list now remembers the latest end
+  and the latest issue time among the entries it dropped. When the clock is
+  found to be before that end, every cookie session issued up to that issue
+  time is refused and a warning is logged. A session that starts after the
+  correction is read. A shared adapter was not affected. Decision record 0085
+  (#2453).
 
 ### Fixed
 
