@@ -46,6 +46,12 @@
   `decoder.encode(Amber::WebSockets::Message.new("message", "room:1"))`. A
   custom decoder no longer needs `encode(payload : Hash)`; one that keeps it
   still compiles.
+- A request of `Amber::HTTP2::Client` whose connection is still opening at its
+  `request_timeout` raises `TimeoutError` then. Before, it waited for the
+  connection first, and raised the connection's own error, such as `IO::Error`,
+  when that failed. The client closes a connection that no request waits for
+  any more, so a later request opens a new one. Set `request_timeout` longer
+  than your server needs to accept a connection (#2353).
 - Cookie sessions use the new session key `_started_at` (#2447). An app that
   keeps its own value under that key in a cookie session renames it before the
   upgrade. An app that reads `_issued_at` as the time of the sign-in reads
@@ -84,6 +90,14 @@
   needs one. The schema macros, `ControllerIntegration` and `CBOR::Serializable`
   name standard library and Amber types from the root, so an app namespace with
   its own `JSON`, `String` or `Amber` can use them (#2254).
+- A request of `Amber::HTTP2::Client` stops waiting for its connection to open
+  when its `request_timeout` passes, with `TimeoutError`, or when its `abandon:`
+  signal fires, with `AbandonedError`. It waited for the TCP connect or the TLS
+  handshake to end before. Other requests that wait for the same connection
+  keep waiting for it. When the last one leaves, the client ends the connect or
+  the handshake and closes the socket, usually at once and within
+  `connect_timeout` at the latest. The request itself waits for neither, also
+  when it runs on another thread than the connect (#2353).
 
 ## 2.0.0-beta.26 (2026-12-25)
 

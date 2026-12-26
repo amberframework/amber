@@ -2143,12 +2143,21 @@
       "spec/amber/http2/client/h2c_client_spec.cr:535": "it \"preserves the previous read_timeout when assignment fails\" do",
       "spec/amber/http2/client/request_lifecycle_spec.cr:952": "it \"times a stalled HTTP/2 head out at the response head timeout (times_out_a_stalled_http2_head_at_the_head_bound)\" do",
       "spec/amber/http2/client/request_lifecycle_spec.cr:968": "it \"times a stalled HTTP/2 body out at the body read timeout, not the head bound (times_out_a_stalled_http2_body_at_the_body_bound)\" do",
+      "spec/amber/http2/client/request_lifecycle_spec.cr:1052": "it \"answers a request whose response is complete 1 ns before its request timeout\" do",
+      "spec/amber/http2/client/request_lifecycle_spec.cr:1061": "it \"gives the connection up #{instant}, and 1 ns before the limit still waits\" do",
+      "spec/amber/http2/client/request_lifecycle_spec.cr:1076": "it \"gives the connection of a WebSocket up at the limit, and 1 ns before the limit still waits\" do",
+      "spec/amber/http2/client/request_lifecycle_spec.cr:1112": "it \"answers the other request on the single dial when the #{leaving} times out\" do",
+      "spec/amber/http2/client/request_lifecycle_spec.cr:1126": "it \"gives a shared connection up once both requests timed out\" do",
+      "spec/amber/http2/client/abandon_spec.cr:440": "it \"gives the connection up when the request is abandoned\" do",
+      "spec/amber/http2/client/abandon_spec.cr:466": "it \"ends an abandoned request at once while the connect starts#{thread}, and the dial's fiber closes the socket\" do",
+      "spec/amber/http2/client/abandon_spec.cr:514": "it \"answers the other request on the single dial when the #{leaving} is abandoned\" do",
+      "spec/amber/http2/client/abandon_spec.cr:540": "it \"gives a shared connection up once both requests are abandoned\" do",
       "spec/amber/http2/client/hostile_server_spec.cr:141": "it \"fails a request within the PING timeout when the server never acknowledges a PING\" do",
       "spec/amber/http2/client/hostile_server_spec.cr:340": "it \"times out after a missing PING acknowledgment\" do",
       "spec/amber/http2/client/hostile_server_spec.cr:306": "it \"allows a 300 ms wait inside the read and PING deadlines\" do"
     },
     "source": "`src/amber/http2/client.cr`",
-    "limits": "`DEFAULT_CONNECT_TIMEOUT` 10 s, `DEFAULT_READ_TIMEOUT` 60 s, `DEFAULT_IDLE_TIMEOUT` 90 s, `DEFAULT_PING_TIMEOUT` 20 s (`client.cr`) Missing examples cover connect and idle expiration and the accepted and refused bounds of the connect, idle and PING timeouts.",
+    "limits": "`DEFAULT_CONNECT_TIMEOUT` 10 s, `DEFAULT_READ_TIMEOUT` 60 s, `DEFAULT_IDLE_TIMEOUT` 90 s, `DEFAULT_PING_TIMEOUT` 20 s (`client.cr`). `request_timeout` and `abandon:` cover opening the connection (TCP and TLS). Missing examples cover connect and idle expiration and the accepted and refused bounds of the connect, idle and PING timeouts.",
     "group": "RFC 9113: HTTP/2"
   },
   {
