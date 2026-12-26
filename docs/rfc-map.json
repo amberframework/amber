@@ -38,17 +38,19 @@
     "rfc": "RFC 9112",
     "section": "RFC 9112 3.2 Request Target; RFC 9112 2.2 Message Parsing",
     "feature": "Checks request-target characters",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/server/rfc_9112_spec.cr:25",
-    "issue": 2356,
+    "issue": null,
     "evidence": {
       "spec/amber/server/rfc_9112_spec.cr:25": "it \"accepts HTTP/1.0 and the visible target edges on HTTP/1.1\" do",
       "spec/amber/server/rfc_9112_spec.cr:1285": "it \"preserves the request target #{target} without a fragment\" do",
       "spec/amber/server/rfc_9112_spec.cr:1299": "it \"refuses the fragment in #{target} before dispatch\" do",
-      "spec/amber/server/request_line_controls_spec.cr:97": "it \"refuses #{line.inspect} with 400 and serves nothing after it\" do"
+      "spec/amber/server/request_line_controls_spec.cr:97": "it \"refuses #{line.inspect} with 400 and serves nothing after it\" do",
+      "spec/amber/server/request_line_controls_spec.cr:171": "it \"hands #{target} to the action unchanged\" do",
+      "spec/amber/server/request_line_controls_spec.cr:181": "it \"answers #{line.inspect} with 400 and close, and serves the next connection\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/request_server_body.cr`<br>`<stdlib>/http/common.cr`",
-    "limits": "The examples accept ! and ~, reject 0x1F, DEL, 0x80 and literal # with 400, and preserve encoded #. The HTTP/1 examples omit a raw space inside the target.",
+    "limits": "Examples accept `!` and `~` unchanged and preserve an encoded `#`. A raw space, 0x1F, DEL, 0x80, a literal `#` and an empty target get 400 and close before dispatch. After a raw space, DEL or an empty target the next connection is served",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
@@ -71,15 +73,17 @@
     "rfc": "RFC 9112",
     "section": "RFC 9112 5.1 Field Line Parsing; RFC 9110 5.1 Field Names",
     "feature": "Refuses a field name that is not a token, so whitespace before the colon answers 400 and closes",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/server/rfc_9112_spec.cr:2365",
-    "issue": 2356,
+    "issue": null,
     "evidence": {
       "spec/amber/server/rfc_9112_spec.cr:2365": "it \"at the boundary: dispatches the token name #{name.inspect} once\" do",
-      "spec/amber/server/rfc_9112_spec.cr:2379": "it \"just past the boundary: refuses #{field.inspect} with exactly 400 and close\" do"
+      "spec/amber/server/rfc_9112_spec.cr:2379": "it \"just past the boundary: refuses #{field.inspect} with exactly 400 and close\" do",
+      "spec/amber/server/rfc_9112_spec.cr:2653": "it \"dispatches \\\"X: v\\\" and the request after it\" do",
+      "spec/amber/server/rfc_9112_spec.cr:2660": "it \"answers #{field.inspect} with 400 and close, and serves the next connection\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`<stdlib>/http/common.cr`",
-    "limits": "All token characters pass. An empty name, space, tab or parenthesis before the colon gives 400 and close. A missing colon takes the empty-name branch in Crystal by inspection.",
+    "limits": "Every token character passes. An empty name, a space, tab or parenthesis before the colon, and a line without a colon get 400 and close before dispatch. After an empty name, a space or a missing colon the next connection is served",
     "group": "RFC 9112: HTTP/1.1"
   },
   {
@@ -819,16 +823,20 @@
     "rfc": "RFC 9110",
     "section": "RFC 9110 9.1 Overview",
     "feature": "Checks method spelling before route lookup",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/csrf_request_line_method_spec.cr:137",
-    "issue": 2357,
+    "issue": null,
     "evidence": {
       "spec/amber/pipes/csrf_request_line_method_spec.cr:137": "it \"matches no route\" do",
       "spec/amber/pipes/csrf_request_line_method_spec.cr:146": "it \"is answered 501 through the pipeline\" do",
-      "spec/amber/server/rfc_9112_spec.cr:2328": "it \"routes the accepted M-SEARCH token through the pipeline to 501\" do"
+      "spec/amber/server/rfc_9112_spec.cr:2328": "it \"routes the accepted M-SEARCH token through the pipeline to 501\" do",
+      "spec/amber/router/router_spec.cr:513": "it \"lets #{method} reach route lookup\" do",
+      "spec/amber/router/router_spec.cr:521": "it \"keeps #{method.inspect} out of route lookup\" do",
+      "spec/amber/router/router_spec.cr:529": "it \"answers the unsupported token #{method} with 501\" do",
+      "spec/amber/router/router_spec.cr:535": "it \"answers #{method.inspect}, which is not a token, with 400\" do"
     },
     "source": "`src/amber/router/router.cr`",
-    "limits": "Routing tests distinguish GET from gET and M-SEARCH. The source predicate requires a nonempty run of A–Z. Its adjacent byte cases remain open. Implementation of a method is a separate test.",
+    "limits": "One or more bytes A–Z reach route lookup. Examples accept `A` and `Z`, and refuse an empty method, `@`, `[` and lowercase letters. On the wire an unsupported token gets 501, and an empty method, `@` and `[` get 400",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -909,15 +917,16 @@
     "rfc": "RFC 9110",
     "section": "RFC 9110 15.5.7 406 Not Acceptable; 12.5.1 Accept",
     "feature": "Returns 406 when no declared response format has positive quality",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/controller/respond_with_spec.cr:168",
-    "issue": 2359,
+    "issue": null,
     "evidence": {
       "spec/amber/controller/respond_with_spec.cr:168": "describe \"#respond_with Accept negotiation (RFC 9110)\" do",
-      "spec/amber/controller/respond_with_spec.cr:200": "it \"answers 406 when none of several listed types is offered\" do"
+      "spec/amber/controller/respond_with_spec.cr:200": "it \"answers 406 when none of several listed types is offered\" do",
+      "spec/amber/controller/respond_with_spec.cr:628": "it \"answers Accept: #{accept} with a plain-text 406, and the next supported request with HTML\" do"
     },
     "source": "`src/amber/controller/helpers/responders.cr`",
-    "limits": "The refusal body is `Response Not Acceptable.` The source selects text/plain. The example only checks status and body.",
+    "limits": "Weight zero and a type the action does not declare both get 406 as `text/plain` with the body `Response Not Acceptable.` A supported request gets 200 afterward",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -977,20 +986,22 @@
     "rfc": "RFC 9110",
     "section": "RFC 9110 12.4.2 Quality Values; 12.5.1 Accept",
     "feature": "Block `respond_with` reads Accept weights in thousandths",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/controller/respond_with_spec.cr:169",
-    "issue": 2359,
+    "issue": null,
     "evidence": {
       "spec/amber/controller/respond_with_spec.cr:169": "it \"uses header order for a capped weight and respects the maximum (RFC 9110 section 12.4.2)\" do",
+      "spec/amber/controller/respond_with_spec.cr:177": "it \"keeps the first format when a later weight exceeds one\" do",
       "spec/amber/controller/respond_with_spec.cr:228": "it \"refuses a type whose weight is below 0.001 or not a plain decimal\" do",
       "spec/amber/controller/respond_with_spec.cr:235": "it \"answers a type with the smallest quality above 0 (q=0.001)\" do",
       "spec/amber/controller/respond_with_spec.cr:264": "it \"treats an unreadable quality as a refusal\" do",
       "spec/amber/controller/respond_with_spec.cr:305": "it \"accepts the smallest positive JSON weight when the wildcard is refused\" do",
       "spec/amber/controller/respond_with_spec.cr:312": "it \"returns 406 when JSON has zero weight or is missing\" do",
-      "spec/amber/controller/respond_with_spec.cr:328": "it \"ignores parameters after the weight\" do"
+      "spec/amber/controller/respond_with_spec.cr:328": "it \"ignores parameters after the weight\" do",
+      "spec/amber/controller/respond_with_spec.cr:634": "it \"lets the last of two weights decide\" do"
     },
     "source": "`src/amber/support/accept_header.cr`<br>`src/amber/controller/helpers/responders.cr`",
-    "limits": "Zero excludes a format. 0.001 is positive, 0.0009 truncates to zero, 1.001 clamps to one and an unreadable weight counts as zero. The last q wins in source. Repeated q in block negotiation remains untested.",
+    "limits": "Zero excludes a format. 0.001 is positive, 0.0009 truncates to zero, 1.001 clamps to one and an unreadable weight counts as zero. A missing weight counts as one. The last of two weights decides, in both orders",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -1061,18 +1072,22 @@
     "rfc": "RFC 9110",
     "section": "RFC 9110 12.1 Proactive Negotiation",
     "feature": "A path ending in a known response extension (`.json`, `.html`, `.xml`, `.js`, `.txt`, `.text`, `.md`, `.markdown`) decides the format before `Accept`",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/controller/respond_with_spec.cr:503",
-    "issue": 2359,
+    "issue": null,
     "evidence": {
       "spec/amber/controller/respond_with_spec.cr:503": "it \"responds with 406 for path.text when text hasn't been defined\" do",
       "spec/amber/controller/respond_with_spec.cr:472": "it \"uses the Accept header when the text after the last dot is no response type\" do",
       "spec/amber/controller/respond_with_spec.cr:448": "it \"responds with markdown for a .md path\" do",
       "spec/amber/controller/respond_with_spec.cr:457": "it \"responds with json for path.json\" do",
-      "spec/amber/controller/respond_with_spec.cr:495": "it \"responds with text for path.text\" do"
+      "spec/amber/controller/respond_with_spec.cr:495": "it \"responds with text for path.text\" do",
+      "spec/amber/controller/respond_with_spec.cr:651": "it \"answers #{extension} with #{content_type} for Accept: #{accept}\" do",
+      "spec/amber/controller/respond_with_spec.cr:659": "it \"answers #{extension} with 406, though Accept names the declared HTML\" do",
+      "spec/amber/controller/respond_with_spec.cr:664": "it \"answers .html with 406, though Accept names the declared JSON\" do",
+      "spec/amber/controller/respond_with_spec.cr:671": "it \"lets Accept choose XML for #{path}\" do"
     },
     "source": "`src/amber/controller/helpers/responders.cr`",
-    "limits": "The examples select .md, .json and .text, reject an undeclared format and fall back on an unknown suffix. The full alias set against a conflicting Accept remains open.",
+    "limits": "Each of the eight extensions selects its format against an Accept that names another declared one, and gets 406 when the action does not declare it. No extension, or `.json.bak`, leaves the choice to Accept",
     "group": "RFC 9110: HTTP Semantics"
   },
   {
@@ -2242,16 +2257,18 @@
     "rfc": "RFC 7239",
     "section": "RFC 7239 5.2 Forwarded For; 6.2 The \"unknown\" Identifier; 8.1 Header Validity and Integrity",
     "feature": "The client address comes from `for=` walked right to left; an element without `for=`, `unknown` or an obfuscated node ends the walk at the nearest verified hop",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/client_address_spec.cr:291",
-    "issue": 2361,
+    "issue": null,
     "evidence": {
       "spec/amber/router/client_address_spec.cr:291": "it \"treats an obfuscated or unknown node as malformed\" do",
       "spec/amber/router/client_address_spec.cr:296": "it \"treats an element without for= as malformed\" do",
-      "spec/amber/router/client_address_spec.cr:266": "it \"reads for= from the right\" do"
+      "spec/amber/router/client_address_spec.cr:266": "it \"reads for= from the right\" do",
+      "spec/amber/router/client_address_spec.cr:403": "it \"takes #{client_address} for #{description} between a claimed hop and a trusted proxy\" do",
+      "spec/amber/router/client_address_spec.cr:409": "it \"takes the peer when Forwarded is missing\" do"
     },
     "source": "`src/amber/router/client_address.cr`",
-    "limits": "Examples stop at unknown and missing for. The obfuscated node branch lacks its own input.",
+    "limits": "Examples cover `_`, `_a`, `_node`, `_node:_8080`, `unknown` and an element without `for=` between a claimed hop and a trusted proxy, and a missing header, which falls back to the peer",
     "group": "RFC 7239: Forwarded HTTP Extension"
   },
   {
@@ -2341,25 +2358,29 @@
     "rfc": "De facto",
     "section": "none (de facto)",
     "feature": "`ClientIp` pipe stores the client address; given header names, it reads the first one present, under the same trust and right-to-left rule",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/client_address_spec.cr:303",
-    "issue": 2361,
+    "issue": null,
     "evidence": {
       "spec/amber/router/client_address_spec.cr:303": "it \"reads the first named header that is present, from a trusted proxy\" do",
       "spec/amber/pipes/client_ip_spec.cr:49": "it \"gets client IP from first custom header found\" do",
-      "spec/amber/router/client_address_spec.cr:309": "it \"ignores the named header from an untrusted peer\" do"
+      "spec/amber/router/client_address_spec.cr:309": "it \"ignores the named header from an untrusted peer\" do",
+      "spec/amber/pipes/client_ip_spec.cr:80": "it \"walks the first name's chain from the right while both are present\" do",
+      "spec/amber/pipes/client_ip_spec.cr:85": "it \"reads the second name when the first is absent\" do",
+      "spec/amber/pipes/client_ip_spec.cr:89": "it \"stores the peer when both names are absent, though X-Forwarded-For is present\" do",
+      "spec/amber/pipes/client_ip_spec.cr:93": "it \"stores an untrusted peer, though both names are present\" do"
     },
     "source": "`src/amber/pipes/client_ip.cr`<br>`src/amber/router/client_address.cr`",
-    "limits": "The first supplied name after an absent one works. An untrusted peer is ignored for forwarding. Two present custom names and a custom chain still need a combined check.",
+    "limits": "Examples cover two present names with a chain in the first, the first or both absent, and an untrusted peer",
     "group": "De facto: X-Forwarded-For and X-Forwarded-Proto (no RFC), and the trusted-proxy setting"
   },
   {
     "rfc": "De facto",
     "section": "none (de facto)",
     "feature": "A trusted-proxy entry that covers every IPv4 or every IPv6 address is refused at load and on assignment",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/support/trusted_proxy_network_spec.cr:161",
-    "issue": 2361,
+    "issue": null,
     "evidence": {
       "spec/amber/support/trusted_proxy_network_spec.cr:161": "it \"is true for blocks that cover every IPv4 or every IPv6 address\" do",
       "spec/amber/support/trusted_proxy_network_spec.cr:126": "it \"leaves at least one IPv4 address outside each allowed block\" do",
@@ -2367,10 +2388,13 @@
       "spec/amber/support/trusted_proxy_network_spec.cr:168": "it \"is false for ordinary proxy networks\" do",
       "spec/amber/configuration/server_config_spec.cr:89": "it \"rejects a block that trusts every address\" do",
       "spec/amber/configuration/server_config_spec.cr:99": "it \"rejects a bad entry while YAML loads\" do",
-      "spec/amber/configuration/server_config_spec.cr:138": "it \"rejects an entry that is not an address when it is assigned\" do"
+      "spec/amber/configuration/server_config_spec.cr:138": "it \"rejects an entry that is not an address when it is assigned\" do",
+      "spec/amber/configuration/server_config_spec.cr:900": "it \"is accepted from YAML and by assignment\" do",
+      "spec/amber/configuration/server_config_spec.cr:914": "it \"is refused from YAML\" do",
+      "spec/amber/configuration/server_config_spec.cr:921": "it \"is refused by assignment, which keeps the earlier list\" do"
     },
     "source": "`src/amber/support/trusted_proxy_network.cr`<br>`src/amber/configuration/server_config.cr`",
-    "limits": "Reject /0 and networks covering the entire mapped IPv4 range. The examples distinguish ::/80 and ::/81. The mapped /96 versus /97 pair at load and assignment is missing.",
+    "limits": "`/0` and any network that holds the whole IPv4-mapped block are refused. Examples distinguish `::/80` from `::/81`, and `::ffff:0:0/96` from `/97` at load and on assignment",
     "group": "De facto: X-Forwarded-For and X-Forwarded-Proto (no RFC), and the trusted-proxy setting"
   },
   {
@@ -2397,15 +2421,17 @@
     "rfc": "RFC 4632",
     "section": "RFC 4291 2.2 Text Representation of Addresses (zone index per RFC 4007 11)",
     "feature": "A scoped IPv6 entry (`fe80::1%en0`) is refused; a peer's zone is ignored when it is compared",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/support/trusted_proxy_network_spec.cr:77",
-    "issue": 2361,
+    "issue": null,
     "evidence": {
       "spec/amber/support/trusted_proxy_network_spec.cr:77": "it \"refuses a scoped IPv6 address, whose zone a peer comparison cannot check\" do",
-      "spec/amber/support/trusted_proxy_network_spec.cr:58": "it \"accepts single IPv4 and IPv6 addresses\" do"
+      "spec/amber/support/trusted_proxy_network_spec.cr:58": "it \"accepts single IPv4 and IPv6 addresses\" do",
+      "spec/amber/support/trusted_proxy_network_spec.cr:219": "it \"compares the peer #{peer_address} by its address alone\" do",
+      "spec/amber/support/trusted_proxy_network_spec.cr:229": "it \"refuses a zone on a configured address and on a configured network\" do"
     },
     "source": "`src/amber/support/trusted_proxy_network.cr`",
-    "limits": "Configured zones fail parsing. Source strips the peer zone before comparison. That second operation lacks a scoped peer example.",
+    "limits": "Examples compare `fe80::1` with and without a zone to an address and a network inside and outside, and refuse a zone on a configured address or network",
     "group": "RFC 4632: CIDR Address Strategy, and RFC 4291: IPv6 Addressing Architecture"
   },
   {
@@ -3295,9 +3321,9 @@
     "rfc": "RFC 3986",
     "section": "RFC 3986 3.3 Path (route rule; the RFC sets no rule)",
     "feature": "Built-in segment rules `numeric`, `alpha`, `alnum`, `hex` with optional length bounds",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/param_constraints_spec.cr:73",
-    "issue": 2357,
+    "issue": null,
     "evidence": {
       "spec/amber/router/param_constraints_spec.cr:73": "it \"refuses lengths no segment could have\" do",
       "spec/amber/router/param_constraints_spec.cr:38": "it \"rejects empty, mixed, signed and non-ASCII digit segments\" do",
@@ -3306,10 +3332,14 @@
       "spec/amber/router/param_constraints_spec.cr:60": "it \"accepts a range and an open upper bound\" do",
       "spec/amber/router/constraint_presets_spec.cr:39": "it \"matches alphabetic characters only\" do",
       "spec/amber/router/constraint_presets_spec.cr:49": "it \"matches alphanumeric characters only\" do",
-      "spec/amber/router/constraint_presets_spec.cr:59": "it \"matches hexadecimal characters only\" do"
+      "spec/amber/router/constraint_presets_spec.cr:59": "it \"matches hexadecimal characters only\" do",
+      "spec/amber/router/param_constraints_spec.cr:238": "it \"routes #{list_of_accepted.join(\", \")}\" do",
+      "spec/amber/router/param_constraints_spec.cr:249": "it \"refuses each alone and after an accepted character, then routes #{list_of_accepted.last}\" do",
+      "spec/amber/router/param_constraints_spec.cr:265": "it \"routes the #{segment.size} characters #{segment}\" do",
+      "spec/amber/router/param_constraints_spec.cr:273": "it \"refuses #{segment}, then routes a0\" do"
     },
     "source": "`src/amber/router/param_constraints/character_run.cr`<br>`src/amber/router/param_constraints.cr`",
-    "limits": "The examples cover numeric length 3 against 2 and 4 and the upper hex length 4 against 5. The hex lower pair and full ASCII class edges remain open.",
+    "limits": "Each rule accepts both ends of its ASCII runs and refuses the bytes beside them, an empty segment and non-ASCII text. Numeric length 3 passes against 2 and 4, and hex lengths 2 and 4 pass against 1 and 5",
     "group": "RFC 3986: Uniform Resource Identifier (URI): Generic Syntax"
   },
   {
@@ -4097,17 +4127,19 @@
     "rfc": "RFC 9562",
     "section": "RFC 9562 4 UUID Format",
     "feature": "Router `:uuid` rule: 36-character hyphenated form, hex in either case; version and variant bits not checked",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/param_constraints_spec.cr:122",
-    "issue": 2357,
+    "issue": null,
     "evidence": {
       "spec/amber/router/param_constraints_spec.cr:122": "it \"matches the hyphenated form in either letter case\" do",
       "spec/amber/router/param_constraints_spec.cr:135": "it \"routes UUIDs\" do",
       "spec/amber/router/param_constraints_spec.cr:127": "it \"rejects other shapes\" do",
-      "spec/amber/router/constraint_presets_spec.cr:17": "it \"matches valid UUIDs\" do"
+      "spec/amber/router/constraint_presets_spec.cr:17": "it \"matches valid UUIDs\" do",
+      "spec/amber/router/param_constraints_spec.cr:292": "it \"routes #{segment}\" do",
+      "spec/amber/router/param_constraints_spec.cr:309": "it \"refuses #{description}, then routes a canonical UUID\" do"
     },
     "source": "`src/amber/router/param_constraints/uuid.cr`",
-    "limits": "The length pair is 36 against 35 and 37. The source checks hyphens at 8, 13, 18 and 23 and hex elsewhere. It has no separate version or variant check. The examples use standard bits. Nonstandard bit patterns remain open.",
+    "limits": "Length 36 passes against 35 and 37. All-zero and all-F values pass, so version and variant bits are not checked. An empty segment, a character outside hex and a digit in place of any of the four hyphens are refused",
     "group": "RFC 9562: Universally Unique IDentifiers (UUIDs)"
   },
   {
@@ -4150,32 +4182,35 @@
     "rfc": "RFC 6265",
     "section": "RFC 6265 4.1.1 Syntax (cookie-name = token)",
     "feature": "Accepts a cookie name only when it is an RFC 9110 token",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies/header_parser_spec.cr:30",
-    "issue": 2365,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies/header_parser_spec.cr:30": "it \"takes exactly the single-byte names the cookie type takes\" do",
-      "spec/amber/router/cookies/header_parser_spec.cr:44": "it \"skips a pair with an invalid name for no more memory than a valid pair takes\" do"
+      "spec/amber/router/cookies/header_parser_spec.cr:44": "it \"skips a pair with an invalid name for no more memory than a valid pair takes\" do",
+      "spec/amber/router/cookies/header_parser_spec.cr:135": "it \"leaves out only the pair with #{description}\" do",
+      "spec/amber/router/cookies/header_parser_spec.cr:140": "it \"may be one byte long\" do"
     },
     "source": "`src/amber/router/cookies/header_parser.cr`",
-    "limits": "The parser requires a nonempty token. The byte matrix checks every byte within a name. A missing name still needs a direct example.",
+    "limits": "The byte matrix checks every byte within a name. Between two valid pairs, a pair with no name, a separator or a space in its name is left out alone. One-byte names `a`, `!` and `~` are read",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
     "rfc": "RFC 6265",
     "section": "RFC 6265 4.1.1 Syntax (cookie-value, cookie-octet)",
     "feature": "Reads a quoted cookie value or the initial run of permitted bytes",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies/header_parser_spec.cr:10",
-    "issue": 2365,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies/header_parser_spec.cr:10": "it \"reads pairs, trims whitespace and unwraps quotes\" do",
       "spec/amber/router/cookies/header_parser_spec.cr:14": "it \"keeps an equals sign inside a value\" do",
       "spec/amber/router/cookies/header_parser_spec.cr:93": "it \"stops at the first invalid octet and keeps adjacent pairs\" do",
-      "spec/amber/router/cookies/header_parser_spec.cr:22": "it \"keeps the first of two cookies joined by a bare semicolon, as request.cookies does\" do"
+      "spec/amber/router/cookies/header_parser_spec.cr:22": "it \"keeps the first of two cookies joined by a bare semicolon, as request.cookies does\" do",
+      "spec/amber/router/cookies/header_parser_spec.cr:153": "it \"#{outcome}, and the next pair is read\" do"
     },
     "source": "`src/amber/router/cookies/header_parser.cr`",
-    "limits": "Amber accepts visible ASCII and internal SP except double quote, comma, semicolon and backslash. It trims unquoted edges. A leading quote takes text through the first closing quote. An unmatched opening quote gives an empty value by inspection.",
+    "limits": "Amber accepts visible ASCII and internal SP except double quote, comma, semicolon and backslash, and trims unquoted edges. Examples cover a quoted value with a space, `\"\"`, and an opening quote without its closing quote, which gives an empty value. Each keeps the next pair",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
@@ -4211,15 +4246,18 @@
     "rfc": "RFC 6265",
     "section": "RFC 6265 5.4 The Cookie Header; RFC 9113 8.2.3 Compressing the Cookie Header Field",
     "feature": "Reads every `Cookie` field (HTTP/2 may split the header)",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies/store_spec.cr:42",
-    "issue": 2365,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies/store_spec.cr:42": "it \"reads every cookie in the Cookie header, by name\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:480": "it \"gives the handler Host from :authority, joined cookies and the peer address\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:480": "it \"gives the handler Host from :authority, joined cookies and the peer address\" do",
+      "spec/amber/router/cookies/store_spec.cr:56": "it \"returns no cookies\" do",
+      "spec/amber/router/cookies/store_spec.cr:377": "it \"are all read, as the one joined field is\" do",
+      "spec/amber/router/cookies/store_spec.cr:389": "it \"give the later value of a repeated name, as the one joined field does\" do"
     },
     "source": "`src/amber/router/cookies/store.cr`",
-    "limits": "The HTTP/2 handler receives one joined value. A direct Store call with two distinct Cookie fields remains unverified.",
+    "limits": "Examples pass no field, one and two to `Store.from_headers`. Two fields read as the one field HTTP/2 joins with `; `, and the later value of a repeated name wins across fields",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
@@ -4242,9 +4280,9 @@
     "rfc": "RFC 6265",
     "section": "RFC 6265 4.1.1 Syntax",
     "feature": "Plain and permanent cookie values use URI form encoding. The `plain_value` reader and permanent store decode once.",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies/permanent_store_spec.cr:20",
-    "issue": 2365,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies/permanent_store_spec.cr:20": "it \"keeps plain values and distinguishes spaces, literal plus signs and escapes\" do",
       "spec/amber/router/cookies/permanent_store_spec.cr:26": "it \"round-trips separators and UTF-8 through a request\" do",
@@ -4257,24 +4295,28 @@
       "spec/amber/router/cookies_spec.cr:238": "it \"checks the plain value after encoding and retains the last accepted write\" do",
       "spec/amber/router/cookies_spec.cr:341": "it \"checks wrapper names before queuing and encodes permanent value octets\" do",
       "spec/amber/router/cookies/store_spec.cr:134": "it \"decodes plain values and preserves literal plus signs in the raw indexer\" do",
-      "spec/amber/router/cookies/store_spec.cr:149": "it \"distinguishes the empty string from absence\" do"
+      "spec/amber/router/cookies/store_spec.cr:149": "it \"distinguishes the empty string from absence\" do",
+      "spec/amber/router/cookies/store_spec.cr:407": "it \"is decoded once: #{sent_value.inspect} reads as #{value.inspect}, and the raw value stays\" do",
+      "spec/amber/router/cookies/store_spec.cr:416": "it \"is nil from both readers when the cookie is missing\" do"
     },
     "source": "`src/amber/router/cookies/store.cr`<br>`src/amber/router/cookies/permanent_store.cr`",
-    "limits": "The raw indexer retains form encoding. The permanent helper recovers literal +%20 from %2B%2520. Plain reads recover spaces, plus, percent and UTF-8. A nested escape through plain_value still needs a direct check.",
+    "limits": "The raw indexer retains form encoding. Both readers decode once: `%2520` reads as `%20`, `%20` as a space, an empty value as empty and a missing cookie as nil. Examples also cover plus, percent and UTF-8",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
     "rfc": "RFC 6265",
     "section": "RFC 6265 4.1.1 Syntax",
     "feature": "Signed, encrypted and permanent stores pass the name unencoded to `HTTP::Cookie`, which validates name and value",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies_spec.cr:341",
-    "issue": 2366,
+    "issue": null,
     "evidence": {
-      "spec/amber/router/cookies_spec.cr:341": "it \"checks wrapper names before queuing and encodes permanent value octets\" do"
+      "spec/amber/router/cookies_spec.cr:341": "it \"checks wrapper names before queuing and encodes permanent value octets\" do",
+      "spec/amber/router/cookies_spec.cr:438": "it \"is #{name.inspect}, unencoded, from the #{kind} store\" do",
+      "spec/amber/router/cookies_spec.cr:449": "it \"is refused by the #{kind} store when it is #{name.inspect}, and the queue stays\" do"
     },
     "source": "`src/amber/router/cookies/signed_store.cr`<br>`src/amber/router/cookies/encrypted_store.cr`<br>`src/amber/router/cookies/permanent_store.cr`",
-    "limits": "Space in a name fails before queueing. The wrappers pass the supplied name to HTTP::Cookie in source. Empty names and legal punctuation across all wrappers lack direct checks.",
+    "limits": "Each wrapper sends the names `a` and `a+b` as given. An empty name and one with a space raise `IO::Error` (`Invalid cookie name`) and leave the queue unchanged",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
@@ -4340,9 +4382,9 @@
     "rfc": "RFC 6265",
     "section": "RFC 6265 6.1 Limits (\"at least 4096 bytes per cookie (as measured by the sum of the length of the cookie's name, value, and attributes)\"); rfc6265bis-22 5.6 step 5 (name + value over 4096 octets: cookie ignored)",
     "feature": "Limits cookie writes to 4,096 bytes of name plus final encoded value",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies_spec.cr:238",
-    "issue": 2366,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies_spec.cr:238": "it \"checks the plain value after encoding and retains the last accepted write\" do",
       "spec/amber/router/cookies_spec.cr:253": "it \"counts the cookie name: amber.session holds 4083 value bytes, and a name alone holds 4096\" do",
@@ -4350,10 +4392,12 @@
       "spec/amber/router/cookies_spec.cr:278": "it \"checks the final sizes of signed, encrypted and permanent values\" do",
       "spec/amber/router/cookies_spec.cr:298": "it \"recomputes the signed and encrypted input edges for the amber.session name\" do",
       "spec/amber/router/cookies/permanent_store_spec.cr:48": "it \"distinguishes an empty value from absence and fills the encoded budget\" do",
-      "spec/amber/router/cookies/permanent_store_spec.cr:55": "it \"retains the accepted queue and its 400-day expiration on overflow\" do"
+      "spec/amber/router/cookies/permanent_store_spec.cr:55": "it \"retains the accepted queue and its 400-day expiration on overflow\" do",
+      "spec/amber/router/cookies_spec.cr:468": "it \"is sent whole and reads back\" do",
+      "spec/amber/router/cookies_spec.cr:483": "it \"raises CookieOverflow and keeps the cookie queued before\" do"
     },
     "source": "`src/amber/router/cookies.cr`<br>`src/amber/router/cookies/store.cr`<br>`src/amber/router/cookies/signed_store.cr`<br>`src/amber/router/cookies/encrypted_store.cr`<br>`src/amber/router/cookies/permanent_store.cr`<br>`src/amber/exceptions/exceptions.cr`",
-    "limits": "Plain and permanent writes test 4,096 and 4,097 bytes. For a one-byte name the last measured signed and encrypted totals are 4,095 and 4,093. The next plaintext byte overflows and preserves the prior value. The exact 4,096/4,097 pair for those stores remains open. Deletion can expire a longer name.",
+    "limits": "Every store accepts 4,096 bytes of name plus encoded value and refuses 4,097, keeping the cookie queued before. The signed and encrypted pairs hold the sealed value at 4,094 and 4,092 bytes and add one byte of name. Deletion can expire a longer name",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {
@@ -4376,9 +4420,9 @@
     "rfc": "draft-ietf-httpbis-rfc6265bis-22",
     "section": "rfc6265bis-22 4.1.2.7 The SameSite Attribute",
     "feature": "Passes `SameSite` (None, Strict, Lax or absent) through every store",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies/cookie_security_spec.cr:6",
-    "issue": 2366,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies/cookie_security_spec.cr:6": "it \"sets a cookie with SameSite=Lax\" do",
       "spec/amber/router/cookies/cookie_security_spec.cr:14": "it \"sets a cookie with SameSite=Strict\" do",
@@ -4386,10 +4430,11 @@
       "spec/amber/router/cookies/cookie_security_spec.cr:31": "it \"does not include SameSite when nil\" do",
       "spec/amber/router/cookies/cookie_security_spec.cr:39": "it \"sets SameSite on encrypted cookies\" do",
       "spec/amber/router/cookies/cookie_security_spec.cr:47": "it \"sets SameSite on signed cookies\" do",
-      "spec/amber/router/cookies/cookie_security_spec.cr:55": "it \"sets SameSite on permanent cookies\" do"
+      "spec/amber/router/cookies/cookie_security_spec.cr:55": "it \"sets SameSite on permanent cookies\" do",
+      "spec/amber/router/cookies/cookie_security_spec.cr:212": "it \"is #{description} on a cookie from the #{kind} store\" do"
     },
     "source": "`src/amber/router/cookies/abstract_store.cr`<br>`src/amber/router/cookies/store.cr`<br>`src/amber/router/cookies/signed_store.cr`<br>`src/amber/router/cookies/encrypted_store.cr`<br>`src/amber/router/cookies/permanent_store.cr`",
-    "limits": "Plain covers omitted, Lax, Strict and secure None. The wrapper examples cover signed Strict and encrypted and permanent Lax. The full wrapper matrix is open.",
+    "limits": "Examples check Lax, Strict, secure None and no attribute on the `Set-Cookie` field of each of the four stores. None without Secure is the next row",
     "group": "draft-ietf-httpbis-rfc6265bis-22: Cookies: HTTP State Management Mechanism"
   },
   {
@@ -4425,15 +4470,18 @@
     "rfc": "draft-ietf-httpbis-rfc6265bis-22",
     "section": "rfc6265bis-22 5.6 unparsed-attributes step 6 (attribute-value over 1024 octets ignored); 5.7 steps 7 and 11",
     "feature": "Refuses a Path, Domain or extension attribute value over 1024 octets in every store",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies_spec.cr:358",
-    "issue": 2366,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies_spec.cr:358": "it \"bounds each supplied attribute at 1024 octets and rejects unchanged-value retries\" do",
-      "spec/amber/router/cookies_spec.cr:379": "it \"bounds each extension attribute value at 1024 octets in every store\" do"
+      "spec/amber/router/cookies_spec.cr:379": "it \"bounds each extension attribute value at 1024 octets in every store\" do",
+      "spec/amber/router/cookies_spec.cr:516": "it \"is Path=/ alone from the #{kind} store when none is given\" do",
+      "spec/amber/router/cookies_spec.cr:528": "it \"is sent whole\" do",
+      "spec/amber/router/cookies_spec.cr:536": "it \"is refused, keeps the queued cookie and leaves the next write free\" do"
     },
     "source": "`src/amber/router/cookies/store.cr`",
-    "limits": "The shared check limits each attribute to 1,024 octets. Examples check plain Path, Domain across plain and permanent and extensions across stores. Each wrapper still needs both edges of each attribute.",
+    "limits": "Each of the four stores sends a Path, Domain and extension value of 1,024 octets whole and refuses 1,025 with an `ArgumentError` that names the attribute. The queued cookie stays and the next write succeeds. With none given, the field has `path=/` alone",
     "group": "draft-ietf-httpbis-rfc6265bis-22: Cookies: HTTP State Management Mechanism"
   },
   {
@@ -4557,15 +4605,16 @@
     "rfc": "RFC 4648",
     "section": "RFC 4648 4 Base 64 Encoding",
     "feature": "Encrypted cookie value is standard Base64 of the sealed bytes",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/router/cookies/cookie_security_spec.cr:74",
-    "issue": 2366,
+    "issue": null,
     "evidence": {
       "spec/amber/router/cookies/cookie_security_spec.cr:74": "it \"returns nil for corrupted base64 in encrypted cookie\" do",
-      "spec/amber/support/message_formats_spec.cr:113": "it \"reads a missing or truncated cookie as nil and a complete cookie as empty\" do"
+      "spec/amber/support/message_formats_spec.cr:113": "it \"reads a missing or truncated cookie as nil and a complete cookie as empty\" do",
+      "spec/amber/router/cookies_spec.cr:562": "it \"is padded standard Base64 of the sealed bytes for a message of #{value.bytesize} bytes\" do"
     },
     "source": "`src/amber/router/cookies/encrypted_store.cr`",
-    "limits": "Source passes the sealed bytes through Base64.strict_encode. The fixtures cover reading, including missing and truncated input. Emission through encrypted.set remains unverified.",
+    "limits": "Values sent by `encrypted.set` for messages of 0, 1, 2 and 300 bytes re-encode to the same padded text and hold 44 bytes more than the message, starting with `AMB2`. Each reads back. A value one byte short and a missing cookie read as nil",
     "group": "RFC 4648: The Base16, Base32, and Base64 Data Encodings"
   },
   {
