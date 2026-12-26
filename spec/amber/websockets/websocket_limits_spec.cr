@@ -427,5 +427,23 @@ module Amber
         end
       end
     end
+
+    {0_u8, 1_u8}.each do |late|
+      it "measures the 100 seconds from the oldest retained pong, not the newest (#{late} ns)" do
+        peer, socket = create_user_socket
+        WebSockets::ClientSockets.add_client_socket(socket)
+        begin
+          now = Time.utc
+          socket.record_heartbeat_for_spec(now, true)
+          socket.record_heartbeat_for_spec(now + 1.second, true)
+          socket.record_heartbeat_for_spec(now + 100.seconds + late.nanoseconds, false)
+          peer.closed?.should eq(late == 1)
+          WebSockets::ClientSockets.client_sockets.has_key?(socket.id).should eq(late == 0)
+        ensure
+          socket.disconnect! unless peer.closed?
+          WebSockets::ClientSockets.clear_disconnected_connections
+        end
+      end
+    end
   end
 end
