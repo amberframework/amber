@@ -147,6 +147,29 @@ describe "a sign-out kept in a shared adapter with no clock of its own" do
   end
 end
 
+# Decision record 0085: a second listing writes the entry again, with less
+# time to live when the session was issued ahead of this server's clock.
+describe "an id that is listed twice in a shared adapter" do
+  it "stays listed for a reader CLOCK_SKEW_SECONDS behind at the session's last second" do
+    start = Time.unix(Time.utc.to_unix)
+    adapter = ClockedSessionAdapter.new(start, reports_its_time: false)
+    Amber::Adapters::AdapterFactory.register_session_adapter("clock_skew_listed_twice") { adapter.as(Amber::Adapters::SessionAdapter) }
+    issued_at = start.to_unix + SKEW
+    copy = Amber::Support::MessageVerifier.new(SECRET).generate(
+      {"user_id" => "42", "id" => "twice", "_issued_at" => issued_at.to_s, "_signed_in" => "1"}.to_json, purpose: "ses")
+    store = cookie_store(copy, "clock_skew_listed_twice", start)
+    store.regenerate_id
+    store.destroy
+
+    list_of_seconds = adapter.list_of_expire_seconds
+    list_of_seconds.size.should eq(3)
+    list_of_seconds.min.should be < list_of_seconds.first
+    last_second = Time.unix(issued_at + MAX_AGE)
+    adapter.clock = last_second + SKEW.seconds
+    cookie_store(copy, "clock_skew_listed_twice", last_second)["user_id"].should be_nil
+  end
+end
+
 describe "a sign-out kept in a shared adapter whose store clock runs ahead of every server" do
   store_now = Time.unix(Time.utc.to_unix)
   adapter = ClockedSessionAdapter.new(store_now, reports_its_time: true)

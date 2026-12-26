@@ -26,7 +26,7 @@ class NeighborChannel < Amber::WebSockets::Channel
     @@list_of_after_joins << client_socket.id.to_s
   end
 
-  def handle_message(client_socket, msg); end
+  def handle_message(client_socket, msg) : Nil; end
 end
 
 struct NeighborSocket < Amber::WebSockets::ClientSocket

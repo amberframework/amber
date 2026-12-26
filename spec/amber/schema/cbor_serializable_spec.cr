@@ -178,7 +178,7 @@ module CBORSerializableSpec
       home: Address.new("Concord", "03301"), extra: JSON::Any.new({"level" => JSON::Any.new(2_i64)}))
   end
 
-  def self.decode(bytes : Bytes, max_document_body_bytes : Int32? = nil) : Player
+  def self.decode(bytes : Bytes, max_document_body_bytes : UInt32? = nil) : Player
     Player.from_cbor(IO::Memory.new(bytes), max_document_body_bytes)
   end
 

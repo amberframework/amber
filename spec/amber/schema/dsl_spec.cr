@@ -47,8 +47,8 @@ class TopLevelEmbeddedArraySchema1551 < Amber::Schema::Definition
   embedded_array :previous_addresses, TopLevelAddressSchema1551
 end
 
-# Each block form `validates` and `validates_if` accept: no block argument,
-# and a block argument under a name of the caller's choosing (#1551).
+# Each block form `validates`, `validates_if` and `validate` accept: no block
+# argument, and a block argument under a name of the caller's choosing (#1551).
 class TopLevelBlockArgumentsSchema1551 < Amber::Schema::Definition
   include Amber::Schema::DSL
 
@@ -75,6 +75,22 @@ class TopLevelBlockArgumentsSchema1551 < Amber::Schema::Definition
   validates_if context.field_value("kind").try(&.as_s?) == "special" do
     if context.field_value("note").try(&.as_s?).to_s.empty?
       context.add_error(Amber::Schema::CustomValidationError.new("note", "Note is required for special kind"))
+    end
+  end
+
+  validates_if context.field_value("kind").try(&.as_s?) == "named" do |ctx|
+    ctx.add_error(Amber::Schema::CustomValidationError.new("kind", "Kind is named"))
+  end
+
+  validate do
+    if context.field_value("kind").try(&.as_s?) == "bare"
+      context.add_error(Amber::Schema::CustomValidationError.new("kind", "Kind is bare"))
+    end
+  end
+
+  validate do |ctx|
+    if ctx.field_value("kind").try(&.as_s?) == "argument"
+      ctx.add_error(Amber::Schema::CustomValidationError.new("kind", "Kind is an argument"))
     end
   end
 end
@@ -125,6 +141,18 @@ describe "Amber::Schema::DSL declared outside Amber::Schema (#1551)" do
       block_arguments_errors_1551({"amount" => "12", "kind" => "special"}).should eq [{"note", "Note is required for special kind"}]
       block_arguments_errors_1551({"amount" => "12", "kind" => "special", "note" => "ok"}).should be_empty
     end
+
+    it "gives a validates_if block the context under the caller's name" do
+      block_arguments_errors_1551({"amount" => "12", "kind" => "named"}).should eq [{"kind", "Kind is named"}]
+    end
+
+    it "gives a validate block with no argument the context" do
+      block_arguments_errors_1551({"amount" => "12", "kind" => "bare"}).should eq [{"kind", "Kind is bare"}]
+    end
+
+    it "gives a validate block the context under the caller's name" do
+      block_arguments_errors_1551({"amount" => "12", "kind" => "argument"}).should eq [{"kind", "Kind is an argument"}]
+    end
   end
 end
 
@@ -156,6 +184,19 @@ module Amber::Schema::DSLSpec
 
     embedded :address, AddressSchema, required: true
     embedded_array :previous_addresses, AddressSchema
+  end
+
+  class RootedTypesSchema < Definition
+    field :at, ::Time
+    field :wait, ::Time::Span
+    field :list, Array(::Time)
+    field :upload, ::Hash(::String, ::JSON::Any)
+  end
+
+  class AnyArraySchema < Definition
+    include DSL
+
+    array :anything
   end
 
   describe DSL do
@@ -244,6 +285,60 @@ module Amber::Schema::DSLSpec
       schema.validate.success?.should be_true
       schema.items.try(&.size).should eq(3)
       schema.uuids.should eq([uuid])
+    end
+  end
+end
+
+# The macros write `::String` and so on into the class; the recorded type name,
+# which a type error shows and `OpenAPI` reads, stays as it was (#2254).
+describe "Amber::Schema field type names that the macros record (#2254)" do
+  it "names each shorthand field's type without the root `::`" do
+    list_of_type_names = Amber::Schema::DSLSpec::ShorthandSchema.fields.transform_values(&.type)
+
+    list_of_type_names.should eq({
+      "name"         => "String",
+      "age"          => "Int32",
+      "score"        => "Float64",
+      "active"       => "Bool",
+      "tags"         => "Array(String)",
+      "metadata"     => "Hash(String, JSON::Any)",
+      "published_at" => "Time",
+    })
+  end
+
+  it "names an array of any value as before, with its `::`" do
+    Amber::Schema::DSLSpec::AnyArraySchema.fields["anything"].type.should eq("Array(::JSON::Any)")
+  end
+
+  it "names a nested and an embedded array field's type as before" do
+    fields = Amber::Schema::DSLSpec::EmbeddedSchema.fields
+
+    fields["address"].type.should eq("Hash(String, JSON::Any)")
+    fields["previous_addresses"].type.should eq("Array(Hash(String, JSON::Any))")
+  end
+
+  it "names a type the app wrote with `::` as the app wrote it" do
+    Amber::Schema::DSLSpec::RootedTypesSchema.fields.transform_values(&.type).should eq({
+      "at"     => "::Time",
+      "wait"   => "::Time::Span",
+      "list"   => "Array(::Time)",
+      "upload" => "::Hash(::String, ::JSON::Any)",
+    })
+  end
+
+  it "finds a coercion registered under the name the app wrote" do
+    list_of_type_names = ["::Time", "::Time::Span", "Array(::Time)"]
+    input = {"at" => JSON::Any.new("5s"), "wait" => JSON::Any.new("5s"), "list" => JSON::Any.new("5s")}
+
+    Amber::Schema::DSLSpec::RootedTypesSchema.new(input).validate.errors.map(&.field).should eq ["at", "wait", "list"]
+    begin
+      list_of_type_names.each { |type_name| Amber::Schema::TypeCoercion.register(type_name) { |_value| JSON::Any.new("custom") } }
+
+      result = Amber::Schema::DSLSpec::RootedTypesSchema.new(input).validate
+      result.errors.should be_empty
+      result.data.should eq({"at" => "custom", "wait" => "custom", "list" => "custom"})
+    ensure
+      Amber::Schema::TypeCoercion.clear_custom_coercions
     end
   end
 end

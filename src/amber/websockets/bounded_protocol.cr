@@ -15,16 +15,18 @@ module Amber
     class BoundedProtocol < FrameProtocol
       Log = ::Log.for(self)
 
-      getter max_message_bytes : Int64
+      getter max_message_bytes : UInt32
 
-      @data_message_bytes = 0_i64
-      @control_frame_bytes = 0_i64
+      @data_message_bytes = 0_u32
+      @control_frame_bytes = 0_u32
 
-      def initialize(io : IO, max_message_bytes : Int, sync_close = true)
-        @max_message_bytes = max_message_bytes.to_i64
+      def initialize(io : IO, @max_message_bytes : UInt32, sync_close = true)
         super(io, sync_close: sync_close)
       end
 
+      # Neither count ever passes *max_message_bytes*, so no subtraction from it
+      # goes below 0.
+      #
       # Reject the declared size before waiting for the first payload byte.
       # collar: none, the inherited Protocol#receive calls this once per frame (rfc6455_spec.cr)
       private def read_header : Opcode
@@ -38,13 +40,11 @@ module Amber
         opcode = info.opcode
 
         if opcode.ping? || opcode.pong? || opcode.close?
-          @control_frame_bytes += info.size
-          reject_oversized_message if @control_frame_bytes > @max_message_bytes
-          @control_frame_bytes = 0_i64 if info.final
+          reject_oversized_message if info.size > @max_message_bytes - @control_frame_bytes
+          @control_frame_bytes = info.final ? 0_u32 : @control_frame_bytes + info.size
         else
-          @data_message_bytes += info.size
-          reject_oversized_message if @data_message_bytes > @max_message_bytes
-          @data_message_bytes = 0_i64 if info.final
+          reject_oversized_message if info.size > @max_message_bytes - @data_message_bytes
+          @data_message_bytes = info.final ? 0_u32 : @data_message_bytes + info.size
         end
         info
       end
