@@ -1,6 +1,47 @@
 # Changelog
 
-## 2.0.0-beta.26 (unreleased)
+## 2.0.0-beta.27 (unreleased)
+
+### Upgrade notes
+
+- A `validates_if` or `validate` block with a second argument no longer compiles.
+  Nothing ever set that argument: remove it. `validate :check do ... end`, with a
+  method name and a block, no longer compiles either. The block never ran: keep
+  the method name, or keep the block (#2254).
+
+### Fixed
+
+- `validates_if` without a block stops compilation with a message that says it
+  needs one. The schema macros, `ControllerIntegration` and `CBOR::Serializable`
+  name standard library and Amber types from the root, so an app namespace with
+  its own `JSON`, `String` or `Amber` can use them (#2254).
+
+## 2.0.0-beta.26 (2026-12-25)
+
+A security release on top of beta.25, with the same compiler, dependency pins and
+configuration. Apps on beta.25 change one line in `shard.yml`. An app that calls
+`halt!` or `redirect_to` inside a format's block of `respond_with` reads the
+upgrade notes first; see [the release notes](RELEASE_NOTES_V2_BETA26.md).
+
+### Security
+
+- `regenerate_session!` on a session that is signed in already ends the
+  earlier session in the `signed_cookie` and `encrypted_cookie` stores, as it
+  has done in the `adapter` store since beta.19. On beta.22 to beta.25 the
+  earlier cookie stayed signed in until `max_age_seconds`, also after
+  `session.destroy`, which listed only the newest id; beta.12 to beta.21 ended
+  no copied cookie at all. Through beta.11 these stores kept the session on the
+  server. An app is affected when it calls `regenerate_session!` more than
+  once in a session, for example at a password change. Decision record 0085.
+  The server learns of replaced sessions from this version on. A cookie that
+  was replaced before the upgrade stays signed in until `max_age_seconds`; to
+  end those too, change the app's secret, which signs everyone out.
+- An action that calls `regenerate_session!` on signed-in sessions adds one id
+  to the revoked list each time, so limit how often one person can call it.
+- In the `signed_cookie` and `encrypted_cookie` stores, the response to a
+  request with the cookie of a session that was signed out or replaced sends
+  `Set-Cookie` only when the action writes to the session. For a signed-out
+  session it always sent an empty one before.
 
 ### Upgrade notes
 
@@ -194,7 +235,7 @@ that inherits from another of its schemas, a registered body parser, or a
 - A schema that inherits from another schema now refuses what its parent
   refuses. Look at each class that inherits from one of your own schemas:
   - Lines that repeat the parent's fields can go. They still work.
-  - Repeated `validate`, `validates`, `requires_together` and
+  - Repeated `validate`, `validates`, `validates_if`, `requires_together` and
     `requires_one_of` lines have to go: they run twice and report their error
     twice.
   - The rule holds for `response_schema` too. An answer that lacks a field the

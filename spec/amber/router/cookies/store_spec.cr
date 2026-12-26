@@ -370,3 +370,54 @@ describe Amber::Router::Cookies::Store do
     end
   end
 end
+
+# RFC 6265 section 5.4 sends one Cookie field; RFC 9113 section 8.2.3 lets
+# HTTP/2 split it. Amber's HTTP/2 stream joins the parts with "; ".
+describe "Cookie fields sent more than once" do
+  it "are all read, as the one joined field is" do
+    two_fields = HTTP::Headers.new
+    two_fields.add("Cookie", "a=1")
+    two_fields.add("Cookie", "b=2")
+    two_fields.get("Cookie").should eq ["a=1", "b=2"]
+
+    {two_fields, HTTP::Headers{"Cookie" => "a=1; b=2"}}.each do |headers|
+      cookies = Amber::Router::Cookies::Store.from_headers(headers)
+      cookies.transform_values(&.value).should eq({"a" => "1", "b" => "2"})
+    end
+  end
+
+  it "give the later value of a repeated name, as the one joined field does" do
+    two_fields = HTTP::Headers.new
+    two_fields.add("Cookie", "a=1; b=2")
+    two_fields.add("Cookie", "a=3")
+
+    {two_fields, HTTP::Headers{"Cookie" => "a=1; b=2; a=3"}}.each do |headers|
+      cookies = Amber::Router::Cookies::Store.from_headers(headers)
+      cookies.transform_values(&.value).should eq({"a" => "3", "b" => "2"})
+    end
+  end
+end
+
+describe "a percent-encoded cookie value" do
+  {
+    "%2520" => "%20",
+    "%20"   => " ",
+    ""      => "",
+  }.each do |sent_value, value|
+    it "is decoded once: #{sent_value.inspect} reads as #{value.inspect}, and the raw value stays" do
+      request = HTTP::Request.new("GET", "/", HTTP::Headers{"Cookie" => "k=#{sent_value}"})
+      store = Amber::Router::Cookies::Store.build(request, "agentc-placeholder:spec-cookie-key")
+      store.plain_value("k").should eq value
+      store.permanent.get("k").should eq value
+      store["k"].should eq sent_value
+    end
+  end
+
+  it "is nil from both readers when the cookie is missing" do
+    request = HTTP::Request.new("GET", "/", HTTP::Headers{"Cookie" => "other=%2520"})
+    store = Amber::Router::Cookies::Store.build(request, "agentc-placeholder:spec-cookie-key")
+    store.plain_value("k").should be_nil
+    store.permanent.get("k").should be_nil
+    store["k"].should be_nil
+  end
+end
