@@ -1229,7 +1229,7 @@ end
 private class ClientStoppedBeforeTheBody < Amber::HTTP2::Client
   property before_the_body : Proc(Nil) = -> { }
 
-  private def read_whole_body(body_io : IO, max_bytesize : Int64) : String
+  private def read_whole_body(body_io : IO, max_bytesize : UInt64) : String
     before_the_body.call
     super
   end
