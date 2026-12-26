@@ -256,6 +256,9 @@ module Amber::HTTP2
             end
           end
           @last_active_at = Time.instant
+          # With a stream open the watchdog sleeps toward the PING deadline;
+          # from now on the idle deadline applies instead.
+          wake_watchdog if @streams.empty?
           wake_slot_waiters
           close_when_done
         end

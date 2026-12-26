@@ -108,8 +108,9 @@ module Amber::HTTP2
     # of its body (the last two unless `response_head_timeout` or
     # `body_read_timeout` is set).
     DEFAULT_READ_TIMEOUT = 60.seconds
-    # Keeps each wait within a signed millisecond count and leaves room
-    # to add it to the monotonic clock when opening a transport or stream.
+    # The largest value of every timeout of the client. It keeps each wait
+    # within a signed millisecond count and leaves room to add it to the
+    # monotonic clock when opening a transport or stream.
     MAX_READ_TIMEOUT = Int32::MAX.milliseconds
     # How long an HTTP/2 connection with no open request stays open (Go's
     # `net/http` keeps idle connections as long).
@@ -151,7 +152,15 @@ module Amber::HTTP2
     # first. A connect that no request waits for any more ends at once in
     # nearly every case, and within this time in all of them. Set before the
     # first request.
-    property connect_timeout : Time::Span
+    getter connect_timeout : Time::Span = DEFAULT_CONNECT_TIMEOUT
+
+    # Sets how long opening a connection may take. Set it before the first
+    # request. Valid values are one nanosecond through 2,147,483,647
+    # milliseconds; any other raises `ArgumentError`.
+    def connect_timeout=(value : Time::Span) : Nil
+      @connect_timeout = check_timeout("connect_timeout", value)
+    end
+
     # How long each wait of a request may take: for a free stream or
     # flow-control window, for the response's header block, for each read
     # of its body. `response_head_timeout` and `body_read_timeout`, when
@@ -162,9 +171,7 @@ module Amber::HTTP2
     # Sets the timeout for each read before the first request. Valid values
     # range from one nanosecond through 2,147,483,647 milliseconds.
     def read_timeout=(value : Time::Span) : Nil
-      raise ArgumentError.new("read_timeout must be positive") unless value > Time::Span.zero
-      raise ArgumentError.new("read_timeout must be at most 2147483647 milliseconds") if value > MAX_READ_TIMEOUT
-      @read_timeout = value
+      @read_timeout = check_timeout("read_timeout", value)
     end
 
     # How long the wait for a response's head may take, counted from when
@@ -174,27 +181,66 @@ module Amber::HTTP2
     # bound. Nil (the default) uses `read_timeout`. A proxy
     # sets it to bound how long an upstream may think before it answers.
     # Set before the first request.
-    property response_head_timeout : Time::Span?
+    getter response_head_timeout : Time::Span? = nil
+
+    # Sets how long the wait for a response's head may take. Set it before
+    # the first request. Valid values are nil and one nanosecond through
+    # 2,147,483,647 milliseconds; any other raises `ArgumentError`.
+    def response_head_timeout=(value : Time::Span?) : Nil
+      @response_head_timeout = value ? check_timeout("response_head_timeout", value) : nil
+    end
+
     # How long each read of a response's body may wait for bytes. Nil (the
     # default) uses `read_timeout`. A proxy sets it to bound how long a
     # streaming upstream may fall silent mid-body. Set before the first
     # request.
-    property body_read_timeout : Time::Span?
+    getter body_read_timeout : Time::Span? = nil
+
+    # Sets how long each read of a body may wait. Set it before the first
+    # request. Valid values are nil and one nanosecond through 2,147,483,647
+    # milliseconds; any other raises `ArgumentError`.
+    def body_read_timeout=(value : Time::Span?) : Nil
+      @body_read_timeout = value ? check_timeout("body_read_timeout", value) : nil
+    end
+
     # How long a whole request may take, from its start through the last
     # read of its body, the wait for its connection to open included; nil
     # (the default) bounds only each wait, by `read_timeout`. A request that
     # runs out while the connection opens raises `TimeoutError`; other
     # requests that wait for the same connection still get it. Set before
     # the first request.
-    property request_timeout : Time::Span?
+    getter request_timeout : Time::Span? = nil
+
+    # Sets how long a whole request may take. Set it before the first
+    # request. Valid values are nil and one nanosecond through 2,147,483,647
+    # milliseconds; any other raises `ArgumentError`.
+    def request_timeout=(value : Time::Span?) : Nil
+      @request_timeout = value ? check_timeout("request_timeout", value) : nil
+    end
+
     # How long an HTTP/2 connection with no open request stays open. Set
     # before the first request.
-    property idle_timeout : Time::Span
+    getter idle_timeout : Time::Span = DEFAULT_IDLE_TIMEOUT
+
+    # Sets how long an idle HTTP/2 connection stays open. Set it before the
+    # first request. Valid values are one nanosecond through 2,147,483,647
+    # milliseconds; any other raises `ArgumentError`.
+    def idle_timeout=(value : Time::Span) : Nil
+      @idle_timeout = check_timeout("idle_timeout", value)
+    end
+
     # How long a server may stay silent while requests are open before a
     # PING checks it, and how long the PING's acknowledgment may take
     # before the open requests fail with `TimeoutError`. Set before the
     # first request.
-    property ping_timeout : Time::Span
+    getter ping_timeout : Time::Span = DEFAULT_PING_TIMEOUT
+
+    # Sets how long a server may stay silent. Set it before the first
+    # request. Valid values are one nanosecond through 2,147,483,647
+    # milliseconds; any other raises `ArgumentError`.
+    def ping_timeout=(value : Time::Span) : Nil
+      @ping_timeout = check_timeout("ping_timeout", value)
+    end
 
     # How many times a refused request is sent again before
     # `StreamRefusedError` is raised. Set before the first request.
@@ -239,7 +285,15 @@ module Amber::HTTP2
     # idle longer is closed instead of used. Keep it under the server's own
     # keep-alive timeout, so the client lets a connection go before the
     # server does. Set before the first request.
-    property http1_idle_timeout : Time::Span = DEFAULT_HTTP1_IDLE_TIMEOUT
+    getter http1_idle_timeout : Time::Span = DEFAULT_HTTP1_IDLE_TIMEOUT
+
+    # Sets how long an idle HTTP/1.1 connection is kept. Set it before the
+    # first request. Valid values are one nanosecond through 2,147,483,647
+    # milliseconds; any other raises `ArgumentError`.
+    def http1_idle_timeout=(value : Time::Span) : Nil
+      @http1_idle_timeout = check_timeout("http1_idle_timeout", value)
+    end
+
     # Whether a request with a body may be sent again after a reused
     # HTTP/1.1 connection failed before any response byte, when its body is
     # an `IO::Memory` or a `File` the client can rewind. Which requests
@@ -272,13 +326,14 @@ module Amber::HTTP2
     # when *h2c* is true. With *tls* true, the server's certificate is
     # checked against the Mozilla roots; pass a
     # `Beryl::TLS::Context::Client` as *tls* instead to choose the trust
-    # store (both need `require "amber/tls"`).
+    # store (both need `require "amber/tls"`). Raises `ArgumentError` for a
+    # timeout outside one nanosecond through 2,147,483,647 milliseconds.
     def initialize(@host : String, port : Int32? = nil, tls : Bool = false, *, h2c : Bool = false,
                    @limits : H2::ConnectionLimits = H2::ConnectionLimits::CLIENT,
-                   @connect_timeout : Time::Span = DEFAULT_CONNECT_TIMEOUT, read_timeout : Time::Span = DEFAULT_READ_TIMEOUT,
-                   @request_timeout : Time::Span? = nil,
-                   @response_head_timeout : Time::Span? = nil, @body_read_timeout : Time::Span? = nil,
-                   @idle_timeout : Time::Span = DEFAULT_IDLE_TIMEOUT, @ping_timeout : Time::Span = DEFAULT_PING_TIMEOUT,
+                   connect_timeout : Time::Span = DEFAULT_CONNECT_TIMEOUT, read_timeout : Time::Span = DEFAULT_READ_TIMEOUT,
+                   request_timeout : Time::Span? = nil,
+                   response_head_timeout : Time::Span? = nil, body_read_timeout : Time::Span? = nil,
+                   idle_timeout : Time::Span = DEFAULT_IDLE_TIMEOUT, ping_timeout : Time::Span = DEFAULT_PING_TIMEOUT,
                    max_retries : Int32 = DEFAULT_MAX_RETRIES,
                    max_response_body_bytesize : Int64 = DEFAULT_MAX_RESPONSE_BODY_BYTESIZE,
                    @max_http1_connections : Int32 = DEFAULT_MAX_HTTP1_CONNECTIONS,
@@ -287,7 +342,13 @@ module Amber::HTTP2
       @uses_tls = tls
       @uses_h2c = h2c
       @port = port || (tls ? 443 : 80)
+      self.connect_timeout = connect_timeout
       self.read_timeout = read_timeout
+      self.request_timeout = request_timeout
+      self.response_head_timeout = response_head_timeout
+      self.body_read_timeout = body_read_timeout
+      self.idle_timeout = idle_timeout
+      self.ping_timeout = ping_timeout
       self.max_retries = max_retries
       self.max_response_body_bytesize = max_response_body_bytesize
     end
@@ -479,6 +540,14 @@ module Amber::HTTP2
     private def next_retry(attempt : UInt32, limit : UInt32) : UInt32?
       return if attempt >= limit
       attempt + 1_u32
+    end
+
+    # Returns *value* when it is a timeout the client can wait for, and raises
+    # `ArgumentError` naming *setting* otherwise.
+    private def check_timeout(setting : String, value : Time::Span) : Time::Span
+      raise ArgumentError.new("#{setting} must be positive") unless value > Time::Span.zero
+      raise ArgumentError.new("#{setting} must be at most 2147483647 milliseconds") if value > MAX_READ_TIMEOUT
+      value
     end
 
     # Reads the client's settings for one request, under the connection
