@@ -21,15 +21,23 @@
   union.
 - Each `handle_joined` and `handle_message` takes exactly these two parameters
   (#2206). One with other types, a third parameter, a splat, `**options` or a
-  block no longer compiles, and neither does a class or module that
-  declares a hook twice. Give a helper with other parameters another name. Amber
-  could pass such a hook over without a word. With `message : String`, Amber never called it,
+  block no longer compiles, and neither does a class or module with two
+  declarations of a hook that differ in their types. Give a helper with other
+  parameters another name. Amber could pass such a hook over without a word.
+  With `message : String`, Amber never called it,
   and with one socket class, such as `client_socket : UserSocket`, Amber called
   it for that class only. Every other join was accepted without its check, and
   every other message went to a parent's or a module's hook. Narrow a socket
   inside the hook with `client_socket.is_a?(UserSocket)`. The same holds for a
   hook in a parent class or an included module. An `abstract def` of one of them
   that the channel leaves undefined no longer compiles.
+- A later declaration of a hook with the same types replaces the earlier one,
+  as everywhere in Crystal, so a join check in the earlier one no longer runs.
+  Call `previous_def` in the later one to keep it (#2206).
+- An app that reopens `Amber::WebSockets::Channel` to declare a hook, or
+  includes a module with one there, no longer compiles (#2206). Declare the hook
+  in a channel of your own and inherit from that. One case still compiles: a
+  hook in the reopened class with both `::` types, which replaces Amber's own.
 - `Channel#subscribe_to_channel` takes a `ClientSocket` and a `Message`. A
   test that passed `"{}"` passes
   `Amber::WebSockets::Message.new("join", "room:1")` (#2206).
