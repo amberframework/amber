@@ -83,7 +83,7 @@ module Amber
                                        "any page can send it, so list the origins that may send credentials, " \
                                        "for example origins: [\"https://app.example\"]"
 
-      getter origins : OriginList
+      @origins : OriginList
       property headers : Array(String)
       property methods : Array(String)
       # Keeps the existing reader paired with the credentials= setter.
@@ -144,12 +144,22 @@ module Amber
         check_credentials_have_listed_origins(@credentials, @origins)
       end
 
-      # Replaces the allowed origins. Raises `ArgumentError` for `"*"` or
-      # `"null"` while credentials are allowed, and keeps the earlier origins.
+      # A copy of the allowed origins: adding to it or removing from it leaves
+      # the pipe as it is. To change them, assign the whole list with
+      # `origins=`, for example `cors.origins = cors.origins << origin`.
+      def origins : OriginList
+        @origins.dup
+      end
+
+      # Replaces the allowed origins with the entries of *origins* and returns a
+      # copy of the new list; a later change to either array leaves the pipe as
+      # it is. Raises `ArgumentError` for `"*"` or `"null"` while credentials
+      # are allowed, and keeps the earlier origins.
       def origins=(origins : Array) : OriginList
         origin_rules = self.class.origin_rules_from(origins)
         check_credentials_have_listed_origins(@credentials, origin_rules)
         @origins = origin_rules
+        origin_rules.dup
       end
 
       # Turns credentials on or off. Raises `ArgumentError` when turned on
