@@ -158,8 +158,8 @@ module Amber
       # cannot look a name up where the hook was written, and `Amber::` without
       # the `::` can name an `Amber` of the app, which may be private to its file.
       #
-      # An `abstract def` of the app needs a hook below it. Crystal is content
-      # with the `handle_joined` of `Channel` above it, which accepts every join.
+      # An `abstract def` of a module needs a hook below it. Crystal is content
+      # with the `handle_joined` of `Channel`, which accepts every join.
       # collar: none, compiled into every join (channel_hook_types_spec.cr)
       private def refuse_uncallable_hooks : Nil
         {% for hook, texts in {

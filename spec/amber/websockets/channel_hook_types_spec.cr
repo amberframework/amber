@@ -253,7 +253,6 @@ describe Amber::WebSockets::Channel do
         "joined_in_a_reopened_channel"                       => "Amber::WebSockets::Channel#handle_joined must be declared once",
         "joined_in_a_module_of_every_channel"                => "HookOfEveryChannel#handle_joined must be declared once",
         "joined_is_abstract_in_a_module"                     => "HookFromAModule#handle_joined is abstract and HookChannel does not define it. Otherwise a join could be accepted without its check.",
-        "joined_is_abstract_in_a_parent"                     => "HookBaseChannel#handle_joined is abstract and HookChannel does not define it",
         "message_takes_a_string"                             => "abstract `def Amber::WebSockets::Channel#handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : ::Amber::WebSockets::Message)` must be implemented by HookChannel",
         "message_takes_one_socket_class"                     => "abstract `def Amber::WebSockets::Channel#handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : ::Amber::WebSockets::Message)` must be implemented by HookChannel",
         "message_without_nil"                                => "this method overrides Amber::WebSockets::Channel#handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : ::Amber::WebSockets::Message) which has an explicit return type of Nil",
@@ -277,6 +276,12 @@ describe Amber::WebSockets::Channel do
           output.should contain reason
         end
       end
+    end
+
+    it "leaves an abstract handle_joined of a parent class to Crystal, which refuses it" do
+      compiled, output = type_check_channel_hook("joined_is_abstract_in_a_parent")
+      compiled.should be_false
+      output.should contain "abstract `def HookBaseChannel#handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Amber::WebSockets::Message)` must be implemented by HookChannel"
     end
 
     it "compiles the same app without a flag that breaks a hook" do
