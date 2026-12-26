@@ -213,3 +213,22 @@ module Amber::Support
     end
   end
 end
+
+describe "a link-local IPv6 address and its zone (RFC 4007 section 11)" do
+  {"fe80::1" => 0, "fe80::1%1" => 1}.each do |peer_address, zone_id|
+    it "compares the peer #{peer_address} by its address alone" do
+      peer = ip(peer_address)
+      peer.zone_id.should eq zone_id
+      Amber::Support::TrustedProxyNetwork.parse("fe80::/64").includes?(peer).should be_true
+      Amber::Support::TrustedProxyNetwork.parse("fe80::1").includes?(peer).should be_true
+      Amber::Support::TrustedProxyNetwork.parse("fe80:0:0:1::/64").includes?(peer).should be_false
+      Amber::Support::TrustedProxyNetwork.parse("fe80::2").includes?(peer).should be_false
+    end
+  end
+
+  it "refuses a zone on a configured address and on a configured network" do
+    ["fe80::1%1", "fe80::1%en0", "fe80::%1/64", "fe80::/64%1"].each do |entry|
+      Amber::Support::TrustedProxyNetwork.parse?(entry).should be_nil
+    end
+  end
+end
