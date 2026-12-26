@@ -4916,9 +4916,9 @@
     "rfc": "WHATWG Fetch Standard 3.3",
     "section": "Fetch 3.2 `Origin` header; 3.3.3 HTTP responses",
     "feature": "Matches the `Origin` header against exact strings, whole-match regexes, rule procs or `\"*\"`",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/cors_fetch_protocol_spec.cr:337",
-    "issue": 2369,
+    "issue": null,
     "evidence": {
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:337": "it \"matches the whole origin for each side of an alternation\" do",
       "spec/amber/pipes/cors_spec.cr:96": "it \"matches regex :origin settings\" do",
@@ -4926,10 +4926,11 @@
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:146": "it \"sends credentials only with the listed origin echoed, and Vary: Origin\" do",
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:359": "describe \"a String origin\" do",
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:468": "it \"takes an OriginList of strings and rules\" do",
-      "spec/amber/pipes/cors_fetch_protocol_spec.cr:170": "it \"varies on Origin for a request with no Origin, when origins are listed\" do"
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:170": "it \"varies on Origin for a request with no Origin, when origins are listed\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:482": "it \"echoes the origin the rule accepts, refuses its neighbor and passes on a request without one\" do"
     },
     "source": "`src/amber/pipes/cors.cr`",
-    "limits": "Exact origins are case-sensitive. Regular expressions match the entire origin. The tests include wildcard and a proc accepting an origin. A false proc result remains open.",
+    "limits": "Exact origins are case-sensitive and a regular expression matches the entire origin. Examples cover the wildcard, a rule that accepts one origin and refuses the same host on another port, and a request without `Origin`, which reaches the next handler",
     "group": "WHATWG Fetch Standard 3.3: CORS protocol"
   },
   {
@@ -4968,16 +4969,18 @@
     "rfc": "WHATWG Fetch Standard 3.3",
     "section": "Fetch 3.3.5 CORS protocol and credentials; 4.10 CORS check",
     "feature": "Refuses credentials together with `\"*\"` or `\"null\"` at construction and in setters",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/cors_fetch_protocol_spec.cr:116",
-    "issue": 2369,
+    "issue": null,
     "evidence": {
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:116": "it \"raises for any origin (\\\"*\\\") with credentials, at construction\" do",
       "spec/amber/pipes/cors_fetch_protocol_spec.cr:128": "it \"raises when a setter would make the pair\" do",
-      "spec/amber/pipes/cors_fetch_protocol_spec.cr:446": "it \"raises with credentials, at construction and from the setters\" do"
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:446": "it \"raises with credentials, at construction and from the setters\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:508": "it \"leaves credentials off while #{open_origin.inspect} is listed, and turns them on for a named origin\" do",
+      "spec/amber/pipes/cors_fetch_protocol_spec.cr:526": "it \"keeps the named origin when #{open_origin.inspect} is refused beside credentials\" do"
     },
     "source": "`src/amber/pipes/cors.cr`",
-    "limits": "Construction and setter tests cover wildcard. With null they cover construction and assigning origins. Enabling credentials with null already listed remains open.",
+    "limits": "Construction and both setters refuse `*` and `null`. A refused setter keeps the earlier policy",
     "group": "WHATWG Fetch Standard 3.3: CORS protocol"
   },
   {
@@ -5053,14 +5056,17 @@
     "rfc": "WHATWG Fetch Standard 3.3",
     "section": "Fetch 3.3.3 HTTP responses (\"5 by default\"); 4.8 CORS-preflight fetch (max-age capped by an imposed limit)",
     "feature": "`Access-Control-Max-Age` on the preflight answer",
-    "status": "partial",
+    "status": "yes",
     "spec": "spec/amber/pipes/cors_spec.cr:5",
-    "issue": 2369,
+    "issue": null,
     "evidence": {
-      "spec/amber/pipes/cors_spec.cr:5": "describe \"#max_age=\" do"
+      "spec/amber/pipes/cors_spec.cr:5": "describe \"#max_age=\" do",
+      "spec/amber/pipes/cors_spec.cr:39": "it \"sends both edges and omits the header for nil\" do",
+      "spec/amber/pipes/cors_spec.cr:60": "it \"keeps the previous value on refusal and accepts a later update\" do",
+      "spec/amber/pipes/cors_spec.cr:238": "it \"is 0 on a successful preflight\" do"
     },
     "source": "`src/amber/pipes/cors.cr`",
-    "limits": "0 and 86,400 are emitted. Nil omits the field. −1 and 86,401 raise ArgumentError without replacing the old value. The constructor defaults to zero in source. Wire behavior with the argument omitted remains open.",
+    "limits": "`0` and `86400` are sent, and `0` when `max_age` is omitted. `nil` omits the field. `-1` and `86401` raise `ArgumentError` and keep the earlier value",
     "group": "WHATWG Fetch Standard 3.3: CORS protocol"
   },
   {
@@ -5173,13 +5179,13 @@
     "section": "RFC 5321 3.3 Mail Transactions; 4.1.1 Command Semantics and Syntax",
     "feature": "Runs an SMTP delivery from greeting through QUIT",
     "status": "partial",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:210",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:215",
     "issue": 2370,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:210": "it \"writes one command per recipient and nothing else\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:215": "it \"writes one command per recipient and nothing else\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:205": "it \"sends RCPT TO for all recipients including cc and bcc\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:293": "it \"names in the headers exactly the recipients it names in the envelope, apart from Bcc\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:328": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:298": "it \"names in the headers exactly the recipients it names in the envelope, apart from Bcc\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:333": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "The source expects 220, then EHLO, MAIL FROM, one RCPT TO per To, Cc or Bcc recipient, DATA, the dot terminator and QUIT. Amber sets no recipient count limit here. The examples check parts of this sequence.",
@@ -5190,12 +5196,12 @@
     "section": "RFC 5321 4.1.1.1 Extended HELLO (EHLO); 4.1.2 Command Argument Syntax",
     "feature": "Checks the EHLO domain (domain name or address literal) before connecting",
     "status": "yes",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:558",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:606",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:558": "it \"traces the shortest sender and EHLO command\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:567": "it \"sends the longest domain and recipient in complete commands\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:634": "it \"rejects the domain or credential before opening a socket\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:606": "it \"traces the shortest sender and EHLO command\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:615": "it \"sends the longest domain and recipient in complete commands\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:682": "it \"rejects the domain or credential before opening a socket\" do",
       "spec/amber/mailer/header_field_spec.cr:307": "it \"preserves an address literal\" do",
       "spec/amber/mailer/header_field_spec.cr:321": "it \"identifies the exact refused domain\" do",
       "spec/amber/mailer/header_field_spec.cr:312": "it \"allows four full labels\" do",
@@ -5210,13 +5216,13 @@
     "section": "RFC 5321 4.5.3.1.4 Command Line",
     "feature": "Writes SMTP command lines ending in CRLF",
     "status": "partial",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:210",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:215",
     "issue": 2370,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:210": "it \"writes one command per recipient and nothing else\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:558": "it \"traces the shortest sender and EHLO command\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:567": "it \"sends the longest domain and recipient in complete commands\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:582": "it \"passes a 9213-byte username and password through the line size check\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:215": "it \"writes one command per recipient and nothing else\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:606": "it \"traces the shortest sender and EHLO command\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:615": "it \"sends the longest domain and recipient in complete commands\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:630": "it \"passes a 9213-byte username and password through the line size check\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:244": "it \"sends dQ== and cA== for one-byte values and accepts the last complete Base64 group\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:255": "it \"uses the protected EHLO offer to send the RFC 4616 PLAIN response\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:265": "it \"counts the username and two separators in a PLAIN response\" do"
@@ -5228,16 +5234,18 @@
   {
     "rfc": "RFC 5321",
     "section": "RFC 5321 4.2 SMTP Replies; 4.2.1 Reply Code Severities and Theory",
-    "feature": "Parses replies: three digits, then \"-\" (more lines) or space or nothing; fails on a code outside 200-559, a second digit above 5, a code that changes between lines, or a code other than the one expected",
+    "feature": "Parses replies: three digits, then \"-\" (more lines) or space or nothing; fails on a code outside 200-559, a second digit above 5, a code that changes between lines, a code other than the one expected, or a last line without its line end",
     "status": "partial",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:436",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:441",
     "issue": 2328,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:436": "it \"accepts a reply that is three digits alone\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:446": "it \"accepts a reply of several lines\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:489": "it \"fails on a line that is not a reply line\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:595": "it \"accepts 200 and 559 as valid codes before checking the expected reply\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:656": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:441": "it \"accepts a reply that is three digits alone\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:451": "it \"accepts a reply of several lines\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:477": "it \"fails and sends nothing more when the connection closes inside #{reply_name}, after #{cut.inspect}\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:501": "it \"names the closed connection for a cut line of 4095 bytes, and the limit for one of 4096\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:537": "it \"fails on a line that is not a reply line\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:643": "it \"accepts 200 and 559 as valid codes before checking the expected reply\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:704": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "Code 200-559 with a second digit 0-5 (`smtp_adapter.cr`); every line of a reply carries the same code (`smtp_adapter.cr`) No example checks refusal of 560, the first code above 559.",
@@ -5248,12 +5256,12 @@
     "section": "RFC 5321 4.5.3.1.5 Reply Line",
     "feature": "Refuses a reply line longer than the cap, read as one line",
     "status": "yes",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:511",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:559",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:511": "it \"fails on a reply line longer than the limit, read as one line\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:606": "it \"accepts the final allowed line and byte of a reply\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:656": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:559": "it \"fails on a reply line longer than the limit, read as one line\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:654": "it \"accepts the final allowed line and byte of a reply\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:704": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "`REPLY_LINE_MAX_BYTES = 4096` (`smtp_adapter.cr`), counted with the LF; RFC: 512 octets including CRLF (a SHOULD-accept size for the client; Amber chooses 4096)",
@@ -5264,12 +5272,12 @@
     "section": "RFC 5321 4.2.1 (multiline replies); the RFC sets no number",
     "feature": "Refuses a reply with too many lines",
     "status": "yes",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:500",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:548",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:500": "it \"fails on a reply with more lines than the limit\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:606": "it \"accepts the final allowed line and byte of a reply\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:656": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:548": "it \"fails on a reply with more lines than the limit\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:654": "it \"accepts the final allowed line and byte of a reply\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:704": "it \"stops at EHLO on the first invalid reply, even if the final code is 250\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "`REPLY_MAX_LINES = 256_u16` (`smtp_adapter.cr`)",
@@ -5280,12 +5288,12 @@
     "section": "RFC 5321 4.5.3.2 and 4.5.3.2.6",
     "feature": "Connect, read, write and DATA termination timeouts",
     "status": "yes",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:357",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:362",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:357": "describe \"SMTP reply deadlines from MailerConfig\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:385": "it \"accepts a one-second DATA reply with a two-second deadline and restores the QUIT deadline\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:419": "it \"ends a slow RCPT at the ordinary read timeout before DATA\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:362": "describe \"SMTP reply deadlines from MailerConfig\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:390": "it \"accepts a one-second DATA reply with a two-second deadline and restores the QUIT deadline\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:424": "it \"ends a slow RCPT at the ordinary read timeout before DATA\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:130": "it \"creates an adapter with default values\" do",
       "spec/amber/configuration/smtp_timeout_spec.cr:5": "describe \"#validate!\" do"
     },
@@ -5298,10 +5306,10 @@
     "section": "RFC 5321 4.5.2 Transparency",
     "feature": "Dot-stuffs every message line that starts with \".\"",
     "status": "n/a",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:328",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:333",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:328": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:333": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:346": "it \"doubles a leading dot so a body line of one dot does not end DATA\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
@@ -5313,10 +5321,10 @@
     "section": "RFC 5321 2.3.8 Lines; 4.1.1.4 DATA",
     "feature": "Rewrites every line break in DATA as CRLF and ends DATA with CRLF \".\" CRLF",
     "status": "n/a",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:328",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:333",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:328": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:333": "it \"writes the message with CRLF line breaks, quoted-printable text and stuffed dots\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "none",
@@ -5367,11 +5375,11 @@
     "section": "RFC 5321 4.1.1.4 DATA; 4.1.1.10 QUIT",
     "feature": "Counts the delivery as done once the server answers 250 to the end of DATA, whatever QUIT does",
     "status": "n/a",
-    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:539",
+    "spec": "spec/amber/mailer/smtp_protocol_spec.cr:587",
     "issue": null,
     "evidence": {
-      "spec/amber/mailer/smtp_protocol_spec.cr:539": "it \"counts the delivery as successful when the server accepted the message and then refuses QUIT\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:547": "it \"counts the delivery as successful when the server accepted the message and then closes the connection\" do"
+      "spec/amber/mailer/smtp_protocol_spec.cr:587": "it \"counts the delivery as successful when the server accepted the message and then refuses QUIT\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:595": "it \"counts the delivery as successful when the server accepted the message and then closes the connection\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
     "limits": "none",
@@ -5444,7 +5452,7 @@
       "spec/amber/mailer/smtp_adapter_spec.cr:277": "it \"refuses a stale offer and a partial mechanism name before the envelope\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:285": "it \"checks credentials before opening a connection and never sends them in the clear\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:237": "it \"authenticates with AUTH LOGIN over TLS and sends both encoded credentials\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:582": "it \"passes a 9213-byte username and password through the line size check\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:630": "it \"passes a 9213-byte username and password through the line size check\" do",
       "spec/amber/mailer/smtp_adapter_spec.cr:316": "it \"sends the MIME message as DATA content\" do"
     },
     "source": "`src/amber/mailer/smtp_adapter.cr`",
@@ -5480,7 +5488,7 @@
       "spec/amber/mailer/header_field_spec.cr:478": "it \"includes the field prefix and angle brackets in its byte budget\" do",
       "spec/amber/mailer/header_field_spec.cr:494": "it \"folds a long encoded display name between its encoded words instead\" do",
       "spec/amber/mailer/header_field_spec.cr:500": "it \"counts the comma left on the first line when the second mailbox folds\" do",
-      "spec/amber/mailer/smtp_protocol_spec.cr:293": "it \"names in the headers exactly the recipients it names in the envelope, apart from Bcc\" do",
+      "spec/amber/mailer/smtp_protocol_spec.cr:298": "it \"names in the headers exactly the recipients it names in the envelope, apart from Bcc\" do",
       "spec/amber/mailer/mime_spec.cr:46": "it \"generates headers for a basic email\" do",
       "spec/amber/mailer/mime_spec.cr:73": "it \"includes Cc header when cc recipients are present\" do",
       "spec/amber/mailer/mime_spec.cr:96": "it \"includes Reply-To header when set\" do"
