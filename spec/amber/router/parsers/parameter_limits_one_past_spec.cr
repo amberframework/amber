@@ -1058,3 +1058,122 @@ describe "request parameter limits, at the limit and one unit past it" do
     end
   end
 end
+
+# The names in the upload directory, where every upload of a request is kept.
+private def list_of_upload_names : Array(String)
+  Dir.children(Amber::Router::File.upload_directory).sort!
+end
+
+describe "max_form_body_bytes on the query string alone" do
+  config = limits_with(&.max_form_body_bytes = 16)
+  at_limit = "a=%41bcdefghijkl"
+  one_past = "a=%41bcdefghijklm"
+
+  [false, true].each do |uri_parsed|
+    context "at the boundary: 16 raw query bytes (URI parsed first: #{uri_parsed})" do
+      it "reads the decoded pair" do
+        at_limit.bytesize.should eq 16
+        request = query_request(at_limit, config, uri_parsed)
+        request.query_params.to_a.should eq [{"a", "Abcdefghijkl"}]
+        request.params["a"]?.should eq "Abcdefghijkl"
+      end
+    end
+
+    context "just past the boundary: 17 raw query bytes (URI parsed first: #{uri_parsed})" do
+      it "refuses the query on every read" do
+        one_past.bytesize.should eq 17
+        request = query_request(one_past, config, uri_parsed)
+        2.times do
+          expect_limit("max_form_body_bytes", "Request parameters exceed the max_form_body_bytes limit of 16.") { request.query_params }
+          expect_limit("max_form_body_bytes", "Request parameters exceed the max_form_body_bytes limit of 16.") { request.params["a"]? }
+        end
+      end
+    end
+  end
+
+  it "reads no pairs from a request without a query" do
+    request = HTTP::Request.new("GET", "/")
+    request.param_budget = budget_for(config)
+    request.query_params.to_a.should be_empty
+    request.params["a"]?.should be_nil
+  end
+end
+
+describe "max_value_bytes and max_file_bytes on one multipart body" do
+  config = limits_with do |limits|
+    limits.max_value_bytes = 16
+    limits.max_file_bytes = 17_i64
+  end
+
+  context "at the boundary: a 16-byte field and a 17-byte file" do
+    it "reads both and deletes the file with the request" do
+      list_of_names_before = list_of_upload_names
+      request = multipart_request(multipart_body([{"doc", "a.txt", "f" * 17}, {"note", nil, "v" * 16}]), config)
+      request.params.multipart_params.should eq({"note" => "v" * 16})
+      request.params.files["doc"].file.gets_to_end.should eq "f" * 17
+      request.delete_uploaded_files
+      list_of_upload_names.should eq list_of_names_before
+    end
+  end
+
+  {
+    "a 17-byte field" => {"max_value_bytes", 16, {"note", nil, "v" * 17}},
+    "an 18-byte file" => {"max_file_bytes", 17, {"more", "b.txt", "f" * 18}},
+  }.each do |description, (limit_name, limit, refused_part)|
+    context "just past the boundary: #{description} after a 17-byte file" do
+      it "names #{limit_name} and deletes the file it had stored" do
+        list_of_names_before = list_of_upload_names
+        list_of_parts = [{"doc", "a.txt", "f" * 17}] of Tuple(String, String?, String)
+        request = multipart_request(multipart_body(list_of_parts << refused_part), config)
+        expect_limit(limit_name, "Request parameters exceed the #{limit_name} limit of #{limit}.") { request.params.files }
+        list_of_upload_names.should eq list_of_names_before
+      end
+    end
+  end
+end
+
+# A file part, then a field named *second_name*. *preamble* stands before the
+# first boundary and *padding* between that boundary and its line end.
+private def two_part_body(preamble : String, padding : String, second_name : String) : String
+  "#{preamble}--#{BOUNDARY}#{padding}\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"a.txt\"\r\n\r\nfile\r\n" \
+  "--#{BOUNDARY}\r\nContent-Disposition: form-data; name=\"#{second_name}\"\r\n\r\nvalue\r\n--#{BOUNDARY}--\r\n"
+end
+
+describe "what max_part_header_bytes counts (RFC 2046 section 5.1.1)" do
+  # The first part's boundary line and headers, and 8 bytes more. Behind the
+  # first part, counting starts after the boundary, which ends that part's body.
+  limit = "--#{BOUNDARY}\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"a.txt\"\r\n\r\n".bytesize + 8
+  longest_second_name = "n" * (limit - "\r\nContent-Disposition: form-data; name=\"\"\r\n\r\n".bytesize)
+  config = limits_with(&.max_part_header_bytes = limit)
+
+  it "accepts the body without a preamble, padding or a long name" do
+    request = multipart_request(two_part_body("", "", "n"), config)
+    request.params.multipart_params.should eq({"n" => "value"})
+    request.delete_uploaded_files
+  end
+
+  {
+    "the preamble"             => { {"123456\r\n", "", "n"}, {"1234567\r\n", "", "n"} },
+    "the transport padding"    => { {"", " \t" * 4, "n"}, {"", " \t" * 4 + " ", "n"} },
+    "the second part's header" => { {"", "", longest_second_name}, {"", "", longest_second_name + "n"} },
+  }.each do |counted, (at_limit, one_past)|
+    context "at the boundary: #{counted} fills the limit" do
+      it "reads the field and the file" do
+        request = multipart_request(two_part_body(*at_limit), config)
+        request.params.multipart_params.should eq({at_limit.last => "value"})
+        request.params.files["doc"].file.gets_to_end.should eq "file"
+        request.delete_uploaded_files
+      end
+    end
+
+    context "just past the boundary: #{counted} is one byte longer" do
+      it "names max_part_header_bytes and keeps no file" do
+        two_part_body(*one_past).bytesize.should eq two_part_body(*at_limit).bytesize + 1
+        list_of_names_before = list_of_upload_names
+        request = multipart_request(two_part_body(*one_past), config)
+        expect_limit("max_part_header_bytes", "Request parameters exceed the max_part_header_bytes limit of #{limit}.") { request.params.files }
+        list_of_upload_names.should eq list_of_names_before
+      end
+    end
+  end
+end

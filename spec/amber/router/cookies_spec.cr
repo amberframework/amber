@@ -430,3 +430,154 @@ describe Amber::Router::Cookies::Store do
     expires.to_unix.should be <= latest.to_unix
   end
 end
+
+# RFC 6265 section 4.1.1: a cookie-name is a token, so "+" is sent as it is.
+describe "the cookie name a wrapper sends" do
+  %w[signed encrypted permanent].each do |kind|
+    {"a", "a+b"}.each do |name|
+      it "is #{name.inspect}, unencoded, from the #{kind} store" do
+        jar = Amber::Router::Cookies::Store.new
+        cookie_store_of_kind(jar, kind).set(name, "v")
+        sent_value = jar.cookies[name]
+        fields = set_cookie_fields_of(jar)
+        fields.size.should eq 1
+        fields.first.should start_with "#{name}=#{sent_value}; path=/"
+      end
+    end
+
+    {"", "a b"}.each do |name|
+      it "is refused by the #{kind} store when it is #{name.inspect}, and the queue stays" do
+        jar = Amber::Router::Cookies::Store.new
+        jar.set("earlier", "kept")
+        error = expect_raises(IO::Error, "Invalid cookie name") { cookie_store_of_kind(jar, kind).set(name, "v") }
+        error.message.should eq "Invalid cookie name"
+        set_cookie_fields_of(jar).should eq ["earlier=kept; path=/"]
+      end
+    end
+  end
+end
+
+# draft-ietf-httpbis-rfc6265bis-22 section 5.6 step 5
+describe "a signed or encrypted cookie at Amber's 4096-byte limit" do
+  # The sealed value keeps its size, so one more byte of name crosses the limit.
+  {
+    {kind: "signed", value: "s" * 3036, sealed_bytesize: 4094, longest_name: "ab", refused_name: "abc"},
+    {kind: "encrypted", value: "e" * 3025, sealed_bytesize: 4092, longest_name: "abcd", refused_name: "abcde"},
+  }.each do |row|
+    context "at the boundary: a #{row[:kind]} name and value of 4096 bytes" do
+      it "is sent whole and reads back" do
+        jar = Amber::Router::Cookies::Store.new
+        store = cookie_store_of_kind(jar, row[:kind])
+        store.set(row[:longest_name], row[:value])
+        store.get(row[:longest_name]).should eq row[:value]
+        fields = set_cookie_fields_of(jar)
+        fields.size.should eq 1
+        name, _, sealed_value = fields.first.partition("; ")[0].partition('=')
+        name.should eq row[:longest_name]
+        sealed_value.bytesize.should eq row[:sealed_bytesize]
+        (name.bytesize + sealed_value.bytesize).should eq 4096
+      end
+    end
+
+    context "just past the boundary: a #{row[:kind]} name and value of 4097 bytes" do
+      it "raises CookieOverflow and keeps the cookie queued before" do
+        jar = Amber::Router::Cookies::Store.new
+        store = cookie_store_of_kind(jar, row[:kind])
+        store.set(row[:refused_name], "original")
+        original_field = "#{row[:refused_name]}=#{jar.cookies[row[:refused_name]]}; path=/"
+        error = expect_raises(Amber::Exceptions::CookieOverflow, "Cookie name and encoded value exceed 4096 bytes together") do
+          store.set(row[:refused_name], row[:value])
+        end
+        error.message.should eq "Cookie name and encoded value exceed 4096 bytes together"
+        store.get(row[:refused_name]).should eq "original"
+        set_cookie_fields_of(jar).should eq [original_field]
+      end
+    end
+  end
+end
+
+# Sets the cookie `k` with *text* as its Path, Domain or extension.
+private def set_with_attribute(store : Amber::Router::Cookies::Store | Amber::Router::Cookies::AbstractStore, value : String, attribute : String, text : String) : Nil
+  case attribute
+  when "Path"      then store.set("k", value, path: text)
+  when "Domain"    then store.set("k", value, domain: text)
+  when "Extension" then store.set("k", value, extension: text)
+  else                  raise ArgumentError.new("No attribute #{attribute.inspect}")
+  end
+end
+
+# draft-ietf-httpbis-rfc6265bis-22 section 5.6 step 6
+describe "a cookie attribute at the 1024-byte limit" do
+  longest_path = "/" + "p" * 1023
+  longest_domain = "d" * 1024
+  longest_extension = "Example=" + "x" * 1024
+
+  %w[plain signed encrypted permanent].each do |kind|
+    it "is Path=/ alone from the #{kind} store when none is given" do
+      jar = Amber::Router::Cookies::Store.new
+      cookie_store_of_kind(jar, kind).set("k", "v")
+      set_cookie_fields_of(jar).map { |field| set_cookie_attributes(field) }.should eq [["path=/"]]
+    end
+
+    {
+      {"Path", longest_path, longest_path + "p", ["path=#{longest_path}"]},
+      {"Domain", longest_domain, longest_domain + "d", ["domain=#{longest_domain}", "path=/"]},
+      {"Extension", longest_extension, longest_extension + "x", ["path=/", longest_extension]},
+    }.each do |attribute, longest, one_byte_longer, sent_attributes|
+      context "at the boundary: #{attribute} of 1024 bytes in the #{kind} store" do
+        it "is sent whole" do
+          jar = Amber::Router::Cookies::Store.new
+          set_with_attribute(cookie_store_of_kind(jar, kind), "v", attribute, longest)
+          set_cookie_fields_of(jar).map { |field| set_cookie_attributes(field) }.should eq [sent_attributes]
+        end
+      end
+
+      context "just past the boundary: #{attribute} of 1025 bytes in the #{kind} store" do
+        it "is refused, keeps the queued cookie and leaves the next write free" do
+          jar = Amber::Router::Cookies::Store.new
+          store = cookie_store_of_kind(jar, kind)
+          store.set("k", "first")
+          first_value = jar.cookies["k"]
+          error = expect_raises(ArgumentError, "#{attribute} exceeds 1024 bytes") do
+            set_with_attribute(store, "refused", attribute, one_byte_longer)
+          end
+          error.message.should eq "#{attribute} exceeds 1024 bytes"
+          fields = set_cookie_fields_of(jar)
+          fields.map(&.partition("; ")[0]).should eq ["k=#{first_value}"]
+          fields.map { |field| set_cookie_attributes(field) }.should eq [["path=/"]]
+
+          set_with_attribute(store, "second", attribute, longest)
+          store.get("k").should eq "second"
+          set_cookie_fields_of(jar).map { |field| set_cookie_attributes(field) }.should eq [sent_attributes]
+        end
+      end
+    end
+  end
+end
+
+# RFC 4648 section 4. The sealed bytes are "AMB2", a 24-byte nonce, the
+# message and a 16-byte tag.
+describe "the value encrypted.set sends" do
+  {"" => 60, "a" => 60, "ab" => 64, "é;" * 100 => 460}.each do |value, sent_bytesize|
+    it "is padded standard Base64 of the sealed bytes for a message of #{value.bytesize} bytes" do
+      secret = "agentc-placeholder:spec-cookie-key"
+      jar = Amber::Router::Cookies::Store.new(nil, secret)
+      jar.encrypted.set("k", value)
+      sent_pair = set_cookie_fields_of(jar).first.partition("; ")[0]
+      sent_value = sent_pair.lchop("k=")
+      sealed = Base64.decode(sent_value)
+
+      sent_value.bytesize.should eq sent_bytesize
+      Base64.strict_encode(sealed).should eq sent_value
+      sealed.size.should eq 44 + value.bytesize
+      sealed[0, 4].should eq "AMB2".to_slice
+
+      next_request = HTTP::Request.new("GET", "/", HTTP::Headers{"Cookie" => sent_pair})
+      Amber::Router::Cookies::Store.build(next_request, secret).encrypted.get("k").should eq value
+
+      truncated = HTTP::Request.new("GET", "/", HTTP::Headers{"Cookie" => "k=#{Base64.strict_encode(sealed[0, sealed.size - 1])}"})
+      Amber::Router::Cookies::Store.build(truncated, secret).encrypted.get("k").should be_nil
+      Amber::Router::Cookies::Store.build(HTTP::Request.new("GET", "/"), secret).encrypted.get("k").should be_nil
+    end
+  end
+end
