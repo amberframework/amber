@@ -2390,7 +2390,7 @@ private def expect_hello_after_preface_and_empty_settings(port : Int32) : Nil
 end
 
 describe "Amber::HTTP2::DualProtocolServer#bind_http2_only_tcp after a valid preface" do
-  it "closes a connection that sends no SETTINGS at the preface deadline and serves the next client (§3.4)" do
+  it "closes a connection that sends no SETTINGS at the preface deadline with GOAWAY NO_ERROR and serves the next client (§3.4)" do
     handler = CountHelloRequests.new
     serving_http2_only(handler, http2_config(&.preface_timeout_seconds = 0.2)) do |port|
       # A bare socket: HTTP2TestClient would acknowledge the server's
@@ -2401,11 +2401,34 @@ describe "Amber::HTTP2::DualProtocolServer#bind_http2_only_tcp after a valid pre
         started_at = Time.instant
         silent.write(::Mica::HTTP2::PREFACE)
         silent.flush
-        silent.gets_to_end
+        received = IO::Memory.new
+        IO.copy(silent, received)
         (Time.instant - started_at).should be >= 150.milliseconds
+
+        parser = ::Mica::HTTP2::FrameParser.new(limits: ::Mica::HTTP2::FrameLimits::CLIENT, expect_preface: false)
+        list_of_goaways = [] of ::Mica::HTTP2::GoawayFrame
+        parser.feed(received.to_slice) do |frame|
+          list_of_goaways << frame if frame.is_a?(::Mica::HTTP2::GoawayFrame)
+        end
+        list_of_goaways.map(&.error_code).should eq [::Mica::HTTP2::ErrorCode::NoError]
       ensure
         silent.close
       end
+      handler.count_of_requests.get.should eq 0
+
+      expect_hello_after_preface_and_empty_settings(port)
+      handler.count_of_requests.get.should eq 1
+    end
+  end
+
+  # SETTINGS is part of the preface, so its GOAWAY may be omitted too (§3.4).
+  it "closes a connection whose first frame after the preface is not SETTINGS, with PROTOCOL_ERROR on every GOAWAY received (§3.4)" do
+    handler = CountHelloRequests.new
+    serving_http2_only(handler) do |port|
+      ping = ::Mica::HTTP2::PingFrame.new(1_u64).to_slice(max_frame_size: 16_384)
+      refused = http2_client_opening_with(port, ::Mica::HTTP2::PREFACE + ping + settings_and_get_hello)
+      refused.wait_until_closed(5.seconds).should be_true
+      refused.list_of_goaways.reject { |frame| frame.error_code == ::Mica::HTTP2::ErrorCode::ProtocolError }.should be_empty
       handler.count_of_requests.get.should eq 0
 
       expect_hello_after_preface_and_empty_settings(port)
