@@ -141,23 +141,22 @@ module Amber
         also_varies_on @vary : String?,
       )
         @max_age = checked_max_age(preflight_max_age)
-        check_credentials_have_listed_origins
+        check_credentials_have_listed_origins(@credentials, @origins)
       end
 
       # Replaces the allowed origins. Raises `ArgumentError` for `"*"` or
-      # `"null"` while credentials are allowed.
+      # `"null"` while credentials are allowed, and keeps the earlier origins.
       def origins=(origins : Array) : OriginList
-        @origins = self.class.origin_rules_from(origins)
-        check_credentials_have_listed_origins
-        @origins
+        origin_rules = self.class.origin_rules_from(origins)
+        check_credentials_have_listed_origins(@credentials, origin_rules)
+        @origins = origin_rules
       end
 
       # Turns credentials on or off. Raises `ArgumentError` when turned on
-      # while `"*"` or `"null"` is among the origins.
+      # while `"*"` or `"null"` is among the origins, and leaves them off.
       def credentials=(credentials : Bool) : Bool
+        check_credentials_have_listed_origins(credentials, @origins)
         @credentials = credentials
-        check_credentials_have_listed_origins
-        credentials
       end
 
       # :nodoc:
@@ -249,10 +248,10 @@ module Amber
         end
       end
 
-      private def check_credentials_have_listed_origins : Nil
-        return unless @credentials
-        raise ArgumentError.new(WILDCARD_WITH_CREDENTIALS) if @origins.includes?(ANY_ORIGIN)
-        raise ArgumentError.new(OPAQUE_ORIGIN_WITH_CREDENTIALS) if @origins.includes?(OPAQUE_ORIGIN)
+      private def check_credentials_have_listed_origins(credentials : Bool, origins : OriginList) : Nil
+        return unless credentials
+        raise ArgumentError.new(WILDCARD_WITH_CREDENTIALS) if origins.includes?(ANY_ORIGIN)
+        raise ArgumentError.new(OPAQUE_ORIGIN_WITH_CREDENTIALS) if origins.includes?(OPAQUE_ORIGIN)
       end
     end
 

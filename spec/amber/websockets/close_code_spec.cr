@@ -18,7 +18,7 @@ private struct CloseCodeSocket < Amber::WebSockets::ClientSocket
 end
 
 private class CloseCodeChannel < Amber::WebSockets::Channel
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
   end
 end
 

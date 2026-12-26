@@ -24,17 +24,17 @@ module Amber::Schema
 
     macro included
       # Instance property to store validated request data
-      property request_data : Hash(String, JSON::Any)? = nil
+      property request_data : ::Hash(::String, ::JSON::Any)? = nil
 
       # Store validation result
-      property validation_result : Amber::Schema::LegacyResult? = nil
+      property validation_result : ::Amber::Schema::LegacyResult? = nil
 
       # The typed, request-local schema instance. Its class-level field metadata
       # is compiled once and shared safely; its data and errors are never shared
       # between concurrent requests.
-      property validated_schema : Amber::Schema::Definition? = nil
+      property validated_schema : ::Amber::Schema::Definition? = nil
 
-      @schema_action : String? = nil
+      @schema_action : ::String? = nil
     end
 
     # Bind a reusable schema class to a controller action:
