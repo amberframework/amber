@@ -83,6 +83,14 @@
   `Router::File` (`max_bytes`), and `max_document_body_bytes` of the CBOR and
   COSE readers (#2314).
 - `ParamsConfig::RANGES` replaces `INT32_RANGES` and `INT64_RANGES` (#2314).
+- `Amber::Pipe::CORS#origins` returns a copy of the allowed origins, and so does
+  `origins=`. An app that added to or removed from that array, such as
+  `cors.origins << "https://admin.example"`, now changes only its copy: a
+  request from the added origin is answered 403, and a removed origin stays
+  allowed. It compiles as before, so search for these calls. Assign the whole
+  list with `origins=`:
+  `cors.origins = cors.origins << "https://admin.example"`
+  (#2426).
 
 ### Changed
 
@@ -139,6 +147,11 @@
 - One YAML anchor can set `params` limits of different types, and a `params`
   limit can use an anchor of another section. An alias failed with `Error
   deserializing alias` when the two settings had different types (#2314).
+- Adding to the array that `Amber::Pipe::CORS#origins` or `origins=` returns no
+  longer changes the pipe. The addition skipped the check of `origins=`, so
+  `cors.origins << "null"` on a pipe with credentials sent
+  `Access-Control-Allow-Credentials: true` to the origin `null`, which any page
+  can send (#2426).
 
 ## 2.0.0-beta.26 (2026-12-25)
 

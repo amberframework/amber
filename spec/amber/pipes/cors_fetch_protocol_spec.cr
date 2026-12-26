@@ -536,3 +536,93 @@ describe "Amber::Pipe::CORS after a setter refused credentials for an open origi
     end
   end
 end
+
+private def answer_of(cors : Amber::Pipe::CORS, origin : String) : {Int32, String?, String?}
+  context = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => origin}))
+  cors.call(context)
+  {context.response.status_code, allow_origin(context), context.response.headers["Access-Control-Allow-Credentials"]?}
+end
+
+# Counts the calls of the public reader, to show that a request makes none.
+private class CORSThatCountsReads < Amber::Pipe::CORS
+  getter number_of_reads : UInt32 = 0_u32
+
+  def origins : Amber::Pipe::CORS::OriginList
+    @number_of_reads += 1_u32
+    super
+  end
+end
+
+describe "Amber::Pipe::CORS and arrays of origins held by the app" do
+  {"null", "*", EVIL_ORIGIN}.each do |added_origin|
+    it "keeps its origins when #{added_origin.inspect} is added to the array `origins` returns" do
+      cors = cors_for_app(origins: [APP_ORIGIN], credentials: true)
+
+      cors.origins << added_origin
+
+      cors.origins.should eq Amber::Pipe::CORS::OriginList{APP_ORIGIN}
+      answer_of(cors, added_origin).should eq({403, nil, nil})
+      answer_of(cors, APP_ORIGIN).should eq({200, APP_ORIGIN, "true"})
+    end
+
+    it "keeps its origins when #{added_origin.inspect} is added to the array `origins=` returns" do
+      cors = cors_for_app(origins: [EVIL_ORIGIN + ":8443"], credentials: true)
+
+      returned = (cors.origins = [APP_ORIGIN])
+      returned.should eq Amber::Pipe::CORS::OriginList{APP_ORIGIN}
+      returned << added_origin
+
+      cors.origins.should eq Amber::Pipe::CORS::OriginList{APP_ORIGIN}
+      answer_of(cors, added_origin).should eq({403, nil, nil})
+    end
+
+    it "keeps its origins when #{added_origin.inspect} is added to the array given to the constructor" do
+      list_of_given_origins = Amber::Pipe::CORS::OriginList{APP_ORIGIN}
+      cors = cors_for_app(origins: list_of_given_origins, credentials: true)
+
+      list_of_given_origins << added_origin
+
+      answer_of(cors, added_origin).should eq({403, nil, nil})
+      answer_of(cors, APP_ORIGIN).should eq({200, APP_ORIGIN, "true"})
+    end
+
+    it "keeps its origins when #{added_origin.inspect} is added to the array given to `origins=`" do
+      cors = cors_for_app(origins: [EVIL_ORIGIN + ":8443"], credentials: true)
+      list_of_given_origins = Amber::Pipe::CORS::OriginList{APP_ORIGIN}
+      cors.origins = list_of_given_origins
+
+      list_of_given_origins << added_origin
+
+      answer_of(cors, added_origin).should eq({403, nil, nil})
+      answer_of(cors, APP_ORIGIN).should eq({200, APP_ORIGIN, "true"})
+    end
+  end
+
+  it "keeps its origins when the array `origins` returns is emptied" do
+    cors = cors_for_app(origins: [APP_ORIGIN])
+
+    cors.origins.clear
+
+    answer_of(cors, APP_ORIGIN).should eq({200, APP_ORIGIN, nil})
+  end
+
+  it "allows one more origin once `origins=` assigns the whole list with it" do
+    cors = cors_for_app(origins: [APP_ORIGIN], credentials: true)
+    answer_of(cors, EVIL_ORIGIN).should eq({403, nil, nil})
+
+    cors.origins = cors.origins << EVIL_ORIGIN
+
+    answer_of(cors, EVIL_ORIGIN).should eq({200, EVIL_ORIGIN, "true"})
+    answer_of(cors, APP_ORIGIN).should eq({200, APP_ORIGIN, "true"})
+  end
+
+  it "answers a request and a preflight from its own list, without the copying reader" do
+    cors = CORSThatCountsReads.new(origins: [APP_ORIGIN])
+    cors.next = ->(_context : HTTP::Server::Context) { }
+
+    answer_of(cors, APP_ORIGIN).should eq({200, APP_ORIGIN, nil})
+    cors.call(context_for(preflight(APP_ORIGIN)))
+
+    cors.number_of_reads.should eq 0_u32
+  end
+end
