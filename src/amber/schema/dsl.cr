@@ -19,7 +19,7 @@ module Amber::Schema
 
     # Declares an array field, defaulting to `Array(::JSON::Any)` elements.
     macro array(name, of type = ::JSON::Any, required = false, **options)
-      field {{name}}, ::Array({{type}}), __recorded_type: {{"Array(#{type})"}}, required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
+      field {{name}}, ::Array({{type}}), __recorded_type: :unrooted, required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
     end
 
     macro hash(name, required = false, **options)
