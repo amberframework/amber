@@ -71,14 +71,6 @@ describe "File uploads newcomer guide (docs/guides/uploads.md, #2288)" do
     File.file?(UPLOADS_GUIDE_PATH).should be_true
   end
 
-  it "says that the restore limit drains the body where the other limits refuse" do
-    paragraph = File.read(UPLOADS_GUIDE_PATH).each_line.find!(&.starts_with?("Exceeding any of the first four limits"))
-
-    paragraph.should contain("raises `Amber::Exceptions::ParameterLimitExceeded` (`400 Bad Request`)")
-    paragraph.should contain("Exceeding `max_multipart_restore_bytes` raises nothing: Amber parses the form and leaves `request.body` drained")
-    paragraph.should contain("parameter_limits_one_past_spec.cr#L1043")
-  end
-
   it "compiles every Crystal code block with zero warnings" do
     guide = File.read(UPLOADS_GUIDE_PATH)
     list_of_blocks = extract_uploads_guide_blocks(guide, "crystal")
@@ -166,4 +158,12 @@ describe "File uploads newcomer guide (docs/guides/uploads.md, #2288)" do
       end
     end
   {% end %}
+
+  it "says that the restore limit drains the body where the other limits refuse" do
+    paragraph = File.read(UPLOADS_GUIDE_PATH).each_line.find!(&.starts_with?("Exceeding any of the first four limits"))
+
+    paragraph.should contain("raises `Amber::Exceptions::ParameterLimitExceeded` (`400 Bad Request`)")
+    paragraph.should contain("Exceeding `max_multipart_restore_bytes` raises nothing: Amber parses the form and leaves `request.body` drained")
+    paragraph.should contain("parameter_limits_one_past_spec.cr#L1043")
+  end
 end
