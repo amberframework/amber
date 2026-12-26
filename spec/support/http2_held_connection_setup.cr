@@ -173,6 +173,10 @@ class Amber::HTTP2::Client::UpstreamSocket
 
   class_property spec_connect_gate : SpecConnectGate? = nil
 
+  # A port that never answers a connect while it is set. No loopback listener
+  # does that on every system: macOS resets a connect to a full accept queue.
+  class_property spec_silent_port : UInt16? = nil
+
   # The name of the fiber that closed this socket.
   getter spec_closing_fiber_name : String? = nil
   @spec_is_shut_down = false
@@ -191,6 +195,12 @@ class Amber::HTTP2::Client::UpstreamSocket
   # with the socket in use, so a `close` from another fiber meets what it
   # meets in a real connect.
   private def system_connect(addr, timeout = nil)
+    if addr.is_a?(Socket::Addrinfo) && addr.ip_address.port == UpstreamSocket.spec_silent_port
+      raise "the connect has no timeout" unless timeout
+      sleep timeout
+      # What stdlib's event loop returns once the timeout has passed.
+      return IO::TimeoutError.new("Connect timed out")
+    end
     gate = UpstreamSocket.spec_connect_gate
     if gate && addr.is_a?(Socket::Addrinfo) && addr.ip_address.port == gate.port
       gate.held_channel.send(nil) unless gate.opened_signal.closed?
