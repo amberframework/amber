@@ -292,3 +292,38 @@ describe Amber::WebSockets::Channel do
     end
   end
 end
+
+private class TwiceDeclaredJoinChannel < CountingJoinChannel
+  def handle_joined(client_socket, message) : Nil
+    list_of_joins << "earlier"
+  end
+
+  def handle_joined(client_socket, message) : Nil
+    list_of_joins << "later"
+  end
+end
+
+private class ExtendedJoinChannel < CountingJoinChannel
+  def handle_joined(client_socket, message) : Nil
+    list_of_joins << "earlier"
+  end
+
+  def handle_joined(client_socket, message) : Nil
+    previous_def
+    list_of_joins << "later"
+  end
+end
+
+describe "a channel hook declared again with the same types" do
+  {
+    "replaces the earlier one"                => {TwiceDeclaredJoinChannel, ["later"]},
+    "keeps the earlier one with previous_def" => {ExtendedJoinChannel, ["earlier", "later"]},
+  }.each do |description, (channel_class, joins)|
+    it description do
+      _, socket = create_user_socket
+      channel = channel_class.new("room:1")
+      channel.subscribe_to_channel(socket, Amber::WebSockets::Message.new("join", "room:1")).should be_true
+      channel.list_of_joins.should eq(joins)
+    end
+  end
+end
