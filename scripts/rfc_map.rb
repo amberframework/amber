@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
-# Run ruby scripts/rfc_map.rb from the repository root to refresh both outputs.
+# Run from the repository root. docs/rfc-map.md explains when to use each command:
+#   ruby scripts/rfc_map.rb                  generate both outputs
+#   ruby scripts/rfc_map.rb --check          verify them without writing
+#   ruby scripts/rfc_map.rb --move-links     follow recorded examples to their new lines, then generate
+#   ruby scripts/rfc_map.rb --accept SPEC:LINE...  record the example now on that line, then generate
 require "json"
 require "open3"
 
@@ -12,7 +16,22 @@ class RfcMap
   START = "<!-- RFC counts -->"
   FINISH = "<!-- End RFC counts -->"
   STATES = %w[yes partial no n/a].freeze
-  CITE = %r{\A\[(spec/[\w./-]+_spec\.cr):([1-9]\d*)\]\(\.\./\1#L\2\)\z}
+  BOUNDARY_START = "<!-- BEGIN RFC 9112 boundaries -->"
+  BOUNDARY_FINISH = "<!-- END RFC 9112 boundaries -->"
+  BOUNDARY_HEADER = "| Input | Valid range | Source of the limit | Smallest valid | Largest valid | " \
+                    "One step outside each, and the exact error asserted |"
+  BOUNDARY_DIVIDER = "|---|---|---|---|---|---|"
+  # The rows that prove a response to HEAD and a 304 end at their headers.
+  REQUIRED_BOUNDARIES = { "HEAD" => "HEAD responses", "304" => "HTTP/1.1 bodyless framing" }.freeze
+  REFERENCE = %r{spec/[\w./-]+_spec\.cr:[1-9]\d*}
+  # A link up to its line anchor. Boundary links add the example's title.
+  LINK = %r{\[(spec/[\w./-]+_spec\.cr):([1-9]\d*)\]\(\.\./\1#L\2}
+  CITE = /\A#{LINK}\)\z/
+  BOUNDARY_LINK = /#{LINK}(?: "[^"\\]*")?\)/
+  BLOCK = /\A(\s*)(it|describe|context)\s+(\S.*)/
+  BLOCK_END = /\A(\s*)end\b/
+  # A Crystal string literal, with any strings inside its interpolations.
+  STRING = /(?<string>"(?>\\.|\#\{\g<code>*\}|[^"\\])*"){0}(?<code>\g<string>|\{\g<code>*\}|[^{}"]){0}\A\g<string>/
   ISSUE_LINK = %r{\[#([1-9]\d*)\]\(https://github\.com/amberframework/amber/issues/\1\)}
   ISSUE = /\A#{ISSUE_LINK}\z/
   RECORD = %r{\A\[[^\]]+\]\((decisions/\d{4}-[a-z0-9-]+\.md)\)\z}
@@ -21,8 +40,8 @@ class RfcMap
     @issue_lookup = issue_lookup || method(:open_issue?)
   end
 
-  def run(check: false)
-    markdown, json = render(File.read(MAP))
+  def run(check: false, move_links: false, accept: [])
+    markdown, json = render(File.read(MAP), move_links: move_links, accept: accept)
     { MAP => markdown, JSON_MAP => json }.each do |path, content|
       if check
         next if File.file?(path) && File.read(path) == content
@@ -31,23 +50,53 @@ class RfcMap
       end
       File.write(path, content)
     end
+    # Links that --move-links could not follow keep their line and their record.
+    raise ArgumentError, @unmoved.join("\n") unless @unmoved.empty?
   end
 
-  def render(text)
-    prefix, _, rest = text.partition(START)
-    _, finish, body = rest.partition(FINISH)
-    if finish.empty? || text.scan(START).size != 1 || text.scan(FINISH).size != 1
-      raise ArgumentError, "expected one counts section"
-    end
+  def render(text, move_links: false, accept: [])
+    require_section(text, START, FINISH, "counts")
+    @move_links = move_links
+    @accept = accept
+    @moves = {}
+    @unmoved = []
+    @recorded = recorded_examples
+    # A renamed row keeps the records of the rows that left the map.
+    names = text.scan(/^\| (.+?) \| /).flatten
+    @recorded_for_renamed = @recorded.reject { |name, _| names.include?(name) }.values.reduce({}, :merge)
 
     # Each render checks the current files and issue states once per unique target.
     @specs = {}
     @issues = {}
     rows = features(text)
-    [prefix + summary(rows) + body, JSON.pretty_generate(rows) + "\n"]
+    boundary_rows = boundaries(text)
+    text = with_moved_links(text)
+    prefix, _, rest = text.partition(START)
+    body = rest.partition(FINISH).last
+    [prefix + summary(rows) + body,
+     JSON.pretty_generate({ features: rows, boundaries: boundary_rows }) + "\n"]
   end
 
   private
+
+  def require_section(text, start, finish, name)
+    return if text.scan(start).size == 1 && text.scan(finish).size == 1 && text.index(start) < text.index(finish)
+
+    raise ArgumentError, "expected one #{name} section"
+  end
+
+  # The examples of the last generation: row name => { "path:line" => example }.
+  def recorded_examples
+    return {} unless File.file?(JSON_MAP)
+
+    map = JSON.parse(File.read(JSON_MAP))
+    rows = map.fetch("features").map { |row| [row.fetch("feature"), row.fetch("evidence")] } +
+           map.fetch("boundaries").map { |row| [row.fetch("input"), row.fetch("evidence")] }
+    rows.each_with_object({}) { |(name, evidence), all| all[name] = all.fetch(name, {}).merge(evidence) }
+  rescue JSON::ParserError, KeyError, TypeError
+    raise ArgumentError, "#{JSON_MAP} does not hold the recorded examples. " \
+                         "Restore it from v2-dev, then run ruby scripts/rfc_map.rb"
+  end
 
   def open_issue?(number)
     output, status = Open3.capture2("gh", "api", "repos/amberframework/amber/issues/#{number}",
@@ -85,27 +134,137 @@ class RfcMap
     raise ArgumentError, outside unless resolved.start_with?(File.join(Dir.pwd, "spec/"))
     raise ArgumentError, "missing spec file: #{path}" unless File.file?(resolved)
 
-    File.readlines(resolved, chomp: true)
+    examples_in(File.readlines(resolved, chomp: true))
   rescue Errno::ENOENT, Errno::ENOTDIR
     raise ArgumentError, "missing spec file: #{path}"
   end
 
-  def evidence(cell)
-    cell.split("<br>", -1).each_with_object({}) do |link, citations|
-      match = CITE.match(link)
-      raise ArgumentError, "expected a spec link: #{link}" unless match
-
-      path, number = match.captures
-      lines = @specs[path] ||= read_spec(path)
-      index = number.to_i - 1
-      unless index < lines.size && lines[index].match?(/\A\s*(?:it|describe)\s+\S/)
-        raise ArgumentError, "#{path}:#{number} must cite an it or describe"
+  # Names each `it` and `describe` by its title as written and the titles of
+  # the open blocks around it. In formatted Crystal a block ends at the `end`
+  # with its own indentation.
+  def examples_in(lines)
+    blocks = []
+    lines.each.with_index(1).with_object({}) do |(line, number), examples|
+      if (finish = BLOCK_END.match(line))
+        blocks.pop while blocks.any? && blocks.last.first >= finish[1].size
       end
-      citations["#{path}:#{number}"] = lines[index].strip
+      next unless (match = BLOCK.match(line))
+
+      indent, kind, rest = match.captures
+      title = STRING.match(rest)&.to_s&.slice(1..-2) || rest.sub(/\s+do\b.*/, "")
+      examples[number] = [*blocks.map(&:last), title].join(" > ") unless kind == "context"
+      blocks << [indent.size, title] unless kind == "it"
     end
   end
 
-  def feature(line, heading)
+  # Compares each cited line with its recorded example. Returns the examples by
+  # reference, with the new line for each link that --move-links can follow.
+  def evidence(name, references, number)
+    recorded = @recorded.fetch(name, @recorded_for_renamed)
+    examples = {}
+    moves = {}
+    references.each do |reference|
+      path, line = reference.split(":")
+      current = (@specs[path] ||= read_spec(path))[line.to_i]
+      expected = recorded[reference] unless @accept.include?(reference)
+      raise ArgumentError, "#{reference} must cite an it or describe" unless expected || current
+
+      examples[reference] = expected || current
+      next if examples[reference] == current
+
+      lines = @specs[path].select { |_, example| example == expected }.keys
+      problem = mismatch(name, reference, expected, current, lines)
+      raise ArgumentError, problem unless @move_links
+
+      lines.one? ? moves[reference] = "#{path}:#{lines.first}" : @unmoved << "#{MAP}:#{number}: #{problem}"
+    end
+    moved = examples.transform_keys { |reference| moves.fetch(reference, reference) }
+    if moved.size < examples.size
+      @unmoved << "#{MAP}:#{number}: \"#{name}\" keeps its links: moving them would cite one line for two examples"
+      return examples
+    end
+    @moves[number] = moves unless moves.empty?
+    moved
+  end
+
+  def mismatch(name, reference, expected, current, lines)
+    found = current ? "\"#{current}\"" : "no it or describe"
+    today = case lines.size
+            when 0 then "absent from that file"
+            when 1 then "now on line #{lines.first}: run ruby scripts/rfc_map.rb --move-links"
+            else "ambiguous, on lines #{lines.join(", ")}"
+            end
+    "\"#{name}\" cites #{reference}, recorded as \"#{expected}\". " \
+      "That line now has #{found}. The recorded example is #{today}"
+  end
+
+  def with_moved_links(text)
+    text.each_line.with_index(1).map do |line, number|
+      next line unless (moves = @moves[number])
+
+      line.gsub(LINK) do |link|
+        path, old = Regexp.last_match.captures
+        new = moves["#{path}:#{old}"]&.split(":")&.last
+        new ? "[#{path}:#{new}](../#{path}#L#{new}" : link
+      end
+    end.join
+  end
+
+  def refuse_repeats(references)
+    repeated = references.find { |reference| references.count(reference) > 1 }
+    raise ArgumentError, "#{repeated} appears #{references.count(repeated)} times" if repeated
+  end
+
+  def boundaries(text)
+    require_section(text, BOUNDARY_START, BOUNDARY_FINISH, "RFC 9112 boundaries")
+    lines = text.lines(chomp: true)
+    first = lines.index(BOUNDARY_START)
+    finish = lines.index(BOUNDARY_FINISH)
+    unless first && finish && lines[first + 1, 2] == [BOUNDARY_HEADER, BOUNDARY_DIVIDER]
+      raise ArgumentError, "expected the RFC 9112 boundaries table between its markers"
+    end
+
+    rows = (first + 3...finish).map do |index|
+      boundary(lines[index], index + 1)
+    rescue ArgumentError, SystemCallError => error
+      raise ArgumentError, "#{MAP}:#{index + 1}: #{error.message}"
+    end
+    REQUIRED_BOUNDARIES.each do |subject, input|
+      next if rows.any? { |row| row[:input] == input }
+
+      raise ArgumentError, "#{MAP}: the RFC 9112 boundaries need the row \"#{input}\" for #{subject} coverage"
+    end
+    rows
+  end
+
+  # One example can prove several edges, so only a cell may not repeat a reference.
+  def boundary(line, number)
+    cells = line.delete_prefix("| ").delete_suffix(" |").split(" | ", -1)
+    unless line.start_with?("| ") && line.end_with?(" |") && cells.size == 6 && cells.none? { |cell| cell.strip.empty? }
+      raise ArgumentError, "malformed boundary row"
+    end
+
+    references = cells.flat_map do |cell|
+      stray = cell.gsub(BOUNDARY_LINK, "")[%r{\]\(\.\./spec/[^)]*\)?|#{REFERENCE}}]
+      raise ArgumentError, "expected a spec link: #{stray}" if stray
+
+      cell.scan(BOUNDARY_LINK).map { |citation| citation.join(":") }.tap { |list| refuse_repeats(list) }
+    end
+    raise ArgumentError, "boundary row cites no example" if references.empty?
+
+    { input: cells.first, evidence: evidence(cells.first, references.uniq, number) }
+  end
+
+  def feature_references(cell)
+    cell.split("<br>", -1).map do |link|
+      match = CITE.match(link)
+      raise ArgumentError, "expected a spec link: #{link}" unless match
+
+      match.captures.join(":")
+    end.tap { |list| refuse_repeats(list) }
+  end
+
+  def feature(line, heading, number)
     cells = line.delete_prefix("| ").delete_suffix(" |").split(" | ", -1)
     unless heading && line.start_with?("| ") && line.end_with?(" |") && cells.length == 7 && line.scan(/(?<!\\)\|/).size == 8
       raise ArgumentError, "malformed feature row"
@@ -126,7 +285,7 @@ class RfcMap
       end
     end
 
-    citations = evidence(links)
+    citations = evidence(name, feature_references(links), number)
     { rfc: heading.split(": ", 2).first, section: section, feature: name, status: status,
       spec: citations.keys.first, issue: gap_reference(status, gap), evidence: citations,
       source: source, limits: limits, group: heading }
@@ -158,7 +317,7 @@ class RfcMap
           state = :outside
           heading = nil
         else
-          rows << feature(line, heading)
+          rows << feature(line, heading, number)
           state = :rows
         end
       elsif feature_row?(line) && line != DIVIDER
@@ -193,9 +352,14 @@ class RfcMap
 end
 
 if $PROGRAM_NAME == __FILE__
-  abort "Usage: ruby scripts/rfc_map.rb [--check]" unless [[], ["--check"]].include?(ARGV)
+  mode, *references = ARGV
+  options = { nil => {}, "--check" => { check: true }, "--move-links" => { move_links: true } }[mode] if references.empty?
+  if mode == "--accept" && references.any? && references.all?(/\A#{RfcMap::REFERENCE}\z/)
+    options = { accept: references }
+  end
+  abort "Usage: ruby scripts/rfc_map.rb [--check | --move-links | --accept SPEC:LINE...]" unless options
   begin
-    RfcMap.new.run(check: ARGV == ["--check"])
+    RfcMap.new.run(**options)
   rescue ArgumentError, SystemCallError => error
     abort error.message
   end
