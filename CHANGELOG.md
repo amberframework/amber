@@ -65,6 +65,32 @@
   `_started_at` first, when it is present.
 - A WebSocket client that sends a frame with a reserved opcode now receives a
   close frame with 1002, and `on_close` gets 1002 instead of 1006 (#2317).
+- The limits of `settings.params` have unsigned types: `UInt16` for
+  `max_nesting_depth`, `UInt64` for `max_multipart_body_bytes` and
+  `max_multipart_restore_bytes`, and `UInt32` for every other limit,
+  `max_file_bytes` included. A plain number such as
+  `settings.params.max_params = 500` compiles as before. An app that sets a
+  limit from an `Int32` or `Int64` variable no longer compiles; convert it:
+  `settings.params.max_params = value.to_u32` (`.to_u16` for
+  `max_nesting_depth`, `.to_u64` for the two multipart limits). A number with a
+  signed suffix, such as `67_108_864_i64`, no longer compiles either; drop the
+  suffix. The ranges, defaults, YAML keys and environment names are unchanged
+  (#2314).
+- `Amber::Exceptions::ParameterLimitExceeded#limit_value` is a `UInt64`, and
+  its constructor takes one. Code that builds these types itself passes
+  unsigned limits too: `ParamBudget`, `BoundedIO`,
+  `WebSockets::BoundedProtocol`, `Decoders::BinaryDecoder` (`max_frame_bytes`),
+  `Router::File` (`max_bytes`), and `max_document_body_bytes` of the CBOR and
+  COSE readers (#2314).
+- `ParamsConfig::RANGES` replaces `INT32_RANGES` and `INT64_RANGES` (#2314).
+
+### Changed
+
+- A `params` limit outside its range raises
+  `Amber::Exceptions::ConfigurationError` while the YAML or the
+  `AMBER_PARAMS_*` variables are read, as the `server` limits do. The error
+  lists every refused limit of that source. An environment variable no longer
+  replaces an out-of-range number in the YAML: correct the YAML (#2314).
 
 ### Security
 
@@ -110,6 +136,9 @@
 - The server closes a WebSocket connection with 1002 at a reserved opcode (3 to
   7, 11 to 15), over HTTP/1.1 and HTTP/2, as RFC 6455 section 5.2 requires. It
   dropped the connection without a close frame (#2317).
+- One YAML anchor can set `params` limits of different types, and a `params`
+  limit can use an anchor of another section. An alias failed with `Error
+  deserializing alias` when the two settings had different types (#2314).
 
 ## 2.0.0-beta.26 (2026-12-25)
 

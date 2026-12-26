@@ -29,7 +29,7 @@ private FIRST_PART_OPENING = "--#{MULTIPART_BOUNDARY}\r\nContent-Disposition: fo
 
 # A three-field form whose first part's boundary line and headers take
 # *first_part_header_bytesize* bytes and whose title is *title*.
-private def form_body(first_part_header_bytesize : Int32, title : String = "Groceries") : String
+private def form_body(first_part_header_bytesize : UInt32, title : String = "Groceries") : String
   padding = "a" * (first_part_header_bytesize - FIRST_PART_OPENING.bytesize - "\r\n\r\n".bytesize)
   "#{FIRST_PART_OPENING}#{padding}\r\n\r\n#{title}\r\n" \
   "--#{MULTIPART_BOUNDARY}\r\nContent-Disposition: form-data; name=\"body\"\r\n\r\nA short note.\r\n" \
@@ -58,7 +58,7 @@ end
 
 describe "Multipart allocation ceilings" do
   it "parses an ordinary three-field form within its ceiling" do
-    body = form_body(FIRST_PART_OPENING.bytesize + 8)
+    body = form_body(FIRST_PART_OPENING.bytesize.to_u32 + 8)
     parse_form(body)[0]["title"].should eq "Groceries"
 
     expect_allocation_under(MULTIPART_FORM_CEILING, "multipart parse, three short fields") do
@@ -108,7 +108,7 @@ describe "Multipart allocation ceilings" do
     context "at the boundary: a field value of max_value_bytes" do
       it "is parsed within its ceiling" do
         title = "v" * default_limits.max_value_bytes
-        body = form_body(FIRST_PART_OPENING.bytesize + 8, title)
+        body = form_body(FIRST_PART_OPENING.bytesize.to_u32 + 8, title)
         parse_form(body)[0]["title"].bytesize.should eq default_limits.max_value_bytes
 
         expect_allocation_under(MULTIPART_VALUE_LIMIT_CEILING, "multipart parse, #{default_limits.max_value_bytes}-byte field value", calls: 8) do
@@ -119,14 +119,14 @@ describe "Multipart allocation ceilings" do
 
     context "no lower bound: an empty field value is the shortest value" do
       it "is parsed as an empty string" do
-        parse_form(form_body(FIRST_PART_OPENING.bytesize + 8, ""))[0]["title"].should eq ""
+        parse_form(form_body(FIRST_PART_OPENING.bytesize.to_u32 + 8, ""))[0]["title"].should eq ""
       end
     end
 
     context "just past the boundary: a field value of max_value_bytes + 1" do
       it "raises ParameterLimitExceeded naming max_value_bytes within its own ceiling" do
         title = "v" * (default_limits.max_value_bytes + 1)
-        body = form_body(FIRST_PART_OPENING.bytesize + 8, title)
+        body = form_body(FIRST_PART_OPENING.bytesize.to_u32 + 8, title)
         expect_refused(body, "max_value_bytes", VALUE_REFUSAL)
 
         expect_allocation_under(MULTIPART_VALUE_REFUSED_CEILING, "multipart parse, #{default_limits.max_value_bytes + 1}-byte field value refused", calls: 8) do

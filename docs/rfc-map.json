@@ -2938,8 +2938,8 @@
       "spec/amber/websockets/websocket_limits_spec.cr:37": "it \"defaults the RFC 6455 section 10.4 message cap to 2 MiB\" do",
       "spec/amber/websockets/websocket_limits_spec.cr:45": "it \"accepts #{size} bytes\" do",
       "spec/amber/websockets/websocket_limits_spec.cr:56": "it \"refuses #{size} bytes\" do",
-      "spec/amber/websockets/bounded_protocol_spec.cr:291": "it \"delivers #{description}, then the next message\" do",
-      "spec/amber/websockets/bounded_protocol_spec.cr:305": "it \"closes with 1009 on #{description}, and leaves the excess payload unread\" do"
+      "spec/amber/websockets/bounded_protocol_spec.cr:336": "it \"delivers #{description}, then the next message\" do",
+      "spec/amber/websockets/bounded_protocol_spec.cr:350": "it \"closes with 1009 on #{description}, and leaves the excess payload unread\" do"
     },
     "source": "`src/amber/websockets/bounded_protocol.cr`<br>`src/amber/websockets/server.cr`",
     "limits": "With the cap set to 125, empty messages and whole and fragmented messages of 125 bytes are delivered, and the next message follows. At 126 the connection closes with 1009 and the excess payload stays unread. Configuration defaults to 2 MiB.",
@@ -2958,7 +2958,7 @@
       "spec/amber/websockets/websocket_limits_spec.cr:56": "it \"refuses #{size} bytes\" do"
     },
     "source": "`src/amber/configuration/params_config.cr`",
-    "limits": "125..1_073_741_824 (`INT32_RANGES`, `params_config.cr`)",
+    "limits": "125..1_073_741_824 (`RANGES`, `params_config.cr`)",
     "group": "RFC 6455: The WebSocket Protocol"
   },
   {
