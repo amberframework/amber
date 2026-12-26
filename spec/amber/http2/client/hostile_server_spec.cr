@@ -11,6 +11,24 @@ private def answer_every_request(peer : HTTP2HostileServer::Peer) : Nil
   end
 end
 
+# A response header block of exactly *bytesize* bytes: `:status 200` and one
+# literal field `x` whose value fills the rest.
+private def response_block_of(bytesize : UInt32) : Bytes
+  # 0x88, the literal marker, the name's length and byte, and a length
+  # prefix of four bytes leave this much for the value.
+  value_bytesize = bytesize - 8_u32
+  io = IO::Memory.new
+  io.write(Bytes[0x88, 0x00, 0x01, 0x78, 0x7f])
+  rest = value_bytesize - 127_u32
+  while rest >= 128_u32
+    io.write_byte((rest % 128_u32 + 128_u32).to_u8)
+    rest //= 128_u32
+  end
+  io.write_byte(rest.to_u8)
+  value_bytesize.times { io.write_byte(0x61_u8) }
+  io.to_slice
+end
+
 private def h2c_client(port : Int32) : Amber::HTTP2::Client
   Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true)
 end
@@ -930,6 +948,233 @@ describe "RFC 8441 sections 4 and 5, the extended CONNECT of a WebSocket" do
         client.close
         server.close
       end
+    end
+  end
+end
+
+describe "HTTP/2 client CLIENT limits (RFC 9113 sections 6.5.2 and 10.5)" do
+  it "advertises the CLIENT SETTINGS and raises the connection window to 16,777,216 bytes" do
+    observed = Channel({Array({H2::SettingId, UInt32}), UInt32}).new(1)
+    server = HTTP2HostileServer.new do |peer, _index|
+      peer.send_settings
+      list_of_settings = [] of {H2::SettingId, UInt32}
+      while frame = peer.next_frame
+        if frame.is_a?(H2::SettingsFrame) && !frame.ack?
+          list_of_settings = frame.list_of_settings.map { |setting| {setting.id, setting.value} }
+        elsif frame.is_a?(H2::WindowUpdateFrame) && frame.stream_id == 0
+          observed.send({list_of_settings, frame.increment})
+        end
+        if request = peer.take_request(frame)
+          peer.respond(request.stream_id)
+        end
+      end
+    end
+    client = h2c_client(server.port)
+    begin
+      client.get("/").status_code.should eq 200
+      list_of_settings, increment = observed.receive
+      list_of_settings.sort_by(&.[0].value).should eq [
+        {H2::SettingId::EnablePush, 0_u32},
+        {H2::SettingId::MaxConcurrentStreams, 100_u32},
+        {H2::SettingId::InitialWindowSize, 1_048_576_u32},
+        {H2::SettingId::MaxHeaderListSize, 65_536_u32},
+      ]
+      # 16,777,216 less the 65,535 every connection starts with.
+      increment.should eq 16_711_681_u32
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  {0_u8, 1_u8}.each do |over|
+    it "#{over == 0 ? "accepts" : "refuses"} an HPACK table size update to #{4096 + over}" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        if request = peer.next_request
+          # A dynamic table size update to 4096 + over, then `:status 200`.
+          block = Bytes[0x3f, 0xe1_u8 + over, 0x1f, 0x88]
+          peer.write_frame(H2::HeadersFrame.new(request.stream_id.to_u32, block, end_stream: true, end_headers: true))
+        end
+        while peer.next_frame
+        end
+      end
+      client = h2c_client(server.port)
+      begin
+        if over == 0
+          client.get("/table").status_code.should eq 200
+        else
+          error = expect_raises(Amber::HTTP2::Client::ProtocolError) { client.get("/table") }
+          error.message.should eq "HTTP/2 connection error CompressionError: Dynamic table size update to 4097 is over the advertised maximum 4096"
+        end
+      ensure
+        client.close
+        server.close
+      end
+    end
+  end
+
+  { {64_u8, 131_072_u32}, {65_u8, 131_072_u32}, {64_u8, 131_073_u32} }.each do |continuations, bytesize|
+    it "handles a response header block of #{bytesize} bytes across #{continuations} continuations" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        if request = peer.next_request
+          stream_id = request.stream_id.to_u32
+          block = response_block_of(bytesize)
+          peer.write_frame(H2::HeadersFrame.new(stream_id, block[0, 16_384], end_stream: true, end_headers: false))
+          64.times do |i|
+            start = 16_384 + i * 1_792
+            size = i == 63 ? block.size - start : 1_792
+            peer.write_frame(H2::ContinuationFrame.new(stream_id, block[start, size], end_headers: i == 63 && continuations == 64))
+          end
+          peer.write_frame(H2::ContinuationFrame.new(stream_id, Bytes.empty, end_headers: true)) if continuations > 64
+        end
+        answer_every_request(peer)
+      end
+      client = h2c_client(server.port)
+      begin
+        if continuations == 64 && bytesize == 131_072
+          # The frames are within the limits; the decoded list is over
+          # 65,536 bytes, which ends the stream and keeps the connection.
+          error = expect_raises(Amber::HTTP2::Client::StreamResetError) { client.get("/block") }
+          error.message.should eq "HTTP/2 stream 1 was reset with EnhanceYourCalm"
+          client.get("/next").body.should eq "ok /next"
+          server.connection_count.get.should eq 1
+        else
+          error = expect_raises(Amber::HTTP2::Client::ProtocolError) { client.get("/block") }
+          reason = continuations > 64 ? "Header block has more than 64 CONTINUATION frames" : "Header block of 131073 bytes so far is over max_header_block_bytes (131072)"
+          error.message.should eq "HTTP/2 connection error EnhanceYourCalm: #{reason}"
+        end
+      ensure
+        client.close
+        server.close
+      end
+    end
+  end
+
+  it "accepts 200 stream resets in a window and ends the connection at the 201st" do
+    goaways = Channel({H2::ErrorCode, String}).new(1)
+    server = HTTP2HostileServer.new do |peer, _index|
+      peer.send_settings
+      while frame = peer.next_frame
+        if frame.is_a?(H2::GoawayFrame)
+          goaways.send({frame.error_code, String.new(frame.debug_data)})
+        elsif request = peer.take_request(frame)
+          if request.path == "/reset"
+            peer.reset(request.stream_id, H2::ErrorCode::Cancel)
+          else
+            peer.respond(request.stream_id)
+          end
+        end
+      end
+    end
+    client = h2c_client(server.port)
+    begin
+      # Enough answered streams that the count alone decides, not the share
+      # of streams that were reset.
+      202.times { client.get("/answered").status_code.should eq 200 }
+      200.times { expect_raises(Amber::HTTP2::Client::StreamResetError) { client.get("/reset") } }
+      client.get("/answered").status_code.should eq 200
+      server.connection_count.get.should eq 1
+      expect_raises(Amber::HTTP2::Client::StreamResetError) { client.get("/reset") }
+      select
+      when goaway = goaways.receive
+        goaway.should eq({H2::ErrorCode::EnhanceYourCalm, "More than 200 stream resets in a window"})
+      when timeout(10.seconds)
+        fail "no GOAWAY after the 201st reset"
+      end
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  {998_u16, 999_u16}.each do |priority_count|
+    it "#{priority_count == 998 ? "accepts 1,000" : "refuses 1,001"} control frames in a window" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        # The SETTINGS frame and the acknowledgment of the client's are two.
+        peer.send_settings
+        if request = peer.next_request
+          priority = H2::PriorityFrame.new(3_u32, H2::Priority.new(0_u32, 15_u8))
+          priority_count.times { peer.write_frame(priority) }
+          peer.respond(request.stream_id, body: "ok") if priority_count == 998
+        end
+        while peer.next_frame
+        end
+      end
+      client = h2c_client(server.port)
+      begin
+        if priority_count == 998
+          client.get("/control").body.should eq "ok"
+        else
+          error = expect_raises(Amber::HTTP2::Client::ProtocolError) { client.get("/control") }
+          error.message.should eq "HTTP/2 connection error EnhanceYourCalm: More than 1000 control frames in a window"
+        end
+      ensure
+        client.close
+        server.close
+      end
+    end
+  end
+end
+
+describe "HTTP/2 client connect and idle timeouts (RFC 9113 section 9.1)" do
+  it "keeps a connection with an open stream, closes it once idle and dials again" do
+    goaways = Channel(H2::ErrorCode).new(2)
+    server = HTTP2HostileServer.new do |peer, index|
+      peer.send_settings
+      while frame = peer.next_frame
+        if frame.is_a?(H2::GoawayFrame)
+          goaways.send(frame.error_code)
+        elsif request = peer.take_request(frame)
+          # Twice the idle timeout, with the stream open.
+          sleep 600.milliseconds if request.path == "/slow"
+          peer.respond(request.stream_id, body: "connection #{index}")
+        end
+      end
+    end
+    client = h2c_client(server.port)
+    begin
+      client.idle_timeout = 300.milliseconds
+      started_at = Time.instant
+      client.get("/slow").body.should eq "connection 0"
+      select
+      when error_code = goaways.receive
+        error_code.should eq H2::ErrorCode::NoError
+        # 600 ms with the stream open, then the whole idle timeout.
+        (Time.instant - started_at).should be >= 900.milliseconds
+      when timeout(10.seconds)
+        fail "the idle connection stayed open"
+      end
+      client.get("/next").body.should eq "connection 1"
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "raises TimeoutError when the TCP connection takes longer than connect_timeout" do
+    # A listener that never accepts stops answering once its queue is full.
+    listener = TCPServer.new("127.0.0.1", 0, backlog: 1)
+    list_of_queued_sockets = [] of TCPSocket
+    port = listener.local_address.port
+    client = h2c_client(port)
+    begin
+      is_full = false
+      200.times do
+        list_of_queued_sockets << TCPSocket.new("127.0.0.1", port, connect_timeout: 200.milliseconds)
+      rescue IO::TimeoutError
+        is_full = true
+        break
+      end
+      is_full.should be_true
+      client.connect_timeout = 300.milliseconds
+      error = expect_raises(Amber::HTTP2::Client::TimeoutError) { client.get("/") }
+      error.message.should eq "Connecting to 127.0.0.1:#{port} took longer than #{client.connect_timeout}"
+    ensure
+      client.close
+      list_of_queued_sockets.each(&.close)
+      listener.close
     end
   end
 end

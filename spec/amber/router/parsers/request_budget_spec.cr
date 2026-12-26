@@ -921,6 +921,18 @@ describe "RFC 7578 multipart input" do
     end
   end
 
+  context "a multipart request without a body (RFC 7578 section 4.1)" do
+    it "rejects a nil body with HTTP 400" do
+      headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=a"}
+      request = HTTP::Request.new("POST", "/", headers)
+      error = expect_raises(Amber::Exceptions::BadRequest) do
+        Amber::Router::Parsers::Multipart.each_part(request, request.param_budget.limits) { |_part| fail "no part to read" }
+      end
+      error.message.should eq "The multipart request has no body."
+      error.status_code.should eq 400
+    end
+  end
+
   context "just past the boundary: invalid multipart delimiters" do
     it "rejects a missing boundary with HTTP 400" do
       request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data"}, "content")

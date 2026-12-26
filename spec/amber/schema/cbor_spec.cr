@@ -297,6 +297,25 @@ describe Amber::Schema::CBOR do
   end
 end
 
+describe "Amber::Schema::CBOR byte string cap (RFC 8949 sections 3.1 and 10)" do
+  it "reads 1,048,576 bytes and refuses a declared 1,048,577 with read_bytes and read_bytes_into" do
+    wire = IO::Memory.new
+    wire.write(Bytes[0x5a, 0x00, 0x10, 0x00, 0x00])
+    wire.write(Bytes.new(1_048_576, 0x61_u8))
+    one_past = Bytes[0x5a, 0x00, 0x10, 0x00, 0x01]
+    buffer = Bytes.new(16)
+
+    Amber::Schema::CBOR::Reader.new(IO::Memory.new(wire.to_slice), 1_048_581).read_bytes.size.should eq(1_048_576)
+    Amber::Schema::CBOR::Reader.new(IO::Memory.new(wire.to_slice), 1_048_581).read_bytes_into(buffer).size.should eq(1_048_576)
+    expect_cbor_refusal("byte string exceeds 1048576 bytes") do
+      Amber::Schema::CBOR::Reader.new(IO::Memory.new(one_past), 1_048_582).read_bytes
+    end
+    expect_cbor_refusal("byte string exceeds 1048576 bytes") do
+      Amber::Schema::CBOR::Reader.new(IO::Memory.new(one_past), 1_048_582).read_bytes_into(buffer)
+    end
+  end
+end
+
 describe Amber::Schema::CBOR::Reader do
   describe "#read_json" do
     it "opens a half float from its initial byte" do

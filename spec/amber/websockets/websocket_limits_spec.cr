@@ -304,6 +304,15 @@ struct UserSocket
     @pongs << at if answered
     check_alive!
   end
+
+  # Runs the production heartbeat once.
+  def beat_for_spec : Nil
+    beat
+  end
+
+  def heartbeat_times_for_spec : {Array(Time), Array(Time)}
+    {@pings.dup, @pongs.dup}
+  end
 end
 
 module Amber
@@ -347,6 +356,40 @@ module Amber
   end
 
   describe "RFC 6455 section 5.5.2 heartbeat observations" do
+    it "keeps the last three of five pings and five pongs that beat and on_pong record" do
+      from_peer, to_server = IO.pipe
+      web_socket = HTTP::WebSocket.new(IO::Stapled.new(from_peer, IO::Memory.new))
+      socket = UserSocket.new(web_socket, create_context(HTTP::Request.new("GET", "/")))
+      spawn { web_socket.run }
+      begin
+        list_of_round_ends = [] of Time
+        5.times do
+          previous = socket.heartbeat_times_for_spec[1].last?
+          # A masked pong with no payload.
+          to_server.write(Bytes[0x8a, 0x80, 0, 0, 0, 0])
+          to_server.flush
+          give_up_at = Time.instant + 10.seconds
+          while socket.heartbeat_times_for_spec[1].last? == previous
+            fail "the pong was not recorded" if Time.instant > give_up_at
+            Fiber.yield
+          end
+          socket.beat_for_spec
+          list_of_round_ends << Time.utc
+          sleep 1.millisecond
+        end
+        list_of_pings, list_of_pongs = socket.heartbeat_times_for_spec
+        list_of_pings.size.should eq 3
+        list_of_pongs.size.should eq 3
+        # Nothing from the first two rounds is left.
+        list_of_pings.first.should be > list_of_round_ends[1]
+        list_of_pongs.first.should be > list_of_round_ends[1]
+        web_socket.closed?.should be_false
+      ensure
+        to_server.close
+        from_peer.close
+      end
+    end
+
     {true, false}.each do |answered|
       it "checks for a pong on exactly the third heartbeat (answers #{answered})" do
         peer, socket = create_user_socket
