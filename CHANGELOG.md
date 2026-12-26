@@ -11,18 +11,18 @@
   that the block returns after the halt is no longer sent. Update a test that
   compares this body. To send a page with the status of a halt, call `halt!`
   before `respond_with` or beside its formats.
+- A `validates_if` or `validate` block with a second argument no longer compiles.
+  Nothing ever set that argument: remove it (#2254).
 
 ### Fixed
 
-- A `validates_if` or `validate` block with a second argument no longer compiles.
-  Nothing ever set that argument: remove it (#2254).
+- A `halt!` or `redirect_to` inside the accepted format's block of
+  `respond_with` is the whole answer: its status, its body and `text/plain`.
+  The body was the status as text, such as `403` (#2389).
 - `validates_if` without a block stops compilation with a message that says it
   needs one. The schema macros, `ControllerIntegration` and `CBOR::Serializable`
   name standard library and Amber types from the root, so an app namespace with
   its own `JSON`, `String` or `Amber` can use them (#2254).
-- A `halt!` or `redirect_to` inside the accepted format's block of
-  `respond_with` is the whole answer: its status, its body and `text/plain`.
-  The body was the status as text, such as `403` (#2389).
 - `redirect_to` or `halt!` with `respond_with` no longer logs
   `Setting response status_code would overwrite previous value`, and the halt's
   status always stands: `halt!(200)` inside `respond_with(201)` answers 200,
