@@ -9,8 +9,7 @@
   connection first, and raised the connection's own error, such as `IO::Error`,
   when that failed. The client closes a connection that no request waits for
   any more, so a later request opens a new one. Set `request_timeout` longer
-  than your server needs to accept a connection.
-
+  than your server needs to accept a connection (#2353).
 - An app that calls `halt!` or `redirect_to` inside a format's block of
   `respond_with` sends another body now. `html { halt!(403, "Forbidden") }`
   sent the text `403` as `text/html`; it sends `Forbidden` as `text/plain`. A
