@@ -64,8 +64,8 @@ require "amber"
 
 Amber::Server.configure do |settings|
   settings.params.max_form_body_bytes = 8_388_608
-  settings.params.max_multipart_body_bytes = 134_217_728_i64
-  settings.params.max_file_bytes = 67_108_864_i64
+  settings.params.max_multipart_body_bytes = 134_217_728
+  settings.params.max_file_bytes = 67_108_864
   settings.params.max_document_body_bytes = 8_388_608
 end
 ```

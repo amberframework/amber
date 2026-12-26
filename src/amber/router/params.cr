@@ -338,7 +338,7 @@ module Amber::Router
       end
 
       limits = @request.param_budget.limits
-      longest_copy = is_multipart ? Math.min(limits.max_multipart_restore_bytes, limits.max_multipart_body_bytes) : limits.max_form_body_bytes.to_i64
+      longest_copy = is_multipart ? Math.min(limits.max_multipart_restore_bytes, limits.max_multipart_body_bytes) : limits.max_form_body_bytes.to_u64
       body_length = @request.known_body_length
       return unless body_length && body_length <= longest_copy
 
@@ -396,7 +396,7 @@ module Amber::Router
     # Replaces a body that cannot be rewound with a copy that can: a form in
     # memory, a multipart body in a tempfile. *body_length* is its declared
     # length; the copy's buffer grows with the bytes that arrive.
-    private def copy_streaming_body(is_multipart : Bool, body_length : Int64) : Nil
+    private def copy_streaming_body(is_multipart : Bool, body_length : UInt64) : Nil
       body = @request.body
       return if body.nil? || HTTP::Request.rewindable_body?(body)
 

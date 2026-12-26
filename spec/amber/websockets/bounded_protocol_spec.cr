@@ -30,7 +30,7 @@ private def serve(frames : Bytes, max_message_bytes : Int) : Tuple(Array(String)
   io = IO::Stapled.new(IO::Memory.new(frames), reply)
   # Match Server::Handler. Amber keeps control payloads separate from
   # the pending data message, including on Crystal 1.20.
-  session = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(io, max_message_bytes, sync_close: false))
+  session = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(io, max_message_bytes.to_u32, sync_close: false))
   list_of_messages = [] of String
   session.on_message { |message| list_of_messages << message }
   session.run
@@ -272,6 +272,94 @@ module Amber::WebSockets
 
       socket.closed?.should be_true
       close_code(wire.to_slice).should eq 1009
+    end
+  end
+end
+
+module Amber::WebSockets
+  describe BoundedProtocol do
+    describe "its unsigned byte counts" do
+      it "refuses again with 1009, and never overflows, when it is read after a refusal" do
+        reply = IO::Memory.new
+        frames = client_frames("w" * 12, 4)
+        protocol = BoundedProtocol.new(IO::Stapled.new(IO::Memory.new(frames), reply), 9, sync_close: false)
+        buffer = Bytes.new(3)
+        3.times { protocol.receive(buffer) }
+        2.times { expect_raises(IO::Error, "WebSocket message exceeds 9 bytes") { 4.times { protocol.receive(buffer) } } }
+        close_code(reply.to_slice).should eq 1009
+      end
+
+      it "counts each control frame by itself, apart from the message around it" do
+        messages, reply = serve(client_frames("w" * 8, 2, ping_every: 1), 8)
+        messages.should eq ["w" * 8]
+        close_code(reply).should be_nil
+      end
+
+      it "accepts two pings of exactly the limit and refuses a ping one byte longer" do
+        wire = IO::Memory.new
+        client = HTTP::WebSocket::Protocol.new(wire, masked: true)
+        {"pppp", "pppp", "ppppp"}.each { |payload| client.ping(payload) }
+        reply = IO::Memory.new
+        protocol = BoundedProtocol.new(IO::Stapled.new(IO::Memory.new(wire.to_slice), reply), 4, sync_close: false)
+        buffer = Bytes.new(8)
+        Array.new(2) { protocol.receive(buffer).size }.should eq [4, 4]
+        reply.size.should eq 0
+        expect_raises(IO::Error, "WebSocket message exceeds 4 bytes") { protocol.receive(buffer) }
+        close_code(reply.to_slice).should eq 1009
+      end
+
+      it "delivers a message at the largest UInt32" do
+        messages, _ = serve(client_frames("w" * 300, 100), UInt32::MAX)
+        messages.should eq ["w" * 300]
+      end
+    end
+  end
+
+  describe Decoders::BinaryDecoder do
+    it "decodes a message at the largest max_frame_bytes a UInt32 holds" do
+      decoder = Decoders::BinaryDecoder.new(max_frame_bytes: UInt32::MAX)
+      decoder.decode(decoder.encode(Message.new("message", "room:1"))).topic.should eq "room:1"
+    end
+  end
+
+  describe "BoundedProtocol at a 125-byte cap, the smallest configurable (RFC 6455 §10.4)" do
+    # A masked "next" in one frame, sent after each message under test.
+    next_message = Bytes[0x81, 0x84, 0, 0, 0, 0, 110, 101, 120, 116]
+
+    context "at the boundary: an empty message and one of 125 bytes" do
+      {
+        {"an empty message in one frame", Bytes[0x81, 0x80, 0, 0, 0, 0], ""},
+        {"an empty message in two frames", Bytes[0x01, 0x80, 0, 0, 0, 0, 0x80, 0x80, 0, 0, 0, 0], ""},
+        {"125 bytes in one frame", Bytes[0x81, 0xfd, 0, 0, 0, 0] + Bytes.new(125, 0x78_u8), "x" * 125},
+        {"125 bytes in frames of 124 and 1", Bytes[0x01, 0xfc, 0, 0, 0, 0] + Bytes.new(124, 0x78_u8) + Bytes[0x80, 0x81, 0, 0, 0, 0, 0x78], "x" * 125},
+      }.each do |description, frames, message|
+        it "delivers #{description}, then the next message" do
+          messages, reply = serve(frames + next_message, 125_u8)
+          messages.should eq [message, "next"]
+          reply.should be_empty
+        end
+      end
+    end
+
+    context "just past the boundary: byte 126" do
+      {
+        {"126 bytes in one frame, at its 8-byte header", Bytes[0x81, 0xfe, 0, 126, 0, 0, 0, 0], Bytes.new(126, 0x78_u8)},
+        {"frames of 125 and 1, at the second frame's header",
+         Bytes[0x01, 0xfd, 0, 0, 0, 0] + Bytes.new(125, 0x78_u8) + Bytes[0x80, 0x81, 0, 0, 0, 0], Bytes[0x78]},
+      }.each do |description, bytes_to_read, excess_payload|
+        it "closes with 1009 on #{description}, and leaves the excess payload unread" do
+          wire = IO::Memory.new(bytes_to_read + excess_payload + next_message)
+          reply = IO::Memory.new
+          session = Connection.new(BoundedProtocol.new(IO::Stapled.new(wire, reply), 125_u32, sync_close: false))
+          list_of_messages = [] of String
+          session.on_message { |message| list_of_messages << message }
+          session.run
+          # The wire's position counts the bytes the session has read.
+          wire.pos.should eq bytes_to_read.size
+          list_of_messages.should be_empty
+          reply.to_slice.should eq Bytes[0x88, 27, 3, 241] + "Message exceeds 125 bytes".to_slice
+        end
+      end
     end
   end
 end

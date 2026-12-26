@@ -164,7 +164,7 @@ private def raw_answer(content : String) : String
 end
 
 # Runs the block with smaller or larger limits, then restores them.
-private def with_body_limits(form : Int32, multipart : Int64, restore : Int64, &)
+private def with_body_limits(form : UInt32, multipart : UInt64, restore : UInt64, &)
   limits = Amber.settings.params
   original = {limits.max_form_body_bytes, limits.max_multipart_body_bytes, limits.max_multipart_restore_bytes}
   begin
@@ -407,7 +407,7 @@ describe HTTP::Request do
     end
 
     it "routes a 9 MiB multipart form by its `_method` field when max_multipart_restore_bytes covers it" do
-      with_body_limits(form: EIGHT_MIB, multipart: 134_217_728_i64, restore: NINE_MIB.to_i64) do
+      with_body_limits(form: EIGHT_MIB.to_u32, multipart: 134_217_728_u64, restore: NINE_MIB.to_u64) do
         serving(method_body_pipeline) do |port|
           post(port, "/method_body/fields", MULTIPART_TYPE, multipart_of(NINE_MIB, "patch")).body.should start_with "PATCH note=hello"
         end
@@ -435,7 +435,7 @@ describe HTTP::Request do
       it "accepts a raw read of exactly #{limit_name} and answers 400 one byte past it" do
         at_limit = content_type == FORM_TYPE ? form_of(2_000, "POST") : multipart_of(2_000)
         one_past = content_type == FORM_TYPE ? form_of(2_001, "POST") : multipart_of(2_001)
-        with_body_limits(form: 2_000, multipart: 2_000_i64, restore: 1_000_i64) do
+        with_body_limits(form: 2_000_u32, multipart: 2_000_u64, restore: 1_000_u64) do
           serving(method_body_pipeline) do |port|
             {false, true}.each do |chunked|
               {"", "?_method=POST"}.each do |query|
