@@ -385,3 +385,76 @@ describe Amber::Mailer::MimeBuilder do
     end
   end
 end
+
+# The whole message for the given bodies, with the parts that change from one
+# message to the next replaced: the date, the generated ID, and each boundary
+# by `BOUNDARY-1`, `BOUNDARY-2` in the order the headers name them.
+private def steady_message(text_body : String? = nil, html_body : String? = nil, list_of_attachments : Array(Amber::Mailer::Attachment) = [] of Amber::Mailer::Attachment) : String
+  message = Amber::Mailer::Email.new(to: ["a@example.com"], from: "s@example.com", subject: "Shape",
+    text_body: text_body, html_body: html_body, attachments: list_of_attachments).to_mime
+  message = message.sub(/^Date: [^\r]+/m, "Date: DATE").sub(/^Message-ID: [^\r]+/m, "Message-ID: ID")
+  message.scan(/boundary="([^"]+)"/).each_with_index(1) do |match, number|
+    message = message.gsub(match[1], "BOUNDARY-#{number}")
+  end
+  message
+end
+
+# The header block up to the Subject, the lines every message starts with.
+private HEADER_LINES = "MIME-Version: 1.0\r\nDate: DATE\r\nMessage-ID: ID\r\nFrom: s@example.com\r\nTo: a@example.com\r\nSubject: Shape\r\n"
+private TEXT_PART    = "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nPlain"
+private HTML_PART    = "Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<p>Rich</p>"
+private FILE_PART    = "Content-Type: a/b; name=\"f\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"f\"\r\n\r\neA==\r\n"
+
+describe "The exact lines of each message shape (RFC 2045 sections 4 to 6, RFC 2046 section 5.1)" do
+  attachment = Amber::Mailer::Attachment.new("f", "x".to_slice, "a/b")
+
+  it "writes a text body after one MIME-Version, one Content-Type, its encoding and one blank line" do
+    steady_message(text_body: "Plain").should eq "#{HEADER_LINES}#{TEXT_PART}"
+  end
+
+  it "writes an HTML body after one MIME-Version, one Content-Type, its encoding and one blank line" do
+    steady_message(html_body: "<p>Rich</p>").should eq "#{HEADER_LINES}#{HTML_PART}"
+  end
+
+  it "keeps a body that starts with a line break apart from the separator" do
+    steady_message(text_body: "\r\nPlain").should eq "#{HEADER_LINES}#{TEXT_PART.sub("\r\n\r\nPlain", "\r\n\r\n\r\nPlain")}"
+  end
+
+  context "at the boundary: no body and no attachment" do
+    it "ends after the Subject and one blank line, with no Content-Type" do
+      steady_message.should eq "#{HEADER_LINES}\r\n"
+    end
+  end
+
+  it "opens the alternative, writes the text, then the HTML, and closes it" do
+    steady_message(text_body: "Plain", html_body: "<p>Rich</p>").should eq(
+      "#{HEADER_LINES}Content-Type: multipart/alternative; boundary=\"BOUNDARY-1\"\r\n\r\n" \
+      "--BOUNDARY-1\r\n#{TEXT_PART}\r\n" \
+      "--BOUNDARY-1\r\n#{HTML_PART}\r\n" \
+      "--BOUNDARY-1--\r\n")
+  end
+
+  it "closes the alternative before the attachment, and the mixed wrapper last" do
+    steady_message(text_body: "Plain", html_body: "<p>Rich</p>", list_of_attachments: [attachment]).should eq(
+      "#{HEADER_LINES}Content-Type: multipart/mixed; boundary=\"BOUNDARY-1\"\r\n\r\n" \
+      "--BOUNDARY-1\r\nContent-Type: multipart/alternative; boundary=\"BOUNDARY-2\"\r\n\r\n" \
+      "--BOUNDARY-2\r\n#{TEXT_PART}\r\n" \
+      "--BOUNDARY-2\r\n#{HTML_PART}\r\n" \
+      "--BOUNDARY-2--\r\n" \
+      "--BOUNDARY-1\r\n#{FILE_PART}" \
+      "--BOUNDARY-1--\r\n")
+  end
+
+  it "leaves out the alternative wrapper when one body is left beside the attachment" do
+    {
+      {"Plain", nil, TEXT_PART},
+      {nil, "<p>Rich</p>", HTML_PART},
+    }.each do |text_body, html_body, body_part|
+      steady_message(text_body: text_body, html_body: html_body, list_of_attachments: [attachment]).should eq(
+        "#{HEADER_LINES}Content-Type: multipart/mixed; boundary=\"BOUNDARY-1\"\r\n\r\n" \
+        "--BOUNDARY-1\r\n#{body_part}\r\n" \
+        "--BOUNDARY-1\r\n#{FILE_PART}" \
+        "--BOUNDARY-1--\r\n")
+    end
+  end
+end
