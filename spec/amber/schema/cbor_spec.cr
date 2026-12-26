@@ -441,10 +441,10 @@ describe "Amber::Schema::CBOR::Reader simple values and floats (RFC 8949 section
     end
   end
 
-  context "just past the boundary: simple values 19 and 23" do
-    {0xf3_u8, 0xf7_u8}.each do |initial|
-      it "refuses 0x#{initial.to_s(16)}" do
-        expect_cbor_refusal("unsupported simple or floating-point value") { cbor_reader(Bytes[initial]).read_json }
+  context "just past the boundary: simple values 19 and 23, and the others that JSON has no value for" do
+    {"f3", "f7", "e0", "f2", "f820", "f8ff", "fc", "ff"}.each do |hex|
+      it "refuses #{hex}" do
+        expect_cbor_refusal("unsupported simple or floating-point value") { cbor_reader(hex.hexbytes).read_json }
       end
     end
   end

@@ -61,7 +61,7 @@ describe Amber::Mailer::Mailbox do
         label = "x" * 63
         longest = "#{"a" * 64}@#{label}.#{label}.#{"b" * 61}"
         longest.bytesize.should eq(254)
-        {"a@b", "!@example.com", "~@example.com", "a.b@example.com", "a@#{label}.b", longest}.each do |address|
+        {"a@b", "!#$%&'*+-/=?^_`{|}~09AZaz@example.com", "!@example.com", "~@example.com", "a.b@example.com", "a@#{label}.b", longest}.each do |address|
           Amber::Mailer::Mailbox.parse(address, "To").address.should eq(address)
         end
       end

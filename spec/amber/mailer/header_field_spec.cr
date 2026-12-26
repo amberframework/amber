@@ -268,9 +268,9 @@ describe Amber::Mailer::MimeBuilder do
     end
 
     context "just past the boundary: an absent subtype or one extra byte" do
-      it "refuses each tspecial, a control character and a non-ASCII letter in the subtype" do
-        {"(", ")", "<", ">", "@", ",", ";", ":", "\\", "\"", "/", "[", "]", "?", "=", "\t", "\u007F", "é"}.each do |character|
-          value = "a/b#{character}"
+      it "refuses each tspecial, a space, a control character and a non-ASCII letter in either part" do
+        characters = {"(", ")", "<", ">", "@", ",", ";", ":", "\\", "\"", "/", "[", "]", "?", "=", " ", "\t", "\u007F", "é"}
+        characters.flat_map { |character| ["a#{character}/b", "a/b#{character}"] }.each do |value|
           attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, value)
           error = expect_raises(Amber::Mailer::InvalidEmailError) do
             Amber::Mailer::MimeBuilder.check_headers(email_with(attachments: [attachment]))
