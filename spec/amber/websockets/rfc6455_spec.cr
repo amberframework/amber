@@ -334,3 +334,55 @@ describe Amber::WebSockets::BoundedProtocol do
     end
   end
 end
+
+# What a server connection did with the bytes its client sent, up to the end
+# of the stream.
+private record ClientStreamOutcome,
+  list_of_delivered_messages : Array(String),
+  list_of_close_codes : Array(HTTP::WebSocket::CloseCode),
+  bytes_sent_to_client : Bytes,
+  count_of_bytes_read : UInt32
+
+private def run_server_connection(client_bytes : Bytes) : ClientStreamOutcome
+  incoming = IO::Memory.new(client_bytes)
+  reply = IO::Memory.new
+  connection = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(IO::Stapled.new(incoming, reply), 125_u8, sync_close: false))
+  list_of_delivered_messages = [] of String
+  list_of_close_codes = [] of HTTP::WebSocket::CloseCode
+  connection.on_text_bytes { |bytes| list_of_delivered_messages << String.new(bytes) }
+  connection.on_binary { |bytes| list_of_delivered_messages << "binary #{bytes.hexstring}" }
+  connection.on_close { |code, _reason| list_of_close_codes << code }
+  connection.run
+  connection.closed?.should be_true
+  ClientStreamOutcome.new(list_of_delivered_messages, list_of_close_codes, reply.to_slice, incoming.pos.to_u32)
+end
+
+# The text "a" in one final frame, masked with the key 0F 00 00 00.
+private MASKED_TEXT_FRAME = Bytes[0x81, 0x81, 0x0f, 0, 0, 0, 0x6e]
+
+describe "RFC 6455 section 5.1 client masking" do
+  it "delivers a masked text frame once and sends no close frame" do
+    outcome = run_server_connection(MASKED_TEXT_FRAME)
+
+    outcome.list_of_delivered_messages.should eq ["a"]
+    # No close frame came from either side, so the end of the stream is 1006.
+    outcome.list_of_close_codes.should eq [HTTP::WebSocket::CloseCode::AbnormalClosure]
+    outcome.bytes_sent_to_client.should be_empty
+    outcome.count_of_bytes_read.should eq 7_u32
+  end
+
+  it "answers an unmasked text frame with a 1002 close frame, reports 1006 and reads nothing after its header" do
+    unmasked_text_frame = Bytes[0x81, 0x01, 0x61]
+    client_bytes = IO::Memory.new
+    client_bytes.write(unmasked_text_frame)
+    client_bytes.write(MASKED_TEXT_FRAME)
+
+    outcome = run_server_connection(client_bytes.to_slice)
+
+    outcome.list_of_delivered_messages.should be_empty
+    # RFC 6455 section 7.1.5: the code is 1006 when the client sent no close frame.
+    outcome.list_of_close_codes.should eq [HTTP::WebSocket::CloseCode::AbnormalClosure]
+    outcome.bytes_sent_to_client.should eq Bytes[0x88, 0x02, 0x03, 0xea]
+    outcome.count_of_bytes_read.should eq 2_u32
+  end
+end
