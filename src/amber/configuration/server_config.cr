@@ -519,8 +519,8 @@ module Amber::Configuration
     end
 
     # Raises `Amber::Exceptions::ConfigurationError` listing every port,
-    # connection, collector, TLS or request-slot setting outside its range; a
-    # single refusal keeps its own message. `validate!` runs the same checks
+    # connection, collector, TLS, request-slot or HTTP/2 setting outside its
+    # range; a single refusal keeps its own message. `validate!` runs the same checks
     # when the settings load, and `Amber::Server#start` and
     # `BuildHTTPServer#perform` run this method, so a value changed in
     # `config/settings.cr` is checked too.
@@ -530,6 +530,7 @@ module Amber::Configuration
         self.class.port_within_range(@port.to_i64)
       end
       collect_connection_setting_refusals(list_of_refusals)
+      Amber::Exceptions::ConfigurationError.collect(list_of_refusals) { http2.validate! }
       Amber::Exceptions::ConfigurationError.raise_collected(list_of_refusals)
     end
 

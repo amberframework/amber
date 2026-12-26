@@ -295,3 +295,50 @@ describe Amber::WebSockets::Server::Handler do
     end
   end
 end
+
+# The complete header of the 101 that answers `websocket_handshake_request`
+# when the server selects no subprotocol.
+private def upgrade_header_without_subprotocol : HTTP::Headers
+  HTTP::Headers{
+    "Upgrade"              => "websocket",
+    "Connection"           => "Upgrade",
+    "Sec-WebSocket-Accept" => "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
+  }
+end
+
+# Offers *offer* in `Sec-WebSocket-Protocol`, or no subprotocol when it is
+# nil, and checks the upgrade and its whole response header.
+private def expect_upgrade_without_subprotocol(handler : HTTP::Handler, path : String, offer : String?) : Nil
+  request = websocket_handshake_request(path)
+  request.headers["Sec-WebSocket-Protocol"] = offer if offer
+
+  response = response_for_handshake(handler, request)
+
+  response.status_code.should eq 101
+  response.headers.should eq upgrade_header_without_subprotocol
+  response.upgrade_handler.should_not be_nil
+end
+
+# RFC 6455 section 4.2.2: a server that accepts none of the offered
+# subprotocols sends no `Sec-WebSocket-Protocol` field. An Amber endpoint has
+# none configured, so it declines every offer.
+describe "an endpoint without a configured subprotocol" do
+  it "answers a handshake that offers no subprotocol with 101 and no Sec-WebSocket-Protocol" do
+    handler = Amber::WebSockets::Server.create_endpoint("/ws/no_offer", UserSocket)
+
+    expect_upgrade_without_subprotocol(handler, "/ws/no_offer", nil)
+  end
+
+  it "answers an offer of chat with 101 and no Sec-WebSocket-Protocol" do
+    handler = Amber::WebSockets::Server.create_endpoint("/ws/one_offer", UserSocket)
+
+    expect_upgrade_without_subprotocol(handler, "/ws/one_offer", "chat")
+  end
+
+  it "answers an offer of chat, news and then no offer with the same 101 header" do
+    handler = Amber::WebSockets::Server.create_endpoint("/ws/offers_in_turn", UserSocket)
+
+    expect_upgrade_without_subprotocol(handler, "/ws/offers_in_turn", "chat, news")
+    expect_upgrade_without_subprotocol(handler, "/ws/offers_in_turn", nil)
+  end
+end

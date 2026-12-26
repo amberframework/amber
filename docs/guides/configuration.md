@@ -809,13 +809,16 @@ Valid `store` values: `"signed_cookie"`, `"encrypted_cookie"`, `"adapter"`, `"re
 - `session.destroy` (sign-out) also ends a cookie session for every copy of
   its cookie when the session was signed in with `regenerate_session!`, so
   call it at sign-in: the session id is listed as revoked until the session
-  would have expired. With `adapter: memory` the list lives in each process and
-  holds up to `max_memory_sessions` ids; when a sign-out finds it full, every
-  cookie session issued up to then is refused and those visitors sign in
-  again. An app that runs more than one process uses a shared adapter for
-  sign-outs to reach every process (the server warns at startup otherwise);
-  each entry there also covers the 300 seconds of clock difference allowed
-  between servers.
+  would have expired. Calling `regenerate_session!` on a session that was
+  signed in that way already lists its earlier id too. With `adapter: memory`
+  the list lives in each process and holds up to `max_memory_sessions` ids;
+  when one more finds it full, every cookie session issued up to then is
+  refused and those visitors sign in again. A restart empties that list, so an
+  ended cookie reads as signed in again until `max_age_seconds`; a shared
+  adapter keeps the list. An app that runs more than one process uses a shared
+  adapter for sign-outs to reach every process (the server warns at startup
+  otherwise); each entry there also covers the 300 seconds of clock difference
+  allowed between servers.
 - Signed and encrypted cookies carry their cookie name inside what is signed,
   so a value set under one cookie name is refused under any other. Values
   written by 2.0.0-beta.21 and earlier carry no name and read as missing, so
@@ -1082,7 +1085,7 @@ websockets:
 
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
-| `allowed_origins` | `Array(String)` | `[]` | Whole origins, as a browser sends them (lowercase, no path), allowed besides the application's own; `"*"` allows every origin. An entry that is not an origin fails the boot |
+| `allowed_origins` | `Array(String)` | `[]` | Whole origins, as a browser sends them (lowercase, no default port, no path), allowed besides the application's own; `"*"` allows every origin. An entry that is not an origin fails the boot |
 | `origin_required` | `Bool` | `false` | Refuse a handshake with no `Origin`. Browsers always send one, so the default accepts clients that are not browsers |
 | `heartbeat_interval_seconds` | `Int32` | `30` | Seconds between heartbeats of a connection, 1 to 30. At each one the server pings the client and closes the connection (code 1008) when its session has ended; with a shared server-side session store this is the longest a connection outlives a sign-out handled by another process. A value outside the range fails the boot |
 | `max_channels_per_socket` | `Int32` | `100` | The most channel topics one socket may be joined to at once, 1 to 10,000. A join past it is refused with `{"event":"join_refused","topic":"...","reason":"too_many_channels"}` and the socket stays open. A value outside the range fails the boot |

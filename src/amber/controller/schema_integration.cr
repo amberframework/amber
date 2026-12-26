@@ -87,8 +87,9 @@ module Amber::Controller
     )
     end
 
-    # The value for *key* as a string. Raises `KeyError` when a declared
-    # field has no validated value.
+    # The value for *key* as a string; an object or array comes back as its
+    # JSON text. Raises `KeyError` when a declared field has no validated
+    # value.
     def [](key : String | Symbol) : String
       key_str = key.to_s
       if validated_value = validated_data[key_str]?

@@ -55,18 +55,18 @@ whose comment names the release (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21
 Use Crystal 1.22 or later in the 1.x series, and
 upgrade the app's dependencies together.
 
-1. When the pinned Amber release is older than 2.0.0-beta.25, replace its `commit:` line with
-   `version: 2.0.0-beta.25` in its `shard.yml`.
-2. Pin `grant` with `version: "0.32.4"` and `asset_pipeline` with
-   `version: "0.44.2"`. Both pin Mica 0.10.6, as Amber does. Remove old
+1. When the pinned Amber release is older than 2.0.0-beta.26, replace its `commit:` line with
+   `version: 2.0.0-beta.26` in its `shard.yml`.
+2. Pin `grant` with `version: "0.32.5"` and `asset_pipeline` with
+   `version: "0.44.3"`. Both pin Mica 0.10.6, as Amber does. Remove old
    `commit:` lines. Grant requires crystal-db 0.15.0, so [MySQL apps](../RELEASE_NOTES_V2_BETA23.md#mysql-apps)
    must also move to crystal-mysql 0.22.0 and include `mysql` in the update.
    If your app uses Grant's own SQLite engine,
    [check its database files](../RELEASE_NOTES_V2_BETA25.md#apps-with-grant) before it starts again.
 3. Run `minecart update amber grant asset_pipeline`, omitting shards the app
-   does not use. Check that `shard.lock` lists `amber` at `2.0.0-beta.25`.
-   Verify the versions and checksums of [Grant](../RELEASE_NOTES_V2_BETA25.md#apps-with-grant) and
-   [asset_pipeline](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline),
+   does not use. Check that `shard.lock` lists `amber` at `2.0.0-beta.26`.
+   Verify the versions and checksums of [Grant](../RELEASE_NOTES_V2_BETA26.md#apps-with-grant-or-asset_pipeline) and
+   [asset_pipeline](../RELEASE_NOTES_V2_BETA26.md#apps-with-grant-or-asset_pipeline),
    commit both files and use `minecart install --frozen` for subsequent installs.
 
 See the [beta installation guide](beta-installation.md) for direct binary installation,
@@ -96,7 +96,7 @@ dependencies:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.25
+    version: 2.0.0-beta.26
   # No redis dependency needed for default configuration
 ```
 
@@ -447,7 +447,7 @@ dependencies:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.25
+    version: 2.0.0-beta.26
   pg:
     github: will/crystal-pg
   granite:
@@ -693,7 +693,7 @@ earlier pipe set as it is, but code that runs after it and uses
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.25
+    version: 2.0.0-beta.26
 ```
 
 ### Add to shard.yml (as needed)
@@ -707,12 +707,12 @@ dependencies:
 
 For apps that use Grant or asset_pipeline, follow the
 [companion upgrade steps](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline)
-to pin [Grant 0.32.4](../RELEASE_NOTES_V2_BETA25.md#apps-with-grant) and asset_pipeline 0.44.2 alongside Amber.
+to pin [Grant 0.32.5 and asset_pipeline 0.44.3](../RELEASE_NOTES_V2_BETA26.md#apps-with-grant-or-asset_pipeline) alongside Amber.
 
 ## Migration Checklist
 
 - [ ] Install Amber CLI 2.0.22 or newer from `amberframework/amber_cli`
-- [ ] Update `shard.yml` to point to `amberframework/amber` at `2.0.0-beta.25` and remove bundled dependencies
+- [ ] Update `shard.yml` to point to `amberframework/amber` at `2.0.0-beta.26` and remove bundled dependencies
 - [ ] Update the app's dependency pins together and verify `minecart install --frozen` with the new lockfile
 - [ ] Replace `YAML.mapping` with `YAML::Serializable` in all custom types
 - [ ] Rename all `.slang` templates to `.ecr` and convert syntax
