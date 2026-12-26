@@ -1,8 +1,9 @@
 module Amber::Router::Session
-  # The ids of cookie sessions ended by `CookieStore#destroy` (sign-out)
-  # before their lifetime ran out. A cookie session keeps everything in the
-  # visitor's cookie, so a copy of the cookie would otherwise outlive the
-  # sign-out; `CookieStore` reads a session listed here as empty.
+  # The ids of cookie sessions ended before their lifetime ran out, by
+  # `CookieStore#destroy` (sign-out) or by `CookieStore#regenerate_id` on a
+  # session that was signed in. A cookie session keeps everything in the
+  # visitor's cookie, so a copy of the cookie would otherwise outlive that;
+  # `CookieStore` reads a session listed here as empty.
   #
   # With the default `memory` adapter the list lives in this process, in a
   # `RevokedSessionsInProcess` of its own that no other entry can push out;
@@ -138,7 +139,8 @@ module Amber::Router::Session
       @mutex.synchronize { @expiry_of_session_id.size }
     end
 
-    # Lists *session_id* as revoked for *seconds* from *now*.
+    # Lists *session_id* as revoked for *seconds* from *now*. An id that is
+    # listed already keeps the later of its two ends.
     def revoke(session_id : String, seconds : Int32, now : Time = Time.utc) : Nil
       now_unix = now.to_unix
       @mutex.synchronize do
@@ -148,14 +150,15 @@ module Amber::Router::Session
             # Every session listed, and this one, was issued at or before now.
             @revoked_before = now_unix
             Log.warn do
-              "The revoked session list is full (#{@capacity} sign-outs within one session lifetime), " \
+              "The revoked session list is full (#{@capacity} ended sessions within one session lifetime), " \
               "so every cookie session issued until now is refused; raise session.max_memory_sessions or use a shared session adapter."
             end
             @expiry_of_session_id.clear
             return
           end
         end
-        @expiry_of_session_id[session_id] = now_unix + seconds
+        expiry = now_unix + seconds
+        @expiry_of_session_id[session_id] = Math.max(expiry, @expiry_of_session_id.fetch(session_id, expiry))
       end
     end
 

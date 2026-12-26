@@ -1,9 +1,13 @@
 # Changelog
 
-## 2.0.0-beta.26 (unreleased)
+## 2.0.0-beta.27 (unreleased)
 
 ### Upgrade notes
 
+- A `validates_if` or `validate` block with a second argument no longer compiles.
+  Nothing ever set that argument: remove it. `validate :check do ... end`, with a
+  method name and a block, no longer compiles either. The block never ran: keep
+  the method name, or keep the block (#2254).
 - **Every channel's `handle_message` states `: Nil` now** (#2206). Write
   `def handle_message(client_socket, msg) : Nil`. Without `: Nil` the compiler
   names the method and asks for the return type. `handle_joined` returns `Nil`
@@ -32,6 +36,43 @@
   `decoder.encode(Amber::WebSockets::Message.new("message", "room:1"))`. A
   custom decoder no longer needs `encode(payload : Hash)`; one that keeps it
   still compiles.
+
+### Fixed
+
+- `validates_if` without a block stops compilation with a message that says it
+  needs one. The schema macros, `ControllerIntegration` and `CBOR::Serializable`
+  name standard library and Amber types from the root, so an app namespace with
+  its own `JSON`, `String` or `Amber` can use them (#2254).
+
+## 2.0.0-beta.26 (2026-12-25)
+
+A security release on top of beta.25, with the same compiler, dependency pins and
+configuration. Apps on beta.25 change one line in `shard.yml`. An app that calls
+`halt!` or `redirect_to` inside a format's block of `respond_with` reads the
+upgrade notes first; see [the release notes](RELEASE_NOTES_V2_BETA26.md).
+
+### Security
+
+- `regenerate_session!` on a session that is signed in already ends the
+  earlier session in the `signed_cookie` and `encrypted_cookie` stores, as it
+  has done in the `adapter` store since beta.19. On beta.22 to beta.25 the
+  earlier cookie stayed signed in until `max_age_seconds`, also after
+  `session.destroy`, which listed only the newest id; beta.12 to beta.21 ended
+  no copied cookie at all. Through beta.11 these stores kept the session on the
+  server. An app is affected when it calls `regenerate_session!` more than
+  once in a session, for example at a password change. Decision record 0085.
+  The server learns of replaced sessions from this version on. A cookie that
+  was replaced before the upgrade stays signed in until `max_age_seconds`; to
+  end those too, change the app's secret, which signs everyone out.
+- An action that calls `regenerate_session!` on signed-in sessions adds one id
+  to the revoked list each time, so limit how often one person can call it.
+- In the `signed_cookie` and `encrypted_cookie` stores, the response to a
+  request with the cookie of a session that was signed out or replaced sends
+  `Set-Cookie` only when the action writes to the session. For a signed-out
+  session it always sent an empty one before.
+
+### Upgrade notes
+
 - An app that calls `halt!` or `redirect_to` inside a format's block of
   `respond_with` sends another body now. `html { halt!(403, "Forbidden") }`
   sent the text `403` as `text/html`; it sends `Forbidden` as `text/plain`. A
@@ -52,6 +93,34 @@
   the halt's own body stands too, where the body was "Response Not
   Acceptable." before. `context.halted?` tells whether `halt!` has answered. A
   status set without a halt, then `respond_with`, still logs the line (#2389).
+- `Amber::Pipe::CORS#credentials=` and `#origins=` keep the earlier policy when
+  they raise. Until now the setter raised `ArgumentError` for credentials beside
+  `"*"` or `"null"` but kept the refused value, so an app that rescued the error
+  sent `Access-Control-Allow-Credentials: true` to the origin `null`, which any
+  page can send (#2369).
+- An SMTP reply that ends without a line end, because the server closed the
+  connection inside it, fails the delivery with `SMTP server closed connection
+  unexpectedly`. A cut reply to the final dot, such as `250 2.0.0 Que`, counted
+  as delivered. The server may have accepted that mail, so sending it again can
+  deliver it twice. RFC 5321 section 3.8 has a client treat a closed connection
+  as a temporary failure (#2415).
+- A stored job whose `scheduled_at` or `created_at` is not an RFC 3339
+  date-time raises `JSON::SerializableError`, which names the field, from
+  `Amber::Jobs::JobEnvelope.from_json`. It raised `Time::Format::Error` or
+  `ArgumentError`, which a queue adapter that rescues `JSON::ParseException`
+  does not catch. Text after the zone, a missing `T`, hour 24 and an offset
+  without its colon (`+0530`) were accepted and are now refused. Second 60 and
+  year 0000 are valid in RFC 3339 and refused too, because `Time` cannot
+  represent them. A time whose offset has seconds, such as `-03:30:15`, is now
+  written in UTC, and that offset is refused when read, because RFC 3339 has
+  none with seconds (#2409).
+- Text that is not valid UTF-8 fails a schema field's `pattern:`, a custom
+  `format:`, `filename_pattern:` and the validators built from a `Regex`, like
+  any other text that does not match. A request with such a header got a 500,
+  because the regex engine raised `ArgumentError` (#2408).
+- The field, the message and the refused value of a schema's own errors are
+  valid UTF-8, as RFC 8259 section 8.1 asks of JSON. Each invalid byte shows as
+  U+FFFD. The `details` that an app gives its own errors stay as given (#2408).
 
 ## 2.0.0-beta.25 (2026-12-24)
 
@@ -194,7 +263,7 @@ that inherits from another of its schemas, a registered body parser, or a
 - A schema that inherits from another schema now refuses what its parent
   refuses. Look at each class that inherits from one of your own schemas:
   - Lines that repeat the parent's fields can go. They still work.
-  - Repeated `validate`, `validates`, `requires_together` and
+  - Repeated `validate`, `validates`, `validates_if`, `requires_together` and
     `requires_one_of` lines have to go: they run twice and report their error
     twice.
   - The rule holds for `response_schema` too. An answer that lacks a field the
