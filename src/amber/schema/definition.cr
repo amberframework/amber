@@ -266,7 +266,10 @@ module Amber::Schema
     # Define a field in the schema
     macro field(name, type, **options)
       {% field_name = name.id.stringify %}
-      {% type_name = type.stringify %}
+      # The recorded name, which a type error shows, has no `::` before the types
+      # the shorthand macros root: `string` records "String", as
+      # `field name, String` does.
+      {% type_name = type.stringify.gsub(/(\A|\(|, )::(String|Int32|Float64|Bool|Time|Array|Hash)\b/, "\\1\\2").gsub(/, ::JSON::Any\b/, ", JSON::Any") %}
       {% required = options[:required] || false %}
       {% default = options[:default] %}
       {% source = options[:source] || "::Amber::Schema::ParamSource::Body" %}
@@ -324,7 +327,7 @@ module Amber::Schema
     macro nested(name, schema_class, **options)
       {% field_name = name.id.stringify %}
       
-      field {{name}}, Hash(String, JSON::Any){% for key, value in options %}, {{key.id}}: {{value}}{% end %}
+      field {{name}}, ::Hash(::String, ::JSON::Any){% for key, value in options %}, {{key.id}}: {{value}}{% end %}
       declared_by_this_schema.nested_schemas[{{field_name}}] = {{schema_class}}
       
       # Create typed getter for nested schema

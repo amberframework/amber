@@ -186,6 +186,12 @@ module Amber::Schema::DSLSpec
     embedded_array :previous_addresses, AddressSchema
   end
 
+  class AnyArraySchema < Definition
+    include DSL
+
+    array :anything
+  end
+
   describe DSL do
     it "delegates shorthand fields to the authoritative field contract" do
       schema = ShorthandSchema.new({
@@ -273,5 +279,34 @@ module Amber::Schema::DSLSpec
       schema.items.try(&.size).should eq(3)
       schema.uuids.should eq([uuid])
     end
+  end
+end
+
+# The macros write `::String` and so on into the class; the recorded type name,
+# which a type error shows and `OpenAPI` reads, stays as it was (#2254).
+describe "Amber::Schema field type names that the macros record (#2254)" do
+  it "names each shorthand field's type without the root `::`" do
+    list_of_type_names = Amber::Schema::DSLSpec::ShorthandSchema.fields.transform_values(&.type)
+
+    list_of_type_names.should eq({
+      "name"         => "String",
+      "age"          => "Int32",
+      "score"        => "Float64",
+      "active"       => "Bool",
+      "tags"         => "Array(String)",
+      "metadata"     => "Hash(String, JSON::Any)",
+      "published_at" => "Time",
+    })
+  end
+
+  it "names an array of any value as before, with its `::`" do
+    Amber::Schema::DSLSpec::AnyArraySchema.fields["anything"].type.should eq("Array(::JSON::Any)")
+  end
+
+  it "names a nested and an embedded array field's type as before" do
+    fields = Amber::Schema::DSLSpec::EmbeddedSchema.fields
+
+    fields["address"].type.should eq("Hash(String, JSON::Any)")
+    fields["previous_addresses"].type.should eq("Array(Hash(String, JSON::Any))")
   end
 end

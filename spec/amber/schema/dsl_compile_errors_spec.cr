@@ -75,7 +75,7 @@ describe "Amber::Schema compile-time checks of validates_if and validate (#2254)
 end
 
 describe "Amber::Schema::DSL beside an app's own JSON constant (#2254)" do
-  it "compiles, since the DSL names JSON::Any from the root" do
+  it "compiles, since the schema macros name types from the root" do
     status, output = type_check_schema_fixture("dsl_beside_an_app_json_constant")
     status.success?.should be_true, failure_message: output
   end
