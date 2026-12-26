@@ -118,10 +118,10 @@ describe "File uploads newcomer guide (docs/guides/uploads.md, #2288)" do
 
     params_config = Amber::Configuration::AppConfig.from_yaml(yaml).params
     params_config.validate!
-    params_config.max_multipart_body_bytes.should eq 65_536_i64
-    params_config.max_file_bytes.should eq 32_768_i64
+    params_config.max_multipart_body_bytes.should eq 65_536
+    params_config.max_file_bytes.should eq 32_768
     params_config.max_part_header_bytes.should eq 4_096
-    params_config.max_multipart_restore_bytes.should eq 2_048_i64
+    params_config.max_multipart_restore_bytes.should eq 2_048
     params_config.max_params.should eq 250
   end
   {% if flag?(:unix) %}
@@ -158,4 +158,12 @@ describe "File uploads newcomer guide (docs/guides/uploads.md, #2288)" do
       end
     end
   {% end %}
+
+  it "says that the restore limit drains the body where the other limits refuse" do
+    paragraph = File.read(UPLOADS_GUIDE_PATH).each_line.find!(&.starts_with?("Exceeding any of the first four limits"))
+
+    paragraph.should contain("raises `Amber::Exceptions::ParameterLimitExceeded` (`400 Bad Request`)")
+    paragraph.should contain("Exceeding `max_multipart_restore_bytes` raises nothing: Amber parses the form and leaves `request.body` drained")
+    paragraph.should contain("parameter_limits_one_past_spec.cr#L1043")
+  end
 end

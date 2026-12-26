@@ -123,11 +123,16 @@ module Amber::DSL
     # scoped under the resource's path, as `namespace` scopes them, and are
     # drawn before the resource's own routes, so `get "/profile"` in the
     # block answers `/<resource>/profile` instead of `:show` taking it as
-    # an id.
+    # an id. Slashes at the ends of *resource* are dropped and repeated ones
+    # count once, so `"users"`, `"/users"`, `"users/"` and `:users` draw the
+    # same routes. A name of nothing else draws them at the current path.
+    # *constraints* goes to the resource's own routes, not to the block's.
     macro resources(resource, controller, only = nil, except = nil, constraints = {} of String => Amber::Router::ParamConstraint, file = __FILE__, line = __LINE__, &block)
+      # The resource's path: empty, or one slash before each part of the name.
+      {% name = resource.id.stringify.split("/").reject(&.empty?).join("/") %}
+      {% base = name.empty? ? "" : "/#{name.id}" %}
       {% if block %}
-        {% block_path = (resource.is_a?(StringLiteral) && resource.starts_with?("/")) ? resource : "/#{resource.id}" %}
-        namespace {{block_path}} do
+        namespace {{base}} do
           {{block.body}}
         end
       {% end %}
@@ -140,26 +145,27 @@ module Amber::DSL
       {% end %}
 
       {% for action in actions %}
-        define_action({{resource}}, {{controller}}, {{action}}, {{constraints}}, {{file}}, {{line}})
+        define_action({{base}}, {{controller}}, {{action}}, {{constraints}}, {{file}}, {{line}})
       {% end %}
     end
 
     private macro define_action(path, controller, action, constraints = {} of String => Amber::Router::ParamConstraint, file = __FILE__, line = __LINE__)
+      {% index_path = path.empty? ? "/" : path %}
       {% if action == :index %}
-        get "/{{path.id}}", {{controller}}, :index, {{constraints}}, nil, {{file}}, {{line}}
+        get {{index_path}}, {{controller}}, :index, {{constraints}}, nil, {{file}}, {{line}}
       {% elsif action == :show %}
-        get "/{{path.id}}/:id", {{controller}}, :show, {{constraints}}, nil, {{file}}, {{line}}
+        get "{{path.id}}/:id", {{controller}}, :show, {{constraints}}, nil, {{file}}, {{line}}
       {% elsif action == :new %}
-        get "/{{path.id}}/new", {{controller}}, :new, {{constraints}}, nil, {{file}}, {{line}}
+        get "{{path.id}}/new", {{controller}}, :new, {{constraints}}, nil, {{file}}, {{line}}
       {% elsif action == :edit %}
-        get "/{{path.id}}/:id/edit", {{controller}}, :edit, {{constraints}}, nil, {{file}}, {{line}}
+        get "{{path.id}}/:id/edit", {{controller}}, :edit, {{constraints}}, nil, {{file}}, {{line}}
       {% elsif action == :create %}
-        post "/{{path.id}}", {{controller}}, :create, {{constraints}}, nil, {{file}}, {{line}}
+        post {{index_path}}, {{controller}}, :create, {{constraints}}, nil, {{file}}, {{line}}
       {% elsif action == :update %}
-        put "/{{path.id}}/:id", {{controller}}, :update, {{constraints}}, nil, {{file}}, {{line}}
-        patch "/{{path.id}}/:id", {{controller}}, :update, {{constraints}}, nil, {{file}}, {{line}}
+        put "{{path.id}}/:id", {{controller}}, :update, {{constraints}}, nil, {{file}}, {{line}}
+        patch "{{path.id}}/:id", {{controller}}, :update, {{constraints}}, nil, {{file}}, {{line}}
       {% elsif action == :destroy %}
-        delete "/{{path.id}}/:id", {{controller}}, :destroy, {{constraints}}, nil, {{file}}, {{line}}
+        delete "{{path.id}}/:id", {{controller}}, :destroy, {{constraints}}, nil, {{file}}, {{line}}
       {% else %}
         {% raise "Invalid route action '#{action}'" %}
       {% end %}

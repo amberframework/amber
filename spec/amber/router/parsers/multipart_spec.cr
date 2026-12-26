@@ -9,7 +9,7 @@ private def build_multipart_request : HTTP::Request
   HTTP::Request.new("POST", "/", headers, multipart_body)
 end
 
-private def restore_limited(request : HTTP::Request, limit : Int64) : HTTP::Request
+private def restore_limited(request : HTTP::Request, limit : UInt64) : HTTP::Request
   limits = Amber::Configuration::ParamsConfig.new
   limits.max_multipart_restore_bytes = limit
   request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
@@ -368,7 +368,7 @@ module Amber::Router::Parsers
       end
 
       it "leaves the body drained and copies nothing above max_multipart_restore_bytes" do
-        request = restore_limited(build_multipart_request, 16_i64)
+        request = restore_limited(build_multipart_request, 16_u64)
 
         params, files, body_copy = Multipart.parse(request)
 
@@ -379,7 +379,7 @@ module Amber::Router::Parsers
       end
 
       it "copies nothing when max_multipart_restore_bytes is 0" do
-        request = restore_limited(build_multipart_request, 0_i64)
+        request = restore_limited(build_multipart_request, 0_u64)
 
         _params, files, body_copy = Multipart.parse(request)
 
@@ -433,7 +433,7 @@ module Amber::Router::Parsers
 
       it "copies the body into the private upload directory and deletes the copy on a rejected parse" do
         limits = Amber::Configuration::ParamsConfig.new
-        limits.max_file_bytes = 4_i64
+        limits.max_file_bytes = 4
         request = build_multipart_request
         request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
         list_of_copies_before = Dir.glob(::File.join(Amber::Router::File.upload_directory, "amber-multipart-body*"))
@@ -647,6 +647,33 @@ module Amber::Router
           end
         end
       end
+    end
+  end
+end
+
+# A stored file part, then a part with *second_header*, which may be empty.
+private def file_then_part_request(second_header : String) : HTTP::Request
+  body = "--field\r\nContent-Disposition: form-data; name=doc; filename=a.txt\r\n\r\npayload\r\n" \
+         "--field\r\n#{second_header}\r\nvalue\r\n--field--\r\n"
+  HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=field"}, body)
+end
+
+describe "a refused part after a stored file (RFC 7578 section 4.2)" do
+  {
+    "without Content-Disposition"             => {"", "Failed to parse form-data: Content-Disposition not found"},
+    "without a name"                          => {"Content-Disposition: form-data\r\n", "Invalid Content-Disposition: no name field"},
+    "with a size that is not a decimal count" => {"Content-Disposition: form-data; name=note; size=bogus\r\n", %(Invalid UInt64: "bogus")},
+  }.each do |description, (second_header, reason)|
+    it "answers 400 to a part #{description}, deletes the file and accepts the corrected body" do
+      list_of_names_before = Dir.children(Amber::Router::File.upload_directory).sort!
+      reason_for_refusing(file_then_part_request(second_header)).should eq reason
+      Dir.children(Amber::Router::File.upload_directory).sort!.should eq list_of_names_before
+
+      corrected = file_then_part_request("Content-Disposition: form-data; name=note\r\n")
+      corrected.params.multipart_params.should eq({"note" => "value"})
+      corrected.params.files["doc"].file.gets_to_end.should eq "payload"
+      corrected.delete_uploaded_files
+      Dir.children(Amber::Router::File.upload_directory).sort!.should eq list_of_names_before
     end
   end
 end

@@ -27,8 +27,8 @@ module Amber::Router::Parsers
     private MAX_DIGITS    = 10
 
     getter limits : Amber::Configuration::ParamsConfig
-    getter param_count : Int32 = 0
-    getter padding_used : Int32 = 0
+    getter param_count : UInt32 = 0_u32
+    getter padding_used : UInt32 = 0_u32
 
     def initialize(@limits : Amber::Configuration::ParamsConfig = Amber.settings.params)
     end
@@ -63,7 +63,7 @@ module Amber::Router::Parsers
     end
 
     # Checks the number of segments in one key, such as 3 for `a[b][c]`.
-    def check_depth!(segment_count : Int32) : Nil
+    def check_depth!(segment_count : UInt32) : Nil
       exceed!("max_nesting_depth", limits.max_nesting_depth) if segment_count > limits.max_nesting_depth
     end
 
@@ -80,18 +80,19 @@ module Amber::Router::Parsers
     # `max_array_index` and at most `max_array_index_gap` past the end of the
     # array, and the *filler* entries added to reach it count toward
     # `max_array_padding`.
-    def reserve_array_slot!(array : Array(T), digits : String, filler : T) : Int32 forall T
+    def reserve_array_slot!(array : Array(T), digits : String, filler : T) : UInt32 forall T
       index = parse_index(digits)
       invalid_index! unless index
 
-      # Subtraction keeps every comparison inside Int32 for any setting.
-      padding = index - array.size
-      if padding > 0
+      # Each subtraction takes the smaller number from the larger one, so none
+      # can pass below 0, and no sum can overflow, for any setting.
+      if index > array.size
+        padding = index - array.size
         gap = limits.max_array_index_gap
         exceed!("max_array_index_gap", gap) if padding > gap
 
-        padding_left = limits.max_array_padding - @padding_used
-        exceed!("max_array_padding", limits.max_array_padding) if padding > padding_left
+        most_padding = limits.max_array_padding
+        exceed!("max_array_padding", most_padding) if padding > most_padding || @padding_used > most_padding - padding
         @padding_used += padding
       end
 
@@ -108,14 +109,14 @@ module Amber::Router::Parsers
     # grows the result past the limit. A body that fits in the scratch
     # buffer becomes the result directly; only a longer one is gathered in
     # an `IO::Memory`.
-    def read_bounded(io : IO, max_bytes : Int, limit_name : String) : String
+    def read_bounded(io : IO, max_bytes : UInt32, limit_name : String) : String
       # A String holds at most Int32::MAX bytes.
-      cap = Math.min(max_bytes.to_i64, Int32::MAX.to_i64 - 1)
+      cap = Math.min(max_bytes, Int32::MAX.to_u32 - 1)
       buffer = uninitialized UInt8[SCRATCH_BYTES]
       scratch = buffer.to_slice
-      filled = 0
+      filled = 0_u32
 
-      while filled < SCRATCH_BYTES && (count = io.read(scratch[filled..])) > 0
+      while filled < SCRATCH_BYTES && (count = io.read(scratch + filled)) > 0
         filled += count
         exceed!(limit_name, max_bytes) if filled > cap
       end
@@ -123,7 +124,7 @@ module Amber::Router::Parsers
 
       kept = IO::Memory.new(SCRATCH_BYTES * 2)
       kept.write(scratch)
-      total = filled.to_i64
+      total = filled
       while (count = io.read(scratch)) > 0
         total += count
         exceed!(limit_name, max_bytes) if total > cap
@@ -144,13 +145,14 @@ module Amber::Router::Parsers
 
     # Reads and discards at most *max_bytes* from *io* through a fixed
     # scratch buffer, raising when more remain.
-    def skip_bounded(io : IO, max_bytes : Int, limit_name : String) : Nil
+    def skip_bounded(io : IO, max_bytes : UInt32, limit_name : String) : Nil
       buffer = uninitialized UInt8[SCRATCH_BYTES]
       scratch = buffer.to_slice
-      total = 0_i64
+      total = 0_u32
       while (count = io.read(scratch)) > 0
+        # Compare before adding so the total can never overflow.
+        exceed!(limit_name, max_bytes) if count > max_bytes - total
         total += count
-        exceed!(limit_name, max_bytes) if total > max_bytes
       end
     end
 
@@ -188,9 +190,9 @@ module Amber::Router::Parsers
     # dots when the key has no bracketed segment, and also when it lacks one
     # of the two bracket characters (`a.b.c[x` has no `]`), so the dot count
     # applies to both shapes.
-    private def nested_segment_count(key : String) : Int32
-      bracket_segment_count = 0
-      dot_count = 0
+    private def nested_segment_count(key : String) : UInt32
+      bracket_segment_count = 0_u32
+      dot_count = 0_u32
       has_open_bracket = false
       has_close_bracket = false
       in_segment = false
@@ -217,11 +219,11 @@ module Amber::Router::Parsers
 
     # Returns the index written in *digits*, or nil when it is not a plain
     # decimal number from 0 to `max_array_index`. Overflow yields nil.
-    private def parse_index(digits : String) : Int32?
+    private def parse_index(digits : String) : UInt32?
       return if digits.empty? || digits.bytesize > MAX_DIGITS
       return unless digits.each_byte.all?(&.unsafe_chr.ascii_number?)
 
-      index = digits.to_i?
+      index = digits.to_u32?
       return unless index
       return if index > limits.max_array_index
       index
@@ -240,7 +242,7 @@ module Amber::Router::Parsers
       )
     end
 
-    private def exceed!(limit_name : String, limit_value : Int) : NoReturn
+    private def exceed!(limit_name : String, limit_value : UInt64) : NoReturn
       raise Amber::Exceptions::ParameterLimitExceeded.new(limit_name, limit_value)
     end
   end
