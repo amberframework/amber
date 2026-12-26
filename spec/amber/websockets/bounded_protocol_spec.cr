@@ -318,7 +318,7 @@ module Amber::WebSockets
   describe Decoders::BinaryDecoder do
     it "decodes a message at the largest max_frame_bytes a UInt32 holds" do
       decoder = Decoders::BinaryDecoder.new(max_frame_bytes: UInt32::MAX)
-      decoder.decode(decoder.encode({"event" => "message", "topic" => "room:1"})).topic.should eq "room:1"
+      decoder.decode(decoder.encode(Message.new("message", "room:1"))).topic.should eq "room:1"
     end
   end
 end
