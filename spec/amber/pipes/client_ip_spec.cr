@@ -66,3 +66,32 @@ module Amber
     end
   end
 end
+
+# The address that `ClientIp` stores for a request from *peer*.
+private def stored_address(peer : String, headers : HTTP::Headers) : String?
+  pipe = Amber::Pipe::ClientIp.new(["X-Client-Chain", "X-Client-IP"])
+  pipe.next = ->(_context : HTTP::Server::Context) { }
+  context = create_context(request_through_proxy(peer, headers))
+  pipe.call(context)
+  context.client_ip.try(&.address)
+end
+
+describe "Amber::Pipe::ClientIp with two header names" do
+  it "walks the first name's chain from the right while both are present" do
+    headers = HTTP::Headers{"X-Client-Chain" => "6.6.6.6, 198.51.100.7, 127.0.0.2", "X-Client-IP" => "203.0.113.20"}
+    stored_address("127.0.0.1", headers).should eq "198.51.100.7"
+  end
+
+  it "reads the second name when the first is absent" do
+    stored_address("127.0.0.1", HTTP::Headers{"X-Client-IP" => "203.0.113.20"}).should eq "203.0.113.20"
+  end
+
+  it "stores the peer when both names are absent, though X-Forwarded-For is present" do
+    stored_address("127.0.0.1", HTTP::Headers{"X-Forwarded-For" => "198.51.100.7"}).should eq "127.0.0.1"
+  end
+
+  it "stores an untrusted peer, though both names are present" do
+    headers = HTTP::Headers{"X-Client-Chain" => "198.51.100.7", "X-Client-IP" => "203.0.113.20"}
+    stored_address("203.0.113.9", headers).should eq "203.0.113.9"
+  end
+end
