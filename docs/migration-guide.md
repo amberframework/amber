@@ -57,16 +57,18 @@ upgrade the app's dependencies together.
 
 1. When the pinned Amber release is older than 2.0.0-beta.26, replace its `commit:` line with
    `version: 2.0.0-beta.26` in its `shard.yml`.
-2. Pin `grant` with `version: "0.32.5"` and `asset_pipeline` with
-   `version: "0.44.3"`. Both pin Mica 0.10.6, as Amber does. Remove old
-   `commit:` lines. Grant requires crystal-db 0.15.0, so [MySQL apps](../RELEASE_NOTES_V2_BETA23.md#mysql-apps)
-   must also move to crystal-mysql 0.22.0 and include `mysql` in the update.
+2. For `grant` and `asset_pipeline`, open the [release notes](https://github.com/amberframework/amber/releases)
+   of the Amber release you move to and find "Apps with Grant or asset_pipeline".
+   Pin each shard with `version:` and the version named there, and remove old
+   `commit:` lines. [CHANGELOG.md](../CHANGELOG.md) has the upgrade notes of each
+   release on the way. A MySQL app coming from before beta.23 also moves its `mysql`
+   driver: follow the [MySQL steps of beta.23](../RELEASE_NOTES_V2_BETA23.md#mysql-apps),
+   or the newer driver pin your release notes name, and include `mysql` in the update.
    If your app uses Grant's own SQLite engine,
    [check its database files](../RELEASE_NOTES_V2_BETA25.md#apps-with-grant) before it starts again.
 3. Run `minecart update amber grant asset_pipeline`, omitting shards the app
    does not use. Check that `shard.lock` lists `amber` at `2.0.0-beta.26`.
-   Verify the versions and checksums of [Grant](../RELEASE_NOTES_V2_BETA26.md#apps-with-grant-or-asset_pipeline) and
-   [asset_pipeline](../RELEASE_NOTES_V2_BETA26.md#apps-with-grant-or-asset_pipeline),
+   Verify the versions and checksums against those release notes,
    commit both files and use `minecart install --frozen` for subsequent installs.
 
 See the [beta installation guide](beta-installation.md) for direct binary installation,
@@ -705,9 +707,9 @@ dependencies:
 
 ```
 
-For apps that use Grant or asset_pipeline, follow the
-[companion upgrade steps](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline)
-to pin [Grant 0.32.5 and asset_pipeline 0.44.3](../RELEASE_NOTES_V2_BETA26.md#apps-with-grant-or-asset_pipeline) alongside Amber.
+For apps that use Grant or asset_pipeline, open the
+[release notes](https://github.com/amberframework/amber/releases) of the Amber release you move to and pin
+the versions under "Apps with Grant or asset_pipeline" alongside Amber.
 
 ## Migration Checklist
 

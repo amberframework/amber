@@ -167,6 +167,14 @@
   text, and the `urn:uuid:` prefix in any letter case (#2251).
 - `resources "users"`, `"/users"`, `:users` and `"users/"` draw the same routes,
   in the block too (#2252).
+- The uploads guide says that a body over `max_multipart_restore_bytes` is
+  parsed and left drained, where the other limits in its table refuse the
+  request (#2315).
+- Minecart gives applications every guide in `docs/guides`, including those for
+  uploads, security, cookies and sessions, HTTP/1.1 and HTTP/2 (#2302).
+- The installation, getting started and migration guides take Grant and
+  asset_pipeline versions from the notes of the release you move to, so a new
+  release leaves no old pin in them (#2383).
 
 ## 2.0.0-beta.26 (2026-12-25)
 
