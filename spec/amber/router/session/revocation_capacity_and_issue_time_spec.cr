@@ -29,7 +29,7 @@ private def cookie_store(value : String, list : Amber::Router::Session::RevokedS
   Amber::Router::Session::CookieStore.new(signed, "ses", 0, max_age_seconds: MAX_AGE, revoked_sessions: list, now: now)
 end
 
-private def revoked_list(capacity : Int32, clock : Time) : {RevokedSessionsWithSetClock, Amber::Router::Session::RevokedSessionList}
+private def revoked_list(capacity : UInt32, clock : Time) : {RevokedSessionsWithSetClock, Amber::Router::Session::RevokedSessionList}
   in_process = RevokedSessionsWithSetClock.new(capacity, clock)
   {in_process, Amber::Router::Session::RevokedSessionList.new("memory", in_process)}
 end
@@ -394,8 +394,8 @@ private class RevokedSessionsWithSetClock < Amber::Router::Session::RevokedSessi
   property clock : Time
   property after_clock_read : Proc(Nil) = -> { }
 
-  def initialize(capacity : Int32, @clock : Time)
-    super(capacity)
+  def initialize(capacity : UInt32, @clock : Time)
+    super(capacity.to_i32)
   end
 
   private def current_time : Time
@@ -488,7 +488,7 @@ describe "the second a full revoked list records (#2447)" do
     end
   end
 
-  {"the first" => 1, "the second" => 2}.each do |title, capacity|
+  {"the first" => 1_u32, "the second" => 2_u32}.each do |title, capacity|
     it "forgets neither id of one request when listing #{title} overflows the list" do
       in_process, list = revoked_list(capacity, start)
       earlier_copy = signed_in_copy("earlier", start)
@@ -631,7 +631,8 @@ describe "the second a full revoked list records (#2447)" do
     before = Time.utc.to_unix
     2.times { |index| list.revoke("s#{index}", 60, Time.unix(before - 100)) }
 
-    (before..Time.utc.to_unix).covers?(list.revoked_before.not_nil!).should be_true
+    revoked_before = list.revoked_before.should_not be_nil
+    (before..Time.utc.to_unix).covers?(revoked_before).should be_true
   end
 
   it "does not exist for a shared adapter, which lists every id and keeps the clock's issue time" do
