@@ -230,7 +230,7 @@ module Amber
         return forbidden(context) unless origin.allows?(request_origin)
 
         if Preflight.preflight?(context.request)
-          return forbidden(context) unless allows_preflight?(context.request)
+          return forbidden(context) unless Preflight.valid?(context, self)
 
           put_response_headers(context.response, origin, request_origin)
           Preflight.put_preflight_headers(context.request, context.response, max_age)
@@ -247,11 +247,6 @@ module Amber
         response.status = HTTP::Status::FORBIDDEN
         response.headers["Content-Type"] = "text/plain"
         response.print("403 Forbidden\n")
-      end
-
-      # Reads the pipe's own lists: the public readers copy.
-      private def allows_preflight?(request : HTTP::Request) : Bool
-        Preflight.valid_method?(request, @methods) && Preflight.valid_headers?(request, @headers)
       end
 
       private def put_response_headers(response, origin : Origin, request_origin : String) : Nil

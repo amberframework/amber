@@ -642,18 +642,14 @@ private def exposed_by(cors : Amber::Pipe::CORS) : String?
   context.response.headers["Access-Control-Expose-Headers"]?
 end
 
-# Counts the calls of the public list readers, to show that a preflight makes none.
-private class CORSThatCountsListReads < Amber::Pipe::CORS
-  getter number_of_reads : UInt32 = 0_u32
-
+# A subclass that decides what a preflight allows through the public readers.
+private class CORSWithItsOwnLists < Amber::Pipe::CORS
   def methods : Array(String)
-    @number_of_reads += 1_u32
-    super
+    ["PUT"]
   end
 
   def headers : Array(String)
-    @number_of_reads += 1_u32
-    super
+    ["X-Only"]
   end
 end
 
@@ -779,20 +775,12 @@ describe "Amber::Pipe::CORS and the arrays of methods and headers held by the ap
     preflight_status(cors, requested_headers: "Accept").should eq 200
   end
 
-  it "answers a preflight from its own lists, without the copying readers" do
-    cors = CORSThatCountsListReads.new(origins: [APP_ORIGIN])
+  it "judges a preflight by the lists a subclass returns from `methods` and `headers`" do
+    cors = CORSWithItsOwnLists.new(origins: [APP_ORIGIN])
     cors.next = ->(_context : HTTP::Server::Context) { }
 
-    preflight_status(cors, requested_headers: "Accept").should eq 200
-
-    cors.number_of_reads.should eq 0_u32
-  end
-
-  it "still lets `Preflight.valid?` judge a preflight against a pipe's lists" do
-    cors = cors_for_app(origins: [APP_ORIGIN], methods: ["PUT"], headers: ["Accept"])
-
-    Amber::Pipe::Preflight.valid?(context_for(preflight(APP_ORIGIN, "PUT", "Accept")), cors).should be_true
-    Amber::Pipe::Preflight.valid?(context_for(preflight(APP_ORIGIN, "PATCH", "Accept")), cors).should be_false
-    Amber::Pipe::Preflight.valid?(context_for(preflight(APP_ORIGIN, "PUT", "X-Token")), cors).should be_false
+    preflight_status(cors, method: "DELETE").should eq 403
+    preflight_status(cors, method: "PUT", requested_headers: "Content-Type").should eq 403
+    preflight_status(cors, method: "PUT", requested_headers: "X-Only").should eq 200
   end
 end
