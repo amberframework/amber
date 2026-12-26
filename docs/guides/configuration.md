@@ -804,16 +804,26 @@ Valid `store` values: `"signed_cookie"`, `"encrypted_cookie"`, `"adapter"`, `"re
   as empty, so a copied cookie stops working then. `expires` and
   `max_age_seconds` take 0 (1 for `max_age_seconds`) to 34,560,000 seconds
   (400 days); the server does not start with a value outside that range.
-- A session issued more than 300 seconds ahead of the server's clock is read
-  as empty; keep the clocks of servers that share a secret within that.
+- A session that started more than 300 seconds ahead of the server's clock is
+  read as empty; keep the clocks of servers that share a secret within that.
 - `session.destroy` (sign-out) also ends a cookie session for every copy of
   its cookie when the session was signed in with `regenerate_session!`, so
   call it at sign-in: the session id is listed as revoked until the session
   would have expired. Calling `regenerate_session!` on a session that was
   signed in that way already lists its earlier id too. With `adapter: memory`
   the list lives in each process and holds up to `max_memory_sessions` ids;
-  when one more finds it full, every cookie session issued up to then is
-  refused and those visitors sign in again. A restart empties that list, so an
+  when one more finds it full, every cookie session issued up to and including
+  that second is refused and those visitors sign in again. The second is read
+  from the server's clock when the list overflows, not when the request read
+  its session; when the list holds a session with a later issue time, as after
+  a clock was corrected backward, it is that time. A later overflow never
+  moves it back. When ended sessions left the full list while the clock ran
+  ahead and the clock is corrected afterward, every cookie session issued up
+  to the latest of those is refused as well. A session that starts
+  after the overflow is accepted, the new one of the request that filled the
+  list included. It ends `max_age_seconds` after it started, also when the
+  clock was corrected backward and has not reached the second of the overflow
+  yet. A restart empties that list, so an
   ended cookie reads as signed in again until `max_age_seconds`; a shared
   adapter keeps the list. An app that runs more than one process uses a shared
   adapter for sign-outs to reach every process (the server warns at startup
@@ -1085,7 +1095,7 @@ websockets:
 
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
-| `allowed_origins` | `Array(String)` | `[]` | Whole origins, as a browser sends them (lowercase, no path), allowed besides the application's own; `"*"` allows every origin. An entry that is not an origin fails the boot |
+| `allowed_origins` | `Array(String)` | `[]` | Whole origins, as a browser sends them (lowercase, no default port, no path), allowed besides the application's own; `"*"` allows every origin. An entry that is not an origin fails the boot |
 | `origin_required` | `Bool` | `false` | Refuse a handshake with no `Origin`. Browsers always send one, so the default accepts clients that are not browsers |
 | `heartbeat_interval_seconds` | `Int32` | `30` | Seconds between heartbeats of a connection, 1 to 30. At each one the server pings the client and closes the connection (code 1008) when its session has ended; with a shared server-side session store this is the longest a connection outlives a sign-out handled by another process. A value outside the range fails the boot |
 | `max_channels_per_socket` | `Int32` | `100` | The most channel topics one socket may be joined to at once, 1 to 10,000. A join past it is refused with `{"event":"join_refused","topic":"...","reason":"too_many_channels"}` and the socket stays open. A value outside the range fails the boot |

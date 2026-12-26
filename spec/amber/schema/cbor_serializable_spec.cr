@@ -178,7 +178,7 @@ module CBORSerializableSpec
       home: Address.new("Concord", "03301"), extra: JSON::Any.new({"level" => JSON::Any.new(2_i64)}))
   end
 
-  def self.decode(bytes : Bytes, max_document_body_bytes : Int32? = nil) : Player
+  def self.decode(bytes : Bytes, max_document_body_bytes : UInt32? = nil) : Player
     Player.from_cbor(IO::Memory.new(bytes), max_document_body_bytes)
   end
 
@@ -441,6 +441,16 @@ describe "Amber::Schema::CBOR::Serializable and JSON::Field options" do
   it "round-trips a UInt64 past Int64's maximum" do
     counter = CBORSerializableSpec::Counter.new(UInt64::MAX)
     CBORSerializableSpec::Counter.from_cbor(counter.to_cbor).total.should eq(UInt64::MAX)
+  end
+
+  it "reads 0 into a UInt64 field and refuses -1 (RFC 8949 section 3.1)" do
+    # {"total": 0} and {"total": -1}.
+    zero = Bytes[0xa1, 0x65, 0x74, 0x6f, 0x74, 0x61, 0x6c, 0x00]
+    negative = Bytes[0xa1, 0x65, 0x74, 0x6f, 0x74, 0x61, 0x6c, 0x20]
+
+    CBORSerializableSpec::Counter.from_cbor(zero).total.should eq(0_u64)
+    error = expect_raises(Amber::Schema::CBOR::DecodeError) { CBORSerializableSpec::Counter.from_cbor(negative) }
+    error.message.should eq("Invalid CBOR: expected unsigned integer")
   end
 
   it "rejects a duplicate among many unknown keys" do

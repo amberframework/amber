@@ -1018,6 +1018,25 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
 
+    context "just past the boundary: an extended CONNECT without :scheme or :authority" do
+      {":scheme", ":authority"}.each do |left_out|
+        it "resets only the stream when #{left_out} is missing (RFC 8441 section 4)" do
+          serving_h2ws do |_server, port|
+            client = raw_h2c_client(port)
+            begin
+              stream_id = client.send_request("CONNECT", "/h2ws/echo", websocket_connect_fields, sends_body_later: true,
+                sends_scheme: left_out != ":scheme", sends_authority: left_out != ":authority")
+              client.response(stream_id).reset_code.should eq H2::ErrorCode::ProtocolError.value
+              next_stream = client.send_request("GET", "/h2ws/hello/2")
+              client.response(next_stream).body_text.should eq "hello 2"
+            ensure
+              client.close
+            end
+          end
+        end
+      end
+    end
+
     context "just past the boundary: an unsupported or missing version" do
       {"12", "14", "", nil}.each do |version|
         it "answers #{version.inspect} with 426 and the supported version" do
@@ -2053,7 +2072,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       serving_h2ws(handler: handler) do |_server, port|
         client = h2c_websocket_client(port)
         session = client.open_websocket("/h2ws/raw")
-        expect_raises(Amber::HTTP2::Client::WebSocketProtocolError, "The server broke the WebSocket protocol on stream #{session.stream_id}: Invalid packet opcode: 3") { session.receive? }
+        expect_raises(Amber::HTTP2::Client::WebSocketProtocolError, "The server broke the WebSocket protocol on stream #{session.stream_id}: Reserved WebSocket opcode 3") { session.receive? }
         session.receive?.should be_nil
         echoed_code = select
         when code = handler.echoed_close_codes.receive
@@ -2947,6 +2966,26 @@ describe Amber::HTTP2::Client do
           end
         end
       end
+    end
+  end
+end
+
+describe "a reserved opcode over HTTP/2 (RFC 6455 section 5.2)" do
+  it "closes the tunnel with 1002 at a reserved opcode, and reads no further" do
+    serving_h2ws do |_server, port|
+      raw_client = raw_h2c_client(port)
+      forget_close_events
+      stream_id = raw_client.send_request("CONNECT", "/h2ws/echo", websocket_connect_fields, sends_body_later: true)
+      # A binary "b", a frame of the reserved opcode 3, then a text frame.
+      frames = IO::Memory.new
+      frames.write(Bytes[0x82, 0x81, 0, 0, 0, 0, 0x62, 0x83, 0x80, 0, 0, 0, 0])
+      frames.write(masked_text_frame("unread"))
+      raw_client.write_frame(H2::DataFrame.new(stream_id.to_u32, frames.to_slice, end_stream: false))
+
+      # The echo of "b", then the close frame, and no echo of the text.
+      raw_client.response(stream_id).body.to_slice.should eq Bytes[0x82, 0x01, 0x62, 0x88, 0x02, 0x03, 0xea]
+      next_close_event.should eq "ProtocolError"
+      raw_client.close
     end
   end
 end

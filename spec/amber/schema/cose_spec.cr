@@ -40,6 +40,22 @@ private def expect_invalid_encrypt0(wire : Bytes, local_provider : Amber::Schema
   error.http_status.should eq(400)
 end
 
+describe "Amber::Schema::COSE Encrypt0 ciphertext element (RFC 9052 section 5.2)" do
+  it "opens a byte string and refuses nil or a text string in its place" do
+    local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "k")
+    message = Amber::Schema::COSE.seal0(Bytes.empty, local_provider)
+    wire = message.to_bytes
+    Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), local_provider).should eq(Bytes.empty)
+
+    # The last 17 bytes are the ciphertext element: 0x50 and its 16 bytes.
+    head = wire[0, wire.size - 17]
+    wire[head.size].should eq(0x50_u8)
+    expect_invalid_encrypt0(head + Bytes[0xf6], local_provider)
+    # 0x70 starts a text string of the same length.
+    expect_invalid_encrypt0(head + Bytes[0x70] + Bytes.new(16, 0x61_u8), local_provider)
+  end
+end
+
 describe "Amber::Schema::COSE Encrypt0 envelope limits (RFC 9052)" do
   context "at the boundary: RFC 9052 sections 3, 3.1 and 5.2" do
     # The same 42-byte message as "opens an empty message with a 32-byte key,

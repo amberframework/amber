@@ -56,7 +56,7 @@ end
 Amber::Server.start
 ```
 
-For a proxy on the same host, set its upstream to `127.0.0.1:3000` and choose cleartext HTTP/2 with prior knowledge (`h2c`). The proxy starts the connection with the HTTP/2 preface. Amber accepts [a preface split across writes](../../spec/amber/http2/dual_protocol_server_spec.cr#L555 "spec/amber/http2/dual_protocol_server_spec.cr:555") and serves [HTTP/1.1 on the same port](../../spec/amber/http2/dual_protocol_server_spec.cr#L523 "spec/amber/http2/dual_protocol_server_spec.cr:523"), including [a split `POST`](../../spec/amber/http2/dual_protocol_server_spec.cr#L540 "spec/amber/http2/dual_protocol_server_spec.cr:540").
+For a proxy on the same host, set its upstream to `127.0.0.1:3000` and choose cleartext HTTP/2 with prior knowledge (`h2c`). The proxy starts the connection with the HTTP/2 preface. Amber accepts [a preface split across writes](../../spec/amber/http2/dual_protocol_server_spec.cr#L568 "spec/amber/http2/dual_protocol_server_spec.cr:568") and serves [HTTP/1.1 on the same port](../../spec/amber/http2/dual_protocol_server_spec.cr#L536 "spec/amber/http2/dual_protocol_server_spec.cr:536"), including [a split `POST`](../../spec/amber/http2/dual_protocol_server_spec.cr#L553 "spec/amber/http2/dual_protocol_server_spec.cr:553").
 
 You can also set [these three HTTP/2 options](../../spec/amber/docs/http2_guide_spec.cr#L91 "spec/amber/docs/http2_guide_spec.cr:91") in `config/environments/production.yml` or use the [`AMBER_SERVER_HTTP2_*` environment variables](../../spec/amber/configuration/http2_config_spec.cr#L293 "spec/amber/configuration/http2_config_spec.cr:293").
 
@@ -68,7 +68,7 @@ server:
     limits: internal_server
 ```
 
-On this shared TCP port, [`h2c: false`](../../spec/amber/configuration/http2_config_spec.cr#L77 "spec/amber/configuration/http2_config_spec.cr:77") (`serves_h2c = false`) makes Amber [answer the preface as HTTP/1.1](../../spec/amber/http2/dual_protocol_server_spec.cr#L569 "spec/amber/http2/dual_protocol_server_spec.cr:569").
+On this shared TCP port, [`h2c: false`](../../spec/amber/configuration/http2_config_spec.cr#L77 "spec/amber/configuration/http2_config_spec.cr:77") (`serves_h2c = false`) makes Amber [answer the preface as HTTP/1.1](../../spec/amber/http2/dual_protocol_server_spec.cr#L582 "spec/amber/http2/dual_protocol_server_spec.cr:582").
 
 ## Choose a preset and set abuse limits
 
@@ -102,11 +102,11 @@ Start with the [default `public_server` preset](../../spec/amber/configuration/h
 | `abuse_window` | 10.0 s | 10.0 s |
 | `max_outbound_queue_bytes` | 1_048_576 | 4_194_304 |
 
-Call `validate!` after setting overrides in code. It raises [`Amber::Exceptions::ConfigurationError` with the invalid settings](../../spec/amber/configuration/http2_config_spec.cr#L238 "spec/amber/configuration/http2_config_spec.cr:238").
+Call `validate!` after setting overrides in code. It raises [`Amber::Exceptions::ConfigurationError` with the invalid settings](../../spec/amber/configuration/http2_config_spec.cr#L238 "spec/amber/configuration/http2_config_spec.cr:238"). The server also [checks these settings before it binds a listener](../../spec/amber/server/build_http_server_spec.cr#L411 "spec/amber/server/build_http_server_spec.cr:411"), so a bad value stops the start with `Amber::Exceptions::ConfigurationError` and a message such as `Configuration errors:` followed by `- server.http2.max_concurrent_streams must be between 1 and 1000000, got 0`.
 
-- `max_concurrent_streams` limits [simultaneous requests](../../spec/amber/http2/dual_protocol_server_spec.cr#L1623 "spec/amber/http2/dual_protocol_server_spec.cr:1623"). At `max_streams_per_connection`, Amber [finishes the last request and sends `GOAWAY NO_ERROR`](../../spec/amber/http2/dual_protocol_server_spec.cr#L1807 "spec/amber/http2/dual_protocol_server_spec.cr:1807").
-- A request reset in the same read [never reaches the handler](../../spec/amber/http2/dual_protocol_server_spec.cr#L1133 "spec/amber/http2/dual_protocol_server_spec.cr:1133"). With the public preset, [resetting 101 requests in one window](../../spec/amber/http2/dual_protocol_server_spec.cr#L2069 "spec/amber/http2/dual_protocol_server_spec.cr:2069") can trigger `GOAWAY ENHANCE_YOUR_CALM`.
-- Exceeding the HPACK decoder work budget produces [`GOAWAY ENHANCE_YOUR_CALM` without an HTTP status](../../spec/amber/http2/dual_protocol_server_spec.cr#L441 "spec/amber/http2/dual_protocol_server_spec.cr:441").
+- `max_concurrent_streams` limits [simultaneous requests](../../spec/amber/http2/dual_protocol_server_spec.cr#L1636 "spec/amber/http2/dual_protocol_server_spec.cr:1636"). At `max_streams_per_connection`, Amber [finishes the last request and sends `GOAWAY NO_ERROR`](../../spec/amber/http2/dual_protocol_server_spec.cr#L1820 "spec/amber/http2/dual_protocol_server_spec.cr:1820").
+- A request reset in the same read [never reaches the handler](../../spec/amber/http2/dual_protocol_server_spec.cr#L1146 "spec/amber/http2/dual_protocol_server_spec.cr:1146"). With the public preset, [resetting 101 requests in one window](../../spec/amber/http2/dual_protocol_server_spec.cr#L2082 "spec/amber/http2/dual_protocol_server_spec.cr:2082") can trigger `GOAWAY ENHANCE_YOUR_CALM`.
+- Exceeding the HPACK decoder work budget produces [`GOAWAY ENHANCE_YOUR_CALM` without an HTTP status](../../spec/amber/http2/dual_protocol_server_spec.cr#L454 "spec/amber/http2/dual_protocol_server_spec.cr:454").
 
 ## What changes for your app
 
@@ -133,12 +133,12 @@ Amber::Server.configure do
 end
 ```
 
-HTTP/2 requests go through [Amber routes, pipes and controllers](../../spec/amber/http2/dual_protocol_server_spec.cr#L1281 "spec/amber/http2/dual_protocol_server_spec.cr:1281").
+HTTP/2 requests go through [Amber routes, pipes and controllers](../../spec/amber/http2/dual_protocol_server_spec.cr#L1294 "spec/amber/http2/dual_protocol_server_spec.cr:1294").
 
-- **Server push.** Request related resources separately. When a handler sets a stylesheet preload link, Amber [returns the link without sending a `PUSH_PROMISE`](../../spec/amber/http2/server_push_spec.cr#L78-L83 "spec/amber/http2/server_push_spec.cr:78-83") even when the client allows push. A client that sends [`PUSH_PROMISE`](../../spec/amber/http2/dual_protocol_server_spec.cr#L2289 "spec/amber/http2/dual_protocol_server_spec.cr:2289") gets `GOAWAY PROTOCOL_ERROR`.
-- **Request trailers.** [Trailing headers end the body](../../spec/amber/http2/dual_protocol_server_spec.cr#L2303 "spec/amber/http2/dual_protocol_server_spec.cr:2303") and stay separate from `request.headers`. Amber accepts [`te: trailers`](../../spec/amber/http2/dual_protocol_server_spec.cr#L1322 "spec/amber/http2/dual_protocol_server_spec.cr:1322"), resets the stream for [`te: gzip`](../../spec/amber/http2/dual_protocol_server_spec.cr#L1380 "spec/amber/http2/dual_protocol_server_spec.cr:1380") and [strips `te` from responses](../../spec/amber/http2/dual_protocol_server_spec.cr#L1839 "spec/amber/http2/dual_protocol_server_spec.cr:1839").
-- **Request headers.** Read `:authority` as `Host`. Amber [joins split cookies with `; `](../../spec/amber/http2/dual_protocol_server_spec.cr#L479 "spec/amber/http2/dual_protocol_server_spec.cr:479") and [preserves the order of repeated values](../../spec/amber/http2/dual_protocol_server_spec.cr#L1224 "spec/amber/http2/dual_protocol_server_spec.cr:1224"). An [uppercase field name](../../spec/amber/http2/dual_protocol_server_spec.cr#L1380 "spec/amber/http2/dual_protocol_server_spec.cr:1380") or a [GET missing `:path`](../../spec/amber/http2/dual_protocol_server_spec.cr#L1914 "spec/amber/http2/dual_protocol_server_spec.cr:1914") gets `RST_STREAM PROTOCOL_ERROR`.
-- **Response headers.** Amber [lowercases names and removes connection-specific fields](../../spec/amber/http2/dual_protocol_server_spec.cr#L1859 "spec/amber/http2/dual_protocol_server_spec.cr:1859"), including [fields named in `Connection`](../../spec/amber/http2/dual_protocol_server_spec.cr#L1880 "spec/amber/http2/dual_protocol_server_spec.cr:1880").
+- **Server push.** Request related resources separately. When a handler sets a stylesheet preload link, Amber [returns the link without sending a `PUSH_PROMISE`](../../spec/amber/http2/server_push_spec.cr#L78-L83 "spec/amber/http2/server_push_spec.cr:78-83") even when the client allows push. A client that sends [`PUSH_PROMISE`](../../spec/amber/http2/dual_protocol_server_spec.cr#L2325 "spec/amber/http2/dual_protocol_server_spec.cr:2325") gets `GOAWAY PROTOCOL_ERROR`.
+- **Request trailers.** [Trailing headers end the body](../../spec/amber/http2/dual_protocol_server_spec.cr#L2339 "spec/amber/http2/dual_protocol_server_spec.cr:2339") and stay separate from `request.headers`. Amber accepts [`te: trailers`](../../spec/amber/http2/dual_protocol_server_spec.cr#L1335 "spec/amber/http2/dual_protocol_server_spec.cr:1335"), resets the stream for [`te: gzip`](../../spec/amber/http2/dual_protocol_server_spec.cr#L1393 "spec/amber/http2/dual_protocol_server_spec.cr:1393") and [strips `te` from responses](../../spec/amber/http2/dual_protocol_server_spec.cr#L1852 "spec/amber/http2/dual_protocol_server_spec.cr:1852").
+- **Request headers.** Read `:authority` as `Host`. Amber [joins split cookies with `; `](../../spec/amber/http2/dual_protocol_server_spec.cr#L492 "spec/amber/http2/dual_protocol_server_spec.cr:492") and [preserves the order of repeated values](../../spec/amber/http2/dual_protocol_server_spec.cr#L1237 "spec/amber/http2/dual_protocol_server_spec.cr:1237"). An [uppercase field name](../../spec/amber/http2/dual_protocol_server_spec.cr#L1393 "spec/amber/http2/dual_protocol_server_spec.cr:1393") or a [GET missing `:path`](../../spec/amber/http2/dual_protocol_server_spec.cr#L1927 "spec/amber/http2/dual_protocol_server_spec.cr:1927") gets `RST_STREAM PROTOCOL_ERROR`.
+- **Response headers.** Amber [lowercases names and removes connection-specific fields](../../spec/amber/http2/dual_protocol_server_spec.cr#L1872 "spec/amber/http2/dual_protocol_server_spec.cr:1872"), including [fields named in `Connection`](../../spec/amber/http2/dual_protocol_server_spec.cr#L1893 "spec/amber/http2/dual_protocol_server_spec.cr:1893").
 
 ## Check conformance with `h2spec`
 

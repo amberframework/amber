@@ -9,11 +9,11 @@ Define a channel, a client socket, and wire them up in your routes:
 ```crystal
 # src/channels/chat_channel.cr
 class ChatChannel < Amber::WebSockets::Channel
-  def handle_joined(client_socket, message)
+  def handle_joined(client_socket, message) : Nil
     # Called when a client joins this channel
   end
 
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
     # Broadcast the message to all subscribers
     rebroadcast!(msg)
   end
@@ -53,18 +53,27 @@ one above accepts everyone.
 ## Channels
 
 Channels handle the communication logic for a specific topic. Each channel class inherits from `Amber::WebSockets::Channel` and must implement `handle_message`.
+Both `handle_message` and `handle_joined` return `Nil` and take exactly two
+parameters, the socket and the message. The parameters may stay untyped, or be
+typed with a leading `::`, as `::Amber::WebSockets::ClientSocket` and
+`::Amber::WebSockets::Message`. Any other type, a third parameter, a splat, a
+block or a second hook of the same name with other types fails to compile, also
+in a parent or an included module: give a helper another name. A later hook with
+the same types replaces the earlier one, as everywhere in Crystal; call
+`previous_def` in it to keep the earlier join check. Narrow a socket inside the
+hook with `client_socket.is_a?(UserSocket)`.
 
 ### Lifecycle Callbacks
 
 ```crystal
 class RoomChannel < Amber::WebSockets::Channel
   # Required: handle incoming messages
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
     rebroadcast!(msg)
   end
 
   # Optional: called when a client joins this channel
-  def handle_joined(client_socket, message)
+  def handle_joined(client_socket, message) : Nil
     # Authorization, welcome messages, etc.
   end
 
@@ -107,7 +116,7 @@ struct ChatPayload
 end
 
 class ChatChannel < Amber::WebSockets::Channel
-  def handle_message(client_socket, message)
+  def handle_message(client_socket, message) : Nil
     chat = message.payload_as(ChatPayload)
     rebroadcast!(message) unless chat.text.blank?
   end
@@ -128,7 +137,7 @@ struct ChatNotice
 end
 
 class ChatChannel < Amber::WebSockets::Channel
-  def handle_message(client_socket, message)
+  def handle_message(client_socket, message) : Nil
     # Send the message, as it is, to every subscriber of its topic
     rebroadcast!(message)
 
@@ -311,10 +320,6 @@ class MsgPackDecoder < Amber::WebSockets::Decoders::Decoder
     # Decode MessagePack into a Message
   end
 
-  def encode(payload : Hash) : String
-    # Encode Hash to MessagePack string
-  end
-
   def encode(message : Amber::WebSockets::Message) : String
     # Encode a Message to MessagePack string
   end
@@ -358,7 +363,7 @@ Amber automatically tracks which sockets are present in each channel, across all
 
 ```crystal
 class ChatChannel < Amber::WebSockets::Channel
-  def handle_joined(client_socket, message)
+  def handle_joined(client_socket, message) : Nil
     # Get the list of present sockets
     list = presence_list
     # => Hash(String, Hash(String, String))
@@ -504,7 +509,7 @@ Errors in one channel are isolated and do not affect other channels or crash the
 
 ```crystal
 class ChatChannel < Amber::WebSockets::Channel
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
     # If this raises, only this channel is affected
     raise "Something went wrong"
   end
@@ -576,10 +581,10 @@ struct ChatSocket < Amber::WebSockets::ClientSocket
 end
 
 class ChatChannel < Amber::WebSockets::Channel
-  def handle_joined(client_socket, message)
+  def handle_joined(client_socket, message) : Nil
   end
 
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
   end
 
   def handle_leave(client_socket)
@@ -611,9 +616,9 @@ server:
     extended_connect: true
 ```
 
-When `extended_connect` is `true`, Amber advertises `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1` in its initial `SETTINGS` frame (`spec/amber/http2/websocket_over_http2_spec.cr:1112`).
+When `extended_connect` is `true`, Amber advertises `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1` in its initial `SETTINGS` frame (`spec/amber/http2/websocket_over_http2_spec.cr:1131`).
 
-When `extended_connect` is `false`, Amber does not advertise the setting, and any incoming extended `CONNECT` stream is reset with `RST_STREAM PROTOCOL_ERROR` (`spec/amber/http2/websocket_over_http2_spec.cr:1112`, `spec/amber/http2/websocket_over_http2_spec.cr:1146`). Browsers then fall back to an HTTP/1.1 `Upgrade` handshake.
+When `extended_connect` is `false`, Amber does not advertise the setting, and any incoming extended `CONNECT` stream is reset with `RST_STREAM PROTOCOL_ERROR` (`spec/amber/http2/websocket_over_http2_spec.cr:1131`, `spec/amber/http2/websocket_over_http2_spec.cr:1165`). Browsers then fall back to an HTTP/1.1 `Upgrade` handshake.
 
 ### What the Client Must Send
 
@@ -632,15 +637,15 @@ ensure
 end
 ```
 
-`Amber::HTTP2::Client#open_websocket` implements the client side of RFC 8441 over both `h2` (TLS ALPN, `spec/amber/http2/client/tls_websocket_spec.cr:58`) and `h2c` (`spec/amber/http2/websocket_over_http2_spec.cr:1129`).
+`Amber::HTTP2::Client#open_websocket` implements the client side of RFC 8441 over both `h2` (TLS ALPN, `spec/amber/http2/client/tls_websocket_spec.cr:58`) and `h2c` (`spec/amber/http2/websocket_over_http2_spec.cr:1148`).
 
 Any RFC 8441 client connecting to Amber must follow these rules:
 
-- **Wait for `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1`:** Do not send an extended `CONNECT` before the server advertises the setting (`spec/amber/http2/websocket_over_http2_spec.cr:1112`). `Amber::HTTP2::Client#open_websocket` raises `Amber::HTTP2::Client::ExtendedConnectUnavailableError` if the server did not advertise it (`spec/amber/http2/websocket_over_http2_spec.cr:1146`).
-- **Required pseudo-headers and headers:** Send `:method CONNECT`, `:protocol websocket` (matched case-insensitively), `:scheme`, `:authority`, `:path`, and `sec-websocket-version: 13`, without `sec-websocket-key` (`spec/amber/http2/websocket_over_http2_spec.cr:980`, `spec/amber/http2/websocket_over_http2_spec.cr:1129`).
-- **Protocol errors:** Sending `:protocol` on a method other than `CONNECT`, sending duplicate `:protocol` fields, or omitting `:path` resets only that stream with `PROTOCOL_ERROR` (`spec/amber/http2/websocket_over_http2_spec.cr:1001`, `spec/amber/http2/websocket_over_http2_spec.cr:1165`).
-- **Handshake status codes:** An accepted handshake answers `200` (not `101`, and with no `Sec-WebSocket-Accept` header) (`spec/amber/http2/websocket_over_http2_spec.cr:1129`). An unsupported `sec-websocket-version` answers `426` with `Sec-WebSocket-Version: 13` (`spec/amber/http2/websocket_over_http2_spec.cr:1023`), a disallowed cross-site `Origin` answers `403` (`spec/amber/http2/websocket_over_http2_spec.cr:1040`), and a path with no socket route answers `404` (`spec/amber/http2/websocket_over_http2_spec.cr:1376`).
-- **Framing, flow control, and shutdown:** Once accepted, WebSocket frames travel inside HTTP/2 `DATA` frames under stream and connection flow control (`spec/amber/http2/websocket_over_http2_spec.cr:1386`). A server send that stalls past `server.http2.ping_timeout_seconds` resets the stream (`spec/amber/http2/websocket_over_http2_spec.cr:1604`), and during graceful shutdown Amber sends a `1001` close frame before closing each open stream (`spec/amber/http2/websocket_over_http2_spec.cr:1769`).
+- **Wait for `SETTINGS_ENABLE_CONNECT_PROTOCOL = 1`:** Do not send an extended `CONNECT` before the server advertises the setting (`spec/amber/http2/websocket_over_http2_spec.cr:1131`). `Amber::HTTP2::Client#open_websocket` raises `Amber::HTTP2::Client::ExtendedConnectUnavailableError` if the server did not advertise it (`spec/amber/http2/websocket_over_http2_spec.cr:1165`).
+- **Required pseudo-headers and headers:** Send `:method CONNECT`, `:protocol websocket` (matched case-insensitively), `:scheme`, `:authority`, `:path`, and `sec-websocket-version: 13`, without `sec-websocket-key` (`spec/amber/http2/websocket_over_http2_spec.cr:980`, `spec/amber/http2/websocket_over_http2_spec.cr:1148`).
+- **Protocol errors:** Sending `:protocol` on a method other than `CONNECT`, sending duplicate `:protocol` fields, or omitting `:path` resets only that stream with `PROTOCOL_ERROR` (`spec/amber/http2/websocket_over_http2_spec.cr:1001`, `spec/amber/http2/websocket_over_http2_spec.cr:1184`).
+- **Handshake status codes:** An accepted handshake answers `200` (not `101`, and with no `Sec-WebSocket-Accept` header) (`spec/amber/http2/websocket_over_http2_spec.cr:1148`). An unsupported `sec-websocket-version` answers `426` with `Sec-WebSocket-Version: 13` (`spec/amber/http2/websocket_over_http2_spec.cr:1042`), a disallowed cross-site `Origin` answers `403` (`spec/amber/http2/websocket_over_http2_spec.cr:1059`), and a path with no socket route answers `404` (`spec/amber/http2/websocket_over_http2_spec.cr:1395`).
+- **Framing, flow control, and shutdown:** Once accepted, WebSocket frames travel inside HTTP/2 `DATA` frames under stream and connection flow control (`spec/amber/http2/websocket_over_http2_spec.cr:1405`). A server send that stalls past `server.http2.ping_timeout_seconds` resets the stream (`spec/amber/http2/websocket_over_http2_spec.cr:1623`), and during graceful shutdown Amber sends a `1001` close frame before closing each open stream (`spec/amber/http2/websocket_over_http2_spec.cr:1788`).
 
 ## Testing WebSockets
 

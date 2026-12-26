@@ -18,6 +18,13 @@ module Amber::Router
       store.build.as(Session::CookieStore).store.should be_a Cookies::EncryptedStore
     end
 
+    it "creates an adapter session store for store: redis" do
+      session = create_session_config("redis")
+      store = Session::Store.new(new_cookie_store, session)
+      adapter_store = store.build.as(Session::AdapterSessionStore)
+      adapter_store.adapter.should be_a Amber::Adapters::MemorySessionAdapter
+    end
+
     it "creates an adapter session store with the memory adapter for store: adapter" do
       session = create_session_config("adapter")
       store = Session::Store.new(new_cookie_store, session)

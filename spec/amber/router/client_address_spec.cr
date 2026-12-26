@@ -283,6 +283,35 @@ module Amber::Router
           client_address_of(request, loopback_writing_forwarded).should eq "198.51.100.7"
         end
 
+        it "walks every Forwarded line as one list, the last line nearest" do
+          headers = HTTP::Headers.new
+          headers.add("Forwarded", "for=6.6.6.6")
+          headers.add("Forwarded", "for=198.51.100.7")
+          client_address_of(request_from(ip("127.0.0.1"), headers), loopback_writing_forwarded).should eq "198.51.100.7"
+
+          headers = HTTP::Headers.new
+          headers.add("Forwarded", "for=198.51.100.7")
+          headers.add("Forwarded", "for=127.0.0.2")
+          client_address_of(request_from(ip("127.0.0.1"), headers), loopback_writing_forwarded).should eq "198.51.100.7"
+        end
+
+        it "accepts an obfuscated port of one character after the underscore" do
+          request = request_from(ip("127.0.0.1"), HTTP::Headers{"Forwarded" => %(for="198.51.100.7:_a")})
+          client_address_of(request, loopback_writing_forwarded).should eq "198.51.100.7"
+        end
+
+        it "treats an obfuscated port with nothing after the underscore, or another character, as malformed" do
+          {"_", "_a$"}.each do |port|
+            request = request_from(ip("127.0.0.1"), HTTP::Headers{"Forwarded" => %(for="198.51.100.7:#{port}")})
+            client_address_of(request, loopback_writing_forwarded).should eq "127.0.0.1"
+          end
+        end
+
+        it "accepts a bare IPv6 address as a node" do
+          request = request_from(ip("127.0.0.1"), HTTP::Headers{"Forwarded" => "for=2001:db8::7"})
+          client_address_of(request, loopback_writing_forwarded).should eq "2001:db8::7"
+        end
+
         it "ignores an X-Forwarded-For header the client sent through the proxy" do
           headers = HTTP::Headers{"Forwarded" => "for=198.51.100.7", "X-Forwarded-For" => "6.6.6.6"}
           client_address_of(request_from(ip("127.0.0.1"), headers), loopback_writing_forwarded).should eq "198.51.100.7"

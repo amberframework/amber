@@ -38,11 +38,50 @@ module Amber::Jobs
     getter adapter : QueueAdapter
     getter list_of_queues : Array(String)
     getter polling_interval : Time::Span
-    getter? is_running : Bool = false
     getter? idle_only : Bool = false
     getter jobs_processed : Int64 = 0_i64
-    # Holds one wakeup from `stop` for the fiber waiting between polls.
-    @stop_signal = Channel(Nil).new(1)
+    # The run the last `start` began, nil before the first one.
+    @latest_run : Run?
+    # Guards `@latest_run`: `start` and `stop` may be called from more than
+    # one thread.
+    @run_mutex = Mutex.new
+
+    # One run of the worker, from a `start` to the end of its loop. Each run
+    # has its own two channels, so a `stop` and the end of a loop reach only
+    # the run they belong to. Nothing is sent on them: closing one is the
+    # signal, and it stays readable for a fiber that looks later.
+    private class Run
+      @stop_signal = Channel(Nil).new
+      @end_signal = Channel(Nil).new
+
+      # Asks the run's loop to end, and ends its wait between polls.
+      def stop : Nil
+        @stop_signal.close
+      end
+
+      # Returns true once `stop` was called.
+      def stopped? : Bool
+        @stop_signal.closed?
+      end
+
+      # Waits *polling_interval*, or until `stop` ends the wait.
+      def wait_for_next_poll(polling_interval : Time::Span) : Nil
+        select
+        when @stop_signal.receive?
+        when timeout(polling_interval)
+        end
+      end
+
+      # Tells the next run that this one has ended.
+      def mark_as_ended : Nil
+        @end_signal.close
+      end
+
+      # Waits until the run has ended.
+      def wait_until_ended : Nil
+        @end_signal.receive?
+      end
+    end
 
     # Tracks pending HTTP request count for work-stealing mode.
     # This is incremented/decremented by the HTTP server middleware.
@@ -93,31 +132,18 @@ module Amber::Jobs
     # `JobLostError` when a failed job could be neither retried nor recorded
     # dead). Between two jobs it yields, so other fibers run. This is a
     # no-op if the worker is already running.
+    #
+    # A stopped worker can be started again. When it still finishes a job
+    # from before the `stop`, `start` returns at once and polling begins when
+    # that job is done, so one loop polls at any time.
     def start : Nil
-      return if @is_running
-      @is_running = true
+      @run_mutex.synchronize do
+        previous_run = @latest_run
+        return if previous_run && !previous_run.stopped?
 
-      spawn do
-        Log.info { "Job worker started for queues: #{@list_of_queues.join(", ")}" }
-
-        while @is_running
-          has_run_a_job = false
-          begin
-            has_run_a_job = process_next_job
-          rescue lost : JobLostError
-            Log.error(exception: lost) { lost.message.to_s }
-          rescue ex
-            Log.error(exception: ex) { "Unexpected error in job worker loop" }
-          end
-          if has_run_a_job
-            Fiber.yield
-          else
-            wait_for_next_poll
-          end
-        end
-
-        discard_unread_stop_signal
-        Log.info { "Job worker stopped (queues: #{@list_of_queues.join(", ")})" }
+        run = Run.new
+        @latest_run = run
+        spawn { perform_run(run, previous_run) }
       end
     end
 
@@ -125,30 +151,48 @@ module Amber::Jobs
     #
     # The worker finishes its current job (if any) and stops; a worker
     # waiting for its next poll stops at once rather than at the end of the
-    # wait, which can be as long as a day.
+    # wait, which can be as long as a day. This returns without waiting for
+    # the current job. It is a no-op if the worker is not running.
     def stop : Nil
-      @is_running = false
-      select
-      when @stop_signal.send(nil)
-      else
+      @run_mutex.synchronize { @latest_run.try(&.stop) }
+    end
+
+    # Returns true from `start` until `stop`. After `stop` it is false even
+    # while the worker finishes its current job.
+    def is_running? : Bool
+      @run_mutex.synchronize do
+        latest_run = @latest_run
+        !latest_run.nil? && !latest_run.stopped?
       end
     end
 
-    # Takes the wakeup a `stop` left while a job ran, if any, so a later
-    # `start` waits its first interval in full.
-    private def discard_unread_stop_signal : Nil
-      select
-      when @stop_signal.receive
-      else
-      end
-    end
+    # Polls until *run* is stopped. It first waits for *previous_run* to end,
+    # also when *run* is stopped already: the run after it waits only for
+    # *run*. *run* is marked as ended even when a log backend raises, so the
+    # next run can begin.
+    private def perform_run(run : Run, previous_run : Run?) : Nil
+      previous_run.try(&.wait_until_ended)
+      Log.info { "Job worker started for queues: #{@list_of_queues.join(", ")}" }
 
-    # Waits `polling_interval`, or until `stop` ends the wait.
-    private def wait_for_next_poll : Nil
-      select
-      when @stop_signal.receive
-      when timeout(@polling_interval)
+      until run.stopped?
+        has_run_a_job = false
+        begin
+          has_run_a_job = process_next_job
+        rescue lost : JobLostError
+          Log.error(exception: lost) { lost.message.to_s }
+        rescue ex
+          Log.error(exception: ex) { "Unexpected error in job worker loop" }
+        end
+        if has_run_a_job
+          Fiber.yield
+        else
+          run.wait_for_next_poll(@polling_interval)
+        end
       end
+
+      Log.info { "Job worker stopped (queues: #{@list_of_queues.join(", ")})" }
+    ensure
+      run.mark_as_ended
     end
 
     # Attempts to dequeue and execute a single job from the configured queues.

@@ -38,8 +38,9 @@ module Amber::HTTP2
     end
 
     # A wait ran past its bound: the connect timeout, the read timeout (for
-    # the response's header block, or for each body read), or the PING
-    # timeout of a server that stopped answering.
+    # the response's header block, or for each body read), the request
+    # timeout (for the whole request, the opening of its connection
+    # included), or the PING timeout of a server that stopped answering.
     class TimeoutError < Error
     end
 
@@ -117,7 +118,8 @@ module Amber::HTTP2
 
     # The client itself ended the stream (`WebSocketSession#abort`, or a
     # request that released it) while a read or a send on it was still
-    # waiting, in this fiber or another.
+    # waiting, in this fiber or another, or before every body byte that had
+    # arrived was read.
     class StreamClosedError < Error
     end
 
@@ -133,7 +135,8 @@ module Amber::HTTP2
 
     # The caller abandoned the request (`Client#exec`'s `abandon:` signal)
     # before it finished. Its connection was closed, never kept for another
-    # request, and its place under `max_http1_connections` (or its HTTP/2
+    # request (one still being opened goes on for the other requests that
+    # wait for it), and its place under `max_http1_connections` (or its HTTP/2
     # stream, reset with CANCEL) was given back; the error that ended the
     # request, when one did, is the cause.
     class AbandonedError < Error

@@ -248,7 +248,7 @@ The built-in field types are `String`, `Int32`, `Int64`, `Float32`, `Float64`, `
 
 RFC 3339 string coercion preserves UTC years `0000` through `9999`. An offset that crosses either endpoint fails, as does second `60`. Crystal's typed `Time` getter can represent only years `0001` through `9999`. Use a string field when you need year zero. See [the timestamp decision](../decisions/0075-rfc3339-year-zero-and-leap-seconds.md).
 
-A `UUID` field accepts three spellings of the same value (RFC 9562 section 4): the 36-character hyphenated form (`550e8400-e29b-41d4-a716-446655440000`), the same 32 hex digits without hyphens (`550e8400e29b41d4a716446655440000`), and the 45-character URN with a lowercase `urn:uuid:` prefix (`urn:uuid:550e8400-e29b-41d4-a716-446655440000`). Hex digits may be upper or lower case. Each spelling is converted to the lowercase hyphenated form; any other text fails the field.
+A `UUID` field accepts three spellings of the same value (RFC 9562 section 4): the 36-character hyphenated form (`550e8400-e29b-41d4-a716-446655440000`), the same 32 hex digits without hyphens (`550e8400e29b41d4a716446655440000`), and the 45-character URN with a `urn:uuid:` prefix (`urn:uuid:550e8400-e29b-41d4-a716-446655440000`). Hex digits and the prefix may be upper or lower case (RFC 8141 section 3.1). A typed field, `format: "uuid"` and `Amber::Schema::Validator::Format` accept the same text. Each spelling is converted to the lowercase hyphenated form; any other text fails the field.
 
 ```crystal
 field :email, String, required: true, format: "email"
