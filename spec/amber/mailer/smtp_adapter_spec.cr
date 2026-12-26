@@ -385,3 +385,64 @@ describe Amber::Mailer::SMTPAdapter do
     end
   end
 end
+
+# What the client writes inside TLS from the envelope to the end.
+private LIST_OF_ENVELOPE_LINES = [
+  "TLS client: MAIL FROM:<sender@example.com>\r\n",
+  "TLS client: RCPT TO:<recipient@example.com>\r\n",
+  "TLS client: DATA\r\n",
+  "TLS client: recorded body\r\n.\r\n",
+  "TLS client: QUIT\r\n",
+]
+
+# The lines the client wrote in the recorded conversation *name*.
+private def client_lines(name : String) : Array(String)
+  HTTPSAppProbe.outcome.lines_for(name).select(&.includes?(" client: "))
+end
+
+describe "Amber::Mailer::SMTPAdapter and the AUTH response line (RFC 4954 section 4)" do
+  {
+    {"recorded_login_minimum", "LOGIN", "a one-byte username and password", ["dQ==", "cA=="]},
+    {"recorded_plain_minimum", "PLAIN", "a one-byte username and password", ["AHUAcA=="]},
+    {"recorded_login_long_password", "LOGIN", "a 9,213-byte password", ["dQ==", "cHBw" * 3071]},
+    {"recorded_login_long_username", "LOGIN", "a 9,213-byte username", ["dXV1" * 3071, "cA=="]},
+    {"recorded_plain_maximum", "PLAIN", "a 9,213-byte response", ["AHUA" + "cHBw" * 3070]},
+  }.each do |name, mechanism, description, list_of_responses|
+    context "at the boundary: #{description} with #{mechanism}" do
+      it "ends every response with CRLF, inside TLS, before the envelope" do
+        list_of_responses.max_of(&.bytesize).should be <= 12_284
+        HTTPSAppProbe.outcome.value_for(name).should eq "delivered"
+        client_lines(name).should eq(
+          ["TLS client: EHLO localhost\r\n", "TLS client: AUTH #{mechanism}\r\n"] +
+          list_of_responses.map { |response| "TLS client: #{response}\r\n" } +
+          LIST_OF_ENVELOPE_LINES)
+      end
+    end
+  end
+
+  context "just past the boundary: a username or password of 9,214 bytes" do
+    it "refuses each before it connects, so the server's next conversation is the next delivery" do
+      outcome = HTTPSAppProbe.outcome
+
+      outcome.value_for("recorded_username_over").should eq "Email was not sent: SMTP username exceeds the 12286-byte encoded line limit"
+      outcome.value_for("recorded_password_over").should eq "Email was not sent: SMTP password exceeds the 12286-byte encoded line limit"
+      outcome.value_for("recorded_after_refusals").should eq "delivered"
+      client_lines("recorded_after_refusals").should eq(
+        ["TLS client: EHLO localhost\r\n", "TLS client: AUTH PLAIN\r\n", "TLS client: AHUAcA==\r\n"] + LIST_OF_ENVELOPE_LINES)
+    end
+  end
+
+  context "just past the boundary: a PLAIN response of 9,214 bytes" do
+    it "stops after EHLO when the server offers PLAIN alone" do
+      HTTPSAppProbe.outcome.value_for("recorded_plain_over").should eq "SMTP PLAIN response exceeds the 12286-byte encoded line limit"
+      client_lines("recorded_plain_over").should eq ["TLS client: EHLO localhost\r\n"]
+    end
+
+    it "sends the username and the password with LOGIN when the server offers both" do
+      HTTPSAppProbe.outcome.value_for("recorded_plain_over_with_login").should eq "delivered"
+      client_lines("recorded_plain_over_with_login").should eq(
+        ["TLS client: EHLO localhost\r\n", "TLS client: AUTH LOGIN\r\n", "TLS client: dQ==\r\n", "TLS client: #{"cHBw" * 3070}cA==\r\n"] +
+        LIST_OF_ENVELOPE_LINES)
+    end
+  end
+end

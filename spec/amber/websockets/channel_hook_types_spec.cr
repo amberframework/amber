@@ -29,30 +29,6 @@ private class TypedJoinChannel < CountingJoinChannel
   end
 end
 
-private class WiderJoinChannel < CountingJoinChannel
-  def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket?, message : ::Amber::WebSockets::Message | String, reason : String = "none") : Nil
-    list_of_joins << (message.is_a?(String) ? message : message.topic)
-  end
-end
-
-private class SplatJoinChannel < CountingJoinChannel
-  def handle_joined(*arguments) : Nil
-    list_of_joins << arguments[1].topic
-  end
-end
-
-private class SplatAfterJoinChannel < CountingJoinChannel
-  def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, *messages, strict : Bool = false) : Nil
-    list_of_joins << messages[0].topic
-  end
-end
-
-private class SplatPastJoinChannel < CountingJoinChannel
-  def handle_joined(client_socket, message, *rest) : Nil
-    list_of_joins << message.topic
-  end
-end
-
 private module JoinCheck
   def handle_joined(client_socket, message) : Nil
     list_of_joins << message.topic
@@ -70,12 +46,18 @@ private class SuperJoinChannel < CountingJoinChannel
   end
 end
 
-private class OverloadedJoinChannel < CountingJoinChannel
-  def handle_joined(client_socket, message : String) : Nil
-    list_of_joins << "text"
+private class DefaultValueJoinChannel < CountingJoinChannel
+  def handle_joined(client_socket, message = nil) : Nil
+    list_of_joins << message.topic if message
   end
+end
 
-  def handle_joined(client_socket, message : ::Amber::WebSockets::Message) : Nil
+private abstract class AbstractJoinChannel < CountingJoinChannel
+  abstract def handle_joined(client_socket, message) : Nil
+end
+
+private class DefinedAbstractJoinChannel < AbstractJoinChannel
+  def handle_joined(client_socket, message) : Nil
     list_of_joins << message.topic
   end
 end
@@ -132,36 +114,6 @@ private class RoomStoreJoinChannel < CountingJoinChannel
   end
 end
 
-private class NilableJoinChannel < CountingJoinChannel
-  def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : (::Amber::WebSockets::Message | String)?) : Nil
-    list_of_joins << message.topic if message.is_a?(::Amber::WebSockets::Message)
-  end
-end
-
-private class NestedLastJoinChannel < CountingJoinChannel
-  def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : String | (Int32 | ::Amber::WebSockets::Message)) : Nil
-    list_of_joins << message.topic if message.is_a?(::Amber::WebSockets::Message)
-  end
-end
-
-private class UnionJoinChannel < CountingJoinChannel
-  def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Union(::Amber::WebSockets::Message, String)) : Nil
-    list_of_joins << message.topic if message.is_a?(::Amber::WebSockets::Message)
-  end
-end
-
-private class NilableUnionJoinChannel < CountingJoinChannel
-  def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Union(::Amber::WebSockets::Message, String)?) : Nil
-    list_of_joins << message.topic if message.is_a?(::Amber::WebSockets::Message)
-  end
-end
-
-private class NestedSocketJoinChannel < CountingJoinChannel
-  def handle_joined(client_socket : (::Amber::WebSockets::ClientSocket | String)?, message) : Nil
-    list_of_joins << message.topic
-  end
-end
-
 # Each channel below gives a parent that already handles messages a hook of its
 # own, so a hook that Amber passes over shows as "parent".
 private class CountingMessageChannel < Amber::WebSockets::Channel
@@ -184,28 +136,6 @@ private class TypedMessageChannel < CountingMessageChannel
   end
 end
 
-private class WiderMessageChannel < CountingMessageChannel
-  def handle_message(client_socket : ::Amber::WebSockets::ClientSocket?, msg : ::Amber::WebSockets::Message | String, reason : String = "none") : Nil
-    list_of_messages << (msg.is_a?(String) ? msg : msg.topic)
-  end
-end
-
-private class SplatMessageChannel < CountingMessageChannel
-  def handle_message(*arguments) : Nil
-    list_of_messages << arguments[1].topic
-  end
-end
-
-private class OverloadedMessageChannel < CountingMessageChannel
-  def handle_message(client_socket, msg : String) : Nil
-    list_of_messages << "text"
-  end
-
-  def handle_message(client_socket, msg : ::Amber::WebSockets::Message) : Nil
-    list_of_messages << msg.topic
-  end
-end
-
 private class GenericMessageChannel(T) < CountingMessageChannel
   def handle_message(client_socket, msg : ::Amber::WebSockets::Message) : Nil
     list_of_messages << msg.topic
@@ -222,30 +152,6 @@ private class GenericModuleMessageChannel < CountingMessageChannel
   include GenericMessageHook(Int32)
 end
 
-private class NilableMessageChannel < CountingMessageChannel
-  def handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : (::Amber::WebSockets::Message | String)?) : Nil
-    list_of_messages << msg.topic if msg.is_a?(::Amber::WebSockets::Message)
-  end
-end
-
-private class NestedLastMessageChannel < CountingMessageChannel
-  def handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : String | (Int32 | ::Amber::WebSockets::Message)) : Nil
-    list_of_messages << msg.topic if msg.is_a?(::Amber::WebSockets::Message)
-  end
-end
-
-private class UnionMessageChannel < CountingMessageChannel
-  def handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : ::Union(::Amber::WebSockets::Message, String)) : Nil
-    list_of_messages << msg.topic if msg.is_a?(::Amber::WebSockets::Message)
-  end
-end
-
-private class NilableUnionMessageChannel < CountingMessageChannel
-  def handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : ::Union(::Amber::WebSockets::Message, String)?) : Nil
-    list_of_messages << msg.topic if msg.is_a?(::Amber::WebSockets::Message)
-  end
-end
-
 describe Amber::WebSockets::Channel do
   describe "the types of its hooks" do
     join = Amber::WebSockets::Message.new("join", "room:1")
@@ -253,13 +159,10 @@ describe Amber::WebSockets::Channel do
     {
       "untyped parameters"             => UntypedJoinChannel,
       "ClientSocket and Message"       => TypedJoinChannel,
-      "wider types and a default"      => WiderJoinChannel,
-      "a splat"                        => SplatJoinChannel,
-      "a splat for the message"        => SplatAfterJoinChannel,
-      "a splat after both"             => SplatPastJoinChannel,
       "an included module's hook"      => IncludedJoinChannel,
       "a call of the default"          => SuperJoinChannel,
-      "one overload that takes them"   => OverloadedJoinChannel,
+      "a default value"                => DefaultValueJoinChannel,
+      "an abstract one above it"       => DefinedAbstractJoinChannel,
       "a parent's typed handle_joined" => InheritedJoinChannel,
       "a generic channel around it"    => GenericJoinChannel(String),
       "types in a generic channel"     => TypedGenericJoinChannel(String),
@@ -267,11 +170,6 @@ describe Amber::WebSockets::Channel do
       "a generic module's hook"        => GenericModuleJoinChannel,
       "Enumerable(Int32) beside it"    => EnumerableJoinChannel,
       "a generic helper beside it"     => RoomStoreJoinChannel,
-      "a union in parentheses and ?"   => NilableJoinChannel,
-      "a type deep in a union"         => NestedLastJoinChannel,
-      "::Union"                        => UnionJoinChannel,
-      "::Union in a union"             => NilableUnionJoinChannel,
-      "a nested union for the socket"  => NestedSocketJoinChannel,
     }.each do |description, channel_class|
       it "calls a handle_joined with #{description}" do
         _, socket = create_user_socket
@@ -294,17 +192,10 @@ describe Amber::WebSockets::Channel do
     end
 
     {
-      "untyped parameters"           => UntypedMessageChannel,
-      "ClientSocket and Message"     => TypedMessageChannel,
-      "wider types and a default"    => WiderMessageChannel,
-      "a splat"                      => SplatMessageChannel,
-      "one overload that takes them" => OverloadedMessageChannel,
-      "types in a generic channel"   => GenericMessageChannel(String),
-      "a generic module's hook"      => GenericModuleMessageChannel,
-      "a union in parentheses and ?" => NilableMessageChannel,
-      "a type deep in a union"       => NestedLastMessageChannel,
-      "::Union"                      => UnionMessageChannel,
-      "::Union in a union"           => NilableUnionMessageChannel,
+      "untyped parameters"         => UntypedMessageChannel,
+      "ClientSocket and Message"   => TypedMessageChannel,
+      "types in a generic channel" => GenericMessageChannel(String),
+      "a generic module's hook"    => GenericModuleMessageChannel,
     }.each do |description, channel_class|
       it "calls a handle_message with #{description}, not its parent's" do
         _, socket = create_user_socket
@@ -317,50 +208,67 @@ describe Amber::WebSockets::Channel do
 
     context "just past the boundary: a hook that Amber would pass over" do
       {
-        "joined_takes_a_string"                              => "HookChannel#handle_joined must accept every (client_socket : ::Amber::WebSockets::ClientSocket, message : ::Amber::WebSockets::Message): leave both untyped or write these names with the leading `::`; a join that it does not take would be accepted without its check",
-        "joined_takes_one_socket_class"                      => "HookChannel#handle_joined must accept",
-        "joined_takes_the_short_message"                     => "HookChannel#handle_joined must accept",
-        "joined_takes_the_short_socket"                      => "HookChannel#handle_joined must accept",
-        "joined_takes_one_parameter"                         => "HookChannel#handle_joined must accept",
-        "joined_needs_a_third_parameter"                     => "HookChannel#handle_joined must accept",
-        "joined_in_a_parent"                                 => "HookBaseChannel#handle_joined must accept",
-        "joined_needs_a_third_parameter_before_a_splat"      => "HookChannel#handle_joined must accept",
-        "joined_needs_a_named_argument"                      => "HookChannel#handle_joined must accept",
-        "joined_needs_a_named_argument_after_a_splat"        => "HookChannel#handle_joined must accept",
-        "joined_takes_one_positional_argument"               => "HookChannel#handle_joined must accept",
-        "joined_takes_a_splat_of_strings"                    => "HookChannel#handle_joined must accept",
-        "joined_needs_a_block"                               => "HookChannel#handle_joined must accept",
-        "joined_takes_a_union_without_message"               => "HookChannel#handle_joined must accept",
-        "joined_takes_a_nested_union_without_message"        => "HookChannel#handle_joined must accept",
-        "joined_takes_a_union_of_the_apps_own"               => "Chat::Channel#handle_joined must accept",
-        "joined_takes_a_generic"                             => "HookChannel#handle_joined must accept",
-        "joined_takes_a_string_below_a_good_parent"          => "HookChannel#handle_joined must accept",
-        "joined_in_a_module"                                 => "HookFromAModule#handle_joined must accept",
-        "joined_takes_an_app_request"                        => "Chat::Channel#handle_joined must accept",
-        "joined_takes_an_app_message"                        => "Chat::Channel#handle_joined must accept",
-        "joined_takes_an_app_socket"                         => "Chat::Channel#handle_joined must accept",
-        "joined_takes_the_message_of_another_amber"          => "Town::Hall::Channel#handle_joined must accept",
-        "joined_takes_an_included_amber"                     => "DirectoryChannel#handle_joined must accept",
-        "joined_takes_a_private_amber"                       => "Annex::Channel#handle_joined must accept",
-        "joined_takes_an_amber_included_around_it"           => "Square::Channel#handle_joined must accept",
-        "joined_takes_the_channels_own_amber"                => "OwnAmberChannel#handle_joined must accept",
-        "joined_takes_the_files_private_amber"               => "PrivateAmberChannel#handle_joined must accept",
-        "joined_takes_the_amber_of_a_private_namesake"       => "Depot::Channel#handle_joined must accept",
-        "joined_in_a_generic_channel"                        => "GenericChannel(String)#handle_joined must accept",
-        "joined_in_a_generic_parent"                         => "GenericBaseChannel(String)#handle_joined must accept",
-        "joined_in_a_generic_module"                         => "GenericHook(String)#handle_joined must accept",
-        "message_takes_a_string"                             => "abstract `def Amber::WebSockets::Channel#handle_message(client_socket : ClientSocket, msg : Message)` must be implemented by HookChannel",
-        "message_takes_one_socket_class"                     => "abstract `def Amber::WebSockets::Channel#handle_message(client_socket : ClientSocket, msg : Message)` must be implemented by HookChannel",
-        "message_without_nil"                                => "this method overrides Amber::WebSockets::Channel#handle_message(client_socket : ClientSocket, msg : Message) which has an explicit return type of Nil",
-        "message_takes_the_short_message"                    => "HookChannel#handle_message must accept",
-        "message_takes_a_string_below_a_good_parent"         => "HookChannel#handle_message must accept every (client_socket : ::Amber::WebSockets::ClientSocket, msg : ::Amber::WebSockets::Message): leave both untyped or write these names with the leading `::`; a message that it does not take would go to another hook or to none",
-        "message_takes_a_nested_union_without_message"       => "HookChannel#handle_message must accept",
-        "message_takes_one_socket_class_below_a_good_parent" => "HookChannel#handle_message must accept",
-        "message_takes_an_app_message_below_a_good_parent"   => "Chat::Channel#handle_message must accept",
-        "message_takes_a_string_beside_a_good_module"        => "HookChannel#handle_message must accept",
-        "message_in_a_parent"                                => "HookBaseChannel#handle_message must accept",
-        "message_in_a_module"                                => "HookFromAModule#handle_message must accept",
-        "message_in_a_generic_channel"                       => "GenericChannel(String)#handle_message must accept",
+        "joined_takes_a_string"                              => "HookChannel#handle_joined must be declared once, as `def handle_joined(client_socket, message) : Nil`, in a channel, a parent or a module of a channel. A type on a parameter is written `::Amber::WebSockets::ClientSocket` or `::Amber::WebSockets::Message`. Give a helper with other parameters another name. Otherwise a join could be accepted without its check.",
+        "joined_takes_one_socket_class"                      => "HookChannel#handle_joined must be declared once",
+        "joined_takes_the_short_message"                     => "HookChannel#handle_joined must be declared once",
+        "joined_takes_the_short_socket"                      => "HookChannel#handle_joined must be declared once",
+        "joined_takes_one_parameter"                         => "HookChannel#handle_joined must be declared once",
+        "joined_needs_a_third_parameter"                     => "HookChannel#handle_joined must be declared once",
+        "joined_in_a_parent"                                 => "HookBaseChannel#handle_joined must be declared once",
+        "joined_needs_a_third_parameter_before_a_splat"      => "HookChannel#handle_joined must be declared once",
+        "joined_needs_a_named_argument"                      => "HookChannel#handle_joined must be declared once",
+        "joined_needs_a_named_argument_after_a_splat"        => "HookChannel#handle_joined must be declared once",
+        "joined_takes_one_positional_argument"               => "HookChannel#handle_joined must be declared once",
+        "joined_takes_a_splat_of_strings"                    => "HookChannel#handle_joined must be declared once",
+        "joined_needs_a_block"                               => "HookChannel#handle_joined must be declared once",
+        "joined_takes_a_union_without_message"               => "HookChannel#handle_joined must be declared once",
+        "joined_takes_a_nested_union_without_message"        => "HookChannel#handle_joined must be declared once",
+        "joined_takes_a_union_of_the_apps_own"               => "Chat::Channel#handle_joined must be declared once",
+        "joined_takes_a_generic"                             => "HookChannel#handle_joined must be declared once",
+        "joined_takes_a_string_below_a_good_parent"          => "HookChannel#handle_joined must be declared once",
+        "joined_in_a_module"                                 => "HookFromAModule#handle_joined must be declared once",
+        "joined_takes_an_app_request"                        => "Chat::Channel#handle_joined must be declared once",
+        "joined_takes_an_app_message"                        => "Chat::Channel#handle_joined must be declared once",
+        "joined_takes_an_app_socket"                         => "Chat::Channel#handle_joined must be declared once",
+        "joined_takes_the_message_of_another_amber"          => "Town::Hall::Channel#handle_joined must be declared once",
+        "joined_takes_an_included_amber"                     => "DirectoryChannel#handle_joined must be declared once",
+        "joined_takes_a_private_amber"                       => "Annex::Channel#handle_joined must be declared once",
+        "joined_takes_an_amber_included_around_it"           => "Square::Channel#handle_joined must be declared once",
+        "joined_takes_the_channels_own_amber"                => "OwnAmberChannel#handle_joined must be declared once",
+        "joined_takes_the_files_private_amber"               => "PrivateAmberChannel#handle_joined must be declared once",
+        "joined_takes_the_amber_of_a_private_namesake"       => "Depot::Channel#handle_joined must be declared once",
+        "joined_in_a_generic_channel"                        => "GenericChannel(String)#handle_joined must be declared once",
+        "joined_in_a_generic_parent"                         => "GenericBaseChannel(String)#handle_joined must be declared once",
+        "joined_in_a_generic_module"                         => "GenericHook(String)#handle_joined must be declared once",
+        "joined_takes_a_third_parameter_with_a_default"      => "HookChannel#handle_joined must be declared once",
+        "joined_takes_any_splat"                             => "HookChannel#handle_joined must be declared once",
+        "joined_takes_a_splat_after_both"                    => "HookChannel#handle_joined must be declared once",
+        "joined_takes_a_splat_of_strings_after_both"         => "HookChannel#handle_joined must be declared once",
+        "joined_takes_named_arguments"                       => "HookChannel#handle_joined must be declared once",
+        "joined_takes_named_strings"                         => "HookChannel#handle_joined must be declared once",
+        "joined_takes_a_union_with_message"                  => "HookChannel#handle_joined must be declared once",
+        "joined_takes_a_free_variable"                       => "HookChannel#handle_joined must be declared once",
+        "joined_has_a_second_overload_for_a_string"          => "HookChannel#handle_joined must be declared once",
+        "joined_is_declared_twice_with_good_types"           => "HookChannel#handle_joined must be declared once",
+        "joined_in_a_reopened_channel"                       => "Amber::WebSockets::Channel#handle_joined must be declared once",
+        "joined_in_a_module_of_every_channel"                => "HookOfEveryChannel#handle_joined must be declared once",
+        "joined_is_abstract_in_a_module"                     => "HookFromAModule#handle_joined is abstract and HookChannel does not define it. Otherwise a join could be accepted without its check.",
+        "message_takes_a_string"                             => "abstract `def Amber::WebSockets::Channel#handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : ::Amber::WebSockets::Message)` must be implemented by HookChannel",
+        "message_takes_one_socket_class"                     => "abstract `def Amber::WebSockets::Channel#handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : ::Amber::WebSockets::Message)` must be implemented by HookChannel",
+        "message_without_nil"                                => "this method overrides Amber::WebSockets::Channel#handle_message(client_socket : ::Amber::WebSockets::ClientSocket, msg : ::Amber::WebSockets::Message) which has an explicit return type of Nil",
+        "message_takes_the_short_message"                    => "HookChannel#handle_message must be declared once",
+        "message_takes_a_string_below_a_good_parent"         => "HookChannel#handle_message must be declared once, as `def handle_message(client_socket, msg) : Nil`, in a channel, a parent or a module of a channel. A type on a parameter is written `::Amber::WebSockets::ClientSocket` or `::Amber::WebSockets::Message`. Give a helper with other parameters another name. Otherwise a message could go to another hook or to none.",
+        "message_takes_a_nested_union_without_message"       => "HookChannel#handle_message must be declared once",
+        "message_takes_one_socket_class_below_a_good_parent" => "HookChannel#handle_message must be declared once",
+        "message_takes_an_app_message_below_a_good_parent"   => "Chat::Channel#handle_message must be declared once",
+        "message_takes_a_string_beside_a_good_module"        => "HookChannel#handle_message must be declared once",
+        "message_in_a_parent"                                => "HookBaseChannel#handle_message must be declared once",
+        "message_in_a_module"                                => "HookFromAModule#handle_message must be declared once",
+        "message_in_a_generic_channel"                       => "GenericChannel(String)#handle_message must be declared once",
+        "message_takes_named_strings_below_a_good_parent"    => "HookChannel#handle_message must be declared once",
+        "message_has_a_second_overload_for_a_string"         => "HookChannel#handle_message must be declared once",
+        "message_in_a_reopened_channel"                      => "Amber::WebSockets::Channel#handle_message must be declared once",
+        "message_is_abstract_below_a_good_parent"            => "HookFromAModule#handle_message is abstract and HookChannel does not define it. Otherwise a message could go to another hook or to none.",
       }.each do |flag, reason|
         it "fails to compile with #{flag}" do
           compiled, output = type_check_channel_hook(flag)
@@ -368,6 +276,12 @@ describe Amber::WebSockets::Channel do
           output.should contain reason
         end
       end
+    end
+
+    it "leaves an abstract handle_joined of a parent class to Crystal, which refuses it" do
+      compiled, output = type_check_channel_hook("joined_is_abstract_in_a_parent")
+      compiled.should be_false
+      output.should contain "abstract `def HookBaseChannel#handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Amber::WebSockets::Message)` must be implemented by HookChannel"
     end
 
     it "compiles the same app without a flag that breaks a hook" do
