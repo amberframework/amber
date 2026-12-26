@@ -15,16 +15,17 @@ This release fixes one security issue of medium severity in the Amber V2 betas. 
 
 ### A cookie session stayed signed in after `regenerate_session!` replaced it
 
-**Affected:** apps on 2.0.0-beta.25 or earlier that keep the session in the cookie (`signed_cookie`, the
+**Affected:** apps on 2.0.0-beta.12 to beta.25 that keep the session in the cookie (`signed_cookie`, the
 default, or `encrypted_cookie`) and call `regenerate_session!` more than once in a session, for example
-at sign-in and again when the person changes a password. The `adapter` store was not affected.
+at sign-in and again when the person changes a password. Through beta.11 these stores kept the session on
+the server. The `adapter` store is not affected from beta.19 on.
 
 On beta.22 to beta.25 the browser got a new session, but the earlier cookie stayed valid. Someone who
 held a copy of it stayed signed in until `session.max_age_seconds`. Signing out did not end it either.
 
-Beta.21 and earlier had no `session.max_age_seconds` and no list of ended sessions, so a copy of any cookie
-session stayed valid, also after a sign-out. Before beta.19 `regenerate_session!` left a cookie session as
-it was.
+Beta.12 to beta.21 had no `session.max_age_seconds` and no list of ended sessions, so a copy of any cookie
+session stayed valid, also after a sign-out. On beta.12 to beta.18 `regenerate_session!` left a cookie
+session as it was.
 
 Replacing a signed-in session now ends the earlier one at once. As for sign-outs, use a shared
 `session.adapter` when the app has several processes, or when this must last through a restart: the default
@@ -33,8 +34,9 @@ list is in memory, and a restart empties it.
 **After you update,** the server knows only the sessions that are replaced from then on. To end the ones
 replaced before, change the app's secret. That signs everyone out.
 
-**If you can't update yet,** use the `adapter` session store. On beta.22 to beta.25 a shorter
-`session.max_age_seconds` also helps.
+**If you can't update yet,** use the `adapter` session store. On beta.12 to beta.18 the action must also
+read the session, for example `session[:user_id]`, before it calls `regenerate_session!`; without that the
+call does nothing. On beta.22 to beta.25 a shorter `session.max_age_seconds` also helps.
 
 Advisory: "A cookie session stays signed in after `regenerate_session!` replaces it", on the
 [advisories page](https://github.com/amberframework/amber/security/advisories).
@@ -65,8 +67,12 @@ The [changelog](CHANGELOG.md) lists every change.
 ### Sessions
 
 - Limit how often one person can call an action that renews a signed-in session. Each call adds one id to
-  the revoked list, and a full list ends every cookie session issued up to then.
+  the revoked list. When the list is full, every cookie session issued before the request that filled it
+  is ended.
 - A request that arrives with the replaced cookie reads an empty session.
+- The response to a request with the cookie of a session that was signed out or replaced sends `Set-Cookie`
+  only when the action writes to the session. For a signed-out session it always sent an empty one before.
+  Update a test that expects that cookie.
 
 The [session guide](docs/guides/cookies-and-sessions.md) has the rules.
 
