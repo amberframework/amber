@@ -55,13 +55,16 @@
 # docs/contributing/defect-patterns.md. Same process as version 9 (decision
 # 0029-defect-patterns-are-review-rules.md).
 #
+# Rules version 11: CI checks citations in the description and changed
+# Markdown against the pull request head with the v2-dev checker (#2028).
+#
 # A change to any rule bumps rules_version here and on that rule. Every review,
 # grade and lint result records the rules_version it applied.
 
 pack: amber/review
 library: amber
 version: 1.0.0
-rules_version: 10
+rules_version: 11
 untouched_code_severity: MINOR # a match on a line the change did not add or modify
 
 modes:
@@ -1270,9 +1273,8 @@ rules:
 
   - id: amber-review/citations-match-head
     title: Every path:line the description and docs cite exists at the head
-    rules_version: 9
-    enforced_from: advisory
-    becomes_enforced_when: "A CI job that runs the v2-dev copy of check_cited_lines on the pull request description and its changed docs, with no token beyond read access, runs on every pull request to v2-dev and is green on v2-dev."
+    rules_version: 11
+    enforced_from: enforced
     modes: [contributor]
     applies_to: ["**"]
     severity: warning

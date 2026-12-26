@@ -71,9 +71,54 @@ describe Contributing::CitedLinesInDocument do
     it "refuses a path that climbs out of the repository" do
       problems_in("docs/../../etc/passwd.md:1").should eq ["docs/../../etc/passwd.md:1: the path leaves the repository"]
     end
+
+    it "reports a leading parent component" do
+      problems_in("../spec/example.cr:1").should eq ["../spec/example.cr:1: the path leaves the repository"]
+    end
+
+    it "checks a leading parent component in a link and a reference definition" do
+      problems_in(<<-MARKDOWN).should eq [
+        [`../spec/a.cr`:1](../spec/a.cr#L1)
+
+        [`../spec/b.cr`:1]: ../spec/b.cr#L1
+        MARKDOWN
+        "../spec/b.cr:1: the path leaves the repository",
+        "../spec/a.cr:1: the path leaves the repository",
+      ]
+    end
+
+    it "reads a symlink within the checkout" do
+      with_checkout do |root|
+        File.symlink("example.cr", File.join(root, "src/amber/link.cr"))
+        Contributing::CitedLinesInDocument.new("src/amber/link.cr:3", File.join(root, "src/..")).list_of_problems.should be_empty
+      end
+    end
+
+    it "refuses a sibling with the same prefix for both line counts and link titles" do
+      with_checkout do |parent|
+        root = File.join(parent, "head")
+        sibling = File.join(parent, "head-other")
+        Dir.mkdir_p(File.join(root, "spec"))
+        Dir.mkdir_p(sibling)
+        File.write(File.join(sibling, "example.cr"), "external\n")
+        File.symlink(sibling, File.join(root, "spec/link"))
+        File.symlink(File.join(sibling, "example.cr"), File.join(root, "spec/file.cr"))
+        document = %(spec/file.cr:1 and [spec/link/example.cr:1](spec/link/example.cr#L1 "other"))
+        before = GC.stats.total_bytes
+        Contributing::CitedLinesInDocument.new(document, root).list_of_problems.should eq [
+          "spec/file.cr:1: the path leaves the repository",
+          "spec/link/example.cr:1: the path leaves the repository",
+        ]
+        (GC.stats.total_bytes - before).should be < 1_048_576_u64
+      end
+    end
   end
 
   context "text that is not an Amber citation" do
+    it "accepts a description without citations" do
+      problems_in("Fix the contribution checks.").should be_empty
+    end
+
     it "leaves Crystal stdlib paths, paths inside other paths and bare paths alone" do
       problems_in("stdlib `src/http/common.cr:44`, lib/x/src/amber/a.cr:9, src/amber/example.cr with no line").should be_empty
     end
