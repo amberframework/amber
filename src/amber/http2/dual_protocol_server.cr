@@ -187,10 +187,18 @@ module Amber::HTTP2
 
     # Binds a plaintext listener that speaks only HTTP/2 with prior
     # knowledge, for a proxy that is configured to send h2c: every
-    # connection goes to the HTTP/2 loop, so one that does not open with the
-    # preface is answered with GOAWAY PROTOCOL_ERROR instead of being read as
-    # HTTP/1.1. Each accepted connection gets `TCP_NODELAY` when
-    # *tcp_nodelay* is true. Returns the address it listens on.
+    # connection goes to the HTTP/2 loop, and none is read as HTTP/1.1.
+    #
+    # A connection whose first bytes differ from the preface, or whose first
+    # frame of a known type is not SETTINGS, is closed. A GOAWAY that arrives
+    # carries PROTOCOL_ERROR, or FRAME_SIZE_ERROR when that frame's length is
+    # invalid. One that stops partway is closed with GOAWAY NO_ERROR after
+    # `server.http2.preface_timeout_seconds`, or sooner when a shorter
+    # `server.http2.header_timeout_seconds` ends a preface or frame that has
+    # begun.
+    #
+    # Each accepted connection gets `TCP_NODELAY` when *tcp_nodelay* is true.
+    # Returns the address it listens on.
     def bind_http2_only_tcp(host : String, port : Int32, reuse_port : Bool = false, tcp_nodelay : Bool = true) : Socket::IPAddress
       address = Amber::Server.bind_tcp_listener(self, host, port, reuse_port, tcp_nodelay)
       @list_of_http2_only_ports << address.port
