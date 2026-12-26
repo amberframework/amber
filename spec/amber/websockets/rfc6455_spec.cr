@@ -383,7 +383,7 @@ describe "RFC 6455 section 5.1 client masking" do
     outcome = run_server_connection(client_bytes.to_slice)
 
     outcome.list_of_delivered_messages.should be_empty
-    # RFC 6455 section 7.1.5: the code is 1006 when the client sent no close frame.
+    # Crystal refuses the frame with a plain exception, which counts as a failed read.
     outcome.list_of_close_codes.should eq [HTTP::WebSocket::CloseCode::AbnormalClosure]
     outcome.bytes_sent_to_client.should eq Bytes[0x88, 0x02, 0x03, 0xea]
     outcome.count_of_bytes_read.should eq 2_u32

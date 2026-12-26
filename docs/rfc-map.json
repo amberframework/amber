@@ -2769,7 +2769,7 @@
       "spec/amber/websockets/rfc6455_spec.cr:377": "it \"answers an unmasked text frame with a 1002 close frame, reports 1006 and reads nothing after its header\" do"
     },
     "source": "`src/amber/websockets/bounded_protocol.cr`<br>`src/amber/websockets/connection.cr`",
-    "limits": "Checked with a text frame. The close callback gets 1006, because the client sent no close frame (section 7.1.5).",
+    "limits": "Checked with a text frame. The close callback gets 1006: Crystal refuses the frame with a plain exception, which Amber counts as a failed read.",
     "group": "RFC 6455: The WebSocket Protocol"
   },
   {
