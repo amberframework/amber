@@ -1722,8 +1722,8 @@
     "issue": null,
     "evidence": {
       "spec/amber/http2/dual_protocol_server_spec.cr:2106": "it \"handles #{bytesize} encoded bytes across #{continuations} continuations\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2483": "it \"takes the block, answers 431 for its decoded size and keeps serving the connection\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2495": "it \"ends the connection with GOAWAY ENHANCE_YOUR_CALM for #{description}\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2506": "it \"takes the block, answers 431 for its decoded size and keeps serving the connection\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2518": "it \"ends the connection with GOAWAY ENHANCE_YOUR_CALM for #{description}\" do"
     },
     "source": "`src/amber/http2/connection_policy.cr`<br>`lib/mica/src/mica/http2/frame_parser.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
     "limits": "The public preset accepts 32,768 encoded bytes and 16 continuations, the internal preset 131,072 and 64. A block at both limits reaches the decoded-list check, which answers 431, and the connection keeps serving. One more byte or frame ends the connection with ENHANCE_YOUR_CALM.",
@@ -1832,9 +1832,9 @@
     "evidence": {
       "spec/amber/http2/dual_protocol_server_spec.cr:2145": "it \"allows 65,535 unread bytes and resets just the stream on the next byte\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2174": "it \"sends exactly one 16,384-byte update at the acknowledgment threshold (§6.9.1)\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2562": "it \"keeps both streams open with no connection credit, and returns all of it once the handlers have read\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2582": "it \"ends the connection with GOAWAY FLOW_CONTROL_ERROR and resets neither stream\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2597": "it \"credits the whole frame at its first byte, keeps the rest in the view, and counts only the next frame as pending\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2585": "it \"keeps both streams open with no connection credit, and returns all of it once the handlers have read\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2605": "it \"ends the connection with GOAWAY FLOW_CONTROL_ERROR and resets neither stream\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2620": "it \"credits the whole frame at its first byte, keeps the rest in the view, and counts only the next frame as pending\" do"
     },
     "source": "`src/amber/http2/request_body.cr`<br>`src/amber/http2/serve_connection.cr`",
     "limits": "The stream accepts 65,535 pending bytes and resets on the next. Two streams together fill a 65,535-byte connection window; one more byte ends the connection with FLOW_CONTROL_ERROR, and reading returns the full credit. WINDOW_UPDATE credits 16,384 bytes at the threshold. The first byte read of a DATA frame credits the whole frame while the chunk view still holds the rest, so the window bounds pending bytes and the view is storage beside it.",
@@ -1943,8 +1943,8 @@
       "spec/amber/http2/dual_protocol_server_spec.cr:1927": "it \"answers a required path and refuses a missing path on its own stream (§8.3.1)\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:480": "it \"gives the handler Host from :authority, joined cookies and the peer address\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1237": "it \"keeps every value of a repeated field in order, and :authority as Host\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2644": "it \"gives the handler Host from :authority\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2670": "it \"resets a request with #{description} before any handler runs, and serves the next stream\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2667": "it \"gives the handler Host from :authority\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2693": "it \"resets a request with #{description} before any handler runs, and serves the next stream\" do"
     },
     "source": "`src/amber/http2/stream.cr`<br>`lib/mica/src/mica/http2/field_rules.cr`",
     "limits": "Ordinary requests require one each of method, scheme and path before regular fields. A request without one of them, with a second method, scheme, authority or path, or with a regular field first is reset with PROTOCOL_ERROR before any handler runs. The handler gets Host from :authority when Host is absent.",
@@ -1961,9 +1961,9 @@
       "spec/amber/http2/dual_protocol_server_spec.cr:1335": "it \"accepts empty and visible fields, trailers and the exact declared length\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1393": "it \"refuses #{field.inspect} with PROTOCOL_ERROR and keeps serving\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:1269": "it \"refuses a field HTTP/2 allows exactly when HTTP::Headers#add refuses it, as before\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2699": "it \"resets a request whose value has #{description} before any handler runs, and serves the stream beside it\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2724": "it \"gives the handler the field\" do",
-      "spec/amber/http2/dual_protocol_server_spec.cr:2744": "it \"resets a request whose field name has #{description} before any handler runs, and serves the next stream\" do"
+      "spec/amber/http2/dual_protocol_server_spec.cr:2722": "it \"resets a request whose value has #{description} before any handler runs, and serves the stream beside it\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2747": "it \"gives the handler the field\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2767": "it \"resets a request whose field name has #{description} before any handler runs, and serves the next stream\" do"
     },
     "source": "`src/amber/http2/stream.cr`<br>`src/amber/http2/checked_header_fields.cr`<br>`lib/mica/src/mica/hpack/header.cr`<br>`lib/mica/src/mica/http2/field_rules.cr`",
     "limits": "Lowercase names, no NUL, CR or LF, and no outer SP or HTAB. Examples send NUL, CR, LF, and a space or tab at either end; each resets its stream before any handler runs, and the stream beside it is served. Names with 0x21 and 0x7e are served; names with NUL, a space, 0x7f, 0x80, 0xff or a colon after the first byte are reset too. Others cover uppercase names, empty and visible values, and the separate standard library value check.",
