@@ -6041,7 +6041,7 @@
       "spec/amber/schema/cbor_spec.cr:394": "it \"refuses the initial byte 0x#{initial.to_s(16)}, whose additional information is #{initial & 0x1f}\" do"
     },
     "source": "`src/amber/schema/cbor.cr`",
-    "limits": "Additional information 27 reads its eight-byte argument, and an argument that ends early is refused. 28, 29, 30 and 31 are refused at the initial byte with the same exact error by the integer reader and the tree reader. An indefinite map is refused too.",
+    "limits": "Additional information 27 reads its eight-byte argument, and an argument that ends early is refused. In an unsigned integer, 28, 29, 30 and 31 are refused at the initial byte with the same exact error by the integer reader and the tree reader. An indefinite map is refused too.",
     "group": "RFC 8949: Concise Binary Object Representation (CBOR)"
   },
   {
@@ -6150,7 +6150,7 @@
       "spec/amber/schema/cbor_spec.cr:478": "it \"refuses #{hex}\" do"
     },
     "source": "`src/amber/schema/cbor.cr`",
-    "limits": "Simple values 20, 21 and 22 read as false, true and null; every other one, one-byte or two-byte, is refused, and so is a break without an open item. Each float width reads its largest finite value and refuses a missing last byte, both infinities and NaN.",
+    "limits": "Simple values 20, 21 and 22 read as false, true and null; 0, 18, 19 and 23 are refused, and so are 32 and 255 in two bytes, additional information 28, and a break without an open item. Each float width reads its largest finite value and refuses a missing last byte, both infinities and NaN.",
     "group": "RFC 8949: Concise Binary Object Representation (CBOR)"
   },
   {
