@@ -12,7 +12,7 @@ When the list in the process is full, the id that is one too many makes the list
 
 A session issued in the second of the cut-off is refused. A session that starts after the overflow gets the clock's second as its issue time, or the second after the cut-off when the clock has not passed the cut-off yet. So the renewed session of the request that overflows the list stays readable.
 
-A cookie session issued more than 300 seconds ahead is read as empty (decision record 0009). When the cut-off is ahead of the clock, those 300 seconds are counted from the cut-off. So after a clock that ran ahead is corrected, people can sign in at once, however large the correction was. The revoked list keeps such a session's id until the session's own end.
+A cookie session issued more than 300 seconds ahead is read as empty (decision record 0009). When the cut-off is ahead of the clock, those 300 seconds are counted from the cut-off. So after a clock that ran ahead is corrected, people can sign in at once, however large the correction was. The revoked list keeps such a session's id until the session's own end, for at most 2,147,483,647 seconds (68 years), the largest lifetime an entry can have.
 
 A shared adapter has no cut-off. It lists every id, and a new session's issue time is the server's clock.
 
