@@ -339,6 +339,7 @@ end
 # of the stream.
 private record ClientStreamOutcome,
   list_of_delivered_messages : Array(String),
+  list_of_pong_payloads : Array(String),
   list_of_close_codes : Array(HTTP::WebSocket::CloseCode),
   bytes_sent_to_client : Bytes,
   count_of_bytes_read : UInt32
@@ -348,13 +349,15 @@ private def run_server_connection(client_bytes : Bytes) : ClientStreamOutcome
   reply = IO::Memory.new
   connection = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(IO::Stapled.new(incoming, reply), 125_u8, sync_close: false))
   list_of_delivered_messages = [] of String
+  list_of_pong_payloads = [] of String
   list_of_close_codes = [] of HTTP::WebSocket::CloseCode
+  connection.on_pong { |payload| list_of_pong_payloads << payload }
   connection.on_text_bytes { |bytes| list_of_delivered_messages << String.new(bytes) }
   connection.on_binary { |bytes| list_of_delivered_messages << "binary #{bytes.hexstring}" }
   connection.on_close { |code, _reason| list_of_close_codes << code }
   connection.run
   connection.closed?.should be_true
-  ClientStreamOutcome.new(list_of_delivered_messages, list_of_close_codes, reply.to_slice, incoming.pos.to_u32)
+  ClientStreamOutcome.new(list_of_delivered_messages, list_of_pong_payloads, list_of_close_codes, reply.to_slice, incoming.pos.to_u32)
 end
 
 # The text "a" in one final frame, masked with the key 0F 00 00 00.
@@ -384,5 +387,46 @@ describe "RFC 6455 section 5.1 client masking" do
     outcome.list_of_close_codes.should eq [HTTP::WebSocket::CloseCode::AbnormalClosure]
     outcome.bytes_sent_to_client.should eq Bytes[0x88, 0x02, 0x03, 0xea]
     outcome.count_of_bytes_read.should eq 2_u32
+  end
+end
+
+# Sends *first_frame*, a frame of a reserved *opcode* and a masked text
+# frame, and checks that the reserved opcode fails the connection: the reader
+# takes its two header bytes and nothing after them.
+private def expect_reserved_opcode_failure(first_frame : Bytes, opcode : UInt8) : ClientStreamOutcome
+  client_bytes = IO::Memory.new
+  client_bytes.write(first_frame)
+  client_bytes.write(Bytes[0x80_u8 | opcode, 0x80, 0, 0, 0, 0])
+  client_bytes.write(MASKED_TEXT_FRAME)
+
+  outcome = run_server_connection(client_bytes.to_slice)
+
+  outcome.list_of_close_codes.should eq [HTTP::WebSocket::CloseCode::ProtocolError]
+  outcome.bytes_sent_to_client.should eq Bytes[0x88, 0x02, 0x03, 0xea]
+  outcome.count_of_bytes_read.should eq first_frame.size.to_u32 + 2_u32
+  outcome
+end
+
+describe "RFC 6455 section 5.2 reserved opcodes" do
+  context "after a binary frame, opcode 2" do
+    {3_u8, 4_u8, 5_u8, 6_u8, 7_u8}.each do |opcode|
+      it "delivers the binary message, then fails the connection with 1002 at opcode #{opcode}" do
+        outcome = expect_reserved_opcode_failure(Bytes[0x82, 0x81, 0, 0, 0, 0, 0x62], opcode)
+
+        outcome.list_of_delivered_messages.should eq ["binary 62"]
+        outcome.list_of_pong_payloads.should be_empty
+      end
+    end
+  end
+
+  context "after a pong, opcode 10" do
+    {11_u8, 12_u8, 13_u8, 14_u8, 15_u8}.each do |opcode|
+      it "accepts the pong, then fails the connection with 1002 at opcode #{opcode}" do
+        outcome = expect_reserved_opcode_failure(Bytes[0x8a, 0x81, 0, 0, 0, 0, 0x70], opcode)
+
+        outcome.list_of_pong_payloads.should eq ["p"]
+        outcome.list_of_delivered_messages.should be_empty
+      end
+    end
   end
 end
