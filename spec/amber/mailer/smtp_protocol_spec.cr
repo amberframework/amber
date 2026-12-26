@@ -12,7 +12,9 @@ private class RecordingSMTPServer
   getter port : UInt16
   getter? has_stopped_serving = false
 
-  # Replies, written to the wire exactly as given.
+  # Replies, written to the wire exactly as given. A reply without its line end
+  # is cut off: the server ends its side of the connection after it and still
+  # records what the client sends. An empty one leaves the client waiting.
   property greeting = "220 ready\r\n"
   property ehlo_reply = "250-mail.example\r\n250 OK\r\n"
   property mail_reply = "250 OK\r\n"
@@ -144,8 +146,7 @@ private class RecordingSMTPServer
 
   private def converse(client : TCPSocket) : Nil
     client.read_timeout = 2.seconds
-    client << greeting
-    client.flush
+    answer(client, greeting)
     is_reading_message = false
     while line = client.gets(chomp: false)
       received << line
@@ -158,29 +159,33 @@ private class RecordingSMTPServer
           next
         end
         sleep(acceptance_delay) unless acceptance_delay.zero?
-        client << accepted_reply
+        answer(client, accepted_reply)
       elsif line.starts_with?("EHLO")
-        client << ehlo_reply
+        answer(client, ehlo_reply)
       elsif line.starts_with?("MAIL FROM:")
-        client << mail_reply
+        answer(client, mail_reply)
       elsif line.starts_with?("RCPT TO:")
         sleep(rcpt_delay) unless rcpt_delay.zero?
-        client << rcpt_reply
+        answer(client, rcpt_reply)
       elsif line == "DATA\r\n"
         is_reading_message = true
-        client << data_reply
+        answer(client, data_reply)
       elsif line == "QUIT\r\n"
         sleep(quit_delay) unless quit_delay.zero?
         reply = quit_reply
         break unless reply
-        client << reply
-        client.flush
+        answer(client, reply)
         break
       else
-        client << "500 Unrecognized\r\n"
+        answer(client, "500 Unrecognized\r\n")
       end
-      client.flush
     end
+  end
+
+  private def answer(client : TCPSocket, reply : String) : Nil
+    client << reply
+    client.flush
+    client.close_write unless reply.empty? || reply.ends_with?('\n')
   end
 end
 
@@ -457,6 +462,49 @@ describe "Amber::Mailer::SMTPAdapter and server replies" do
       server.ehlo_reply = "250-mail.example\n250 OK\n"
 
       adapter_for(server).deliver(plain_email).is_successful.should be_true
+    end
+  end
+
+  {
+    {"the greeting", ->(server : RecordingSMTPServer, cut : String) { server.greeting = cut }, 220, ""},
+    {"the reply to EHLO", ->(server : RecordingSMTPServer, cut : String) { server.ehlo_reply = cut }, 250, "EHLO localhost\r\n"},
+    {"the reply to MAIL FROM", ->(server : RecordingSMTPServer, cut : String) { server.mail_reply = cut }, 250, "MAIL FROM:<app@example.com>\r\n"},
+    {"the reply to RCPT TO", ->(server : RecordingSMTPServer, cut : String) { server.rcpt_reply = cut }, 250, "RCPT TO:<alice@example.com>\r\n"},
+    {"the reply to DATA", ->(server : RecordingSMTPServer, cut : String) { server.data_reply = cut }, 354, "DATA\r\n"},
+    {"the reply to the final dot", ->(server : RecordingSMTPServer, cut : String) { server.accepted_reply = cut }, 250, "\r\n.\r\n"},
+  }.each do |reply_name, set_reply, code, last_command|
+    {"#{code}", "#{code} 2.0.0 Que", "#{code} OK\r", "#{code}-first\r\n#{code} la"}.each do |cut|
+      it "fails and sends nothing more when the connection closes inside #{reply_name}, after #{cut.inspect}" do
+        with_recording_server do |server|
+          set_reply.call(server, cut)
+
+          result = adapter_for(server).deliver(plain_email)
+
+          result.error.should eq("SMTP server closed connection unexpectedly")
+          result.is_successful.should be_false
+          server.wait_for_conversation_to_end
+          server.received.to_s.should end_with(last_command)
+          server.received.empty?.should eq(last_command.empty?)
+        end
+      end
+    end
+  end
+
+  it "counts the delivery as successful when the reply to QUIT is cut off" do
+    with_recording_server do |server|
+      server.quit_reply = "221 By"
+
+      adapter_for(server).deliver(plain_email).is_successful.should be_true
+    end
+  end
+
+  it "names the closed connection for a cut line of 4095 bytes, and the limit for one of 4096" do
+    {4095 => "SMTP server closed connection unexpectedly", 4096 => "SMTP reply line is longer than 4096 bytes"}.each do |bytes, error|
+      with_recording_server do |server|
+        server.accepted_reply = "250 " + "x" * (bytes - 4)
+
+        adapter_for(server).deliver(plain_email).error.should eq(error)
+      end
     end
   end
 
