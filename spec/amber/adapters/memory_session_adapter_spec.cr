@@ -371,3 +371,33 @@ describe Amber::Adapters::MemorySessionAdapter do
     end
   end
 end
+
+# Type-checks spec/fixtures/compile/memory_session_adapter_past_int32_limit.cr
+# in a child process, so its intended compile error fails only this example.
+private def type_check_limit_past_int32 : {Process::Status, String}
+  fixture_path = File.expand_path("../../fixtures/compile/memory_session_adapter_past_int32_limit.cr", __DIR__)
+  compiler_output = IO::Memory.new
+  status = Process.run(FixtureCompiler.executable, ["build", "--no-codegen", "--no-color", fixture_path], output: compiler_output, error: compiler_output)
+  {status, compiler_output.to_s}
+end
+
+describe "the largest max_sessions" do
+  context "at the boundary: Int32::MAX sessions" do
+    it "is accepted, and a session is stored under it" do
+      adapter = Amber::Adapters::MemorySessionAdapter.new(max_sessions: Int32::MAX)
+      adapter.max_sessions.should eq 2_147_483_647
+      adapter.set("first", "key", "1")
+      adapter.set("second", "key", "2")
+      adapter.size.should eq 2
+      adapter.get("first", "key").should eq "1"
+    end
+  end
+
+  context "just past the boundary: Int32::MAX + 1 sessions" do
+    it "does not compile" do
+      status, compiler_output = type_check_limit_past_int32
+      status.success?.should be_false
+      compiler_output.should contain "Error: expected argument 'max_sessions' to 'Amber::Adapters::MemorySessionAdapter.new' to be Int32, not Int64"
+    end
+  end
+end

@@ -16,4 +16,19 @@ module CookieHelper
     cookies.write(http_headers)
     http_headers["Set-Cookie"]
   end
+
+  # The `signed` or `encrypted` cookie store of *jar*.
+  def cookie_store_of_kind(jar : Amber::Router::Cookies::Store, kind : String) : Amber::Router::Cookies::AbstractStore
+    case kind
+    when "signed"    then jar.signed
+    when "encrypted" then jar.encrypted.as(Amber::Router::Cookies::EncryptedStore) # a spec's own Store may override it
+    else                  raise ArgumentError.new("No cookie store of kind #{kind.inspect}")
+    end
+  end
+
+  # The attributes of a `Set-Cookie` *field* in order, without the
+  # `expires` date that the permanent store adds.
+  def set_cookie_attributes(field : String) : Array(String)
+    field.split("; ").skip(1).reject(&.starts_with?("expires="))
+  end
 end

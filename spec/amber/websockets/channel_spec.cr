@@ -43,14 +43,14 @@ module Amber
       it "should call `handle_joined`" do
         _, client_socket = create_user_socket
         channel = client_socket.get_channel("user_room").not_nil!
-        channel.subscribe_to_channel(client_socket, "{}")
+        channel.subscribe_to_channel(client_socket, Amber::WebSockets::Message.new("join", "room:1"))
         channel.as(UserChannel).test_field.should contain("handle joined #{client_socket.id}")
       end
 
       it "should call `after_join` after `handle_joined`" do
         _, client_socket = create_user_socket
         channel = client_socket.get_channel("user_room").not_nil!
-        channel.subscribe_to_channel(client_socket, "{}")
+        channel.subscribe_to_channel(client_socket, Amber::WebSockets::Message.new("join", "room:1"))
 
         test_field = channel.as(UserChannel).test_field
         test_field.should contain("handle joined #{client_socket.id}")
@@ -170,7 +170,7 @@ module Amber
         _, client_socket = create_user_socket
 
         # This should not raise because on_error catches it
-        error_channel.subscribe_to_channel(client_socket, "{}")
+        error_channel.subscribe_to_channel(client_socket, Amber::WebSockets::Message.new("join", "room:1"))
 
         error_channel.list_of_errors.size.should eq 1
         error_channel.list_of_errors.first.message.should eq "join error"
@@ -204,7 +204,7 @@ module Amber
 
         _, client_socket = create_user_socket
         channel = client_socket.get_channel("user_room").not_nil!
-        channel.subscribe_to_channel(client_socket, "{}")
+        channel.subscribe_to_channel(client_socket, Amber::WebSockets::Message.new("join", "room:1"))
 
         presence = channel.presence_list
         presence.has_key?(client_socket.id).should be_true
@@ -218,7 +218,7 @@ module Amber
         _, client_socket = create_user_socket
         channel = client_socket.get_channel("user_room").not_nil!
 
-        channel.subscribe_to_channel(client_socket, "{}")
+        channel.subscribe_to_channel(client_socket, Amber::WebSockets::Message.new("join", "room:1"))
         channel.presence_list.has_key?(client_socket.id).should be_true
 
         channel.unsubscribe_from_channel(client_socket)
@@ -234,8 +234,8 @@ module Amber
         channel1 = client_socket1.get_channel("user_room").not_nil!
         channel2 = client_socket2.get_channel("user_room").not_nil!
 
-        channel1.subscribe_to_channel(client_socket1, "{}")
-        channel2.subscribe_to_channel(client_socket2, "{}")
+        channel1.subscribe_to_channel(client_socket1, Amber::WebSockets::Message.new("join", "room:1"))
+        channel2.subscribe_to_channel(client_socket2, Amber::WebSockets::Message.new("join", "room:1"))
 
         channel1.presence_count.should eq 2
 
@@ -248,7 +248,7 @@ module Amber
         _, client_socket = create_user_socket
         channel = client_socket.get_channel("user_room").not_nil!
 
-        channel.subscribe_to_channel(client_socket, "{}")
+        channel.subscribe_to_channel(client_socket, Amber::WebSockets::Message.new("join", "room:1"))
 
         class_presence = UserChannel.presence_list("user_room")
         class_presence.has_key?(client_socket.id).should be_true
@@ -262,7 +262,7 @@ module Amber
         _, client_socket = create_user_socket
         channel = client_socket.get_channel("user_room").not_nil!
 
-        channel.subscribe_to_channel(client_socket, "{}")
+        channel.subscribe_to_channel(client_socket, Amber::WebSockets::Message.new("join", "room:1"))
         channel.presence_count.should be > 0
 
         Amber::WebSockets::Channel.reset_presence
