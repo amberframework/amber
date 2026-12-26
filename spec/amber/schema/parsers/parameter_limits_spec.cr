@@ -138,7 +138,7 @@ describe "schema parsers sharing one budget per request" do
     boundary = "ConflictBoundary"
     config = Amber::Configuration::ParamsConfig.new
     config.max_value_bytes = 64
-    config.max_file_bytes = 64_i64
+    config.max_file_bytes = 64
     {
       %(name="a[b]"),
       %(name="a[b]"; filename="big.bin"),
@@ -170,7 +170,7 @@ describe "schema parsers sharing one budget per request" do
 
   it "bounds uploads the schema multipart parser reads into memory" do
     config = Amber::Configuration::ParamsConfig.new
-    config.max_file_bytes = 1_024_i64
+    config.max_file_bytes = 1_024
     boundary = "AmberLimitBoundary"
     body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"d.txt\"\r\n\r\n#{"x" * 4_096}\r\n--#{boundary}--\r\n"
     request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, body)

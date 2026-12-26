@@ -53,7 +53,7 @@ module Amber::Schema::CBOR
       # Decodes one CBOR document from *io* into this type. With
       # *max_document_body_bytes*, a longer body raises
       # `Amber::Exceptions::ParameterLimitExceeded`.
-      def self.from_cbor(io : IO, max_document_body_bytes : Int32? = nil) : self
+      def self.from_cbor(io : IO, max_document_body_bytes : UInt32? = nil) : self
         ::Amber::Schema::CBOR.decode_typed(self, io, max_document_body_bytes)
       end
 
@@ -293,8 +293,8 @@ module Amber::Schema::CBOR
   # as one from the type's own `after_initialize`, is raised as it is.
   # `HTTP::Server::ClientError` goes through untouched (see
   # `Amber::Pipe::Error#call`).
-  def decode_typed(type : T.class, io : IO, max_document_body_bytes : Int32? = nil) : T forall T
-    body = Amber::Router::Parsers::BoundedIO.new(io, Int64::MAX, "max_document_body_bytes")
+  def decode_typed(type : T.class, io : IO, max_document_body_bytes : UInt32? = nil) : T forall T
+    body = Amber::Router::Parsers::BoundedIO.new(io, UInt64::MAX, "max_document_body_bytes")
     reader = Reader.new(body, document_limit: max_document_body_bytes)
     value = read_typed(reader, T, reader.read_initial_byte, 0)
     reader.finish!

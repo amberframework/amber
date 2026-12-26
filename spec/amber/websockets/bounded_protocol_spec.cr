@@ -30,7 +30,7 @@ private def serve(frames : Bytes, max_message_bytes : Int) : Tuple(Array(String)
   io = IO::Stapled.new(IO::Memory.new(frames), reply)
   # Match Server::Handler. Amber keeps control payloads separate from
   # the pending data message, including on Crystal 1.20.
-  session = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(io, max_message_bytes, sync_close: false))
+  session = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(io, max_message_bytes.to_u32, sync_close: false))
   list_of_messages = [] of String
   session.on_message { |message| list_of_messages << message }
   session.run
@@ -272,6 +272,53 @@ module Amber::WebSockets
 
       socket.closed?.should be_true
       close_code(wire.to_slice).should eq 1009
+    end
+  end
+end
+
+module Amber::WebSockets
+  describe BoundedProtocol do
+    describe "its unsigned byte counts" do
+      it "refuses again with 1009, and never overflows, when it is read after a refusal" do
+        reply = IO::Memory.new
+        frames = client_frames("w" * 12, 4)
+        protocol = BoundedProtocol.new(IO::Stapled.new(IO::Memory.new(frames), reply), 9, sync_close: false)
+        buffer = Bytes.new(3)
+        3.times { protocol.receive(buffer) }
+        2.times { expect_raises(IO::Error, "WebSocket message exceeds 9 bytes") { 4.times { protocol.receive(buffer) } } }
+        close_code(reply.to_slice).should eq 1009
+      end
+
+      it "counts each control frame by itself, apart from the message around it" do
+        messages, reply = serve(client_frames("w" * 8, 2, ping_every: 1), 8)
+        messages.should eq ["w" * 8]
+        close_code(reply).should be_nil
+      end
+
+      it "accepts two pings of exactly the limit and refuses a ping one byte longer" do
+        wire = IO::Memory.new
+        client = HTTP::WebSocket::Protocol.new(wire, masked: true)
+        {"pppp", "pppp", "ppppp"}.each { |payload| client.ping(payload) }
+        reply = IO::Memory.new
+        protocol = BoundedProtocol.new(IO::Stapled.new(IO::Memory.new(wire.to_slice), reply), 4, sync_close: false)
+        buffer = Bytes.new(8)
+        Array.new(2) { protocol.receive(buffer).size }.should eq [4, 4]
+        reply.size.should eq 0
+        expect_raises(IO::Error, "WebSocket message exceeds 4 bytes") { protocol.receive(buffer) }
+        close_code(reply.to_slice).should eq 1009
+      end
+
+      it "delivers a message at the largest UInt32" do
+        messages, _ = serve(client_frames("w" * 300, 100), UInt32::MAX)
+        messages.should eq ["w" * 300]
+      end
+    end
+  end
+
+  describe Decoders::BinaryDecoder do
+    it "decodes a message at the largest max_frame_bytes a UInt32 holds" do
+      decoder = Decoders::BinaryDecoder.new(max_frame_bytes: UInt32::MAX)
+      decoder.decode(decoder.encode({"event" => "message", "topic" => "room:1"})).topic.should eq "room:1"
     end
   end
 end
