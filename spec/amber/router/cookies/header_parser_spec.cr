@@ -121,3 +121,37 @@ describe Amber::Router::Cookies::HeaderParser do
     HTTP::Request.from_io(IO::Memory.new(over)).should eq HTTP::Status::REQUEST_HEADER_FIELDS_TOO_LARGE
   end
 end
+
+# RFC 6265 section 4.1.1: a cookie-name is a token of at least one character.
+describe "a Cookie pair's name" do
+  {
+    "no name"                 => "=1",
+    "a name of only spaces"   => "  =1",
+    "a separator in the name" => "x(y=1",
+    "a separator as the name" => "@=1",
+    "an empty name and value" => "=",
+    "a space inside the name" => "x y=1",
+  }.each do |description, malformed_pair|
+    it "leaves out only the pair with #{description}" do
+      cookies_from("a=1; #{malformed_pair}; b=2").should eq({"a" => "1", "b" => "2"})
+    end
+  end
+
+  it "may be one byte long" do
+    cookies_from("a=1; !=2; ~=3").should eq({"a" => "1", "!" => "2", "~" => "3"})
+  end
+end
+
+# RFC 6265 section 4.1.1. The reader also accepts a space inside the value.
+describe "a quoted Cookie value" do
+  {
+    "gives the text between the quotes, its space included" => {"\"x y\"", "x y"},
+    "is empty when the closing quote is missing"            => {"\"x y", ""},
+    "is empty when nothing is between the quotes"           => {"\"\"", ""},
+    "is empty when only the opening quote is sent"          => {"\"", ""},
+  }.each do |outcome, (sent_value, value)|
+    it "#{outcome}, and the next pair is read" do
+      cookies_from("first=f; quoted=#{sent_value}; last=l").should eq({"first" => "f", "quoted" => value, "last" => "l"})
+    end
+  end
+end

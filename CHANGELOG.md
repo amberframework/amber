@@ -38,6 +38,13 @@
   includes a module with one there, no longer compiles (#2206). Declare the hook
   in a channel of your own and inherit from that. One case still compiles: a
   hook in the reopened class with both `::` types, which replaces Amber's own.
+- A `handle_joined` or `handle_message` written as a class method no longer
+  compiles (#2448). Amber never called `def self.handle_joined`, so every join was
+  accepted without its check. Remove the `self.`. The same holds in a parent
+  class and in a module that the channel includes, and for a hook from a module
+  that the channel extends: write `include` instead of `extend`. A module that is
+  included as well as extended, `extend self` too, keeps working. Give a class
+  method with one of these names and another purpose another name.
 - `Channel#subscribe_to_channel` takes a `ClientSocket` and a `Message`. A
   test that passed `"{}"` passes
   `Amber::WebSockets::Message.new("join", "room:1")` (#2206).
@@ -46,6 +53,37 @@
   `decoder.encode(Amber::WebSockets::Message.new("message", "room:1"))`. A
   custom decoder no longer needs `encode(payload : Hash)`; one that keeps it
   still compiles.
+- Cookie sessions use the new session key `_started_at` (#2447). An app that
+  keeps its own value under that key in a cookie session renames it before the
+  upgrade. An app that reads `_issued_at` as the time of the sign-in reads
+  `_started_at` first, when it is present.
+
+### Security
+
+- With the `signed_cookie` and `encrypted_cookie` stores and
+  `session.adapter: memory`, a session that was signed out or replaced stays
+  refused when the full list of revoked sessions overflows. The list now
+  refuses every session issued up to the second in which it overflows. Before,
+  it used the second in which the overflowing request read its session, so a
+  session that was issued and ended in between could be read again from a copy
+  of its cookie. A later overflow never moves that second back. The request
+  that overflows the list keeps its own renewed session. A session that starts
+  while that second is not over yet, or still ahead of a clock that was
+  corrected backward, is read at once: its issue time is the next second, and
+  the clock's second is kept beside it in the new session key `_started_at`.
+  It ends `max_age_seconds` after that start. A shared adapter was not
+  affected. Decision record 0085 (#2447).
+- With the `signed_cookie` and `encrypted_cookie` stores and
+  `session.adapter: memory`, a session that was signed out or replaced stays
+  refused when the server's clock ran ahead and is corrected. While the clock
+  is ahead, a full list of revoked sessions drops entries whose sessions have
+  not really ended. Before, a copy of such a session's cookie was read as
+  signed in again after the correction. The list now remembers the latest end
+  and the latest issue time among the entries it dropped. When the clock is
+  found to be before that end, every cookie session issued up to that issue
+  time is refused and a warning is logged. A session that starts after the
+  correction is read. A shared adapter was not affected. Decision record 0085
+  (#2453).
 
 ### Fixed
 
