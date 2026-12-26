@@ -189,10 +189,17 @@ module Amber::Configuration
       end
 
       it "leaves a value that is no whole number to the YAML reader" do
-        {"many", "1.5", "9223372036854775808", "[1]"}.each do |written|
-          expect_raises(YAML::ParseException) { AppConfig.from_yaml("params:\n  max_params: #{written}\n") }
+        {"many", "1.5", "9223372036854775808"}.each do |written|
+          expect_raises(YAML::ParseException, "Can't read Int64 at line 2, column 15") do
+            AppConfig.from_yaml("params:\n  max_params: #{written}\n")
+          end
         end
-        expect_raises(YAML::ParseException) { ParamsConfig.from_yaml("[1]") }
+        expect_raises(YAML::ParseException, "Expected scalar, not sequence at line 2, column 15") do
+          AppConfig.from_yaml("params:\n  max_params: [1]\n")
+        end
+        expect_raises(YAML::ParseException, "Expected mapping, not YAML::Nodes::Sequence at line 1, column 1") do
+          ParamsConfig.from_yaml("[1]")
+        end
       end
 
       it "reads back every limit it writes" do
