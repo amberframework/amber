@@ -60,11 +60,11 @@ module Amber
       # Handles *msg*, the `Message` a socket sent on this channel's topic.
       # Read its payload with `msg.payload_as(T)`.
       #
-      # An override states `: Nil`. Its parameters may stay untyped. A type on
-      # one is written `::Amber::WebSockets::ClientSocket` or
-      # `::Amber::WebSockets::Message`, with the leading `::`. An override that
-      # takes less fails to compile, since a message that it does not take would
-      # go to another hook or to none.
+      # An override states `: Nil` and takes these two parameters. They may stay
+      # untyped. A type on one is written `::Amber::WebSockets::ClientSocket` or
+      # `::Amber::WebSockets::Message`, with the leading `::`. Any other
+      # parameter or type fails to compile, since a message that the override
+      # does not take would go to another hook or to none.
       abstract def handle_message(client_socket : ClientSocket, msg : Message) : Nil
 
       # Authorization happens here: raise `Amber::WebSockets::JoinRefused`
@@ -76,10 +76,11 @@ module Amber
       #
       # *message* is the join `Message` the socket sent.
       #
-      # Its parameters may stay untyped. A type on one is written
-      # `::Amber::WebSockets::ClientSocket` or `::Amber::WebSockets::Message`,
-      # with the leading `::`. An override that takes less fails to compile,
-      # since a join that it does not take would be accepted without its check.
+      # An override takes these two parameters. They may stay untyped. A type on
+      # one is written `::Amber::WebSockets::ClientSocket` or
+      # `::Amber::WebSockets::Message`, with the leading `::`. Any other
+      # parameter or type fails to compile, since a join that the override does
+      # not take would be accepted without its check.
       #
       # ```
       # def handle_joined(client_socket, message) : Nil
@@ -143,52 +144,42 @@ module Amber
       end
 
       # Fails the build when a channel, its parent or an included module has a
-      # `handle_joined` or a `handle_message` that Amber would not call for every
-      # socket and message. Crystal would add it beside the hook it was meant to
-      # replace, and that other hook would run without a word. The abstract
-      # `handle_message` asks only that some hook accepts them, so it cannot see
-      # a second one below a good parent.
+      # `handle_joined` or a `handle_message` that Amber might not call. Crystal
+      # would add it beside the hook it was meant to replace, and that other hook
+      # would run without a word.
+      #
+      # Each one has the two parameters that Amber passes and nothing else. This
+      # does not follow Crystal's rules for choosing an overload: it asks for the
+      # one form that needs no choice.
       #
       # A type counts only when it is written with the leading `::`. A macro here
       # cannot look a name up where the hook was written, and `Amber::` without
       # the `::` can name an `Amber` of the app, which may be private to its file.
-      # The type may be a member of a union at any depth, since Crystal flattens
-      # it: `(A | B)?` or `::Union(A, B)`. `Union(A, B)` without the `::` can name
-      # a type of the app in the same way, and is refused.
+      #
+      # An `abstract def` of the app needs a hook below it. Crystal is content
+      # with the default `handle_joined` above it, which accepts every join.
       # collar: none, compiled into every join (channel_hook_types_spec.cr)
       private def refuse_uncallable_hooks : Nil
-        {% for type in ([@type] + @type.ancestors).reject { |type| ::Amber::WebSockets::Channel <= type } %}
-          {% for hook, texts in {
-                                  "handle_joined"  => {"message", "a join that it does not take would be accepted without its check"},
-                                  "handle_message" => {"msg", "a message that it does not take would go to another hook or to none"},
-                                } %}
-            {% overrides = type.methods.select { |method| method.name == hook } %}
-            {% takes_every_call = overrides.any? do |method|
-                 splat = method.splat_index
-                 accepted = !method.accepts_block?
-                 ["::Amber::WebSockets::ClientSocket", "::Amber::WebSockets::Message"].each_with_index do |passed, index|
-                   if splat && index >= splat
-                     accepted = false if method.args[splat].name.empty? || !method.args[splat].restriction.is_a?(Nop)
-                   elsif parameter = method.args[index]
-                     list_of_types = [parameter.restriction]
-                     list_of_types.each do |written|
-                       written.types.each { |member| list_of_types << member } if written.is_a?(Union)
-                       written.type_vars.each { |member| list_of_types << member } if written.is_a?(Generic) && written.name.stringify == "::Union"
-                     end
-                     accepted = false unless parameter.restriction.is_a?(Nop) || list_of_types.any? { |written| written.stringify == passed }
-                   else
-                     accepted = false
-                   end
-                 end
-                 method.args.each_with_index do |parameter, index|
-                   filled = splat && splat < 2 ? index <= splat : index < 2 || index == splat
-                   accepted = false if !filled && parameter.default_value.is_a?(Nop)
-                 end
-                 accepted
-               end %}
-            {% if !overrides.empty? && !takes_every_call %}
-              {% raise "#{type}##{hook.id} must accept every (client_socket : ::Amber::WebSockets::ClientSocket, #{texts[0].id} : ::Amber::WebSockets::Message): leave both untyped or write these names with the leading `::`; #{texts[1].id}" %}
+        {% for hook, texts in {
+                                "handle_joined"  => {"message", "a join that it does not take would be accepted without its check"},
+                                "handle_message" => {"msg", "a message that it does not take would go to another hook or to none"},
+                              } %}
+          {% nearest = nil %}
+          {% for type in ([@type] + @type.ancestors).reject { |type| ::Amber::WebSockets::Channel <= type } %}
+            {% for method in type.methods.select { |method| method.name == hook } %}
+              {% nearest = {type, method} unless nearest %}
+              {% takes_both = method.args.size == 2 && !method.splat_index && method.double_splat.is_a?(Nop) && !method.accepts_block? %}
+              {% ["::Amber::WebSockets::ClientSocket", "::Amber::WebSockets::Message"].each_with_index do |passed, index|
+                   written = takes_both && method.args[index].restriction
+                   takes_both = false unless written.is_a?(Nop) || written.stringify == passed
+                 end %}
+              {% unless takes_both %}
+                {% raise "#{type}##{hook.id} must take exactly (client_socket : ::Amber::WebSockets::ClientSocket, #{texts[0].id} : ::Amber::WebSockets::Message): leave each type out or write it with the leading `::`, and add no other parameter; #{texts[1].id}" %}
+              {% end %}
             {% end %}
+          {% end %}
+          {% if nearest && nearest[1].abstract? && !@type.abstract? %}
+            {% raise "#{nearest[0]}##{hook.id} is abstract and #{@type} does not define it; #{texts[1].id}" %}
           {% end %}
         {% end %}
       end

@@ -23,6 +23,10 @@ module HookFromAModule
   {% if flag?(:joined_in_a_module) %}
     def handle_joined(client_socket, message : String) : Nil
     end
+  {% elsif flag?(:joined_is_abstract_in_a_module) %}
+    abstract def handle_joined(client_socket, message) : Nil
+  {% elsif flag?(:message_is_abstract_below_a_good_parent) %}
+    abstract def handle_message(client_socket, msg) : Nil
   {% elsif flag?(:message_in_a_module) %}
     def handle_message(client_socket, msg : String) : Nil
     end
@@ -39,10 +43,12 @@ abstract class HookBaseChannel < Amber::WebSockets::Channel
   {% elsif flag?(:joined_takes_a_string_below_a_good_parent) %}
     def handle_joined(client_socket, message) : Nil
     end
+  {% elsif flag?(:joined_is_abstract_in_a_parent) %}
+    abstract def handle_joined(client_socket, message) : Nil
   {% elsif flag?(:message_in_a_parent) %}
     def handle_message(client_socket, msg : String) : Nil
     end
-  {% elsif flag?(:message_takes_a_string_below_a_good_parent) || flag?(:message_takes_one_socket_class_below_a_good_parent) || flag?(:message_takes_a_nested_union_without_message) %}
+  {% elsif flag?(:message_takes_a_string_below_a_good_parent) || flag?(:message_takes_one_socket_class_below_a_good_parent) || flag?(:message_takes_a_nested_union_without_message) || flag?(:message_takes_named_strings_below_a_good_parent) || flag?(:message_is_abstract_below_a_good_parent) %}
     def handle_message(client_socket, msg) : Nil
     end
   {% end %}
@@ -63,6 +69,16 @@ class HookChannel < HookBaseChannel
   {% elsif flag?(:message_takes_the_short_message) %}
     def handle_message(client_socket, msg : Amber::WebSockets::Message) : Nil
     end
+  {% elsif flag?(:message_takes_named_strings_below_a_good_parent) %}
+    def handle_message(client_socket, msg, **options : String) : Nil
+    end
+  {% elsif flag?(:message_has_a_second_overload_for_a_string) %}
+    def handle_message(client_socket, msg : String) : Nil
+    end
+
+    def handle_message(client_socket, msg) : Nil
+    end
+  {% elsif flag?(:message_is_abstract_below_a_good_parent) %}
   {% elsif flag?(:message_without_nil) %}
     def handle_message(client_socket, msg)
     end
@@ -112,6 +128,36 @@ class HookChannel < HookBaseChannel
     end
   {% elsif flag?(:joined_takes_a_nested_union_without_message) %}
     def handle_joined(client_socket, message : ((String | Int32) | ::Union(Nil, Array(::Amber::WebSockets::Message)))?) : Nil
+    end
+  {% elsif flag?(:joined_takes_a_third_parameter_with_a_default) %}
+    def handle_joined(client_socket, message, reason : String = "none") : Nil
+    end
+  {% elsif flag?(:joined_takes_any_splat) %}
+    def handle_joined(*arguments) : Nil
+    end
+  {% elsif flag?(:joined_takes_a_splat_after_both) %}
+    def handle_joined(client_socket, message, *rest) : Nil
+    end
+  {% elsif flag?(:joined_takes_a_splat_of_strings_after_both) %}
+    def handle_joined(client_socket, message, *roles : String) : Nil
+    end
+  {% elsif flag?(:joined_takes_named_arguments) %}
+    def handle_joined(client_socket, message, **options) : Nil
+    end
+  {% elsif flag?(:joined_takes_named_strings) %}
+    def handle_joined(client_socket, message, **options : String) : Nil
+    end
+  {% elsif flag?(:joined_takes_a_union_with_message) %}
+    def handle_joined(client_socket, message : ::Amber::WebSockets::Message | String) : Nil
+    end
+  {% elsif flag?(:joined_takes_a_free_variable) %}
+    def handle_joined(client_socket, message : Array(T)) : Nil forall T
+    end
+  {% elsif flag?(:joined_has_a_second_overload_for_a_string) %}
+    def handle_joined(client_socket, message : String) : Nil
+    end
+
+    def handle_joined(client_socket, message) : Nil
     end
   {% elsif flag?(:joined_takes_a_generic) %}
     def handle_joined(client_socket, message : Array(String)) : Nil

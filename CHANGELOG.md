@@ -17,17 +17,18 @@
   `::Amber::WebSockets::ClientSocket` and `::Amber::WebSockets::Message`. An app
   that wrote `Amber::WebSockets::Message` adds the `::`; without it the name can
   mean an `Amber` of the app's own, and the hook would never run. An alias, a
-  shorter name and a wider one such as `Object` are refused too.
-  A union may hold the `::` name at any depth; write it as `A | B` or
-  `::Union(A, B)`, since `Union(A, B)` without the `::` is refused.
-- A channel whose `handle_joined` or `handle_message` does not accept every
-  `ClientSocket` and every `Message` no longer compiles (#2206). Such a hook was
-  passed over without a word. With `message : String`, Amber never called it,
+  shorter name and a wider one such as `Object` are refused too, and so is a
+  union.
+- Each `handle_joined` and `handle_message` takes exactly these two parameters
+  (#2206). One with other types, a third parameter, a splat, `**options` or a
+  block no longer compiles, and neither does a second overload for other types.
+  Amber could pass such a hook over without a word. With `message : String`, Amber never called it,
   and with one socket class, such as `client_socket : UserSocket`, Amber called
   it for that class only. Every other join was accepted without its check, and
   every other message went to a parent's or a module's hook. Narrow a socket
   inside the hook with `client_socket.is_a?(UserSocket)`. The same holds for a
-  hook in a parent class or an included module.
+  hook in a parent class or an included module. An `abstract def` of one of them
+  that the channel leaves undefined no longer compiles.
 - `Channel#subscribe_to_channel` takes a `ClientSocket` and a `Message`. A
   test that passed `"{}"` passes
   `Amber::WebSockets::Message.new("join", "room:1")` (#2206).
