@@ -1053,7 +1053,7 @@ describe "HTTP/2 client CLIENT limits (RFC 9113 sections 6.5.2 and 10.5)" do
   end
 
   it "accepts 200 stream resets in a window and ends the connection at the 201st" do
-    goaways = Channel({H2::ErrorCode, String}).new(1)
+    goaways = Channel({H2::ErrorCode?, String}).new(1)
     server = HTTP2HostileServer.new do |peer, _index|
       peer.send_settings
       while frame = peer.next_frame
@@ -1120,7 +1120,7 @@ end
 
 describe "HTTP/2 client connect and idle timeouts (RFC 9113 section 9.1)" do
   it "keeps a connection with an open stream, closes it once idle and dials again" do
-    goaways = Channel(H2::ErrorCode).new(2)
+    goaways = Channel(H2::ErrorCode?).new(2)
     server = HTTP2HostileServer.new do |peer, index|
       peer.send_settings
       while frame = peer.next_frame
