@@ -769,8 +769,8 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 
-  it "lets a 64 MiB download that keeps moving run past the 30 s write timeout" do
-    timeouts = Amber::Server::ConnectionTimeouts.new(write: 30.seconds)
+  it "lets a 64 MiB download that keeps moving run past the write timeout" do
+    timeouts = Amber::Server::ConnectionTimeouts.new(write: 1.second)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(AnsweringWithDownload.new, http2_settings, Amber::Server::ConnectionLimit.new(2), timeouts)
     port = listen_on_loopback(server)
     socket = TCPSocket.new("127.0.0.1", port)
@@ -781,19 +781,19 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
       started_at = Time.instant
       response = HTTP::Client::Response.from_io(socket, ignore_body: true)
       response.status_code.should eq 200
-      # A steady 64 KiB every 32 ms (about 2 MiB/s): the whole body takes
-      # about 33 s, past the 30 s write timeout.
+      # At most 64 KiB every 2 ms: the whole body takes at least 1,024 reads,
+      # so more than 2 s, twice the 1 s write timeout.
       received_size = 0_i64
       buffer = Bytes.new(64 * 1024)
       loop do
-        sleep 32.milliseconds
+        sleep 2.milliseconds
         count = socket.read(buffer)
         break if count == 0
         received_size += count
       end
       elapsed = Time.instant - started_at
       received_size.should eq AnsweringWithDownload::PIECE.size.to_i64 * AnsweringWithDownload::PIECE_COUNT
-      elapsed.should be > 30.seconds
+      elapsed.should be > 1.second
     ensure
       socket.close
       server.close
