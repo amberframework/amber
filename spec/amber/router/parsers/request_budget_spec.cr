@@ -195,7 +195,7 @@ module Amber::Router::Parsers
     end
 
     it "counts an epilogue after the closing boundary toward the body cap" do
-      config = limits_with(&.max_multipart_body_bytes = 1_024_i64)
+      config = limits_with(&.max_multipart_body_bytes = 1_024)
       body = multipart_body("AmberBudgetBoundary", [{"note", nil, "x"}], epilogue: "y" * 4_096)
 
       expect_raises(Amber::Exceptions::ParameterLimitExceeded, /max_multipart_body_bytes/) do
@@ -323,7 +323,7 @@ module Amber::Router::Parsers
 
       begin
         expect_raises(Amber::Exceptions::ParameterLimitExceeded, /max_file_bytes/) do
-          Multipart.parse(request, ParamBudget.new(limits_with(&.max_file_bytes = 65_536_i64)))
+          Multipart.parse(request, ParamBudget.new(limits_with(&.max_file_bytes = 65_536)))
         end
       ensure
         ::File.chmod(directory, 0o700)
@@ -600,7 +600,7 @@ module Amber::Router::Parsers
       it "opens the last allowed byte of a configured or fixed-size document" do
         provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "k")
         short = Amber::Schema::COSE.encrypt0(Bytes.empty, provider)
-        Amber::Schema::COSE.decrypt0(IO::Memory.new(short), provider, max_document_body_bytes: short.size).should eq(Bytes.empty)
+        Amber::Schema::COSE.decrypt0(IO::Memory.new(short), provider, max_document_body_bytes: short.size.to_u32).should eq(Bytes.empty)
         # 25 bytes of headers, a 5-byte length and a 16-byte tag.
         plain = Bytes.new(1_048_530, 0_u8)
         wire = Amber::Schema::COSE.encrypt0(plain, provider)
@@ -653,7 +653,7 @@ module Amber::Router::Parsers
       body.write_byte(0x00)
       body.rewind
       expect_raises(Amber::Exceptions::ParameterLimitExceeded, /max_document_body_bytes/) do
-        Amber::Schema::CBOR.decode_object(body, document.size)
+        Amber::Schema::CBOR.decode_object(body, document.size.to_u32)
       end
     end
 
@@ -943,7 +943,7 @@ describe "RFC 7578 multipart input" do
   end
 
   it "checks every byte against max_file_bytes on the direct and cached schema paths" do
-    config = limits_with(&.max_file_bytes = 16_i64)
+    config = limits_with(&.max_file_bytes = 16)
     parser = Amber::Schema::Parser::MultipartParser
     {"", "x" * 16}.each do |content|
       body = multipart_body("AmberBudgetBoundary", [{"doc", "a.txt", content}])
@@ -1054,7 +1054,7 @@ describe Amber::Schema::Parser::MultipartParser do
     context "just past the boundary: the second file exceeds the cap" do
       it "rejects the entire group at the first extra byte" do
         body = multipart_body("AmberBudgetBoundary", [{"x", "a", "1"}, {"x", "b", "22"}])
-        config = limits_with(&.max_file_bytes = 1_i64)
+        config = limits_with(&.max_file_bytes = 1)
         budget = Amber::Router::Parsers::ParamBudget.new(config)
         expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_file_bytes limit of 1.") do
           Amber::Schema::Parser::MultipartParser.parse_multipart_request(multipart_post(body), budget)

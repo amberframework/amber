@@ -27,6 +27,29 @@ module Amber::HTTP2
 
       @count_of_bytes_written = Atomic(Int64).new(0)
 
+      # Connects to *host* on *port*, each address *host* resolves to for at
+      # most *connect_timeout* when one is given.
+      def initialize(host : String, port : Int32, connect_timeout : Time::Span? = nil)
+        super(host, port, connect_timeout: connect_timeout)
+      end
+
+      # Connects to *host* on *port* for *dial*, trying each address *host*
+      # resolves to in turn, each for at most *connect_timeout*, as
+      # `TCPSocket.new` does. *dial* gets the socket before each connect, so
+      # its last caller to leave can end a connect that waits; it raises here
+      # once it has no caller left. The dial's fiber closes the socket then.
+      def initialize(host : String, port : Int32, connect_timeout : Time::Span, dial : PendingDial)
+        ::Socket::Addrinfo.tcp(host, port) do |address|
+          super(address.family, address.type, address.protocol)
+          dial.hold(self)
+          connect(address, timeout: connect_timeout) do |error|
+            dial.close_socket
+            error
+          end
+        end
+        dial.raise_if_unwanted
+      end
+
       # Bytes the kernel has accepted on this socket so far.
       def count_of_bytes_written : Int64
         @count_of_bytes_written.get

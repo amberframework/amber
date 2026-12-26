@@ -1,7 +1,7 @@
 require "../../spec_helper"
 
 private class CountedChannel < Amber::WebSockets::Channel
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
   end
 end
 

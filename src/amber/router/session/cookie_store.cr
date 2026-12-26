@@ -69,7 +69,8 @@ module Amber::Router::Session
   # set on its first write and again by `regenerate_id` at sign-in. A session
   # older than *max_age_seconds*, or whose id `destroy` listed in
   # *revoked_sessions*, is read as empty, so a copied cookie stops working
-  # at sign-out and when its lifetime ends. A cookie written before signed
+  # at sign-out, when a signed-in session gets a new id (`regenerate_id`),
+  # and when its lifetime ends. A cookie written before signed
   # and encrypted values were bound to their cookie name (decision record
   # 0010) reads as no session.
   class CookieStore < AbstractStore
@@ -140,8 +141,14 @@ module Amber::Router::Session
     # token handed out before sign-in is refused after it. Call it (through
     # `HTTP::Server::Context#regenerate_session!`) after sign-in: the
     # session's lifetime starts again from here.
+    #
+    # When the session was signed in already, its earlier ids are listed in
+    # `revoked_sessions` for the rest of their lifetime, as `destroy` does,
+    # so a copy of the earlier cookie is read as empty from here on and
+    # after a later sign-out. An anonymous session's id is not listed.
     def regenerate_id : String
       end_websocket_connections
+      revoke_session_ids
       new_id = UUID.random.to_s
       session.delete(Amber::Pipe::CSRF::CSRF_KEY)
       session["id"] = new_id
@@ -211,12 +218,17 @@ module Amber::Router::Session
       SessionHash.new
     end
 
-    # Replaces a session read from the cookie with an empty one when it
-    # cannot be used at *now*: revoked, older than `max_age_seconds`, issued
+    # Reads the session from the cookie as empty when it cannot be used at
+    # *now*: revoked, older than `max_age_seconds`, issued
     # more than `SessionConfig::CLOCK_SKEW_SECONDS` after *now*, or with no
     # issue time. A cookie written before signed and encrypted values were
     # bound to their cookie name (decision record 0010) never reaches this
     # check: the store reads it as no cookie at all.
+    #
+    # An expired session's cookie is replaced by the response. A revoked
+    # one's is left alone unless the request writes to the session: a browser
+    # can send a request with its earlier cookie beside the one that gives the
+    # session a new id, and an empty cookie in that answer would sign it out.
     private def check_read_session(now : Time) : Nil
       return if session.empty?
 
@@ -226,7 +238,7 @@ module Amber::Router::Session
       now_unix = now.to_unix
       return end_read_session if issued_at > now_unix + Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS
       return end_read_session if now_unix - issued_at > max_age_seconds
-      return end_read_session if revoked_sessions.revoked?(session["id"], issued_at, now)
+      @session = SessionHash.new if revoked_sessions.revoked?(session["id"], issued_at, now)
     end
 
     # Starts this request with an empty session that replaces the cookie.

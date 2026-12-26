@@ -9,7 +9,7 @@ private def build_multipart_request : HTTP::Request
   HTTP::Request.new("POST", "/", headers, multipart_body)
 end
 
-private def restore_limited(request : HTTP::Request, limit : Int64) : HTTP::Request
+private def restore_limited(request : HTTP::Request, limit : UInt64) : HTTP::Request
   limits = Amber::Configuration::ParamsConfig.new
   limits.max_multipart_restore_bytes = limit
   request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
@@ -368,7 +368,7 @@ module Amber::Router::Parsers
       end
 
       it "leaves the body drained and copies nothing above max_multipart_restore_bytes" do
-        request = restore_limited(build_multipart_request, 16_i64)
+        request = restore_limited(build_multipart_request, 16_u64)
 
         params, files, body_copy = Multipart.parse(request)
 
@@ -379,7 +379,7 @@ module Amber::Router::Parsers
       end
 
       it "copies nothing when max_multipart_restore_bytes is 0" do
-        request = restore_limited(build_multipart_request, 0_i64)
+        request = restore_limited(build_multipart_request, 0_u64)
 
         _params, files, body_copy = Multipart.parse(request)
 
@@ -433,7 +433,7 @@ module Amber::Router::Parsers
 
       it "copies the body into the private upload directory and deletes the copy on a rejected parse" do
         limits = Amber::Configuration::ParamsConfig.new
-        limits.max_file_bytes = 4_i64
+        limits.max_file_bytes = 4
         request = build_multipart_request
         request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
         list_of_copies_before = Dir.glob(::File.join(Amber::Router::File.upload_directory, "amber-multipart-body*"))
