@@ -797,14 +797,22 @@ module Amber::Configuration
         end
       end
 
-      it "accepts http2.max_concurrent_streams left out, at 1 and at 1,000,000" do
-        {"{}", "{max_concurrent_streams: 1}", "{max_concurrent_streams: 1000000}"}.each do |section|
-          ServerConfig.from_yaml("http2: #{section}").check_connection_settings!.should be_nil
+      it "passes startup with the preset when http2.max_concurrent_streams is left out" do
+        config = ServerConfig.from_yaml("http2: {}")
+        config.check_connection_settings!.should be_nil
+        config.http2.max_concurrent_streams.should be_nil
+      end
+
+      it "accepts http2.max_concurrent_streams 1 and 1,000,000 at startup" do
+        {1, 1_000_000}.each do |count|
+          config = ServerConfig.from_yaml("http2:\n  max_concurrent_streams: #{count}\n")
+          config.check_connection_settings!.should be_nil
+          config.validate!.should be_nil
         end
       end
 
       {0, 1_000_001}.each do |count|
-        it "refuses http2.max_concurrent_streams #{count} as validate! does, naming it once" do
+        it "refuses http2.max_concurrent_streams #{count} at startup as full validation does, naming it once" do
           config = ServerConfig.from_yaml("http2:\n  max_concurrent_streams: #{count}\n")
           message = "Configuration errors:\n" \
                     "  - server.http2.max_concurrent_streams must be between 1 and 1000000, got #{count}"
@@ -815,16 +823,39 @@ module Amber::Configuration
         end
       end
 
-      it "names a connection setting first and each refused HTTP/2 setting after it" do
+      it "accepts http2.header_table_size 0 and 65,536 at startup" do
+        {0, 65_536}.each do |bytes|
+          config = ServerConfig.new
+          config.http2.header_table_size = bytes
+          config.check_connection_settings!.should be_nil
+        end
+      end
+
+      {-1, 65_537}.each do |bytes|
+        it "refuses http2.header_table_size #{bytes} at startup" do
+          config = ServerConfig.new
+          config.http2.header_table_size = bytes
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { config.check_connection_settings! }
+          error.message.should eq "Configuration errors:\n" \
+                                  "  - server.http2.header_table_size must be between 0 and 65536, got #{bytes}"
+        end
+      end
+
+      it "names the connection settings first and each refused HTTP/2 setting after them, as full validation does" do
         config = ServerConfig.new
         config.write_timeout_seconds = -1
+        config.request_slots.count = 0
         config.http2.max_concurrent_streams = 0
         config.http2.max_streams_per_connection = 0
-        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.check_connection_settings! }
-        error.message.should eq "Configuration errors:\n" \
-                                "  - server.write_timeout_seconds must be 0 (none) or more, got -1\n" \
-                                "  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0\n" \
-                                "  - server.http2.max_streams_per_connection must be positive, got 0"
+        message = "Configuration errors:\n" \
+                  "  - server.write_timeout_seconds must be 0 (none) or more, got -1\n" \
+                  "  - server.request_slots.count must be between 1 and 16384, got 0\n" \
+                  "  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0\n" \
+                  "  - server.http2.max_streams_per_connection must be positive, got 0"
+        at_startup = expect_raises(Amber::Exceptions::ConfigurationError) { config.check_connection_settings! }
+        at_startup.message.should eq message
+        validated = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+        validated.message.should eq message
       end
     end
   end

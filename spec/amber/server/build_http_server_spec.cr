@@ -384,17 +384,57 @@ describe "listeners sharing one connection limit" do
   end
 end
 
+private REFUSED_STREAM_COUNT_MESSAGE = "Configuration errors:\n" \
+                                       "  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0"
+
 describe Amber::Server::BuildHTTPServer do
+  it "builds with the preset's stream count when http2.max_concurrent_streams is left out" do
+    server = Amber::Server::BuildHTTPServer.new(AnsweringOkForBuild.new, settings_for_build).perform
+    server.policy.limits.max_concurrent_streams.should eq 100
+    server.close
+  end
+
   it "refuses an HTTP/2 setting changed after the settings loaded, and builds once it is corrected" do
     server_settings = Amber::Configuration::ServerConfig.from_yaml("http2:\n  max_concurrent_streams: 1\n")
     server_settings.http2.max_concurrent_streams = 0
     build = Amber::Server::BuildHTTPServer.new(AnsweringOkForBuild.new, server_settings)
     error = expect_raises(Amber::Exceptions::ConfigurationError) { build.perform }
-    error.message.should eq "Configuration errors:\n" \
-                            "  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0"
+    error.message.should eq REFUSED_STREAM_COUNT_MESSAGE
     server_settings.http2.max_concurrent_streams = 1
     server = build.perform
     server.policy.limits.max_concurrent_streams.should eq 1
     server.close
+  end
+end
+
+describe Amber::Server do
+  it "refuses a bad HTTP/2 setting in run and start before it binds the port" do
+    # Another listener holds the port, so a start that reached the bind would
+    # raise Socket::BindError here.
+    holder = TCPServer.new("127.0.0.1", 0)
+    earlier_host = Amber.settings.host
+    earlier_port = Amber.settings.port
+    earlier_port_reuse = Amber.settings.port_reuse
+    earlier_stream_count = Amber.settings.server.http2.max_concurrent_streams
+    begin
+      Amber.settings.host = "127.0.0.1"
+      Amber.settings.port = holder.local_address.port
+      Amber.settings.port_reuse = false
+      Amber.settings.server.http2.max_concurrent_streams = 0
+      {
+        -> { Amber::Server.instance.check_listener_settings! },
+        -> { Amber::Server.instance.run },
+        -> { Amber::Server.instance.start },
+      }.each do |starting|
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { starting.call }
+        error.message.should eq REFUSED_STREAM_COUNT_MESSAGE
+      end
+    ensure
+      Amber.settings.host = earlier_host
+      Amber.settings.port = earlier_port
+      Amber.settings.port_reuse = earlier_port_reuse
+      Amber.settings.server.http2.max_concurrent_streams = earlier_stream_count
+      holder.close
+    end
   end
 end
