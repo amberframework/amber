@@ -1,4 +1,11 @@
 module Amber::Router::Session
+  # When a session starts, in Unix seconds, from one reading of the server's
+  # clock. *issued_at* is the time the revoked list compares with its cut-off
+  # (`RevokedSessionsInProcess#revoked_before`), and *started_at* is the
+  # clock's second, which the session's age is counted from. They differ only
+  # while the clock has not passed the cut-off.
+  record SessionStart, issued_at : Int64, started_at : Int64
+
   # The ids of cookie sessions ended before their lifetime ran out, by
   # `CookieStore#destroy` (sign-out) or by `CookieStore#regenerate_id` on a
   # session that was signed in. A cookie session keeps everything in the
@@ -7,11 +14,11 @@ module Amber::Router::Session
   #
   # With the default `memory` adapter the list lives in this process, in a
   # `RevokedSessionsInProcess` of its own that no other entry can push out;
-  # when it is full it refuses every session issued up to that moment
-  # instead of forgetting a sign-out. An app that runs more than one process
-  # uses a shared adapter (such as Redis), which must keep each entry for
-  # the time to live it is given; that time covers the clock skew allowed
-  # between servers (`revoke`). Decision record 0009.
+  # when one more id finds it full, it refuses every session issued up to
+  # that second instead of forgetting a sign-out. An app that runs more than
+  # one process uses a shared adapter (such as Redis), which must keep each
+  # entry for the time to live it is given; that time covers the clock skew
+  # allowed between servers (`revoke`). Decision records 0009 and 0085.
   class RevokedSessionList
     Log = ::Log.for(self)
 
@@ -39,9 +46,13 @@ module Amber::Router::Session
     # is longer, up to one more `CLOCK_SKEW_SECONDS`; a store clock never
     # shortens the entry, and one more than the skew away from this server's
     # clock is logged as a warning.
-    def revoke(session_id : String, seconds : Int32, now : Time = Time.utc) : Nil
+    #
+    # *issued_at* is when the session was issued (Unix seconds, `nil` when
+    # it is not known). The list in this process needs it when it is full
+    # (`RevokedSessionsInProcess#revoke`); a shared adapter does not use it.
+    def revoke(session_id : String, seconds : Int32, now : Time = Time.utc, issued_at : Int64? = nil) : Nil
       seconds = Math.max(seconds, 1)
-      return @revoked_in_process.revoke(session_id, seconds, now) if in_process?
+      return @revoked_in_process.revoke(session_id, seconds, now, issued_at) if in_process?
 
       shared_seconds = shared_entry_seconds(seconds, now)
       adapter.batch(entry_id_of(session_id)) do |operations|
@@ -58,6 +69,17 @@ module Amber::Router::Session
       return false if session_id.nil?
 
       adapter.exists?(entry_id_of(session_id), ENTRY_FIELD)
+    end
+
+    # The issue time and the start of a session that starts now. With the
+    # list in this process the issue time is later than every second the list
+    # refuses (`RevokedSessionsInProcess#session_start`); with a shared
+    # adapter, which refuses by id only, both are this server's clock.
+    def session_start : SessionStart
+      return @revoked_in_process.session_start if in_process?
+
+      now_unix = Time.utc.to_unix
+      SessionStart.new(issued_at: now_unix, started_at: now_unix)
     end
 
     # The time to live of a shared entry for a session that ends *seconds*
@@ -100,9 +122,16 @@ module Amber::Router::Session
   # The revoked cookie-session ids of this process, each with the moment it
   # stops being needed. It holds at most *capacity* ids. Revoking one more
   # when it is full (after dropping the entries that ended) never forgets a
-  # sign-out: it records the moment in `revoked_before`, empties the list,
-  # and from then on every session issued at or before that moment, or with
-  # no issue time, is refused. Decision record 0009.
+  # sign-out: it records the second in which that happens in
+  # `revoked_before`, empties the list, and from then on every session issued
+  # at or before `revoked_before`, or with no issue time, is refused. The
+  # clock is read under the lock that guards the list, and `revoked_before`
+  # only moves forward. Decision records 0009 and 0085.
+  #
+  # Issue times are whole seconds, so a session issued in the second of the
+  # overflow may be one the emptied list held: it is refused. A session that
+  # starts after the overflow gets a later issue time (`session_start`), so it
+  # is read even when it starts in that same second.
   class RevokedSessionsInProcess
     Log = ::Log.for(self)
 
@@ -122,6 +151,10 @@ module Amber::Router::Session
 
     @expiry_of_session_id = {} of String => Int64
     @revoked_before : Int64?
+    # The latest issue time of any session revoked here. It can be ahead of
+    # the clock: after the clock stepped backward, or when `session_start`
+    # gave a session a second later than the clock's.
+    @latest_issued_at : Int64 = 0_i64
     @mutex = Mutex.new
 
     # Holds at most *capacity* revoked ids at once.
@@ -129,7 +162,9 @@ module Amber::Router::Session
     end
 
     # Unix seconds at or before which every session is refused, or `nil`
-    # while the list has never been full.
+    # while the list has never overflowed: the second of the latest overflow,
+    # or a later one when a session revoked here was issued later than that or
+    # an earlier overflow recorded a later second.
     def revoked_before : Int64?
       @mutex.synchronize { @revoked_before }
     end
@@ -139,16 +174,24 @@ module Amber::Router::Session
       @mutex.synchronize { @expiry_of_session_id.size }
     end
 
-    # Lists *session_id* as revoked for *seconds* from *now*. An id that is
-    # listed already keeps the later of its two ends.
-    def revoke(session_id : String, seconds : Int32, now : Time = Time.utc) : Nil
+    # Lists *session_id*, issued at *issued_at* (Unix seconds, `nil` when it
+    # is not known), as revoked for *seconds* from *now*. An id that is listed
+    # already keeps the later of its two ends.
+    #
+    # *now* is the time *seconds* is counted from, which may be earlier than
+    # the clock: a cookie store passes the time it read the session. A full
+    # list drops the entries that ended by *now*; when it is still full, the
+    # clock itself is read for `revoked_before`.
+    def revoke(session_id : String, seconds : Int32, now : Time = Time.utc, issued_at : Int64? = nil) : Nil
       now_unix = now.to_unix
       @mutex.synchronize do
+        @latest_issued_at = Math.max(@latest_issued_at, issued_at) if issued_at
         unless @expiry_of_session_id.has_key?(session_id)
           drop_ended_entries(now_unix) if @expiry_of_session_id.size >= @capacity
           if @expiry_of_session_id.size >= @capacity
-            # Every session listed, and this one, was issued at or before now.
-            @revoked_before = now_unix
+            # No listed session, nor this one, has a known issue time after this.
+            cut_off = Math.max(current_time.to_unix, @latest_issued_at)
+            @revoked_before = Math.max(cut_off, @revoked_before || cut_off)
             Log.warn do
               "The revoked session list is full (#{@capacity} ended sessions within one session lifetime), " \
               "so every cookie session issued until now is refused; raise session.max_memory_sessions or use a shared session adapter."
@@ -176,6 +219,25 @@ module Amber::Router::Session
         expiry = @expiry_of_session_id[session_id]?
         !expiry.nil? && now.to_unix < expiry
       end
+    end
+
+    # The issue time and the start of a session that starts now. The start is
+    # the clock's second. The issue time is that second too, or the second
+    # after `revoked_before` when the clock has not passed that, so a session
+    # that starts after an overflow is not refused by it.
+    def session_start : SessionStart
+      @mutex.synchronize do
+        now_unix = current_time.to_unix
+        revoked_before = @revoked_before
+        issued_at = revoked_before ? Math.max(now_unix, revoked_before + 1) : now_unix
+        SessionStart.new(issued_at: issued_at, started_at: now_unix)
+      end
+    end
+
+    # The clock `revoke` reads when the list overflows, and `session_start`.
+    # A spec overrides it to step the clock.
+    private def current_time : Time
+      Time.utc
     end
 
     private def drop_ended_entries(now_unix : Int64) : Nil

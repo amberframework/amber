@@ -9,6 +9,22 @@
   method name and a block, no longer compiles either. The block never ran: keep
   the method name, or keep the block (#2254).
 
+### Security
+
+- With the `signed_cookie` and `encrypted_cookie` stores and
+  `session.adapter: memory`, a session that was signed out or replaced stays
+  refused when the full list of revoked sessions overflows. The list now
+  refuses every session issued up to the second in which it overflows. Before,
+  it used the second in which the overflowing request read its session, so a
+  session that was issued and ended in between could be read again from a copy
+  of its cookie. A later overflow never moves that second back. The request
+  that overflows the list keeps its own renewed session. A session that starts
+  while that second is not over yet, or still ahead of a clock that was
+  corrected backward, is read at once: its issue time is the next second, and
+  the clock's second is kept beside it in the new session key `_started_at`.
+  It ends `max_age_seconds` after that start. A shared adapter was not
+  affected. Decision record 0085 (#2447).
+
 ### Fixed
 
 - `validates_if` without a block stops compilation with a message that says it
