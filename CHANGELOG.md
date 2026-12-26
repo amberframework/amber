@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.0.0-beta.27 (unreleased)
+
+### Upgrade notes
+
+- A `validates_if` or `validate` block with a second argument no longer compiles.
+  Nothing ever set that argument: remove it. `validate :check do ... end`, with a
+  method name and a block, no longer compiles either. The block never ran: keep
+  the method name, or keep the block (#2254).
+
+### Fixed
+
+- `validates_if` without a block stops compilation with a message that says it
+  needs one. The schema macros, `ControllerIntegration` and `CBOR::Serializable`
+  name standard library and Amber types from the root, so an app namespace with
+  its own `JSON`, `String` or `Amber` can use them (#2254).
+
 ## 2.0.0-beta.26 (2026-12-25)
 
 A security release on top of beta.25, with the same compiler, dependency pins and
