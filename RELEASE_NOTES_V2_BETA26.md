@@ -67,12 +67,12 @@ The [changelog](CHANGELOG.md) lists every change.
 ### Sessions
 
 - Limit how often one person can call an action that renews a signed-in session. Each call adds one id to
-  the revoked list. When the list is full, every cookie session issued before the request that filled it
-  is ended.
+  the revoked list. When the list is full, the request that adds one more ends every cookie session issued
+  up to the second in which that request read its session.
 - A request that arrives with the replaced cookie reads an empty session.
-- The response to a request with the cookie of a session that was signed out or replaced sends `Set-Cookie`
-  only when the action writes to the session. For a signed-out session it always sent an empty one before.
-  Update a test that expects that cookie.
+- In the `signed_cookie` and `encrypted_cookie` stores, the response to a request with the cookie of a
+  session that was signed out or replaced sends `Set-Cookie` only when the action writes to the session. For
+  a signed-out session it always sent an empty one before. Update a test that expects that cookie.
 
 The [session guide](docs/guides/cookies-and-sessions.md) has the rules.
 

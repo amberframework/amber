@@ -29,4 +29,4 @@ Record 0009 says that filling the list takes `session.max_memory_sessions` sign-
 
 ## What would change it
 
-A full list refuses every session issued up to the second in which the request that filled it read its session, and it is emptied then. A renewal in the same second refuses the renewed session too. A listed session that was issued after that second is readable again; this takes a full list and a request that lasts longer than a second. An app that renews signed-in sessions often reaches `session.max_memory_sessions` sooner; a report of that reopens the capacity setting.
+When the list is full, the request that adds one more refuses every session issued up to the second in which that request read its session, and the list is emptied then. A renewal in the same second refuses the renewed session too. A listed session that was issued after that second is readable again; this takes a full list and a request that runs into the next second. An app that renews signed-in sessions often reaches `session.max_memory_sessions` sooner; a report of that reopens the capacity setting.
