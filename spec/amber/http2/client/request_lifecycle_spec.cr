@@ -1187,7 +1187,7 @@ describe "Amber::HTTP2::Client connect timeout" do
         elapsed = Time.instant - started_at
         error.message.should eq "Connecting to 127.0.0.1:#{port} took longer than 00:00:00.200000000"
         elapsed.should be >= 200.milliseconds
-        # The default connect timeout is 10 s.
+        # `connect_timeout` is 200 ms here. Its default is 10 s, so the bound shows that the setting is used.
         elapsed.should be < 5.seconds
         client.spec_connection_state.should eq given_up_connection_state
         Amber::HTTP2::Client::UpstreamSocket.spec_silent_port = nil
