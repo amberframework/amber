@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "big/json"
 require "uuid/json"
 
 # A channel's own payload type, as an application declares it.
@@ -129,6 +130,13 @@ describe Amber::WebSockets::Message do
         message = Amber::WebSockets::Message.new("message", "chat:1", 7)
         error = expect_raises(JSON::ParseException, "Expected String but was Int at line 1, column 1") { message.payload_as(String) }
         error.class.should eq JSON::ParseException
+      end
+
+      it "passes on the error of a type that reads its own text, such as BigDecimal" do
+        Amber::WebSockets::Message.new("message", "chat:1", "12.50").payload_as(BigDecimal).should eq BigDecimal.new("12.50")
+        message = Amber::WebSockets::Message.new("message", "chat:1", "abc")
+        error = expect_raises(InvalidBigDecimalException) { message.payload_as(BigDecimal) }
+        error.message.should eq "Invalid BigDecimal: abc (Unexpected 'a' character)"
       end
     end
 

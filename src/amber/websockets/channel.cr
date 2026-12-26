@@ -76,7 +76,8 @@ module Amber
       # Its parameters may stay untyped. An override that does not accept every
       # `ClientSocket` and every `Message` fails to compile, since a join that
       # it does not take would be accepted without its check. Write a type by its
-      # full name, `Amber::WebSockets::ClientSocket` or `Amber::WebSockets::Message`.
+      # full name, `Amber::WebSockets::ClientSocket` or `Amber::WebSockets::Message`,
+      # with a leading `::` where the channel's own namespace has an `Amber` too.
       #
       # ```
       # def handle_joined(client_socket, message) : Nil
@@ -143,11 +144,21 @@ module Amber
       # `handle_joined` that leaves some join to the accepting default. Crystal
       # would add it beside the default instead of replacing it, and the join
       # check would not run. The types are compared by their full names: a macro
-      # here cannot look a shorter name up where the hook was written.
+      # here cannot look a shorter name up where the hook was written. `Amber::`
+      # without a leading `::` can name another type where the hook's type, what it
+      # inherits or a namespace around it has an `Amber` of its own, or where that
+      # namespace is private to its file and cannot be read here.
       # collar: none, compiled into every join (channel_hook_types_spec.cr)
       private def refuse_uncallable_handle_joined : Nil
         {% for type in ([@type] + @type.ancestors).reject { |type| ::Amber::WebSockets::Channel <= type } %}
           {% overrides = type.methods.select { |method| method.name == "handle_joined" } %}
+          {% has_its_own_amber = ([type] + type.ancestors).any?(&.has_constant?("Amber"))
+             namespaces = type.name(generic_args: false).split("::")[0...-1]
+             namespaces.each_with_index do |_, index|
+               namespace = parse_type("::" + namespaces[0..index].join("::")).resolve?
+               has_its_own_amber = true if !namespace || ([namespace] + namespace.ancestors).any?(&.has_constant?("Amber"))
+             end
+             root = has_its_own_amber ? "::" : "" %}
           {% takes_every_join = overrides.any? do |method|
                splat = method.splat_index
                accepted = !method.accepts_block?
@@ -156,8 +167,8 @@ module Amber
                    accepted = false if method.args[splat].name.empty? || !method.args[splat].restriction.is_a?(Nop)
                  elsif parameter = method.args[index]
                    restriction = parameter.restriction
-                   list_of_names = (restriction.is_a?(Union) ? restriction.types : [restriction]).map(&.id.gsub(/\A::/, ""))
-                   accepted = false unless restriction.is_a?(Nop) || list_of_names.any? { |name| name == passed }
+                   list_of_names = (restriction.is_a?(Union) ? restriction.types : [restriction]).map(&.id.stringify)
+                   accepted = false unless restriction.is_a?(Nop) || list_of_names.any? { |name| name == "::" + passed || name == root + passed }
                  else
                    accepted = false
                  end
@@ -169,7 +180,7 @@ module Amber
                accepted
              end %}
           {% if !overrides.empty? && !takes_every_join %}
-            {% raise "#{type}#handle_joined must accept every (client_socket : Amber::WebSockets::ClientSocket, message : Amber::WebSockets::Message): leave both untyped or write these full names; a join that it does not take would be accepted without its check" %}
+            {% raise "#{type}#handle_joined must accept every (client_socket : #{root.id}Amber::WebSockets::ClientSocket, message : #{root.id}Amber::WebSockets::Message): leave both untyped or write these full names; a join that it does not take would be accepted without its check" %}
           {% end %}
         {% end %}
       end

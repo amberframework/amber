@@ -18,7 +18,10 @@
   other join was accepted. Leave both parameters untyped, or write
   `Amber::WebSockets::ClientSocket` and `Amber::WebSockets::Message` in full,
   and narrow a socket inside with `client_socket.is_a?(UserSocket)`. The same
-  holds for a `handle_joined` in a parent class or an included module.
+  holds for a `handle_joined` in a parent class or an included module. A
+  shortened name, an alias or a wider name such as `Object` is refused as well,
+  although its check did run. Start the full names with `::` where the
+  channel's own namespace has an `Amber` too.
 - `Channel#subscribe_to_channel` takes a `ClientSocket` and a `Message`. A
   test that passed `"{}"` passes
   `Amber::WebSockets::Message.new("join", "room:1")` (#2206).

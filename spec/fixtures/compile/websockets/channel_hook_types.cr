@@ -4,6 +4,11 @@ require "../../../../src/amber"
 
 struct HookSocket < Amber::WebSockets::ClientSocket
   channel "room:*", HookChannel
+  channel "town:*", Town::Hall::Channel
+  channel "directory:*", DirectoryChannel
+  channel "annex:*", Annex::Channel
+  channel "square:*", Square::Channel
+  channel "own:*", OwnAmberChannel
 
   def on_connect : Bool
     true
@@ -115,6 +120,116 @@ module Chat
       end
     {% end %}
   end
+end
+
+# Five places where `Amber::WebSockets::Message` is the app's own class: a
+# namespace around the channel, a module the channel includes, a private
+# namespace, a module that the namespace includes, and the channel itself.
+module Town
+  module Amber
+    module WebSockets
+      class Message
+      end
+    end
+  end
+
+  module Hall
+    class Channel < ::Amber::WebSockets::Channel
+      def handle_message(client_socket, msg) : Nil
+      end
+
+      {% if flag?(:joined_takes_the_message_of_another_amber) %}
+        def handle_joined(client_socket, message : Amber::WebSockets::Message) : Nil
+        end
+      {% else %}
+        def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Amber::WebSockets::Message) : Nil
+        end
+      {% end %}
+    end
+  end
+end
+
+module Directory
+  module Amber
+    module WebSockets
+      class Message
+      end
+    end
+  end
+end
+
+class DirectoryChannel < ::Amber::WebSockets::Channel
+  include Directory
+
+  def handle_message(client_socket, msg) : Nil
+  end
+
+  {% if flag?(:joined_takes_an_included_amber) %}
+    def handle_joined(client_socket, message : Amber::WebSockets::Message) : Nil
+    end
+  {% else %}
+    def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Amber::WebSockets::Message) : Nil
+    end
+  {% end %}
+end
+
+private module Annex
+  module Amber
+    module WebSockets
+      class Message
+      end
+    end
+  end
+
+  class Channel < ::Amber::WebSockets::Channel
+    def handle_message(client_socket, msg) : Nil
+    end
+
+    {% if flag?(:joined_takes_a_private_amber) %}
+      def handle_joined(client_socket, message : Amber::WebSockets::Message) : Nil
+      end
+    {% else %}
+      def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Amber::WebSockets::Message) : Nil
+      end
+    {% end %}
+  end
+end
+
+module Square
+  include Directory
+
+  class Channel < ::Amber::WebSockets::Channel
+    def handle_message(client_socket, msg) : Nil
+    end
+
+    {% if flag?(:joined_takes_an_amber_included_around_it) %}
+      def handle_joined(client_socket, message : Amber::WebSockets::Message) : Nil
+      end
+    {% else %}
+      def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Amber::WebSockets::Message) : Nil
+      end
+    {% end %}
+  end
+end
+
+class OwnAmberChannel < ::Amber::WebSockets::Channel
+  module Amber
+    module WebSockets
+      class Message
+      end
+    end
+  end
+
+  def handle_message(client_socket, msg) : Nil
+  end
+
+  {% if flag?(:joined_takes_the_channels_own_amber) %}
+    def handle_joined(client_socket, message : Amber::WebSockets::Message) : Nil
+    end
+  {% else %}
+    def handle_joined(client_socket : ::Amber::WebSockets::ClientSocket, message : ::Amber::WebSockets::Message) : Nil
+    end
+  {% end %}
 end
 
 Amber::Server.configure { }

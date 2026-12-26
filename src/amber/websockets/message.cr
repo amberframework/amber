@@ -55,10 +55,14 @@ module Amber::WebSockets
     # - `JSON::SerializableError`, a `JSON::ParseException`, for a
     #   `JSON::Serializable` type: a missing field, a value of another JSON
     #   type or a number out of range.
-    # - `JSON::ParseException` for any other type, such as `String`.
+    # - `JSON::ParseException` for JSON's own types, such as `String`, a number or
+    #   an `Array` of them, and for an enum.
     # - `Time::Format::Error` for text that is not a time, and `ArgumentError`
     #   for a time that does not exist (February 30), in a `Time`.
     # - `ArgumentError` for text that is not a UUID, in a `UUID`.
+    # - What the type's own `from_json` raises, for any other type: for example
+    #   `InvalidBigDecimalException` for text that is not a number, in a
+    #   `BigDecimal`.
     #
     # A converter or an `after_initialize` of the application's own raises
     # what it raises. In `Channel#handle_message` each of these reaches
