@@ -186,6 +186,13 @@ module Amber::Schema::DSLSpec
     embedded_array :previous_addresses, AddressSchema
   end
 
+  class RootedTypesSchema < Definition
+    field :at, ::Time
+    field :wait, ::Time::Span
+    field :list, Array(::Time)
+    field :upload, ::Hash(::String, ::JSON::Any)
+  end
+
   class AnyArraySchema < Definition
     include DSL
 
@@ -308,5 +315,30 @@ describe "Amber::Schema field type names that the macros record (#2254)" do
 
     fields["address"].type.should eq("Hash(String, JSON::Any)")
     fields["previous_addresses"].type.should eq("Array(Hash(String, JSON::Any))")
+  end
+
+  it "names a type the app wrote with `::` as the app wrote it" do
+    Amber::Schema::DSLSpec::RootedTypesSchema.fields.transform_values(&.type).should eq({
+      "at"     => "::Time",
+      "wait"   => "::Time::Span",
+      "list"   => "Array(::Time)",
+      "upload" => "::Hash(::String, ::JSON::Any)",
+    })
+  end
+
+  it "finds a coercion registered under the name the app wrote" do
+    list_of_type_names = ["::Time", "::Time::Span", "Array(::Time)"]
+    input = {"at" => JSON::Any.new("5s"), "wait" => JSON::Any.new("5s"), "list" => JSON::Any.new("5s")}
+
+    Amber::Schema::DSLSpec::RootedTypesSchema.new(input).validate.errors.map(&.field).should eq ["at", "wait", "list"]
+    begin
+      list_of_type_names.each { |type_name| Amber::Schema::TypeCoercion.register(type_name) { |_value| JSON::Any.new("custom") } }
+
+      result = Amber::Schema::DSLSpec::RootedTypesSchema.new(input).validate
+      result.errors.should be_empty
+      result.data.should eq({"at" => "custom", "wait" => "custom", "list" => "custom"})
+    ensure
+      Amber::Schema::TypeCoercion.clear_custom_coercions
+    end
   end
 end

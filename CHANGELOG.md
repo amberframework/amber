@@ -12,7 +12,9 @@
   compares this body. To send a page with the status of a halt, call `halt!`
   before `respond_with` or beside its formats.
 - A `validates_if` or `validate` block with a second argument no longer compiles.
-  Nothing ever set that argument: remove it (#2254).
+  Nothing ever set that argument: remove it. `validate :check do ... end`, with a
+  method name and a block, no longer compiles either. The block never ran: keep
+  the method name, or keep the block (#2254).
 
 ### Fixed
 

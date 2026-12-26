@@ -203,13 +203,13 @@ module Amber::Schema
           {% for k, v in value %}
             ({{k}}).to_s => to_json_any({{v}}),
           {% end %}
-        } of String => ::JSON::Any)
+        } of ::String => ::JSON::Any)
       {% elsif value.is_a?(NamedTupleLiteral) %}
         ::JSON::Any.new({
           {% for k, v in value %}
             {{k.stringify}} => to_json_any({{v}}),
           {% end %}
-        } of String => ::JSON::Any)
+        } of ::String => ::JSON::Any)
       {% else %}
         ::JSON::Any.new({{value}})
       {% end %}
@@ -266,10 +266,11 @@ module Amber::Schema
     # Define a field in the schema
     macro field(name, type, **options)
       {% field_name = name.id.stringify %}
-      # The recorded name, which a type error shows, has no `::` before the types
-      # the shorthand macros root: `string` records "String", as
+      # The recorded name selects a registered coercion and is shown by a type
+      # error. It is the type as the app wrote it. The shorthand macros root the
+      # type they pass and record its short name: `string` records "String", as
       # `field name, String` does.
-      {% type_name = type.stringify.gsub(/(\A|\(|, )::(String|Int32|Float64|Bool|Time|Array|Hash)\b/, "\\1\\2").gsub(/, ::JSON::Any\b/, ", JSON::Any") %}
+      {% type_name = options[:__recorded_type] || type.stringify %}
       {% required = options[:required] || false %}
       {% default = options[:default] %}
       {% source = options[:source] || "::Amber::Schema::ParamSource::Body" %}
@@ -294,7 +295,7 @@ module Amber::Schema
 
       # Store options in field definition
       {% for key, value in options %}
-        {% unless key == :required || key == :default || key == :source %}
+        {% unless key == :required || key == :default || key == :source || key == :__recorded_type %}
           declared_by_this_schema.fields[{{field_name}}].options[{{key.stringify}}] = to_json_any({{value}})
         {% end %}
       {% end %}
@@ -327,7 +328,7 @@ module Amber::Schema
     macro nested(name, schema_class, **options)
       {% field_name = name.id.stringify %}
       
-      field {{name}}, ::Hash(::String, ::JSON::Any){% for key, value in options %}, {{key.id}}: {{value}}{% end %}
+      field {{name}}, ::Hash(::String, ::JSON::Any), __recorded_type: "Hash(String, JSON::Any)"{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
       declared_by_this_schema.nested_schemas[{{field_name}}] = {{schema_class}}
       
       # Create typed getter for nested schema
@@ -523,9 +524,12 @@ module Amber::Schema
     # Adds a custom validator: the method named *method_name*, or a block. The
     # block receives the `Validator::Context`, named by the block's argument or,
     # when the block takes none, available as `context`. The block takes zero or
-    # one argument; a second argument is a compile-time error.
+    # one argument; a second argument, or a block beside a method name, is a
+    # compile-time error.
     macro validate(method_name = nil, &block)
-      {% if method_name %}
+      {% if method_name && block %}
+        {% raise "validate takes a method name or a block; this call has both #{method_name.id} and a block" %}
+      {% elsif method_name %}
         # For method-based validators, create a wrapper that calls the method
         # The method is expected to add errors to @errors directly
         declared_by_this_schema.validators << ::Amber::Schema::Validator::Custom.new do |context|

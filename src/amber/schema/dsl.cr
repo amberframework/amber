@@ -2,32 +2,32 @@
 module Amber::Schema
   module DSL
     macro string(name, required = false, **options)
-      field {{name}}, ::String, required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
+      field {{name}}, ::String, __recorded_type: "String", required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
     end
 
     macro integer(name, required = false, **options)
-      field {{name}}, ::Int32, required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
+      field {{name}}, ::Int32, __recorded_type: "Int32", required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
     end
 
     macro float(name, required = false, **options)
-      field {{name}}, ::Float64, required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
+      field {{name}}, ::Float64, __recorded_type: "Float64", required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
     end
 
     macro boolean(name, required = false, **options)
-      field {{name}}, ::Bool, required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
+      field {{name}}, ::Bool, __recorded_type: "Bool", required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
     end
 
     # Declares an array field, defaulting to `Array(::JSON::Any)` elements.
     macro array(name, of type = ::JSON::Any, required = false, **options)
-      field {{name}}, ::Array({{type}}), required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
+      field {{name}}, ::Array({{type}}), __recorded_type: {{"Array(#{type})"}}, required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
     end
 
     macro hash(name, required = false, **options)
-      field {{name}}, ::Hash(::String, ::JSON::Any), required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
+      field {{name}}, ::Hash(::String, ::JSON::Any), __recorded_type: "Hash(String, JSON::Any)", required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
     end
 
     macro datetime(name, required = false, **options)
-      field {{name}}, ::Time, required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
+      field {{name}}, ::Time, __recorded_type: "Time", required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
     end
 
     macro validates_length(field, min = nil, max = nil)
@@ -122,7 +122,7 @@ module Amber::Schema
 
     macro embedded_array(name, schema_class, required = false, **options)
       {% field_name = name.id.stringify %}
-      field {{name}}, ::Array(::Hash(::String, ::JSON::Any)), required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
+      field {{name}}, ::Array(::Hash(::String, ::JSON::Any)), __recorded_type: "Array(Hash(String, JSON::Any))", required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
       declared_by_this_schema.nested_array_schemas[{{field_name}}] = {{schema_class}}
 
       declared_by_this_schema.validators << ::Amber::Schema::Validator::NestedField.new({{field_name}}) do |context|

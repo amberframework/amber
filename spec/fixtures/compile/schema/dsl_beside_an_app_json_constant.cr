@@ -62,6 +62,8 @@ module AppWithItsOwnJSON
     array :tags
     array :sizes, of: ::Int32
     hash :metadata
+    hash :preferences, default: {"theme" => "dark"}
+    hash :limits, default: {largest: 1}
     nested :billing, AddressSchema
     embedded :shipping, AddressSchema
     embedded_array :addresses, AddressSchema
@@ -102,6 +104,8 @@ schema.placed_at
 schema.tags
 schema.sizes
 schema.metadata
+schema.preferences
+schema.limits
 schema.billing
 schema.billing_schema
 schema.shipping

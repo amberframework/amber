@@ -59,6 +59,14 @@ describe "Amber::Schema compile-time checks of validates_if and validate (#2254)
     end
   end
 
+  context "when validate gets a method name and a block" do
+    it "says it takes one of the two" do
+      status, output = type_check_schema_fixture("validate_method_name_with_a_block")
+      status.success?.should be_false
+      output.should contain("validate takes a method name or a block; this call has both check_price and a block")
+    end
+  end
+
   context "when the block is missing" do
     it "says validates_if needs a block" do
       status, output = type_check_schema_fixture("validates_if_without_block")
