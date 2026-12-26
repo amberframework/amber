@@ -2448,6 +2448,24 @@ describe "Amber::HTTP2::DualProtocolServer#bind_http2_only_tcp after a valid pre
     end
   end
 
+  {"after the whole preface" => ::Mica::HTTP2::PREFACE, "inside the preface" => ::Mica::HTTP2::PREFACE[0, 23]}.each do |place, first_bytes|
+    it "closes a connection that falls silent #{place} at a shorter idle deadline with GOAWAY NO_ERROR (§3.4)" do
+      handler = CountHelloRequests.new
+      config = http2_config do |settings|
+        settings.preface_timeout_seconds = 3.0
+        settings.header_timeout_seconds = 3.0
+        settings.idle_timeout_seconds = 0.3
+      end
+      serving_http2_only(handler, config) do |port|
+        elapsed, list_of_goaways = time_and_goaways_until_close(port, first_bytes)
+        elapsed.should be >= 250.milliseconds
+        elapsed.should be < 2.seconds
+        list_of_goaways.map(&.error_code).should eq [::Mica::HTTP2::ErrorCode::NoError]
+        handler.count_of_requests.get.should eq 0
+      end
+    end
+  end
+
   # SETTINGS is part of the preface, so its GOAWAY may be omitted too (§3.4).
   it "closes a connection whose first frame after the preface is not SETTINGS, with PROTOCOL_ERROR on every GOAWAY received (§3.4)" do
     handler = CountHelloRequests.new
