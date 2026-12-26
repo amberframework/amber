@@ -520,3 +520,105 @@ describe "Amber::Schema::CBOR one copy per value" do
     Amber::Schema::CBOR.decode_object(IO::Memory.new(Amber::Schema::CBOR.encode(small))).keys.should eq(["a", "ab", "bb"])
   end
 end
+
+private def read_typed_counts(hex : String) : Hash(String, Int64)
+  Amber::Schema::CBOR.decode_typed(Hash(String, Int64), IO::Memory.new(hex.hexbytes))
+end
+
+# The entries "1" to "32" in the order they are written: the nine keys of one
+# byte, then the keys of two bytes.
+private KEYS_1_TO_32 = "613101613202613303613404613505613606613707613808613909" \
+                       "6231300a6231310b6231320c6231330d6231340e6231350f62313610623137116231381262313913" \
+                       "62323014623231156232321662323317" \
+                       "62323418186232351819623236181a623237181b623238181c623239181d623330181e623331181f6233321820"
+
+# Encodes "1" to *count*, each key holding its own number and inserted from
+# the last to the first, as a typed Hash and as a JSON tree.
+private def expect_typed_and_tree_bytes(count : UInt8, hex : String) : Nil
+  typed = {} of String => UInt8
+  count.downto(1_u8) { |number| typed[number.to_s] = number }
+  tree = typed.transform_values { |number| JSON::Any.new(number.to_i64) }
+
+  io = IO::Memory.new
+  Amber::Schema::CBOR.write_typed(io, typed)
+  io.to_slice.should eq(hex.hexbytes)
+  Amber::Schema::CBOR.typed_size(typed).should eq(hex.hexbytes.size)
+  Amber::Schema::CBOR.encode(tree).should eq(hex.hexbytes)
+end
+
+# Builds the key fixture, with *flag* when one is given, and answers whether it
+# compiled and what the compiler printed.
+private def build_key_fixture(flag : String? = nil) : {Bool, String}
+  source = File.expand_path("../../fixtures/cbor_key_characters.cr", __DIR__)
+  arguments = ["build", "--no-codegen", source]
+  arguments << "-D#{flag}" if flag
+  output = IO::Memory.new
+  status = Process.run(FixtureCompiler.executable, arguments, output: output, error: output)
+  {status.success?, output.to_s}
+end
+
+describe "Amber::Schema::CBOR.decode_typed into a Hash (RFC 8949 section 5.6)" do
+  context "at the boundary: no entry and one entry" do
+    it "reads an empty map, then a map of one entry" do
+      read_typed_counts("a0").should eq({} of String => Int64)
+      read_typed_counts("a1617801").should eq({"x" => 1_i64})
+    end
+  end
+
+  context "just past the boundary: the same key a second time" do
+    it "refuses the second value of a key and then reads the map with that key once" do
+      error = expect_raises(Amber::Schema::CBOR::DecodeError) { read_typed_counts("a2617801617802") }
+      error.message.should eq("Invalid CBOR: duplicate map key 'x'")
+      error.http_status.should eq(400)
+      read_typed_counts("a2617801617902").should eq({"x" => 1_i64, "y" => 2_i64})
+    end
+  end
+end
+
+describe "Amber::Schema::CBOR key order of a typed Hash (RFC 8949 section 4.2.3)" do
+  it "writes shorter keys first and keys of one length by their bytes" do
+    typed = {"bb" => 1_i64, "ab" => 2_i64, "b" => 3_i64, "a" => 4_i64}
+    io = IO::Memory.new
+    Amber::Schema::CBOR.write_typed(io, typed)
+    io.to_slice.should eq("a46161046162036261620262626201".hexbytes)
+  end
+
+  context "at the boundary: up to 32 keys" do
+    it "writes a typed Hash of no keys as the tree encoder does" do
+      expect_typed_and_tree_bytes(0_u8, "a0")
+    end
+
+    it "writes a typed Hash of one key as the tree encoder does" do
+      expect_typed_and_tree_bytes(1_u8, "a1613101")
+    end
+
+    it "writes 32 keys inserted in reverse as the tree encoder does" do
+      expect_typed_and_tree_bytes(32_u8, "b820" + KEYS_1_TO_32)
+    end
+  end
+
+  context "just past the boundary: 33 keys" do
+    it "writes 33 keys inserted in reverse as the tree encoder does" do
+      expect_typed_and_tree_bytes(33_u8, "b821" + KEYS_1_TO_32 + "6233331821")
+    end
+  end
+end
+
+describe "Amber::Schema::CBOR::Serializable key characters" do
+  context "at the boundary: space and tilde" do
+    it "compiles a key made of the first and the last printable character" do
+      is_compiled, output = build_key_fixture
+      is_compiled.should be_true, output
+    end
+  end
+
+  context "just past the boundary: 0x1F and DEL" do
+    { {"0x1F", "unit_separator_cbor_key", "a\u{1F}b"}, {"DEL", "delete_cbor_key", "a\u{7F}b"} }.each do |name, flag, key|
+      it "stops the build at a key holding #{name}" do
+        is_compiled, output = build_key_fixture(flag)
+        is_compiled.should be_false
+        output.should contain("Error: Amber::Schema::CBOR::Serializable keys are printable ASCII; CBORKeyCharacterRecord's key #{key.inspect} is not\n")
+      end
+    end
+  end
+end

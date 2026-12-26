@@ -349,6 +349,24 @@ module Amber::Pipe
         end
       end
 
+      it "uses Brotli quality 5 when brotli_quality is omitted" do
+        Compression.new.brotli_quality.should eq 5_u8
+        omitted, given = {Compression.new, Compression.new(brotli_quality: 5_u8)}.map do |pipe|
+          serve(pipe, request_accepting("br"), [LONG_BODY] of String | Bytes)
+        end
+        omitted.headers["Content-Encoding"].should eq "br"
+        omitted.body.should eq given.body
+        String.new(unbrotli(omitted.body)).should eq LONG_BODY
+      end
+
+      it "sends no Brotli when brotli_quality is nil, though the client accepts only Brotli" do
+        pipe = Compression.new(brotli_quality: nil)
+        pipe.brotli_quality.should be_nil
+        served = serve(pipe, request_accepting("br"), [LONG_BODY] of String | Bytes)
+        served.headers["Content-Encoding"]?.should be_nil
+        String.new(served.body).should eq LONG_BODY
+      end
+
       it "compresses at level 6 by default and when given -1" do
         Compression.new.level.should eq 6
         Compression.new(level: -1).level.should eq 6
