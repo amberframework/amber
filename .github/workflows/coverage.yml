@@ -10,6 +10,11 @@ on:
   push:
     branches: [v2-dev]
   workflow_dispatch:
+    inputs:
+      serial:
+        description: Run the original four groups in sequence for comparison
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
@@ -21,24 +26,29 @@ permissions:
 # Supply-chain policy: actions are pinned to a full commit SHA; Crystal and
 # kcov are exact releases checked against a sha256 before they run. kcov's
 # build dependencies come from Ubuntu's signed package archive.
+env:
+  CRYSTAL_VERSION: 1.22.1
+  CRYSTAL_TARBALL: crystal-1.22.1-1-linux-x86_64-bundled.tar.gz
+  CRYSTAL_SHA256: 8fe554e47ca8c669694956ad8b0fe5847a3304f154e7b52cbd49f5a9deac794d
+  KCOV_VERSION: "44"
+  KCOV_SHA256: b3842b5d918699e2ce428be4c8e8232dc4083e2b28a16bf3ecb1d226e25fdb85
+
 jobs:
-  coverage:
-    name: Line coverage (kcov, Linux)
+  measure:
+    name: ${{ inputs.serial && 'Serial coverage' || format('Coverage part {0}', matrix.part) }}
     runs-on: ubuntu-24.04
-    # About twice the slowest measured run (decision 0042): 26 to 34 minutes.
-    timeout-minutes: 70
-    env:
-      CRYSTAL_VERSION: 1.22.1
-      CRYSTAL_TARBALL: crystal-1.22.1-1-linux-x86_64-bundled.tar.gz
-      CRYSTAL_SHA256: 8fe554e47ca8c669694956ad8b0fe5847a3304f154e7b52cbd49f5a9deac794d
-      KCOV_VERSION: "44"
-      KCOV_SHA256: b3842b5d918699e2ce428be4c8e8232dc4083e2b28a16bf3ecb1d226e25fdb85
+    timeout-minutes: ${{ inputs.serial && 70 || 30 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.serial && '[0]' || '[1,2,3,4,5]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install Crystal ${{ env.CRYSTAL_VERSION }} (sha256-verified)
+      - &install-crystal
+        name: Install Crystal ${{ env.CRYSTAL_VERSION }} (sha256-verified)
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/$CRYSTAL_TARBALL"
@@ -48,7 +58,8 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin" >> "$GITHUB_PATH"
 
-      - name: Confirm compiler and shards versions
+      - &confirm-crystal
+        name: Confirm compiler and shards versions
         run: |
           set -euo pipefail
           test "$(command -v crystal)" = "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin/crystal"
@@ -79,23 +90,64 @@ jobs:
         run: shards install --frozen
 
       - name: Check the coverage scripts' formatting
+        if: matrix.part == 3 || inputs.serial
         run: crystal tool format --check scripts/coverage_report.cr
 
       - name: Test the coverage scripts
+        if: matrix.part == 3 || inputs.serial
         run: |
+          ruby scripts/coverage_parts_test.rb
+          python3 scripts/coverage_merge_test.py
           scripts/coverage_test.sh
           scripts/coverage_groups_test.sh
 
-      # The default `crystal spec` suite, as ci.yml's "Run specs" step runs it.
-      # The multi-threaded HTTP/2 run (-Dpreview_mt -Dexecution_context)
-      # stays in ci.yml and is not measured here.
-      - name: Measure line coverage and check the floor
+      - name: Measure line coverage
         env:
-          # Spec fixture programs build with the compiler that runs the suite
-          # (spec/support/fixture_compiler.cr).
           CRYSTAL: crystal
-          # The whole suite built with --debug as one program runs out of
-          # memory, so it is built and run in four groups of spec files and
-          # kcov merges their results (scripts/coverage_groups.sh).
-          COVERAGE_GROUPS_COMMAND: scripts/coverage_groups.sh
-        run: scripts/coverage.sh
+          PART: ${{ matrix.part }}
+          REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # Both tag selections replay the same seed, including a serial comparison.
+          export AMBER_SLOT_FUZZ_SEED=$((16#${REVISION:0:15}))
+          if [ "$PART" = 0 ]; then
+            export COVERAGE_GROUPS_COMMAND=scripts/coverage_groups.sh
+            /usr/bin/time -v scripts/coverage.sh
+            cp coverage/kcov-merged/kcov-merged/cobertura.xml coverage/
+          else
+            /usr/bin/time -v scripts/coverage.sh --part "$PART"
+          fi
+          test -s coverage/cobertura.xml
+          grep -q '<testcase ' coverage/examples-*.xml
+
+      - name: Save line hits and example names
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: part-${{ matrix.part }}
+          path: coverage/*.xml
+          if-no-files-found: error
+          retention-days: 1
+
+  coverage:
+    name: Line coverage (kcov, Linux)
+    needs: measure
+    if: ${{ !cancelled() && !inputs.serial }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: part-*
+          path: reports
+      - name: Require all five successful parts
+        run: |
+          python3 scripts/coverage_merge.py reports 5 > coverage.json
+          test "${{ needs.measure.result }}" = success
+      - *install-crystal
+      - *confirm-crystal
+      - name: Check the combined floor
+        run: |
+          crystal run scripts/coverage_report.cr -- --self-test
+          crystal run scripts/coverage_report.cr -- coverage.json .coverage-floor

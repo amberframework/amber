@@ -1,0 +1,49 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require_relative "coverage_parts"
+
+class CoveragePartsTest < Minitest::Test
+  SLOT = CiSpecParts::SLOT
+  GROUPS = [["a"], ["b"], ["c"], [SLOT, "d"]].freeze
+
+  def test_selection
+    parts = CoverageParts.plan(GROUPS, GROUPS.flatten)
+    assert_equal ["-", ["a"]], CoverageParts.select(parts, "1")
+    assert_equal ["slot_writers", GROUPS.last], CoverageParts.select(parts, "5")
+    [nil, "", "0", "6", "01", "1x"].each do |number|
+      error = assert_raises(ArgumentError) { CoverageParts.select(parts, number) }
+      assert_equal "expected part 1 through 5", error.message
+    end
+  end
+
+  def test_inventory
+    [GROUPS.take(3), GROUPS + [[SLOT]]].each do |groups|
+      error = assert_raises(ArgumentError) { CoverageParts.plan(groups, GROUPS.flatten) }
+      assert_equal "expected one slot file", error.message
+    end
+    [GROUPS.drop(1), GROUPS + [["e"]], [[], *GROUPS.drop(1)]].each do |groups|
+      error = assert_raises(ArgumentError) { CoverageParts.plan(groups, groups.flatten) }
+      assert_equal "expected four nonempty groups", error.message
+    end
+    error = assert_raises(CiSpecParts::PlanError) { CoverageParts.plan(GROUPS, GROUPS.flatten + ["lost"]) }
+    assert_equal "files in no part: lost", error.message
+  end
+
+  def test_every_example_runs_once_in_its_original_program
+    GROUPS.permutation.each do |groups|
+      parts = CoverageParts.plan(groups, groups.flatten)
+      assert_equal groups, parts.take(4).map(&:last)
+      groups.each do |group|
+        [nil, "other", *CiSpecParts::SLOT_SHARES.keys].each do |tag|
+          selected = parts.count do |filter, program|
+            next false unless group == program
+
+            filter == "-" || (filter.start_with?("~") ? tag != filter[1..] : tag == filter)
+          end
+          assert_equal 1, selected, "every example runs once in its original program"
+        end
+      end
+    end
+  end
+end

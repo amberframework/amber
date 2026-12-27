@@ -29,6 +29,13 @@ runs each job whole, under its old name, with no file list, so `crystal spec`
 reads `spec/**/*_spec.cr` itself. A failed planner on a pull request does the
 same.
 
+Coverage (#2469) keeps the original four debug programs. Reassigning
+files could change which methods Crystal emits. The program with the
+slot fuzz runs twice, selecting the heavier tag in one job and its exact
+complement in the other. All jobs take their seed from the same revision.
+The fifth build buys a shorter wait. The final job checks the floor once,
+counting a line as covered if any part hit it.
+
 To keep a pull request within the org's shared runners:
 
 - `Crystal 1.20.0 on ubuntu-24.04` (the floor in `shard.yml`) and the Linux
@@ -105,6 +112,13 @@ request adds a `compare_versions(Crystal::VERSION` branch or touches
 `scripts/linkage/`.
 
 ## Evidence
+
+In [coverage run 52036191991](https://github.com/amberframework/amber/actions/runs/52036191991)
+the groups took about 631, 455, 234 and 1,157 seconds. Four parallel
+jobs would still leave the last group alone longer than the whole
+[1,139-second CI run](https://github.com/amberframework/amber/actions/runs/52041225925).
+Run the Coverage workflow with the serial option on the same revision to
+compare JUnit lists, Cobertura lines and runner time.
 
 Before: this pull request's first push (head 67575a1c, the parent's jobs plus
 JUnit output), CI run 49650888111. After: the rebased head 5cc7e5bd, CI run 49662308003, with the crystal-alpha build cache

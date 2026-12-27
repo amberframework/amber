@@ -53,7 +53,8 @@ mkdir -p "$out/$name"
 json_variable="STUB_GROUP_JSON_$number"
 status_variable="STUB_KCOV_STATUS_$number"
 printf '%s' "${!json_variable}" > "$out/$name/coverage.json"
-echo "kcov $name" >> "$STUB_LOG"
+echo "kcov $name $*" >> "$STUB_LOG"
+echo stub > "$out/$name/cobertura.xml"
 exit "${!status_variable:-0}"
 STUB
 chmod +x "$scratch/bin/crystal" "$scratch/bin/kcov"
@@ -241,6 +242,24 @@ rm "$project/spec/a/one_spec.cr" "$project/spec/two_spec.cr"
 expect "no spec files fails" 64
 expect_output "no spec files fails: the refusal names its reason" "coverage: no spec files to measure"
 expect_no_build "no spec files builds nothing"
+
+# Exercise the real planner against a four-file tracked suite.
+mkdir -p "$project/spec/amber/server"
+: > "$project/spec/amber/server/request_slot_leak_fuzz_spec.cr"
+: > "$project/spec/three_spec.cr"
+: > "$project/spec/a/one_spec.cr"
+: > "$project/spec/two_spec.cr"
+cp "$repository"/scripts/{coverage_groups.sh,coverage_parts.rb,ci_spec_parts.rb} "$project/scripts/"
+(cd "$project" && git init -q && git add spec)
+expect "failed part keeps its status" 5 STUB_KCOV_STATUS_1=5 -- --part 2
+expect_output "failed part is named" "coverage: part 2 failed (status 5)"
+expect "the writer runs alone before the floor" 0 -- --part 5
+expect_output "writer tag reaches kcov" "--tag slot_writers"
+expect "the other examples run together" 0 -- --part 2
+expect_output "complement reaches kcov" "--tag ~slot_writers"
+expect "a missing part number fails" 1 -- --part
+expect_output "missing number names the range" "coverage: expected part 1 through 5"
+expect_no_build "a missing number builds nothing"
 
 for failure in ${list_of_failures[@]+"${list_of_failures[@]}"}; do echo "coverage_test failed: $failure" >&2; done
 echo "coverage_test: $passes passed, ${#list_of_failures[@]} failed"
