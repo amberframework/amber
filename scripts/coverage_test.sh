@@ -254,7 +254,7 @@ cp "$repository"/scripts/{coverage_groups.sh,coverage_parts.rb,ci_spec_parts.rb}
 expect "failed part keeps its status" 5 STUB_KCOV_STATUS_1=5 -- --part 2
 expect_output "failed part is named" "coverage: part 2 failed (status 5)"
 expect "the writer runs alone before the floor" 0 -- --part 5
-expect_output "parts use the compiler default line tables" "build build -o"
+expect_output "parts keep full symbols in one module" "build build --debug --single-module -o"
 expect_output "writer tag reaches kcov" "--tag slot_writers"
 expect "the other examples run together" 0 -- --part 2
 expect_output "complement reaches kcov" "--tag ~slot_writers"

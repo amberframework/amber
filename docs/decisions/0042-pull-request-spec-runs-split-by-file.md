@@ -33,10 +33,10 @@ Coverage (#2469) keeps the original four debug programs. Reassigning
 files could change which methods Crystal emits. The program with the
 slot fuzz runs twice, selecting the heavier tag in one job and its exact
 complement in the other. All jobs take their seed from the same revision.
-The fifth build buys a shorter wait. Parts use Crystal's default line
-tables. The serial control also emits variable symbols with `--debug`.
-The final job checks the floor once,
-counting a line as covered if any part hit it.
+The fifth build buys a shorter wait. Each part emits one LLVM module
+with full debug information. Dropping `--debug` lost 24 measured lines
+in the third group (run 52055712356). The final job checks the floor
+once, counting a line as covered if any part hit it.
 
 To keep a pull request within the org's shared runners:
 

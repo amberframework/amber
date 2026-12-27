@@ -113,10 +113,10 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd -P)"
 if [ -z "$part_number" ]; then "$crystal" run scripts/coverage_report.cr -- --self-test; fi
 
-# Crystal emits line tables by default. The serial control keeps the original
-# variable symbols too. Time the compiler separately from kcov on hosted Linux.
-build=("$crystal" build)
-if [ -z "$part_number" ]; then build+=(--debug); fi
+# Full debug information keeps method entry lines visible. A fresh runner
+# can emit one LLVM module, avoiding a copy of debug types in every module.
+build=("$crystal" build --debug)
+if [ -n "$part_number" ]; then build+=(--single-module); fi
 if [ "${RUNNER_OS:-}" = Linux ]; then
   build=(/usr/bin/time -f 'coverage build: %e s, peak RSS %M KiB' timeout 14m "${build[@]}")
 fi
