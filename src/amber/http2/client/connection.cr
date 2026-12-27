@@ -36,7 +36,7 @@ module Amber::HTTP2
       ASSUMED_MAX_CONCURRENT_STREAMS = 100_u32
 
       # The shortest pause of the watchdog between two checks.
-      SHORTEST_WATCHDOG_PAUSE = 50.milliseconds
+      SHORTEST_WATCHDOG_PAUSE = TimeLimits::SHORTEST_WATCHDOG_PAUSE
 
       @lock = Mutex.new
       @streams = {} of Int32 => Stream
@@ -57,7 +57,7 @@ module Amber::HTTP2
         @core = H2::Connection.new(:client, limits)
         @started_at = Time.instant
         @last_received_at = @started_at
-        @last_active_at = @started_at
+        @idle_watch = TimeLimits::IdleWatch.new(@idle_timeout)
         # A write blocked this long on a server that takes no bytes fails,
         # so no fiber waits on such a server forever.
         socket = @socket
@@ -247,6 +247,7 @@ module Amber::HTTP2
       # Once the connection is over, a tunnel keeps its unread bytes: a
       # WebSocket whose close could not be sent any more still reads the
       # messages that had arrived.
+      # collar: none, internal to a live connection; driven by h2c_client_spec.cr idle examples and TimeLimits::IdleWatch#request_ends in timeouts_proof_spec.cr
       def release(stream : Stream) : Nil
         @lock.synchronize do
           return unless @streams.delete(stream.id)
@@ -267,10 +268,11 @@ module Amber::HTTP2
               Log.debug { "HTTP/2 client stream #{stream.id} release: #{error.message}" }
             end
           end
-          @last_active_at = Time.instant
+          move = @idle_watch.request_ends(Time.instant - @started_at)
+          @idle_watch = move.watch
           # With a stream open the watchdog sleeps toward the PING deadline;
           # from now on the idle deadline applies instead.
-          wake_watchdog if @streams.empty?
+          wake_watchdog if move.should_wake_watchdog?
           wake_slot_waiters
           close_when_done
         end
@@ -315,6 +317,7 @@ module Amber::HTTP2
       end
 
       # Runs under the lock.
+      # collar: none, private; driven by h2c_client_spec.cr idle examples and TimeLimits::IdleWatch#request_starts in timeouts_proof_spec.cr
       private def open_stream_now(list_of_headers : Array(HPACK::Header), ends_stream : Bool, carries_tunnel : Bool) : Stream
         stream = Stream.new(@core.next_stream_id, carries_tunnel)
         begin
@@ -322,14 +325,14 @@ module Amber::HTTP2
         rescue error : H2::ConnectionStateError
           raise UnusableConnectionError.new("The HTTP/2 connection refused a new stream: #{error.message}")
         end
-        was_idle = @streams.empty?
         @streams[stream.id] = stream
-        @last_active_at = Time.instant
+        move = @idle_watch.request_starts(Time.instant - @started_at)
+        @idle_watch = move.watch
         # The last stream id is taken: later requests go to a new connection.
         go_away("stream ids used up") if has_used_every_stream_id?
         # The watchdog sleeps toward the idle deadline; with a stream open
         # the PING deadline applies instead.
-        wake_watchdog if was_idle
+        wake_watchdog if move.should_wake_watchdog?
         stream
       end
 
@@ -500,6 +503,8 @@ module Amber::HTTP2
           Log.debug { "HTTP/2 client connection closing: #{reason}" }
           @is_closing = true
         end
+        move = @idle_watch.connection_closes
+        @idle_watch = move.watch
         wake_slot_waiters
         wake_watchdog
       end
@@ -555,6 +560,7 @@ module Amber::HTTP2
       ensure
         @lock.synchronize do
           @is_over = true
+          @idle_watch = @idle_watch.connection_closes.watch
           fail_streams(ConnectionLostError.new("The HTTP/2 connection closed"))
         end
         wake_watchdog
@@ -603,17 +609,20 @@ module Amber::HTTP2
       # for the next one, or nil once the connection is closing. Runs under
       # the lock.
       private def check_deadlines : Time::Span?
-        return nil if @is_over || @is_closing
         now = Time.instant
-        if @streams.empty?
-          left = @idle_timeout - (now - @last_active_at)
-          if left <= Time::Span.zero
-            send_goaway
-            @is_going_away = true
-            begin_closing("idle timeout")
-            return nil
-          end
-          return Math.max(left, SHORTEST_WATCHDOG_PAUSE)
+        @idle_watch, decision = @idle_watch.check_at(now - @started_at)
+        case decision.action
+        in .stop?
+          return nil
+        in .close_idle?
+          send_goaway
+          @is_going_away = true
+          begin_closing("idle timeout")
+          return nil
+        in .wait_idle?
+          return decision.pause
+        in .wait_for_requests?
+          # Requests are open; fall through to the PING deadline check.
         end
         if ping_sent_at = @liveness_ping_sent_at
           left = @ping_timeout - (now - ping_sent_at)

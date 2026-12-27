@@ -2165,7 +2165,11 @@
       "spec/amber/http2/client/h2c_client_spec.cr:700": "it \"takes http1_idle_timeout #{value}\" do",
       "spec/amber/http2/client/h2c_client_spec.cr:713": "it \"refuses http1_idle_timeout #{value} and keeps the last value\" do",
       "spec/amber/http2/client/h2c_client_spec.cr:723": "it \"answers requests with every timeout at its largest value (h2c: #{uses_h2c})\" do",
-      "spec/amber/http2/client/request_lifecycle_spec.cr:1171": "it \"gives up a server that never answers the connect, and connects once it does (h2c: #{uses_h2c})\" do"
+      "spec/amber/http2/client/h2c_client_spec.cr:742": "it \"ends an unanswered connection attempt at connect_timeout with TimeoutError\" do",
+      "spec/amber/http2/client/request_lifecycle_spec.cr:1171": "it \"gives up a server that never answers the connect, and connects once it does (h2c: #{uses_h2c})\" do",
+      "spec/amber/http2/client/timeouts_proof_spec.cr:274": "it \"accepts both endpoints for all eight client timeouts\" do",
+      "spec/amber/http2/client/timeouts_proof_spec.cr:287": "it \"refuses every out-of-range span with ArgumentError naming the setting\" do",
+      "spec/amber/http2/client/timeouts_proof_spec.cr:502": "it \"walks every move order of request starts, request ends, time passes, and connection closes in memory\" do"
     },
     "source": "`src/amber/http2/client.cr`",
     "limits": "`DEFAULT_CONNECT_TIMEOUT` 10 s, `DEFAULT_READ_TIMEOUT` 60 s, `DEFAULT_IDLE_TIMEOUT` 90 s, `DEFAULT_PING_TIMEOUT` 20 s; each timeout takes one nanosecond through 2,147,483,647 milliseconds (`MAX_READ_TIMEOUT`, `client.cr`). `request_timeout` and `abandon:` cover opening the connection (TCP and TLS).",
@@ -4247,14 +4251,16 @@
     "rfc": "RFC 8141",
     "section": "RFC 8141 3.1 Procedure (URN-Equivalence)",
     "feature": "Accepts the `urn:uuid:` prefix of a UUID in any letter case, in a typed `UUID` field, `format: \"uuid\"` and `Validator::Format`",
-    "status": "n/a",
+    "status": "yes",
     "spec": "spec/amber/schema/uuid_format_spec.cr:148",
     "issue": null,
     "evidence": {
-      "spec/amber/schema/uuid_format_spec.cr:148": "it \"is accepted by a typed field, format: \\\"uuid\\\" and Validator::Format\" do"
+      "spec/amber/schema/uuid_format_spec.cr:148": "it \"is accepted by a typed field, format: \\\"uuid\\\" and Validator::Format\" do",
+      "spec/amber/schema/uuid_format_spec.cr:589": "it \"walks all 166 accepted and missing-value cases across all three schema paths\" do",
+      "spec/amber/schema/uuid_format_spec.cr:597": "it \"walks all 301 refused cases across all three schema paths\" do"
     },
     "source": "`src/amber/schema/type_coercion.cr`<br>`src/amber/schema/validators/format.cr`",
-    "limits": "The example gives the prefix in lowercase, uppercase and three mixed spellings.",
+    "limits": "Walks all 128 letter-case spellings of `urn:uuid:` and wrong bytes at every prefix and colon offset across all three paths.",
     "group": "RFC 8141: Uniform Resource Names (URNs)"
   },
   {
