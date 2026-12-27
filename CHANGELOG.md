@@ -4,6 +4,14 @@
 
 ### Upgrade notes
 
+- **Beryl 0.2.14 is required** (#2480). An app that names Beryl in its own
+  `shard.yml` asks for 0.2.14 too, and Grant has to be a release that requires
+  the same version. Each TLS connection without a post-quantum key exchange now
+  logs one warning to `beryl.tls`; set that log source's level to change it.
+  Beryl no longer supports Intel Macs. An app that calls Beryl itself reads the
+  upgrade notes of
+  [0.2.13](https://github.com/amberframework/beryl/releases/tag/v0.2.13) and
+  [0.2.14](https://github.com/amberframework/beryl/releases/tag/v0.2.14).
 - A `validates_if` or `validate` block with a second argument no longer compiles.
   Nothing ever set that argument: remove it. `validate :check do ... end`, with a
   method name and a block, no longer compiles either. The block never ran: keep
@@ -129,6 +137,11 @@
 
 ### Security
 
+- Beryl moves from 0.2.10 to 0.2.14, which corrects certificate verification
+  and the Compatibility AES modes; the release notes of
+  [0.2.12](https://github.com/amberframework/beryl/releases/tag/v0.2.12) and
+  [0.2.14](https://github.com/amberframework/beryl/releases/tag/v0.2.14) name
+  each one (#2480).
 - With the `signed_cookie` and `encrypted_cookie` stores and
   `session.adapter: memory`, a session that was signed out or replaced stays
   refused when the full list of revoked sessions overflows. The list now
