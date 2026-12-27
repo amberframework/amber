@@ -16,6 +16,111 @@ module Amber::HTTP2
     #
     # Every field is guarded by the connection's lock.
     class Stream
+      # One shared declaration of how a read of an HTTP/2 response body or
+      # WebSocket tunnel ends, and whether releasing the stream drops unread
+      # body bytes. The running client (`Connection#read_body`,
+      # `Connection#release`, `ResponseBody#read`, `Client#exec_with`) and the
+      # in-memory state walk evaluate this same rule.
+      module BodyReadRule
+        # Outcome of a single read attempt from a stream's facts.
+        enum Outcome : UInt8
+          # Buffered body bytes are returned to the caller.
+          Bytes
+          # The response ended cleanly with no body bytes dropped unread.
+          CleanEnd
+          # No bytes wait yet and the stream is still live; the caller waits.
+          Wait
+          # The caller's `abandon` signal ended the request before its body finished.
+          AbandonedError
+          # The request timeout passed before the read completed.
+          TimeoutError
+          # The client released the stream before its body finished.
+          StreamClosedError
+          # The connection or stream failed before the server ended the response.
+          ConnectionLostError
+        end
+
+        # Facts of a stream at the moment a read outcome is decided.
+        struct Facts
+          getter bytes_waiting : UInt32
+          getter? has_dropped_body_bytes : Bool
+          getter? has_response_ended : Bool
+          getter? was_released : Bool
+          getter? has_abandon_signal_fired : Bool
+          getter time_left_of_request : Time::Span?
+          getter? is_connection_over : Bool
+          getter? carries_tunnel : Bool
+          getter? has_stream_failure : Bool
+
+          # Builds a snapshot of stream facts for `BodyReadRule.decide_read`.
+          def initialize(
+            @bytes_waiting : UInt32,
+            @has_dropped_body_bytes : Bool,
+            @has_response_ended : Bool,
+            @was_released : Bool,
+            @has_abandon_signal_fired : Bool,
+            @time_left_of_request : Time::Span?,
+            @is_connection_over : Bool,
+            @carries_tunnel : Bool,
+            @has_stream_failure : Bool = false,
+          )
+          end
+
+          # Reports whether the request timeout has passed at this instant.
+          # WebSocket tunnels have no request timeout, so this is always false
+          # for a tunnel.
+          def timeout_passed? : Bool
+            return false if @carries_tunnel
+            time_left = @time_left_of_request
+            !time_left.nil? && time_left <= Time::Span.zero
+          end
+        end
+
+        # Reports whether releasing a stream drops unread body bytes.
+        #
+        # A regular request drops unread bytes on release also after the
+        # connection ended, so a later read sees the body was cut short. A
+        # WebSocket tunnel keeps unread bytes once the connection is over, so a
+        # session whose close could not be sent still reads arrived messages.
+        def self.drops_unread_bytes_on_release?(is_connection_over : Bool, carries_tunnel : Bool) : Bool
+          !(is_connection_over && carries_tunnel)
+        end
+
+        # Reports whether a read error becomes `AbandonedError` because the
+        # caller's `abandon` signal fired on a request stream.
+        def self.abandoned_outcome?(has_abandon_signal_fired : Bool, carries_tunnel : Bool) : Bool
+          has_abandon_signal_fired && !carries_tunnel
+        end
+
+        # Decides the outcome of one read attempt from *facts*.
+        def self.decide_read(facts : Facts) : Outcome
+          if facts.bytes_waiting > 0_u32
+            if facts.timeout_passed?
+              return abandoned_outcome?(facts.has_abandon_signal_fired?, facts.carries_tunnel?) ? Outcome::AbandonedError : Outcome::TimeoutError
+            end
+            return Outcome::Bytes
+          end
+
+          if facts.has_response_ended? && !facts.has_dropped_body_bytes?
+            return Outcome::CleanEnd
+          end
+
+          if facts.has_stream_failure?
+            return abandoned_outcome?(facts.has_abandon_signal_fired?, facts.carries_tunnel?) ? Outcome::AbandonedError : Outcome::ConnectionLostError
+          end
+
+          if facts.was_released?
+            return abandoned_outcome?(facts.has_abandon_signal_fired?, facts.carries_tunnel?) ? Outcome::AbandonedError : Outcome::StreamClosedError
+          end
+
+          if facts.timeout_passed?
+            return abandoned_outcome?(facts.has_abandon_signal_fired?, facts.carries_tunnel?) ? Outcome::AbandonedError : Outcome::TimeoutError
+          end
+
+          Outcome::Wait
+        end
+      end
+
       getter id : Int32
       # The response's header block, once it has arrived.
       getter list_of_response_headers : Array(HPACK::Header)? = nil
@@ -150,12 +255,41 @@ module Amber::HTTP2
       end
 
       # Drops every buffered body byte; returns how many there were.
+      # collar: none, protected; Connection#release calls it and request_lifecycle_spec.cr covers empty, partial, full and post-close releases
       protected def discard : Int32
-        bytesize = @list_of_chunks.sum(&.size) - @first_chunk_offset
+        bytesize = buffered_bytesize
         @list_of_chunks.clear
         @first_chunk_offset = 0
-        @has_dropped_body_bytes = true if bytesize > 0
-        bytesize
+        @has_dropped_body_bytes = true if bytesize > 0_u32
+        bytesize.to_i32
+      end
+
+      # Returns how many unread body bytes currently wait in the stream buffer.
+      # collar: none, protected; Connection#read_body and Stream#discard call it and request_lifecycle_spec.cr exercises it across the walk
+      protected def buffered_bytesize : UInt32
+        (@list_of_chunks.sum(&.size) - @first_chunk_offset).to_u32
+      end
+
+      # Captures this stream's facts for `BodyReadRule.decide_read`.
+      # collar: none, protected; Connection#read_body and the in-memory proof walk call it
+      protected def read_facts(
+        *,
+        is_connection_over : Bool,
+        bytes_waiting : UInt32 = buffered_bytesize,
+        has_abandon_signal_fired : Bool = false,
+        time_left_of_request : Time::Span? = nil,
+      ) : BodyReadRule::Facts
+        BodyReadRule::Facts.new(
+          bytes_waiting: bytes_waiting,
+          has_dropped_body_bytes: @has_dropped_body_bytes,
+          has_response_ended: @has_ended,
+          was_released: @was_released,
+          has_abandon_signal_fired: has_abandon_signal_fired,
+          time_left_of_request: time_left_of_request,
+          is_connection_over: is_connection_over,
+          carries_tunnel: carries_tunnel?,
+          has_stream_failure: was_reset? || !@failure.nil?,
+        )
       end
 
       # Whether body bytes wait to be read.
