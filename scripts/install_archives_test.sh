@@ -66,6 +66,12 @@ SH
 cat > stubs/curl <<'SH'
 #!/bin/bash
 file=$9
+case "$file" in
+  crystal-alpha-*) release=crystal/releases/download/v1.22.3-incremental-12 ;;
+  minecart-*) release=shards/releases/download/v2025.11.25.14 ;;
+  *) exit 22 ;;
+esac
+[[ $# == 10 && ${10} == "https://github.com/crimson-knight/$release/$file" ]] || exit 22
 echo "fetch $file" >> "$TRACE"
 [[ $file != "$FAULT" ]] || exit 22
 printf %s "$file" > "$file"
@@ -113,6 +119,7 @@ for tool in $tools; do
 done
 SH
 chmod +x stubs/*
+real_path=$PATH
 export TRACE=$root/trace PATH="$root/stubs:$PATH"
 first=crystal-alpha-linux-arm64.tar.gz
 second=minecart-linux-arm64.tar.gz
@@ -183,3 +190,46 @@ TEST_CPU=arm64
 TEST_RUNTIME=missing
 accepted darwin-arm64 823b4904057da677415b4a15b3693a0999d657d2a0df2f411ff20551d8b01359
 echo 'Publication: 27 independent refusals and three valid pairs passed'
+
+# Match the image's no-curl path. Use a real digest command on fixture bytes.
+(
+  unset -f curl
+  mkdir "$root/helper"
+  cd -P "$root/helper"
+  PATH=$real_path
+  if command -v sha256sum >/dev/null; then
+    ln -s "$(command -v sha256sum)" sha256sum
+  else
+    ln -s "$(command -v shasum)" shasum
+  fi
+  export CHECKSUM=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+  export URL=https://example.invalid/fixture.tar.gz
+  cat > timeout <<'SH'
+#!/bin/bash
+printf '%s\n' "$@" > arguments
+[[ $# == 8 && $1 == 300 && $2 == /usr/lib/apt/apt-helper && $3 == -o &&
+   $4 == Acquire::Retries=2 && $5 == download-file && $6 == "$URL" &&
+   $7 == "$PWD/fixture.tar.gz" && $8 == "SHA256:$CHECKSUM" ]] || exit 64
+printf '%s\n' "$REPLY_BYTES" >> "$TRACE"
+[[ $REPLY_BYTES != missing ]] || exit 1
+printf %s "$REPLY_BYTES" > "$7"
+SH
+  chmod +x timeout
+  export PATH="$PWD"
+  if command -v curl >/dev/null; then fail_rule 'Container test requires the helper route'; fi
+  for REPLY_BYTES in missing abd abc; do
+    export REPLY_BYTES
+    : > arguments
+    : > "$TRACE"
+    status=0
+    actual=$(fetch_archive "$URL" "$CHECKSUM" 2>&1) || status=$?
+    [[ $(< "$TRACE") == "$REPLY_BYTES" ]] || fail_rule "Use the exact apt-helper download command ($REPLY_BYTES): $actual, args: $(<arguments), trace: $(<"$TRACE")"
+    case "$REPLY_BYTES" in
+      missing) expected='fixture.tar.gz: download failed'; code=1 ;;
+      abd) expected='fixture.tar.gz: SHA-256 mismatch'; code=1 ;;
+      abc) expected="$CHECKSUM  fixture.tar.gz"; code=0 ;;
+    esac
+    [[ $actual == "$expected" && $status == "$code" ]] || fail_rule "Container transfer: expected $code and $expected, got $status and $actual"
+  done
+)
+echo 'Three container download cases passed'

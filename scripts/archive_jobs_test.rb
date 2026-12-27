@@ -2,6 +2,17 @@
 
 require "yaml"
 
+# Match the commands used by these jobs, including the absolute h2spec compiler.
+TOOL = %r{(?:^|\s)(?:"?(?:[^\s"]+/)?(?:crystal|shards|minecart)(?:-alpha)?["']?|"\$CRYSTAL"|make dependencies|(?:bash )?scripts/(?:coverage(?:_test)?|check_beta_contract|compiler_trial(?:_test)?)\.sh)(?:\s|$)}
+
+def verify_install_order(name, steps, install)
+  first_use = steps.index do |step|
+    step["run"].to_s.lines.any? { |line| !line.lstrip.start_with?("#") && TOOL.match?(line) }
+  end
+  raise "no tool use found for #{name}" unless first_use
+  raise "late install for #{name}" if first_use <= install
+end
+
 def verify_archive_jobs(expected)
   actual = {}
   Dir[".github/workflows/*.yml"].sort.each do |file|
@@ -14,10 +25,7 @@ def verify_archive_jobs(expected)
       next if index.empty?
       name = "#{File.basename(file)} #{job}"
       raise "more than one installer for #{name}" unless index.size == 1
-      first_use = steps.index do |step|
-        step["run"].to_s.match?(%r{(?:^|\s)(?:make dependencies|(?:minecart|shards)(?:-alpha)?\s|(?:crystal(?:-alpha)?|"\$CRYSTAL")\s|(?:bash )?scripts/(?:coverage(?:_test)?|check_beta_contract|compiler_trial(?:_test)?)\.sh)})
-      end
-      raise "late install for #{name}" if first_use && first_use < index.first
+      verify_install_order(name, steps, index.first)
       actual[name] = true
     end
   end
@@ -44,4 +52,23 @@ events = trial["on"] || trial.fetch(true)
 raise "The trial must support a dispatch on a stack" unless events.key?("workflow_dispatch")
 %w[scripts/install_archives.sh scripts/install_archives_test.sh].each do |file|
   raise "The trial must cover #{file}" unless events.dig("pull_request", "paths").include?(file)
+end
+
+def assert_order_refusal(steps, expected)
+  message = begin
+    verify_install_order("fixture", steps, 1)
+    "accepted"
+  rescue RuntimeError => error
+    error.message
+  end
+  raise "expected #{expected}, got #{message}" unless message == expected
+end
+
+install = {"run" => "bash scripts/install_archives.sh"}
+assert_order_refusal([{"run" => "# crystal run"}, install], "no tool use found for fixture")
+['"$PWD/../crystal-alpha/bin/crystal" build --no-debug spec/fixtures/http2/h2spec_server.cr',
+ "crystal run scripts/coverage_report.cr", "minecart install --frozen"].each do |command|
+  use = {"run" => command}
+  assert_order_refusal([use, install], "late install for fixture")
+  verify_install_order("fixture", [install, use], 0)
 end
