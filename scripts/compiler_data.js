@@ -39,7 +39,7 @@ function identify(root, image) {
     return require('node:crypto').createHash('sha256').update(fs.readFileSync(path)).digest('hex')
   }
   return [
-    ['compiler', sha('crystal-alpha/.build/crystal')],
+    ['compiler', sha('crystal-alpha/libexec/agent-crystal-bin')],
     ['flags', 'plain'],
     ['lock', sha('amber/shard.lock')],
     ['image', image]

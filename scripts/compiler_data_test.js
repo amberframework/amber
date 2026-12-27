@@ -92,13 +92,13 @@ for (const scenario of ['empty', 'exact', 'partial', 'failed', 'missing']) {
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'compiler-data-'))
   try {
     assert.equal(key(identify(root, 'a'.repeat(64))), '')
-    for (const file of ['crystal-alpha/.build/crystal', 'amber/shard.lock']) {
+    for (const file of ['crystal-alpha/libexec/agent-crystal-bin', 'amber/shard.lock']) {
       fs.mkdirSync(path.dirname(path.join(root, file)), {recursive: true})
       fs.writeFileSync(path.join(root, file), file)
     }
     const inputs = identify(root, 'a'.repeat(64))
     const hash = value => require('node:crypto').createHash('sha256').update(value).digest('hex')
-    for (const [name, file] of [['compiler', 'crystal-alpha/.build/crystal'], ['lock', 'amber/shard.lock']]) {
+    for (const [name, file] of [['compiler', 'crystal-alpha/libexec/agent-crystal-bin'], ['lock', 'amber/shard.lock']]) {
       const identity = () => identify(root, 'a'.repeat(64))
       const target = path.join(root, file)
       assert.equal(Object.fromEntries(inputs)[name], hash(file), 'The identity hashes the actual ' + name)

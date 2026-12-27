@@ -1,12 +1,13 @@
 name: Compiler data trial
 on:
+  workflow_dispatch:
   pull_request:
     branches: [v2-dev]
-    paths: [.github/workflows/compiler-trial.yml, scripts/compiler_trial.sh, scripts/compiler_trial_test.sh, scripts/measure_compiler.c]
+    paths: [.github/workflows/compiler-trial.yml, scripts/compiler_trial.sh, scripts/compiler_trial_test.sh, scripts/measure_compiler.c, scripts/install_archives.sh, scripts/install_archives_test.sh]
 permissions:
   contents: read
 concurrency:
-  group: compiler-trial-${{ github.event.pull_request.number }}
+  group: compiler-trial-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -23,7 +24,6 @@ jobs:
       image: crystallang/crystal:1.22.1-build@sha256:037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2
     env:
       CRYSTAL_ALPHA_COMMIT: add764b787a6a1af0f31003e0e1c1cf263382b0e # tag v1.22.3-incremental-12
-      CRYSTAL_ALPHA_TREE: 89ff97860677a0a1b06d872898df1f51f5742f49
       AMBER_SLOT_FUZZ_PAIRS: "24"
       AMBER_SLOT_FUZZ_SEED: "18446744073709551615"
       MODE: ${{ matrix.mode }}
@@ -37,44 +37,26 @@ jobs:
           path: amber
           persist-credentials: false
 
-      - name: Checkout crystal-alpha source at the pinned commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: crimson-knight/crystal
-          ref: add764b787a6a1af0f31003e0e1c1cf263382b0e # v1.22.3-incremental-12
-          path: crystal-alpha
-          persist-credentials: false
+      - name: Check the image runtime and install the verified release pair
+        working-directory: amber
+        run: |
+          getconf GNU_LIBC_VERSION
+          bash scripts/install_archives_test.sh
+          bash scripts/install_archives.sh
 
-      - name: Verify crystal-alpha commit and tree
-        working-directory: crystal-alpha
+      - name: Confirm the installed compiler
         run: |
           set -euo pipefail
-          git config --global --add safe.directory "$PWD"
-          test "$(git rev-parse HEAD)" = "$CRYSTAL_ALPHA_COMMIT"
-          test "$(git rev-parse 'HEAD^{tree}')" = "$CRYSTAL_ALPHA_TREE"
-          test -z "$(git status --porcelain)"
-
-      # The build is the same for a given commit, tree, build image and make
-      # flags, so the key names all four. The cache holds only .build/; the
-      # source beside it is the checkout verified above, and the next step
-      # checks the compiler's version and commit.
-      - name: Restore the crystal-alpha build
-        id: alpha-build
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: crystal-alpha/.build
-          key: crystal-alpha-${{ env.CRYSTAL_ALPHA_COMMIT }}-${{ env.CRYSTAL_ALPHA_TREE }}-image-037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2-release-no-debug
+          crystal-alpha --version | grep -F 'Crystal 1.22.3 '
+          test "$(command -v crystal)" -ef "$(command -v crystal-alpha)"
+          ln -s "$(dirname "$(command -v crystal-alpha)")/.." crystal-alpha
+          test "$(cat crystal-alpha/SOURCE_COMMIT.txt)" = "$CRYSTAL_ALPHA_COMMIT"
 
       - name: Identify compiler, flags and locked inputs
         id: identity
         run: |
           set -euo pipefail
-          test "${{ steps.alpha-build.outputs.cache-hit }}" = true || {
-            echo 'The trial needs the pinned compiler build from CI' >&2
-            exit 1
-          }
-          echo "$PWD/crystal-alpha/bin" >> "$GITHUB_PATH"
-          compiler=$(sha256sum crystal-alpha/.build/crystal | cut -d' ' -f1)
+          compiler=$(sha256sum crystal-alpha/libexec/agent-crystal-bin | cut -d' ' -f1)
           lock=$(sha256sum amber/shard.lock | cut -d' ' -f1)
           echo "key=$compiler-$MODE-$lock-${{ matrix.sample }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
 
@@ -82,8 +64,7 @@ jobs:
         working-directory: amber
         run: |
           set -euo pipefail
-          crystal --version | grep '^Crystal 1\.22\.3 \[add764b\]'
-          shards install --frozen
+          minecart install --frozen --skip-ai-docs
           test ! -e ../trial-data
           cc -Wall -Werror -o "$RUNNER_TEMP/measure" scripts/measure_compiler.c
 
