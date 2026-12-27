@@ -126,6 +126,30 @@ class ActionPinsTest < Minitest::Test
     end
   end
 
+  def test_invalid_encoding_keeps_checking_other_files
+    Dir.mktmpdir do |root|
+      bad = File.join(root, "a.yml")
+      wrong = File.join(root, "b.yml")
+      File.write(wrong, "uses: x/y@main\n")
+      ["# invalid \xFF\n".b, "\xFF\xFEa\x00".b, "\xFE\xFF\x00a".b, "# \xC3".b].each do |bytes|
+        File.binwrite(bad, bytes)
+        assert_equal ["#{bad}: cannot read workflow (Psych::SyntaxError)", "#{wrong}:1: x/y@main expected full SHA"],
+                     ActionPins.check([bad, wrong]), "invalid input must not hide the next pin"
+      end
+    end
+  end
+
+  def test_utf8_under_c_locale
+    Dir.mktmpdir do |root|
+      File.binwrite(File.join(root, "ci.yml"), "name: caf\u00e9\nuses: #{REF} # #{TAG}\n")
+      command = 'abort "wrong external encoding" unless Encoding.default_external == Encoding::US_ASCII; ' \
+                'abort "unexpected refusal" unless ActionPins.check(["ci.yml"], ->(*) { "a" * 40 }).empty?'
+      output, status = Open3.capture2e({"LANG" => "C", "LC_ALL" => "C"}, RbConfig.ruby,
+                                      "-r", File.join(__dir__, "action_pins.rb"), "-e", command, chdir: root)
+      assert status.success?, "the same UTF-8 workflow passes in the C locale: #{output}"
+    end
+  end
+
   def test_sparse_checkout
     file = File.expand_path("../.github/workflows/ci.yml", __dir__)
     steps = Psych.safe_load(File.read(file), aliases: true).dig("jobs", "changes", "steps")

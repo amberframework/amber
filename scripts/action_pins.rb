@@ -32,9 +32,10 @@ module ActionPins
     errors = []
     pins = []
     files.each do |file|
-      source = File.read(file)
+      source = File.read(file, encoding: Encoding::UTF_8)
+      stream = Psych.parse_stream(source)
       lines = source.split(/\r\n|[\r\n\u0085\u2028\u2029]/, -1)
-      Psych.parse_stream(source).each do |node|
+      stream.each do |node|
         next unless node.mapping?
         node.children.each_slice(2) do |key, value|
           next unless key.scalar? && key.value == "uses"
