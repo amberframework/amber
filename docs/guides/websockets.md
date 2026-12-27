@@ -58,7 +58,11 @@ parameters, the socket and the message. The parameters may stay untyped, or be
 typed with a leading `::`, as `::Amber::WebSockets::ClientSocket` and
 `::Amber::WebSockets::Message`. Any other type, a third parameter, a splat, a
 block or a second hook of the same name with other types fails to compile, also
-in a parent or an included module: give a helper another name. A later hook with
+in a parent or an included module: give a helper another name. A hook written as
+a class method, `def self.handle_joined` or one from a module that the channel
+extends, fails to compile too, since Amber never calls it
+(`spec/amber/websockets/channel_hook_types_spec.cr:432`,
+`spec/amber/websockets/channel_hook_types_spec.cr:458`). A later hook with
 the same types replaces the earlier one, as everywhere in Crystal; call
 `previous_def` in it to keep the earlier join check. Narrow a socket inside the
 hook with `client_socket.is_a?(UserSocket)`.

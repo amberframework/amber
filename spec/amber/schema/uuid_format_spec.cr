@@ -80,12 +80,12 @@ describe "format: \"uuid\"" do
   end
 end
 
-private def validator_errors_2251(text : String) : Array(String)
+private def validator_errors_2251(text : String) : Array({String, String})
   data = {"reference" => JSON::Any.new(text)}
   result = Amber::Schema::LegacyResult.new(true, data)
   context = Amber::Schema::Validator::Context.new(data, result, UuidFormatSchema1955.new(data))
   Amber::Schema::Validator::Format.new("reference", :uuid).validate(context)
-  result.errors.map { |error| error.message.to_s }
+  result.errors.map { |error| {error.class.name, error.message.to_s} }
 end
 
 private VALIDATOR_MESSAGE_2251 = "Field 'reference' has invalid format. Expected uuid"
@@ -135,12 +135,12 @@ private REFUSED_SPELLINGS_2251 = [
 # text invalid UTF-8: a lone continuation byte and a byte UTF-8 never uses.
 private WRONG_SEPARATORS_2251 = {0x2C_u8, 0x2E_u8, 0x00_u8, 0x7F_u8, 0x5F_u8, 0x80_u8, 0xFF_u8}
 
-# Checks *text* on the three paths.
+# Checks *text* on the three paths, with the exact error class and message.
 private def assert_three_paths_2251(text : String, accepted : Bool, file = __FILE__, line = __LINE__) : Nil
   label = text.inspect
-  typed_field_errors_2251(text).should eq(accepted ? [] of String : [TYPED_UUID_ERROR_MESSAGE_2251]), failure_message: "typed UUID field: #{label}", file: file, line: line
-  format_errors_1955(text).should eq(accepted ? [] of String : [INVALID_FORMAT_MESSAGE_1955]), failure_message: "format: \"uuid\": #{label}", file: file, line: line
-  validator_errors_2251(text).should eq(accepted ? [] of String : [VALIDATOR_MESSAGE_2251]), failure_message: "Validator::Format: #{label}", file: file, line: line
+  typed_field_errors_2251(text).should eq(accepted ? [] of {String, String} : [{"Amber::Schema::TypeMismatchError", TYPED_UUID_ERROR_MESSAGE_2251}]), failure_message: "typed UUID field: #{label}", file: file, line: line
+  UuidFormatSchema1955.new({"reference" => JSON::Any.new(text)}).validate.errors.map { |error| {error.class.name, error.message.to_s} }.should eq(accepted ? [] of {String, String} : [{"Amber::Schema::InvalidFormatError", INVALID_FORMAT_MESSAGE_1955}]), failure_message: "format: \"uuid\": #{label}", file: file, line: line
+  validator_errors_2251(text).should eq(accepted ? [] of {String, String} : [{"Amber::Schema::InvalidFormatError", VALIDATOR_MESSAGE_2251}]), failure_message: "Validator::Format: #{label}", file: file, line: line
 end
 
 describe "one UUID rule on three paths (#2251)" do
@@ -176,8 +176,8 @@ end
 
 private TYPED_UUID_ERROR_MESSAGE_2251 = "Field 'reference' must be of type UUID, got String"
 
-private def typed_field_errors_2251(text : String) : Array(String)
-  TypedUuidSchema1955.new({"reference" => JSON::Any.new(text)}).validate.errors.map { |error| error.message.to_s }
+private def typed_field_errors_2251(text : String) : Array({String, String})
+  TypedUuidSchema1955.new({"reference" => JSON::Any.new(text)}).validate.errors.map { |error| {error.class.name, error.message.to_s} }
 end
 
 # Outcome from running one schema path on a proof input.
@@ -450,6 +450,8 @@ private def build_uuid_proof_cases_2251 : Array(UuidProofCase2251)
     {"hyphenated 2-byte UTF-8 same byte count (36 bytes)", "\u00E9#{hyphen_lower[2..]}"},
     {"urn 2-byte UTF-8 same char count (46 bytes)", "urn:uuid:\u00E9#{hyphen_lower[1..]}"},
     {"urn 2-byte UTF-8 same byte count (45 bytes)", "urn:uuid:\u00E9#{hyphen_lower[2..]}"},
+    {"another URN namespace, lower case", "urn:guid:#{hyphen_lower}"},
+    {"another URN namespace, upper case", "URN:GUID:#{hyphen_lower}"},
   ].each do |label, text|
     cases << uuid_string_case_2251("wrong-char", label, text, false)
   end
@@ -528,6 +530,12 @@ private def check_uuid_proof_step_2251(proof_case : UuidProofCase2251, file : St
       validator.error_messages.should be_empty,
         failure_message: "Rule failed: every accepted spelling leaves Validator::Format errors empty #{context_label}",
         file: file, line: line
+      format_option.normalized_value.should eq(text),
+        failure_message: "Rule failed: format: \"uuid\" leaves the submitted text as it is #{context_label}",
+        file: file, line: line
+      validator.normalized_value.should eq(text),
+        failure_message: "Rule failed: Validator::Format leaves the submitted text as it is #{context_label}",
+        file: file, line: line
     else
       # Plain-word rule 3: every refused spelling is rejected by TypeCoercion.parse_uuid? and fails each path with its exact error class and message.
       parsed.should be_nil,
@@ -594,11 +602,86 @@ describe "shared UUID rule proof walk (#2251)" do
   end
 
   context "just past the boundary: every refused length, hyphen place and wrong character" do
-    it "walks all 301 refused cases across all three schema paths" do
+    it "walks all 303 refused cases across all three schema paths" do
       refused_cases = build_uuid_proof_cases_2251.reject(&.expected_accepted)
-      refused_cases.size.to_u16.should eq 301_u16
+      refused_cases.size.to_u16.should eq 303_u16
       refused_cases.each { |proof_case| check_uuid_proof_step_2251(proof_case) }
       Amber::Schema::TypeCoercion.parse_uuid?("").should be_nil
     end
+  end
+end
+
+private class DefaultedUuidSchema2251 < Amber::Schema::Definition
+  field :reference, UUID, default: "URN:UUID:#{VALID_HYPHENATED_1955}"
+end
+
+private class ListedUuidSchema2251 < Amber::Schema::Definition
+  field :reference, UUID, enum: ["Urn:Uuid:550e8400-e29b-41d4-a716-446655440000"]
+end
+
+describe "defaults and allowed values of a typed UUID field (#2251)" do
+  it "reads a default whose URN prefix is in capital letters" do
+    schema = DefaultedUuidSchema2251.new({} of String => JSON::Any)
+
+    schema.validate.errors.should be_empty
+    schema.reference.should eq UUID.new(VALID_HYPHENATED_1955)
+  end
+
+  it "reads a value and a default before validation" do
+    schema = ListedUuidSchema2251.new({"reference" => JSON::Any.new("URN:UUID:#{VALID_HYPHENATED_1955}")})
+
+    schema.reference.should eq UUID.new(VALID_HYPHENATED_1955)
+    DefaultedUuidSchema2251.new({} of String => JSON::Any).reference.should eq UUID.new(VALID_HYPHENATED_1955)
+  end
+
+  it "accepts every spelling of an allowed value" do
+    ACCEPTED_SPELLINGS_2251.each do |text|
+      schema = ListedUuidSchema2251.new({"reference" => JSON::Any.new(text)})
+      schema.validate.errors.should be_empty, failure_message: text.inspect
+    end
+  end
+
+  it "refuses a UUID that is one digit away from the allowed value" do
+    schema = ListedUuidSchema2251.new({"reference" => JSON::Any.new("550e8400-e29b-41d4-a716-446655440001")})
+
+    schema.validate.errors.map { |error| {error.class.name, error.message.to_s} }.should eq [
+      {"Amber::Schema::CustomValidationError", "Value must be one of: Urn:Uuid:550e8400-e29b-41d4-a716-446655440000"},
+    ]
+  end
+end
+
+describe "UUIDs inside a list or a hash (#2251)" do
+  it "converts every accepted spelling in a list" do
+    submitted = JSON::Any.new(ACCEPTED_SPELLINGS_2251.map { |text| JSON::Any.new(text) })
+    converted = JSON::Any.new(ACCEPTED_SPELLINGS_2251.map { JSON::Any.new(VALID_HYPHENATED_1955) })
+
+    Amber::Schema::TypeCoercion.coerce(submitted, "Array(UUID)").should eq converted
+  end
+
+  it "reads a single UUID sent as text for a list" do
+    all_ones = JSON::Any.new([JSON::Any.new("11111111-1111-1111-1111-111111111111")])
+    from_urn = JSON::Any.new([JSON::Any.new(VALID_HYPHENATED_1955)])
+
+    Amber::Schema::TypeCoercion.coerce(JSON::Any.new("1" * 32), "Array(UUID)").should eq all_ones
+    Amber::Schema::TypeCoercion.coerce(JSON::Any.new("\"URN:UUID:#{VALID_HYPHENATED_1955}\""), "Array(UUID)").should eq from_urn
+  end
+
+  it "converts a hash value whose URN prefix is in capital letters" do
+    submitted = JSON::Any.new({"reference" => JSON::Any.new("URN:UUID:#{VALID_HYPHENATED_1955}")})
+    converted = JSON::Any.new({"reference" => JSON::Any.new(VALID_HYPHENATED_1955)})
+
+    Amber::Schema::TypeCoercion.coerce(submitted, "Hash(String, UUID)").should eq converted
+  end
+
+  it "refuses a list and a hash that hold another URN namespace" do
+    refused = JSON::Any.new("URN:GUID:#{VALID_HYPHENATED_1955}")
+
+    Amber::Schema::TypeCoercion.coerce(JSON::Any.new([refused]), "Array(UUID)").should be_nil
+    Amber::Schema::TypeCoercion.coerce(JSON::Any.new({"reference" => refused}), "Hash(String, UUID)").should be_nil
+  end
+
+  it "answers can_coerce? by the same rule" do
+    Amber::Schema::TypeCoercion.can_coerce?(JSON::Any.new("URN:UUID:#{VALID_HYPHENATED_1955}"), "UUID").should be_true
+    Amber::Schema::TypeCoercion.can_coerce?(JSON::Any.new("URN:GUID:#{VALID_HYPHENATED_1955}"), "UUID").should be_false
   end
 end

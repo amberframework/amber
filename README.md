@@ -157,6 +157,10 @@ The version is typed once, as `version:` in `shard.yml`. At a release, change it
 
 Line coverage of `src/` is measured with kcov on Linux in CI (`scripts/coverage.sh`); `.coverage-floor` holds the floor, and a pull request that drops coverage below it fails. Raise the floor when coverage rises.
 
+Coverage keeps the four original groups in order. Each runner builds the first half and then the second to limit compiler memory. A fifth runner builds just the half containing the slot fuzz and runs its slower tag. The original runner runs every other example in that group. All five jobs use the same revision seed. For a serial comparison, select `serial` when dispatching Coverage on that branch. Both routes save JUnit examples and Cobertura lines for one day.
+
+To reuse the merge, put each kcov report at `reports/part-N/cobertura.xml` (numbered from 1). Run `python3 scripts/coverage_merge.py reports 5 > coverage.json` from the same checkout path, replacing 5 with the part count. Each source line counts once and any hit covers it. Feed the result to `scripts/coverage_report.cr` with the project's floor and scope options.
+
 <details>
 <summary><b>I have an Amber 1.x app</b></summary>
 <br>
