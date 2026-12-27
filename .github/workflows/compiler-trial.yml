@@ -1,12 +1,13 @@
 name: Compiler data trial
 on:
+  workflow_dispatch:
   pull_request:
     branches: [v2-dev]
-    paths: [.github/workflows/compiler-trial.yml, scripts/compiler_trial.sh, scripts/compiler_trial_test.sh, scripts/measure_compiler.c]
+    paths: [.github/workflows/compiler-trial.yml, scripts/compiler_trial.sh, scripts/compiler_trial_test.sh, scripts/measure_compiler.c, scripts/install_archives.sh, scripts/install_archives_test.sh]
 permissions:
   contents: read
 concurrency:
-  group: compiler-trial-${{ github.event.pull_request.number }}
+  group: compiler-trial-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:

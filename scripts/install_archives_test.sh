@@ -55,12 +55,18 @@ echo 'Release pair: 20 hosts, 9 runtimes and 6 transfers passed'
 mkdir "$root/stubs"
 cat > stubs/uname <<'SH'
 #!/bin/bash
-if [[ $1 == -s ]]; then echo Linux; else echo aarch64; fi
+if [[ $1 == -s ]]; then echo "$TEST_SYSTEM"; else echo "$TEST_CPU"; fi
 SH
-printf '#!/bin/bash\necho "glibc 2.38"\n' > stubs/getconf
+cat > stubs/getconf <<'SH'
+#!/bin/bash
+if [[ $TEST_SYSTEM == Darwin ]]; then echo getconf >> "$TRACE"; exit 1; fi
+[[ $TEST_RUNTIME != missing ]] || exit 1
+echo "$TEST_RUNTIME"
+SH
 cat > stubs/curl <<'SH'
 #!/bin/bash
 file=$9
+echo "fetch $file" >> "$TRACE"
 [[ $file != "$FAULT" ]] || exit 22
 printf %s "$file" > "$file"
 SH
@@ -70,6 +76,10 @@ echo "hash $1" >> "$TRACE"
 case "$1" in
   crystal-alpha-linux-arm64.tar.gz) sha=f51627f67565508d336f69965d27707104c31bdc0097cf5f7672944af0791a24 ;;
   minecart-linux-arm64.tar.gz) sha=a6c9419fc74f415e8fc9de575e90769cbce8ea0aea57e8b30ef8c239e2b73afa ;;
+  crystal-alpha-linux-x86_64.tar.gz) sha=2314219e7529f55a2697886e8f571d3d2a61a85bf0233dc91281e9a8d9e5feb8 ;;
+  minecart-linux-x86_64.tar.gz) sha=6e588ab8a1e0a1c2981f4108f73e6ce6f7daee7ddfe4182d73836bae12d234f4 ;;
+  crystal-alpha-darwin-arm64.tar.gz) sha=823b4904057da677415b4a15b3693a0999d657d2a0df2f411ff20551d8b01359 ;;
+  minecart-darwin-arm64.tar.gz) sha=ceeabb2dfafaaea68f29efb73379c9ac827ef26b33e3421a7cafd8e9f0480d8b ;;
   *) exit 7 ;;
 esac
 if [[ $FAULT == "hash-$1" ]]; then sha=bad; fi
@@ -120,6 +130,18 @@ refused() {
   [[ $status == 1 && $(cat error) == "$expected" && ! -e $GITHUB_PATH && ! -e $GITHUB_ENV ]] ||
     { echo "Publication refused for $1: expected $expected, got $(cat error)" >&2; exit 1; }
 }
+export TEST_SYSTEM=Darwin TEST_CPU=x86_64 TEST_RUNTIME=missing
+refused unsupported 'unsupported archive platform: Darwin-x86_64'
+[[ ! -s $TRACE ]] || fail_rule "Unsupported host must stop before transfer"
+TEST_SYSTEM=Linux
+for TEST_CPU in aarch64 x86_64; do
+  for TEST_RUNTIME in 'glibc 2.37' missing; do
+    refused runtime 'release archives require glibc 2.38 or newer'
+    [[ ! -s $TRACE ]] || fail_rule "Linux runtime must be checked before transfer"
+  done
+done
+TEST_CPU=aarch64
+TEST_RUNTIME='glibc 2.38'
 for field in RUNNER_TEMP GITHUB_PATH GITHUB_ENV; do
   refused "$field" "missing $field"
   [[ ! -s $TRACE ]] || fail_rule "Missing $field must stop before hashing"
@@ -140,11 +162,24 @@ for tool in crystal-alpha minecart shards-alpha; do
   refused "adjacent-$tool" "$tool: version mismatch"
   refused "exit-$tool" "$tool: version mismatch"
 done
-: > "$TRACE"
-FAULT=valid bash "$installer"
-[[ $(cat "$TRACE") == "$(printf 'hash %s\nhash %s\nextract %s\nextract %s' "$first" "$second" "$first" "$second")" ]] || fail_rule "Both digests must precede both extractions"
-bin=$(cat "$GITHUB_PATH")
-[[ -x $bin/crystal && -x $bin/shards && -x $bin/minecart ]] || fail_rule "Published tools must be executable"
-[[ $(cat "$GITHUB_ENV") == "CRYSTAL=crystal-alpha
-COMPILER_SHA256=f51627f67565508d336f69965d27707104c31bdc0097cf5f7672944af0791a24" ]] || fail_rule "Published compiler identity must match the archive"
-echo 'Publication: 22 independent refusals and one valid pair passed'
+accepted() {
+  local first="crystal-alpha-$1.tar.gz" second="minecart-$1.tar.gz" bin
+  : > "$TRACE"
+  bash "$installer" || fail_rule "Release pair: valid $1 must install"
+  [[ $(cat "$TRACE") == "$(printf 'fetch %s\nhash %s\nfetch %s\nhash %s\nextract %s\nextract %s' "$first" "$first" "$second" "$second" "$first" "$second")" ]] || fail_rule "Verify both digests before extraction, check glibc only on Linux"
+  bin=$(cat "$GITHUB_PATH")
+  [[ $(readlink "$bin/crystal") == crystal-alpha && $(readlink "$bin/shards") == shards-alpha ]] || fail_rule "Compiler and package-manager aliases must target their own commands"
+  [[ -x $bin/crystal && -x $bin/shards && -x $bin/minecart ]] || fail_rule "Published tools must be executable"
+  [[ $(cat "$GITHUB_ENV") == "CRYSTAL=crystal-alpha
+COMPILER_SHA256=$2" ]] || fail_rule "Published compiler identity must match the archive"
+  rm "$GITHUB_PATH" "$GITHUB_ENV"
+}
+export FAULT=valid
+accepted linux-arm64 f51627f67565508d336f69965d27707104c31bdc0097cf5f7672944af0791a24
+TEST_CPU=x86_64
+accepted linux-x86_64 2314219e7529f55a2697886e8f571d3d2a61a85bf0233dc91281e9a8d9e5feb8
+TEST_SYSTEM=Darwin
+TEST_CPU=arm64
+TEST_RUNTIME=missing
+accepted darwin-arm64 823b4904057da677415b4a15b3693a0999d657d2a0df2f411ff20551d8b01359
+echo 'Publication: 27 independent refusals and three valid pairs passed'
