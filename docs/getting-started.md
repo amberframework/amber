@@ -40,13 +40,16 @@ environment configuration into the new project.
 Update the generated `shard.yml` in one step.
 When the pinned Amber release is older than 2.0.0-beta.26, replace its `commit:` line with
 `version: 2.0.0-beta.26`, as shown under "Manual framework installation".
-For `grant`, replace the old selector with `version: "0.32.5"`. For
-`asset_pipeline`, use `version: "0.44.3"`. All three require Mica 0.10.6.
-[MySQL apps](../RELEASE_NOTES_V2_BETA23.md#mysql-apps) also need crystal-mysql 0.22.0.
+For `grant` and `asset_pipeline`, open the [release notes](https://github.com/amberframework/amber/releases)
+of the Amber release you move to and find "Apps with Grant or asset_pipeline".
+Replace each old selector with `version:` and the version named there.
+[CHANGELOG.md](../CHANGELOG.md) has the upgrade notes of each release on the way.
+A MySQL app coming from before beta.23 also moves its `mysql` driver: follow the
+[MySQL steps of beta.23](../RELEASE_NOTES_V2_BETA23.md#mysql-apps), or the newer
+driver pin your release notes name.
 
 Run `minecart update amber grant asset_pipeline`, adding `mysql` if you use it.
-Compare `shard.lock` with the published versions and checksums of [Grant](../RELEASE_NOTES_V2_BETA26.md#apps-with-grant-or-asset_pipeline)
-and [asset_pipeline](../RELEASE_NOTES_V2_BETA26.md#apps-with-grant-or-asset_pipeline).
+Compare `shard.lock` with the versions and checksums in those release notes.
 Commit both files once the lock lists
 `amber` at `2.0.0-beta.26`; run `minecart install --frozen` on later installs.
 
@@ -151,7 +154,7 @@ dependencies:
 crystal: ">= 1.22.0, < 2.0"
 ```
 
-If your app uses Grant or asset_pipeline, [update those pins with Amber](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline).
+If your app uses Grant or asset_pipeline, [update those pins with Amber](#create-the-application).
 For a new lockfile, run `minecart install`. Configure the server as described in the
 [routing](guides/routing.md) and [configuration](guides/configuration.md)
 guides.

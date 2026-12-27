@@ -92,6 +92,13 @@ module AiDocsDistributionSpec
 end
 
 describe "shard.yml ai_docs" do
+  it "lists every guide in docs/guides, and no other file, under include" do
+    guides_path = File.join(File.dirname(AiDocsDistributionSpec::SHARD_MANIFEST_PATH), "docs/guides")
+    list_of_guide_paths = Dir.children(guides_path).select(&.ends_with?(".md")).map { |file_name| "docs/guides/#{file_name}" }
+
+    AiDocsDistributionSpec.read_ai_docs_lists.list_of_included_paths.sort.should eq list_of_guide_paths.sort
+  end
+
   it "keeps each contributor skill and AGENTS.md out of applications" do
     ai_docs_lists = AiDocsDistributionSpec.read_ai_docs_lists
 
