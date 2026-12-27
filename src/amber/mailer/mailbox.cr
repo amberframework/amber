@@ -125,8 +125,12 @@ module Amber::Mailer
     # The display name as plain text: surrounding quotes removed and
     # backslash escapes undone. An angle bracket, or a quote that is not part
     # of one surrounding pair, makes the value something other than one
-    # mailbox.
+    # mailbox, and so does text that is not valid UTF-8.
     private def self.require_display_name(text : String, described_as : String) : String
+      # Asked before unquoting, which would write a replacement character in
+      # place of a bad byte.
+      raise InvalidEmailError.new("#{described_as} is not one address") unless text.valid_encoding?
+
       if text.size >= 2 && text.starts_with?('"') && text.ends_with?('"')
         inner = text[1..-2]
         unquoted = String.build do |io|

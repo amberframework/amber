@@ -5345,7 +5345,8 @@
       "spec/amber/mailer/header_field_spec.cr:307": "it \"preserves an address literal\" do",
       "spec/amber/mailer/header_field_spec.cr:321": "it \"identifies the exact refused domain\" do",
       "spec/amber/mailer/header_field_spec.cr:312": "it \"allows four full labels\" do",
-      "spec/amber/configuration/mailer_config_spec.cr:7": "it \"has sensible default values\" do"
+      "spec/amber/configuration/mailer_config_spec.cr:7": "it \"has sensible default values\" do",
+      "spec/amber/mailer/invalid_utf8_spec.cr:37": "it \"refuses it as a HELO domain\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/smtp_adapter.cr`",
     "limits": "A one-letter domain works. Named labels allow 1–63 bytes and the domain at most 255. The examples reject empty, a 64-byte label and 256 total bytes, and accept an address literal. A 255-byte domain leaves EHLO within 512 bytes including CRLF. The default is localhost.",
@@ -5664,10 +5665,14 @@
       "spec/amber/mailer/mailbox_spec.cr:135": "it \"writes a display name outside ASCII as encoded words\" do",
       "spec/amber/mailer/header_field_spec.cr:122": "it \"writes a display name outside ASCII as an encoded word and keeps the address\" do",
       "spec/amber/mailer/mailbox_spec.cr:119": "it \"reads a display name and an address\" do",
-      "spec/amber/mailer/mailbox_spec.cr:128": "it \"reads a quoted display name and writes it back quoted\" do"
+      "spec/amber/mailer/mailbox_spec.cr:128": "it \"reads a quoted display name and writes it back quoted\" do",
+      "spec/amber/mailer/invalid_utf8_spec.cr:55": "it \"refuses it as a display name without quotes\" do",
+      "spec/amber/mailer/invalid_utf8_spec.cr:64": "it \"refuses it as a quoted display name\" do",
+      "spec/amber/mailer/invalid_utf8_spec.cr:70": "it \"refuses it as the display name of a mailbox built directly\" do",
+      "spec/amber/mailer/invalid_utf8_spec.cr:78": "it \"accepts display names outside ASCII, with and without quotes\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mailbox.cr`",
-    "limits": "Choose the representation from the characters in the name. The address line carries the folding budget.",
+    "limits": "Choose the representation from the characters in the name. The address line carries the folding budget. A name that is not valid UTF-8 is refused.",
     "group": "RFC 5322: Internet Message Format"
   },
   {
@@ -5722,7 +5727,8 @@
       "spec/amber/mailer/header_field_spec.cr:695": "it \"writes a name holding !, 9, ; or ~, alone or between letters\" do",
       "spec/amber/mailer/header_field_spec.cr:707": "it \"refuses each name before delivery\" do",
       "spec/amber/mailer/header_field_spec.cr:719": "it \"refuses each name before delivery\" do",
-      "spec/amber/mailer/header_field_spec.cr:731": "it \"delivers one Message-ID override, and refuses a blank or a second one before delivery\" do"
+      "spec/amber/mailer/header_field_spec.cr:731": "it \"delivers one Message-ID override, and refuses a blank or a second one before delivery\" do",
+      "spec/amber/mailer/invalid_utf8_spec.cr:19": "it \"refuses it as a custom header name\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mime.cr`",
     "limits": "Names use bytes 0x21 through 0x7E except colon. `!`, `9`, `;` and `~` are written, alone and between letters. Space, colon and DEL are refused, as are 0 and 65 bytes and the names the builder writes, in any case, all before delivery. One Message-ID override replaces the generated one. A blank or second one is refused.",
@@ -5824,7 +5830,8 @@
       "spec/amber/mailer/header_field_spec.cr:292": "it \"refuses an overlong field during preflight and serialization\" do",
       "spec/amber/mailer/header_field_spec.cr:224": "it \"accepts the shortest type and subtype in the attachment field\" do",
       "spec/amber/mailer/header_field_spec.cr:778": "it \"writes a/b as it is\" do",
-      "spec/amber/mailer/header_field_spec.cr:786": "it \"refuses each type before the attachment is encoded or the email delivered\" do"
+      "spec/amber/mailer/header_field_spec.cr:786": "it \"refuses each type before the attachment is encoded or the email delivered\" do",
+      "spec/amber/mailer/invalid_utf8_spec.cr:28": "it \"refuses it as an attachment media type\" do"
     },
     "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mime.cr`",
     "limits": "Both tokens exclude space, controls, parentheses, angle brackets, @, comma, semicolon, colon, backslash, double quote, slash, brackets, ? and =. `a/b` is written as it is. A type without its first part, second part or slash, or with a forbidden character in either part, is refused before delivery. The entire Content-Type line includes the escaped filename and must fit 998 bytes.",

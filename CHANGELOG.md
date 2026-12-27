@@ -185,6 +185,11 @@
   `HTTP2Config#validate!` gives, after any refused connection, TLS or request
   slot settings. Until now only a direct call or full validation reported it
   (#2350).
+- A custom header name, attachment media type, SMTP HELO domain or display name
+  that is not valid UTF-8 is refused with `InvalidEmailError`. These raised
+  `ArgumentError`, which `deliver` did not turn into a failed result. A quoted
+  display name with such bytes was sent with `U+FFFD` in their place; it is
+  refused too (#2255).
 
 ## 2.0.0-beta.26 (2026-12-25)
 
