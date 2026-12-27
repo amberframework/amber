@@ -131,23 +131,67 @@ module Amber::Router::Cookies
       queue_cookie(name, cookie) if @cookies[name]? != value || expires || @set_cookies.has_key?(name)
     end
 
+    # Expires the cookie *name* and returns its value, or `nil` when there is
+    # none. *name* is the name given to `#set`, which the cookie carries
+    # URI-encoded. When the store holds no cookie under the encoded name,
+    # *name* is taken as the cookie's own name, so a cookie that the request
+    # or a signed or encrypted store named is expired too.
+    #
     # Queues an expiration only after validating its response attributes.
     # The size limit is not applied: the name came with the request, and
     # an expiration must stay possible for any cookie the request carried.
     def delete(name : String, path : String = "/", domain : String? = nil) : String?
-      return unless @cookies.has_key?(name)
+      wire_name = wire_name_among(@cookies, name)
+      return unless wire_name
 
-      expiration = HTTP::Cookie.new(name, "", path, ::Time.unix(0), domain)
+      expiration = HTTP::Cookie.new(wire_name, "", path, ::Time.unix(0), domain)
       validate_response_cookie(expiration, checks_size: false)
-      value = @cookies.delete(name)
-      @set_cookies.delete(name)
-      @delete_cookies[name] = expiration
+      value = @cookies.delete(wire_name)
+      @set_cookies.delete(wire_name)
+      @delete_cookies[wire_name] = expiration
       value
     end
 
-    # Returns `true` when this response expires the cookie *name*.
+    # Returns `true` when this response expires the cookie *name*, found the
+    # way `#delete` finds it.
     def deleted?(name : String) : Bool
-      @delete_cookies.has_key?(name)
+      !wire_name_among(@delete_cookies, name).nil?
+    end
+
+    # :nodoc:
+    # Which wire key a cookie table holds for a caller's name.
+    enum WireKeyChoice : UInt8
+      Encoded
+      Literal
+      Absent
+    end
+
+    # :nodoc:
+    # Presence of the URI-encoded and literal wire keys in one cookie table.
+    record WireKeyFacts, has_encoded : Bool, has_literal : Bool
+
+    # :nodoc:
+    # The facts and precedence rule shared by `#delete`, `#deleted?`, and the
+    # proof spec: prefer the URI-encoded name `#set` writes when present, fall
+    # back to the literal wire name, or report `Absent`.
+    WIRE_KEY_RULE = {
+      WireKeyFacts.new(has_encoded: false, has_literal: false) => WireKeyChoice::Absent,
+      WireKeyFacts.new(has_encoded: false, has_literal: true)  => WireKeyChoice::Literal,
+      WireKeyFacts.new(has_encoded: true, has_literal: false)  => WireKeyChoice::Encoded,
+      WireKeyFacts.new(has_encoded: true, has_literal: true)   => WireKeyChoice::Encoded,
+    }
+
+    # Resolves *name* against *cookies* with `WIRE_KEY_RULE`, returning the
+    # matched wire key or `nil` when absent.
+    private def wire_name_among(cookies : Hash(String, String) | Hash(String, HTTP::Cookie), name : String) : String?
+      encoded_name = URI.encode_www_form(name)
+      has_encoded = cookies.has_key?(encoded_name)
+      has_literal = encoded_name == name ? has_encoded : cookies.has_key?(name)
+      case WIRE_KEY_RULE[WireKeyFacts.new(has_encoded: has_encoded, has_literal: has_literal)]
+      in .encoded? then encoded_name
+      in .literal? then name
+      in .absent?  then nil
+      end
     end
 
     # Sets the cookie *name* to *value* with the defaults of `#set`.

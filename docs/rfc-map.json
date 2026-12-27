@@ -4446,10 +4446,12 @@
     "issue": null,
     "evidence": {
       "spec/amber/router/cookies_spec.cr:217": "it \"returns true if the cookie is delete\" do",
-      "spec/amber/router/cookies_spec.cr:201": "it \"deletes a cookie\" do"
+      "spec/amber/router/cookies_spec.cr:201": "it \"deletes a cookie\" do",
+      "spec/amber/router/cookies/store_encoded_names_spec.cr:26": "it \"expires a cookie set on this response under #{description}\" do",
+      "spec/amber/router/cookies/store_encoded_names_spec.cr:48": "it \"still expires a cookie named in its encoded form\" do"
     },
     "source": "`src/amber/router/cookies/store.cr`",
-    "limits": "Expires = Thu, 01 Jan 1970 00:00:00 GMT",
+    "limits": "Expires = Thu, 01 Jan 1970 00:00:00 GMT. The name given to `set` finds its URI-encoded cookie.",
     "group": "RFC 6265: HTTP State Management Mechanism"
   },
   {

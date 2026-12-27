@@ -207,6 +207,11 @@
   display name with such bytes was sent with `U+FFFD` in their place; it is
   refused too (#2255).
 - `allowed_origins` refuses an entry with a default port (#2327).
+- `cookies.delete` expires a cookie set under a name that is URI-encoded on the
+  wire, such as one with a space or `%`, and `cookies.deleted?` answers for it.
+  `delete` returned `nil` and the cookie stayed. When a request carries both
+  `100%` and `100%25`, `delete("100%")` expires `100%25`, the one
+  `set("100%", ...)` writes (#2250).
 
 ## 2.0.0-beta.26 (2026-12-25)
 
