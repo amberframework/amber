@@ -67,8 +67,10 @@ list_of_filters=()
 if [ "${1:-}" = --part ]; then
   selection="$(ruby scripts/coverage_parts.rb "${@:2}")"
   part_number="$2"
-  read -r tag files <<<"$selection"
-  list_of_groups=("$files")
+  {
+    read -r tag
+    while IFS= read -r line; do list_of_groups+=("$line"); done
+  } <<<"$selection"
   if [ "$tag" != - ]; then list_of_filters=(--tag "$tag"); fi
 elif [ -n "${COVERAGE_GROUPS_COMMAND:-}" ]; then
   groups_output="$(bash -o pipefail -c "$COVERAGE_GROUPS_COMMAND")" \
@@ -116,7 +118,10 @@ if [ -z "$part_number" ]; then "$crystal" run scripts/coverage_report.cr -- --se
 # Full debug information keeps method entry lines visible. A fresh runner
 # can emit one LLVM module, avoiding a copy of debug types in every module.
 build=("$crystal" build --debug)
-if [ -n "$part_number" ]; then build+=(--single-module); fi
+if [ -n "$part_number" ]; then
+  # Collect more often during compilation only. The tests keep their own GC.
+  build=(env GC_FREE_SPACE_DIVISOR=10 GC_MARKERS=1 "${build[@]}" --single-module)
+fi
 if [ "${RUNNER_OS:-}" = Linux ]; then
   build=(/usr/bin/time -f 'coverage build: %e s, peak RSS %M KiB' timeout 14m "${build[@]}")
 fi
@@ -148,13 +153,21 @@ for index in "${!list_of_entries[@]}"; do
   rm -f "$binary"
 done
 
+if [ -n "$part_number" ] && [ "$spec_status" -ne 0 ]; then
+  echo "coverage: part $part_number failed (status $spec_status)" >&2
+  exit "$spec_status"
+fi
+
+# kcov can merge the survivors of a partial run. Check both inputs first.
 if [ -n "$part_number" ]; then
-  if [ "$spec_status" -ne 0 ]; then
-    echo "coverage: part $part_number failed (status $spec_status)" >&2
-    exit "$spec_status"
-  fi
-  cp "$out/kcov-1/specs-1/cobertura.xml" "$out/cobertura.xml"
-  exit 0
+  for index in "${!list_of_kcov_folders[@]}"; do
+    number=$((index + 1))
+    if [ ! -s "${list_of_kcov_folders[$index]}/specs-$number/cobertura.xml" ] ||
+       ! grep -q '<testcase ' "$out/examples-$number.xml"; then
+      echo "coverage: part $part_number missing results for program $number" >&2
+      exit 1
+    fi
+  done
 fi
 
 if [ "${#list_of_kcov_folders[@]}" -eq 1 ]; then
@@ -162,6 +175,11 @@ if [ "${#list_of_kcov_folders[@]}" -eq 1 ]; then
 else
   kcov --merge "$out/kcov-merged" "${list_of_kcov_folders[@]}"
   coverage_json="$out/kcov-merged/kcov-merged/coverage.json"
+fi
+
+if [ -n "$part_number" ]; then
+  cp "${coverage_json%/*}/cobertura.xml" "$out/cobertura.xml"
+  exit 0
 fi
 
 # Prints the report for one scope and returns its status: FLOOR_FILE (left out

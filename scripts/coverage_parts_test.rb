@@ -18,6 +18,24 @@ class CoveragePartsTest < Minitest::Test
     end
   end
 
+  def test_ordered_halves_and_slot_placement
+    %w[a b c].push(SLOT).permutation.each do |order|
+      (1..4).each do |size|
+        group = order.take(size)
+        complete = CoverageParts.programs("-", group)
+        assert_equal group, complete.flatten, "builds preserve every file in order"
+        assert_equal [size / 2, size - size / 2].reject(&:zero?), complete.map(&:size)
+        next unless group.include?(SLOT)
+
+        assert_equal complete, CoverageParts.programs("~slot_writers", group)
+        dedicated = CoverageParts.programs("slot_writers", group)
+        assert_equal 1, dedicated.size, "the dedicated job builds just the slot half"
+        assert_includes dedicated.first, SLOT
+        assert_includes complete, dedicated.first
+      end
+    end
+  end
+
   def test_workflow_measures_and_requires_every_part
     jobs = YAML.safe_load(File.read(File.join(__dir__, "../.github/workflows/coverage.yml")), aliases: true).fetch("jobs")
     parts = CoverageParts.plan(GROUPS, GROUPS.flatten)
@@ -46,7 +64,7 @@ class CoveragePartsTest < Minitest::Test
     assert_equal "files in no part: lost", error.message
   end
 
-  def test_every_example_runs_once_in_its_original_program
+  def test_every_example_runs_once_in_its_original_group
     GROUPS.permutation.each do |groups|
       parts = CoverageParts.plan(groups, groups.flatten)
       assert_equal groups, parts.take(4).map(&:last)

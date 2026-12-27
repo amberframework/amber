@@ -20,6 +20,7 @@ cat > "$scratch/bin/crystal" <<'STUB'
 #!/usr/bin/env bash
 if [ "$1" = build ]; then
   echo "build $*" >> "$STUB_LOG"
+  echo "compiler GC ${GC_FREE_SPACE_DIVISOR:-} ${GC_MARKERS:-}" >> "$STUB_LOG"
   for argument in "$@"; do
     case "$argument" in *.cr) sed 's/^/entry: /' "$argument" >> "$STUB_LOG" ;; esac
   done
@@ -40,6 +41,7 @@ cat > "$scratch/bin/kcov" <<'STUB'
 if [ "$1" = --merge ]; then
   mkdir -p "$2/kcov-merged"
   printf '%s' "$STUB_MERGED_JSON" > "$2/kcov-merged/coverage.json"
+  echo stub > "$2/kcov-merged/cobertura.xml"
   echo "merge $*" >> "$STUB_LOG"
   exit 0
 fi
@@ -54,7 +56,13 @@ json_variable="STUB_GROUP_JSON_$number"
 status_variable="STUB_KCOV_STATUS_$number"
 printf '%s' "${!json_variable}" > "$out/$name/coverage.json"
 echo "kcov $name $*" >> "$STUB_LOG"
-echo stub > "$out/$name/cobertura.xml"
+if [ "$STUB_MISSING_REPORT" != "$number" ]; then echo stub > "$out/$name/cobertura.xml"; fi
+if [ "$STUB_MISSING_JUNIT" != "$number" ]; then
+  while [ "$#" -gt 1 ]; do
+    if [ "$1" = --junit_output ]; then echo '<testcase name="stub"/>' > "$2"; break; fi
+    shift
+  done
+fi
 exit "${!status_variable:-0}"
 STUB
 chmod +x "$scratch/bin/crystal" "$scratch/bin/kcov"
@@ -255,6 +263,7 @@ expect "failed part keeps its status" 5 STUB_KCOV_STATUS_1=5 -- --part 2
 expect_output "failed part is named" "coverage: part 2 failed (status 5)"
 expect "the writer runs alone before the floor" 0 -- --part 5
 expect_output "parts keep full symbols in one module" "build build --debug --single-module -o"
+expect_output "collection settings reach the build" "compiler GC 10 1"
 expect_output "writer tag reaches kcov" "--tag slot_writers"
 expect "the other examples run together" 0 -- --part 2
 expect_output "complement reaches kcov" "--tag ~slot_writers"
@@ -264,6 +273,21 @@ expect_no_build "a missing number builds nothing"
 expect "a second number fails" 1 -- --part 2 3
 expect_output "extra number names the range" "coverage: expected part 1 through 5"
 expect_no_build "a second number builds nothing"
+
+# Eight files produce two programs per group. Part 2 holds the slot file.
+for file in a/zero amber/server/zz three_more two_more; do : > "$project/spec/${file}_spec.cr"; done
+(cd "$project" && git add spec)
+expect "both halves contribute to one report" 0 -- --part 2
+expect_output "part runs the later program" "kcov specs-2"
+expect_output "part merges both outputs" "merge $project/coverage/kcov-merged $project/coverage/kcov-1 $project/coverage/kcov-2"
+expect "a failed second half fails the part" 5 STUB_KCOV_STATUS_2=5 -- --part 2
+expect_output "a failed second half names the part" "coverage: part 2 failed (status 5)"
+if [ -f "$project/coverage/cobertura.xml" ]; then list_of_failures+=("a failed part published a report"); else passes=$((passes + 1)); fi
+
+expect "an absent first report fails before merge" 1 STUB_MISSING_REPORT=1 -- --part 2
+expect_output "missing first input" "coverage: part 2 missing results for program 1"
+expect "an absent second example list fails before merge" 1 STUB_MISSING_JUNIT=2 -- --part 2
+expect_output "missing last input" "coverage: part 2 missing results for program 2"
 
 for failure in ${list_of_failures[@]+"${list_of_failures[@]}"}; do echo "coverage_test failed: $failure" >&2; done
 echo "coverage_test: $passes passed, ${#list_of_failures[@]} failed"

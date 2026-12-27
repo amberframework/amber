@@ -29,14 +29,15 @@ runs each job whole, under its old name, with no file list, so `crystal spec`
 reads `spec/**/*_spec.cr` itself. A failed planner on a pull request does the
 same.
 
-Coverage (#2469) keeps the original four debug programs. Reassigning
-files could change which methods Crystal emits. The program with the
-slot fuzz runs twice, selecting the heavier tag in one job and its exact
-complement in the other. All jobs take their seed from the same revision.
-The fifth build buys a shorter wait. Each part emits one LLVM module
-with full debug information. Dropping `--debug` lost 24 measured lines
-in the third group (run 52055712356). The final job checks the floor
-once, counting a line as covered if any part hit it.
+Coverage (#2469) keeps the four ordered groups. Each runner builds
+two smaller programs in sequence to limit compiler memory. Each build uses
+a single LLVM module and more frequent collection (divisor 10, one marker).
+The tests inherit the usual collector settings. The half containing the
+slot fuzz runs twice, selecting the heavier tag in its own job and its
+complement in the original job. Both use the same revision seed. Dropping
+`--debug` lost 24 measured lines in the third group (run 52055712356).
+The final job checks the floor once, counting a line as covered when any
+part hit it.
 
 To keep a pull request within the org's shared runners:
 

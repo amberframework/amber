@@ -2,8 +2,8 @@
 
 require_relative "ci_spec_parts"
 
-# Keeps the same four debug programs as coverage_groups.sh. Repartitioning
-# their files changes which Crystal specializations kcov can see.
+# Keeps the four ordered groups from coverage_groups.sh. Each runner builds
+# at most half a group at a time, rounding the second half up.
 module CoverageParts
   def self.plan(groups, files)
     slot = CiSpecParts::SLOT
@@ -17,6 +17,16 @@ module CoverageParts
     tag = loads.min_by { |load| load.fetch("seconds") }.fetch("omit")
     parts = groups.map { |group| [group.include?(slot) ? "~#{tag}" : "-", group] }
     parts + [[tag, groups.find { |group| group.include?(slot) }]]
+  end
+
+  # The dedicated tag runs only in the half containing the slot file.
+  # A negative tag keeps all other examples, including the other half.
+  def self.programs(tag, group)
+    middle = group.size / 2
+    halves = [group.take(middle), group.drop(middle)].reject(&:empty?)
+    return halves unless CiSpecParts::SLOT_SHARES.key?(tag)
+
+    halves.select { |files| files.include?(CiSpecParts::SLOT) }
   end
 
   def self.select(parts, number)
@@ -33,7 +43,9 @@ if $PROGRAM_NAME == __FILE__
     abort "coverage: grouping failed" unless status.success?
 
     parts = CoverageParts.plan(lines.lines.map(&:split), CiSpecParts.spec_files("."))
-    puts CoverageParts.select(parts, ARGV.one? ? ARGV.first : nil).join(" ")
+    tag, group = CoverageParts.select(parts, ARGV.one? ? ARGV.first : nil)
+    puts tag
+    CoverageParts.programs(tag, group).each { |program| puts program.join(" ") }
   rescue ArgumentError, CiSpecParts::PlanError => error
     abort "coverage: #{error.message}"
   end
