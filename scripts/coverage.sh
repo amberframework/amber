@@ -68,7 +68,15 @@ if [ "${1:-}" = --part ]; then
   selection="$(ruby scripts/coverage_parts.rb "${@:2}")"
   part_number="$2"
   read -r tag files <<<"$selection"
+  read -r -a group_files <<<"$files"
+  middle=$((${#group_files[@]} / 2))
   list_of_groups=("$files")
+  if [ "$middle" -gt 0 ]; then list_of_groups=("${group_files[*]:0:middle}" "${group_files[*]:middle}"); fi
+  if [ "$tag" = slot_writers ]; then
+    for group in "${list_of_groups[@]}"; do
+      if [[ "$group" == *request_slot_leak_fuzz_spec.cr* ]]; then list_of_groups=("$group"); fi
+    done
+  fi
   if [ "$tag" != - ]; then list_of_filters=(--tag "$tag"); fi
 elif [ -n "${COVERAGE_GROUPS_COMMAND:-}" ]; then
   groups_output="$(bash -o pipefail -c "$COVERAGE_GROUPS_COMMAND")" \
@@ -116,7 +124,7 @@ if [ -z "$part_number" ]; then "$crystal" run scripts/coverage_report.cr -- --se
 # Full debug information keeps method entry lines visible. A fresh runner
 # can emit one LLVM module, avoiding a copy of debug types in every module.
 build=("$crystal" build --debug)
-if [ -n "$part_number" ]; then build+=(--single-module); fi
+if [ -n "$part_number" ]; then build+=(--single-module); build=(env GC_FREE_SPACE_DIVISOR=10 GC_MARKERS=1 "${build[@]}"); fi
 if [ "${RUNNER_OS:-}" = Linux ]; then
   build=(/usr/bin/time -f 'coverage build: %e s, peak RSS %M KiB' timeout 14m "${build[@]}")
 fi
@@ -153,7 +161,12 @@ if [ -n "$part_number" ]; then
     echo "coverage: part $part_number failed (status $spec_status)" >&2
     exit "$spec_status"
   fi
-  cp "$out/kcov-1/specs-1/cobertura.xml" "$out/cobertura.xml"
+  if [ "${#list_of_kcov_folders[@]}" -gt 1 ]; then
+    kcov --merge "$out/kcov-merged" "${list_of_kcov_folders[@]}"
+    cp "$out/kcov-merged/kcov-merged/cobertura.xml" "$out/cobertura.xml"
+  else
+    cp "$out/kcov-1/specs-1/cobertura.xml" "$out/cobertura.xml"
+  fi
   exit 0
 fi
 

@@ -40,6 +40,7 @@ cat > "$scratch/bin/kcov" <<'STUB'
 if [ "$1" = --merge ]; then
   mkdir -p "$2/kcov-merged"
   printf '%s' "$STUB_MERGED_JSON" > "$2/kcov-merged/coverage.json"
+  echo stub > "$2/kcov-merged/cobertura.xml"
   echo "merge $*" >> "$STUB_LOG"
   exit 0
 fi
