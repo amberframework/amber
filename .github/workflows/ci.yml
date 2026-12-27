@@ -70,6 +70,7 @@ jobs:
           # spec-part planner's test compares the index with spec/ on disk.
           sparse-checkout: |
             .github/workflows
+            .github/actions
             scripts
             spec
       # Checkout trusts the runner-owned mount only in its temporary HOME.

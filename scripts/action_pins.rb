@@ -12,13 +12,16 @@ module ActionPins
 
   def self.resolve(remote, tag)
     ref = "refs/tags/#{tag}"
-    text, _, status = Open3.capture3({"GIT_TERMINAL_PROMPT" => "0"}, "git", "ls-remote", "--tags", remote, ref, "#{ref}^{}", chdir: Dir.tmpdir)
+    text, _, status = Open3.capture3({"GIT_TERMINAL_PROMPT" => "0"}, "git", "-c", "http.lowSpeedLimit=1",
+                                    "-c", "http.lowSpeedTime=30", "ls-remote", "--tags", "--",
+                                    remote, ref, "#{ref}^{}", chdir: Dir.tmpdir)
     return unless status.success?
 
     rows = text.lines.map(&:split)
     direct = rows.select { |_, name| name == ref }
     peeled = rows.select { |_, name| name == "#{ref}^{}" }
-    return unless direct.size == 1 && peeled.size <= 1 && rows.all? { |row| row.size == 2 && SHA.match?(row.first) }
+    return unless direct.size == 1 && peeled.size <= 1 && rows.size == direct.size + peeled.size
+    return unless rows.all? { |row| row.size == 2 && SHA.match?(row.first) }
 
     (peeled.first || direct.first).first
   rescue SystemCallError
@@ -35,7 +38,11 @@ module ActionPins
         next unless node.mapping?
         node.children.each_slice(2) do |key, value|
           next unless key.scalar? && key.value == "uses"
-          action = value.scalar? ? value.value : ""
+          unless value.scalar? && value.start_line == key.start_line && value.end_line == value.start_line
+            errors << "#{file}:#{key.start_line + 1}: expected single-line uses value"
+            next
+          end
+          action = value.value
           next if action.start_with?("./")
 
           where = "#{file}:#{key.start_line + 1}: #{action}"
@@ -66,7 +73,10 @@ module ActionPins
 end
 
 if $PROGRAM_NAME == __FILE__
-  errors = ActionPins.check(Dir[".github/workflows/*.{yml,yaml}"].sort)
+  workflows = Dir[".github/workflows/*.{yml,yaml}"]
+  abort "no external action pins" if workflows.empty?
+  composites = Dir[".github/actions/**/action.{yml,yaml}"]
+  errors = ActionPins.check((workflows + composites).sort)
   abort errors.join("\n") unless errors.empty?
   puts "All external action pins match their release tags."
 end
