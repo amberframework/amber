@@ -40,10 +40,118 @@ module Amber::Jobs
     getter polling_interval : Time::Span
     getter? idle_only : Bool = false
     getter jobs_processed : Int64 = 0_i64
-    # The run the last `start` began, nil before the first one.
+    # The five lifecycle states of one `Worker` across `start`, `stop` and a
+    # run ending.
+    enum RunPhase : UInt8
+      Stopped
+      Running
+      Leaving
+      RestartedWhileLeaving
+      StoppedBeforeNextRunBegan
+    end
+
+    # One event that moves a `Worker` between lifecycle states.
+    enum RunEvent : UInt8
+      Start
+      Stop
+      RunEnded
+      EarlierRunEnded
+    end
+
+    # The action `Worker` takes for one lifecycle transition.
+    enum RunAction : UInt8
+      NoOp
+      StartRun
+      StopLatestRun
+      FinishRun
+    end
+
+    # Outcome of one `Worker.lifecycle_step`: the next phase, the action to
+    # take, and whether a new run must wait for the previous run to end before
+    # polling.
+    struct RunTransition
+      getter next_phase : RunPhase
+      getter action : RunAction
+      getter? waits_for_previous : Bool
+
+      def initialize(
+        @next_phase : RunPhase,
+        @action : RunAction,
+        @waits_for_previous : Bool = false,
+      )
+      end
+    end
+
+    # Single declaration of a `Worker`'s start, stop and restart state rules.
+    # `Worker` executes these transitions at runtime, and the restart spec
+    # walks the reachable state space through this same declaration.
+    #
+    # Returns true in every phase between `start` and `stop`.
+    def self.lifecycle_running?(phase : RunPhase) : Bool
+      phase.running? || phase.restarted_while_leaving?
+    end
+
+    # Returns the next phase and action when *event* arrives in *phase*.
+    def self.lifecycle_step(phase : RunPhase, event : RunEvent) : RunTransition
+      case phase
+      in .stopped?
+        case event
+        in .start?
+          RunTransition.new(RunPhase::Running, RunAction::StartRun, waits_for_previous: false)
+        in .stop?, .run_ended?, .earlier_run_ended?
+          RunTransition.new(RunPhase::Stopped, RunAction::NoOp)
+        end
+      in .running?
+        case event
+        in .start?, .earlier_run_ended?
+          RunTransition.new(RunPhase::Running, RunAction::NoOp)
+        in .stop?
+          RunTransition.new(RunPhase::Leaving, RunAction::StopLatestRun)
+        in .run_ended?
+          RunTransition.new(RunPhase::Stopped, RunAction::FinishRun)
+        end
+      in .leaving?
+        case event
+        in .start?
+          RunTransition.new(RunPhase::RestartedWhileLeaving, RunAction::StartRun, waits_for_previous: true)
+        in .stop?, .earlier_run_ended?
+          RunTransition.new(RunPhase::Leaving, RunAction::NoOp)
+        in .run_ended?
+          RunTransition.new(RunPhase::Stopped, RunAction::FinishRun)
+        end
+      in .restarted_while_leaving?
+        case event
+        in .start?
+          RunTransition.new(RunPhase::RestartedWhileLeaving, RunAction::NoOp)
+        in .stop?
+          RunTransition.new(RunPhase::StoppedBeforeNextRunBegan, RunAction::StopLatestRun)
+        in .run_ended?
+          RunTransition.new(RunPhase::Running, RunAction::FinishRun)
+        in .earlier_run_ended?
+          RunTransition.new(RunPhase::RestartedWhileLeaving, RunAction::FinishRun)
+        end
+      in .stopped_before_next_run_began?
+        case event
+        in .start?
+          RunTransition.new(RunPhase::RestartedWhileLeaving, RunAction::StartRun, waits_for_previous: true)
+        in .stop?
+          RunTransition.new(RunPhase::StoppedBeforeNextRunBegan, RunAction::NoOp)
+        in .run_ended?
+          RunTransition.new(RunPhase::Leaving, RunAction::FinishRun)
+        in .earlier_run_ended?
+          RunTransition.new(RunPhase::StoppedBeforeNextRunBegan, RunAction::FinishRun)
+        end
+      end
+    end
+
+    # The current lifecycle phase, guarded by `@run_mutex`.
+    @phase : RunPhase = RunPhase::Stopped
+    # The front run of the live chain (currently polling or leaving), nil when stopped.
+    @active_run : Run?
+    # The run the last `start` began, nil when no run is live.
     @latest_run : Run?
-    # Guards `@latest_run`: `start` and `stop` may be called from more than
-    # one thread.
+    # Guards `@phase`, `@active_run`, `@latest_run`, and `Run#next_run`:
+    # `start`, `stop`, `is_running?` and run exit may run on different threads.
     @run_mutex = Mutex.new
 
     # One run of the worker, from a `start` to the end of its loop. Each run
@@ -51,6 +159,7 @@ module Amber::Jobs
     # the run they belong to. Nothing is sent on them: closing one is the
     # signal, and it stays readable for a fiber that looks later.
     private class Run
+      property next_run : Run? = nil
       @stop_signal = Channel(Nil).new
       @end_signal = Channel(Nil).new
 
@@ -138,10 +247,17 @@ module Amber::Jobs
     # that job is done, so one loop polls at any time.
     def start : Nil
       @run_mutex.synchronize do
-        previous_run = @latest_run
-        return if previous_run && !previous_run.stopped?
+        transition = Worker.lifecycle_step(@phase, RunEvent::Start)
+        @phase = transition.next_phase
+        return unless transition.action.start_run?
 
+        previous_run = transition.waits_for_previous? ? @latest_run : nil
         run = Run.new
+        if latest_run = @latest_run
+          latest_run.next_run = run
+        else
+          @active_run = run
+        end
         @latest_run = run
         spawn_run(run, previous_run)
       end
@@ -174,6 +290,23 @@ module Amber::Jobs
         Log.info { "Job worker stopped (queues: #{@list_of_queues.join(", ")})" }
       ensure
         # Even a failing log backend must release the next run.
+        finish_run(run)
+      end
+    end
+
+    # Advances the lifecycle phase and releases the next run when *run* exits.
+    private def finish_run(run : Run) : Nil
+      @run_mutex.synchronize do
+        next_run = run.next_run
+        run.next_run = nil
+        if @active_run.same?(run)
+          @active_run = next_run
+          @latest_run = nil if next_run.nil?
+        end
+        has_more_waiting = !next_run.nil? && !next_run.next_run.nil?
+        event = has_more_waiting ? RunEvent::EarlierRunEnded : RunEvent::RunEnded
+        transition = Worker.lifecycle_step(@phase, event)
+        @phase = transition.next_phase
         run.mark_as_ended
       end
     end
@@ -185,15 +318,22 @@ module Amber::Jobs
     # wait, which can be as long as a day. This returns without waiting for
     # the current job. It is a no-op if the worker is not running.
     def stop : Nil
-      @run_mutex.synchronize { @latest_run.try(&.stop) }
+      @run_mutex.synchronize do
+        transition = Worker.lifecycle_step(@phase, RunEvent::Stop)
+        @phase = transition.next_phase
+        return unless transition.action.stop_latest_run?
+
+        if latest_run = @latest_run
+          latest_run.stop
+        end
+      end
     end
 
     # Returns true from `start` until `stop`. After `stop` it is false even
     # while the worker finishes its current job.
     def is_running? : Bool
       @run_mutex.synchronize do
-        latest_run = @latest_run
-        !latest_run.nil? && !latest_run.stopped?
+        Worker.lifecycle_running?(@phase)
       end
     end
 
