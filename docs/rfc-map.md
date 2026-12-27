@@ -14,7 +14,7 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 
 <!-- RFC counts -->
 
-**351 features** · 241 of 266 applicable rows labeled `yes` (90.6%). Excludes `n/a`.
+**351 features** · 242 of 267 applicable rows labeled `yes` (90.6%). Excludes `n/a`.
 
 | Standard | Rows | yes | partial | no | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -40,7 +40,7 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 | RFC 8259: The JavaScript Object Notation (JSON) Data Interchange Format | 4 | 4 | 0 | 0 | 0 |
 | RFC 3339: Date and Time on the Internet: Timestamps | 5 | 2 | 2 | 0 | 1 |
 | RFC 9562: Universally Unique IDentifiers (UUIDs) | 2 | 2 | 0 | 0 | 0 |
-| RFC 8141: Uniform Resource Names (URNs) | 1 | 0 | 0 | 0 | 1 |
+| RFC 8141: Uniform Resource Names (URNs) | 1 | 1 | 0 | 0 | 0 |
 | RFC 6265: HTTP State Management Mechanism | 15 | 7 | 0 | 0 | 8 |
 | draft-ietf-httpbis-rfc6265bis-22: Cookies: HTTP State Management Mechanism | 4 | 3 | 0 | 0 | 1 |
 | RFC 2104: HMAC (with SHA-2 per FIPS 180-4) | 5 | 2 | 0 | 0 | 3 |
@@ -68,7 +68,7 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 | RFC 8949: Concise Binary Object Representation (CBOR) | 17 | 11 | 2 | 0 | 4 |
 | RFC 9052: CBOR Object Signing and Encryption (COSE): Structures and Process | 7 | 4 | 1 | 0 | 2 |
 | RFC 9053: CBOR Object Signing and Encryption (COSE): Initial Algorithms | 3 | 3 | 0 | 0 | 0 |
-| Total | 351 | 241 | 25 | 0 | 85 |
+| Total | 351 | 242 | 25 | 0 | 84 |
 
 <!-- End RFC counts -->
 
@@ -529,7 +529,7 @@ See the [file uploads guide](guides/uploads.md) for multipart limits and tempora
 
 | Feature | RFC section | Source | Specs | Limits | Boundary-tested | Gap issue |
 |---|---|---|---|---|---|---|
-| Accepts the `urn:uuid:` prefix of a UUID in any letter case, in a typed `UUID` field, `format: "uuid"` and `Validator::Format` | RFC 8141 3.1 Procedure (URN-Equivalence) | `src/amber/schema/type_coercion.cr`<br>`src/amber/schema/validators/format.cr` | [spec/amber/schema/uuid_format_spec.cr:148](../spec/amber/schema/uuid_format_spec.cr#L148) | The example gives the prefix in lowercase, uppercase and three mixed spellings. | n/a | - |
+| Accepts the `urn:uuid:` prefix of a UUID in any letter case, in a typed `UUID` field, `format: "uuid"` and `Validator::Format` | RFC 8141 3.1 Procedure (URN-Equivalence) | `src/amber/schema/type_coercion.cr`<br>`src/amber/schema/validators/format.cr` | [spec/amber/schema/uuid_format_spec.cr:148](../spec/amber/schema/uuid_format_spec.cr#L148)<br>[spec/amber/schema/uuid_format_spec.cr:589](../spec/amber/schema/uuid_format_spec.cr#L589)<br>[spec/amber/schema/uuid_format_spec.cr:597](../spec/amber/schema/uuid_format_spec.cr#L597) | Walks all 128 letter-case spellings of `urn:uuid:` and wrong bytes at every prefix and colon offset across all three paths. | yes | - |
 
 ## RFC 6265: HTTP State Management Mechanism
 
