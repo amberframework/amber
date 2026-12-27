@@ -106,7 +106,8 @@ class CiSpecPartsTest < Minitest::Test
       parts = CiSpecParts.matrix(toolchain, "pull_request", ROOT)
       count = config.fetch("parts")
       assert_equal (1..count).map { |index| ", part #{index} of #{count}" }, parts.map { |part| part["label"] }
-      assert_equal files, parts.flat_map { |part| part["files"].split }.sort
+      expected = files + [CiSpecParts::SLOT]
+      assert_equal expected.sort, parts.flat_map { |part| part["files"].split }.sort
       assert_equal steps.sort, parts.flat_map { |part| part["steps"].split("|").reject(&:empty?) }.sort
       %w[push workflow_dispatch schedule].push(nil).each do |event|
         assert_equal [{"label" => "", "files" => "", "steps" => "|#{steps.join('|')}|"}],
@@ -168,7 +169,7 @@ class CiSpecPartsTest < Minitest::Test
       shared = id == "test" ? %w[http2-mt] : []
       assert_equal (CiSpecParts::TOOLCHAINS.fetch(toolchain).fetch("steps") + shared).sort, guarded.uniq.sort, id
       run = job.fetch("steps").find { |step| step["name"] == "Run specs" }.fetch("run")
-      assert_equal "crystal spec --junit_output .spec-timings/junit.xml $SPEC_FILES", run.lines.last.strip
+      assert_equal 'crystal spec --junit_output .spec-timings/junit.xml "$@" $SPEC_FILES', run.lines.last.strip
     end
     steps = JOBS.fetch("changes").fetch("steps")
     parts = steps.find { |step| step["id"] == "parts" }

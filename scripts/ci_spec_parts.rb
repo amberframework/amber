@@ -6,8 +6,13 @@
 # ruby scripts/ci_spec_parts.rb refresh crystal-1.22.1 junit.xml [junit.xml...]
 require "json"
 require "open3"
+require "securerandom"
 
 class CiSpecParts
+  SLOT = "spec/amber/server/request_slot_leak_fuzz_spec.cr"
+  # The several-writer example took 57% on both compilers in run 51973565016.
+  # Each entry excludes the other group, leaving unrelated specs alone.
+  SLOT_SHARES = {"slot_pairs" => 0.57, "slot_writers" => 0.43}.freeze
   TIMES_PATH = File.expand_path("ci_spec_times.json", __dir__)
   # One entry per toolchain that runs in parts on a pull request. `steps` are
   # the job's other steps that run in one part only; `output` names the
@@ -48,10 +53,18 @@ class CiSpecParts
 
     known = files.filter_map { |file| file_seconds[file] }.sort
     default = known.empty? ? 1.0 : known[known.size / 2]
-    weighted_items = files.map { |file| [:file, file, file_seconds.fetch(file, default).to_f] } +
+    split = files.include?(SLOT) && parts >= SLOT_SHARES.size
+    ordinary = split ? files - [SLOT] : files
+    weighted_items = ordinary.map { |file| [:file, file, file_seconds.fetch(file, default).to_f] } +
             steps.map { |step| [:step, step, step_seconds.fetch(step, 0).to_f] }
     weighted_items.sort_by! { |_, name, seconds| [-seconds, name] }
     loads = Array.new(parts) { {"files" => [], "steps" => [], "seconds" => 0.0} }
+    if split
+      SLOT_SHARES.each_with_index do |(omit, share), index|
+        loads[index]["omit"] = omit
+        loads[index]["seconds"] = file_seconds.fetch(SLOT, default) * share
+      end
+    end
     weighted_items.each do |kind, name, seconds|
       part = loads.each_with_index.min_by { |load, index| [load["seconds"], index] }.first
       part[kind == :file ? "files" : "steps"] << name
@@ -61,7 +74,14 @@ class CiSpecParts
       load["files"].sort!
       load["steps"].sort!
     end
-    verify(loads, files, steps)
+    verify(loads, ordinary, steps)
+    if split
+      loads.each do |load|
+        next unless load["omit"]
+
+        load["files"] = (load["files"] + [SLOT]).sort
+      end
+    end
     loads
   end
 
@@ -94,16 +114,22 @@ class CiSpecParts
     parts = config.fetch("parts")
     loads = plan(spec_files(root), steps, recorded_times.dig("files", toolchain) || {},
                  recorded_times.dig("steps", toolchain) || {}, parts)
-    matrix_entries(loads)
+    matrix_entries(loads, SecureRandom.random_number(2**64))
   end
 
   # An empty file list runs the whole suite, so every part must hold a file.
-  def self.matrix_entries(loads)
+  def self.matrix_entries(loads, seed = nil)
     loads.each_with_index.map do |load, index|
       raise PlanError, "part #{index + 1} of #{loads.size} has no spec file" if load["files"].empty?
 
-      {"label" => ", part #{index + 1} of #{loads.size}", "files" => load["files"].join(" "),
-       "steps" => load["steps"].empty? ? "" : "|#{load['steps'].join('|')}|"}
+      entry = {"label" => ", part #{index + 1} of #{loads.size}", "files" => load["files"].join(" "),
+               "steps" => load["steps"].empty? ? "" : "|#{load['steps'].join('|')}|"}
+      if load["omit"]
+        raise PlanError, "invalid slot seed" unless seed.is_a?(Integer) && seed.between?(0, 2**64 - 1)
+
+        entry.merge!("omit" => load["omit"], "seed" => seed.to_s)
+      end
+      entry
     end
   end
 

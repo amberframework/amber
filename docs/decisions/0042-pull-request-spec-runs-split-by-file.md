@@ -11,7 +11,15 @@ job as two. The
 heaviest file goes to the lightest part, by the per-file seconds recorded in
 `scripts/ci_spec_times.json`. The job's other steps (beta contract, orphaned
 HTTP/2 reads, h2spec, format check) are weighed the same way and run in one
-part each. The planner fails the `changes` job when a spec file would run in
+part each. The slot leak fuzz file is the one exception (#2463). The first two
+parts divide its examples with complementary tag exclusions. One runs
+the several-writer case, the other runs the remaining cases. Both use
+one random seed from the planner per compiler. Each stream keeps its
+original offset. The planner accounts for both shares before distributing
+the other files. The selector checks the list of groups as well as the
+file inventory.
+
+The planner fails the `changes` job when an ordinary spec file would run in
 no part or in two, or when a part would get no file (an empty file list runs
 the whole suite). A file with no recorded time weighs the median recorded
 time.
