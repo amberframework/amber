@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require "yaml"
+require "tmpdir"
 require_relative "ci_spec_parts"
 
 class CiSpecPartsTest < Minitest::Test
@@ -219,6 +220,32 @@ class CiSpecPartsTest < Minitest::Test
     assert_equal expected, expected.keys.to_h { |id| [id, JOBS.fetch(id)["timeout-minutes"]] }
   end
 
+  def test_fixture_compiles_cannot_evict_suite_objects
+    wrapper = File.join(ROOT, "scripts/ci_fixture_compiler.sh")
+    Dir.mktmpdir do |root|
+      compiler = File.join(root, "crystal")
+      File.write(compiler, <<~'SH')
+        #!/bin/sh
+        printf '%s|%s|%s' "$CRYSTAL" "${CRYSTAL_CACHE_DIR:-}" "$*"
+        exit 42
+      SH
+      File.chmod(0755, compiler)
+      [nil, ""].each do |workspace|
+        output, status = Open3.capture2e({"GITHUB_WORKSPACE" => workspace}, wrapper, "--version")
+        assert_equal 2, status.exitstatus
+        assert_equal "Missing fixture workspace\n", output
+      end
+      suite = File.join(root, "compiler-work")
+      {suite => File.join(root, "fixture-work"), "explicit" => "explicit", nil => ""}.each do |given, expected|
+        env = {"GITHUB_WORKSPACE" => root, "CRYSTAL_CACHE_DIR" => given,
+               "PATH" => "#{root}:#{ENV.fetch('PATH')}", "CRYSTAL" => wrapper}
+        output, status = Open3.capture2e(env, wrapper, "build", "fixture.cr")
+        assert_equal 42, status.exitstatus
+        assert_equal "crystal|#{expected}|build fixture.cr", output
+      end
+    end
+  end
+
   def test_spec_data_belongs_to_the_exact_runner_and_successful_default_branch
     job = JOBS.fetch("crystal-alpha")
     steps = job.fetch("steps")
@@ -233,12 +260,17 @@ class CiSpecPartsTest < Minitest::Test
     assert_includes select.dig("with", "script"), "join(process.cwd(), 'compiler-work')"
     refute_includes run, "--incremental"
     restore = named.fetch("Restore compiler data")
+    assert_equal true, restore.fetch("continue-on-error")
+    assert_equal "${{ steps.selected.outputs.fixture }}", named.dig("Run specs", "env", "CRYSTAL")
+    assert_includes select.dig("with", "script"), "ci_fixture_compiler.sh"
+    assert_includes named.fetch("Check suite objects")["run"], "*.o"
     save = named.fetch("Save compiler data")
     assert_equal({"path" => "compiler-store", "key" => "${{ steps.spec-data.outputs.key }}"}, restore["with"])
     assert_equal restore["with"], save["with"]
     assert_equal "steps.selected.outputs.publish == 'true'", save["if"]
     assert_equal save["if"], named.fetch("Stage compiler data")["if"]
-    order = [identity, restore, select, named.fetch("Run specs"), named.fetch("Stage compiler data"), save]
+    order = [identity, restore, select, named.fetch("Run specs"), named.fetch("Check suite objects"),
+             named.fetch("Stage compiler data"), save]
     assert_equal order, steps.select { |step| order.include?(step) }
   end
 

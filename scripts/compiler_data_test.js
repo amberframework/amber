@@ -9,16 +9,21 @@ const route = (inputs, restore = hit, event = 'push', ref = 'refs/heads/v2-dev',
   plan(inputs, restore, event, ref, branch)
 assert.ok(saved)
 assert.deepEqual(route(initial), {reuse: true, publish: false})
-for (const change of [{}, {hit: 'false'}, {success: 'failure'}, {matched: saved + '-partial'}]) {
-  const restore = Object.keys(change).length ? {...hit, ...change} : {}
+for (const restore of [{}, {success: 'failure'}, {...hit, success: 'failure'}, {success: 'skipped'}]) {
+  assert.deepEqual(route(initial, restore), {reuse: false, publish: false},
+    'An unknown restore outcome builds fresh without publishing')
+}
+for (const change of [{hit: 'false'}, {matched: saved + '-partial'}]) {
+  const restore = {...hit, ...change}
   assert.deepEqual(route(initial, restore), {reuse: false, publish: true},
     'Only a successful exact match can be reused')
 }
 for (const [event, ref, branch] of [
   ['pull_request', 'refs/heads/v2-dev'], ['workflow_dispatch', 'refs/heads/v2-dev'],
+  ['push', 'refs/heads/v2-dev-other'], ['push', 'refs/heads/v2-dev/topic'],
   ['push', 'refs/heads/topic'], ['push', 'refs/tags/v2-dev'], ['push', 'refs/heads/', '']
 ]) {
-  assert.deepEqual(route(initial, {}, event, ref, branch), {reuse: false, publish: false},
+  assert.deepEqual(route(initial, {success: 'success'}, event, ref, branch), {reuse: false, publish: false},
     'Only a default branch push publishes')
   assert.equal(route(initial, hit, event, ref, branch).reuse, true)
 }
@@ -68,12 +73,13 @@ walk([], initial)
 assert.equal(subsets, 65)
 for (const [i, [name]] of initial.entries()) {
   for (const replacement of [null, [name, ''], [name, 'f'.repeat(63)], [name, 'f'.repeat(65)],
-    [name, 'g'.repeat(64)], ['other', initial[i][1]], [name, 'f'.repeat(64)]]) {
+    [name, 'A'.repeat(64)], [name, 'F'.repeat(64)], [name, 'incremental'], [name, 'g'.repeat(64)], ['other', initial[i][1]], [name, 'f'.repeat(64)]]) {
     const changed = initial.slice()
     changed[i] = replacement
     check(changed)
     assert.equal(route(changed).reuse, false, 'Every changed fact invalidates the saved result')
-    if (replacement?.[1] !== 'f'.repeat(64) || name === 'flags') assert.equal(key(changed), '')
+    if (replacement?.[1] !== 'f'.repeat(64) || name === 'flags') assert.equal(key(changed), '',
+      'Only lowercase SHA-256 and the tested plain flags are accepted')
     check(changed.slice().reverse())
     check(initial)
   }
@@ -91,6 +97,19 @@ for (const scenario of ['empty', 'exact', 'partial', 'failed', 'missing']) {
       fs.writeFileSync(path.join(root, file), file)
     }
     const inputs = identify(root, 'a'.repeat(64))
+    const hash = value => require('node:crypto').createHash('sha256').update(value).digest('hex')
+    for (const [name, file] of [['compiler', 'crystal-alpha/.build/crystal'], ['lock', 'amber/shard.lock']]) {
+      const identity = () => identify(root, 'a'.repeat(64))
+      const target = path.join(root, file)
+      assert.equal(Object.fromEntries(inputs)[name], hash(file), 'The identity hashes the actual ' + name)
+      fs.unlinkSync(target)
+      assert.equal(key(identity()), '', 'Missing ' + name + ' disables reuse')
+      fs.writeFileSync(target, 'replacement')
+      assert.equal(Object.fromEntries(identity())[name], hash('replacement'), 'Changed ' + name + ' changes its digest')
+      assert.notEqual(key(identity()), key(inputs), 'Changed ' + name + ' invalidates the key')
+      fs.writeFileSync(target, file)
+      assert.equal(key(identity()), key(inputs), 'Restoring ' + name + ' restores the identity')
+    }
     const store = path.join(root, 'compiler-store')
     const work = path.join(root, 'compiler-work')
     assert.ok(!fs.existsSync(work))
@@ -101,9 +120,9 @@ for (const scenario of ['empty', 'exact', 'partial', 'failed', 'missing']) {
     const restore = {success: scenario === 'failed' ? 'failure' : 'success',
       hit: scenario === 'empty' ? '' : 'true', matched: scenario === 'partial' ? 'prefix' : key(inputs)}
     const decision = prepare(root, inputs, restore, 'push', 'refs/heads/v2-dev', 'v2-dev')
-    assert.deepEqual(fs.readdirSync(work), scenario === 'exact' ? ['object'] : [])
-    assert.equal(decision.publish, scenario === 'empty')
-    assert.equal(fs.existsSync(store), ['partial', 'failed'].includes(scenario))
+    assert.deepEqual(fs.readdirSync(work), scenario === 'exact' ? ['object'] : [], 'Only an exact hit supplies compiler objects')
+    assert.equal(decision.publish, scenario === 'empty', 'Only a successful miss may publish')
+    assert.equal(fs.existsSync(store), ['partial', 'failed'].includes(scenario), 'Rejected data stays outside the work directory')
   } finally {
     fs.rmSync(root, {recursive: true})
   }

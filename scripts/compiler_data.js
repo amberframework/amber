@@ -26,7 +26,7 @@ function plan(inputs, restore, event, ref, branch) {
   const wanted = key(inputs)
   const reuse = !!wanted && restore.success === 'success' &&
     restore.hit === 'true' && restore.matched === wanted
-  const publish = !!wanted && !reuse && !restore.occupied && event === 'push' &&
+  const publish = !!wanted && restore.success === 'success' && !reuse && !restore.occupied && event === 'push' &&
     typeof branch === 'string' && branch.length > 0 && ref === 'refs/heads/' + branch
   return {reuse, publish}
 }

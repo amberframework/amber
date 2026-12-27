@@ -2,9 +2,9 @@
 # Compile the full Amber spec tree and run the same fixed-seed examples.
 set -euo pipefail
 export CRYSTAL_CACHE_DIR="$GITHUB_WORKSPACE/trial-data"
-case "$MODE" in
-  plain) flags=() ;;
-  incremental) flags=(--incremental) ;;
+case "${MODE:-}" in
+  plain) flags=(spec) ;;
+  incremental) flags=(spec --incremental) ;;
   *) echo "unknown trial mode" >&2; exit 2 ;;
 esac
 # The cgroup covers the complete process tree. Sample anonymous memory
@@ -30,10 +30,13 @@ measure_build() {
   fi
   return "$rc"
 }
-time measure_build crystal spec "${flags[@]}" spec/amber --no-color \
+time measure_build crystal "${flags[@]}" spec/amber --no-color \
   --example 'request slot leak fuzz (HTTP/1.1)' --junit_output "$1.xml"
 grep '<testcase ' "$1.xml" | sed -E 's/.* name="([^"]*)".*/\1/' | sort > "$1.names"
-test "$(wc -l < "$1.names")" -eq 13
+if [[ $(wc -l < "$1.names") -ne 13 ]]; then
+  echo "Expected 13 slot examples" >&2
+  exit 1
+fi
 if [[ -r /sys/fs/cgroup/memory.peak ]]; then
   echo "Job peak bytes: $(cat /sys/fs/cgroup/memory.peak)"
 fi

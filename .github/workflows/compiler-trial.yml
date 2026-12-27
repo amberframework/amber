@@ -2,7 +2,7 @@ name: Compiler data trial
 on:
   pull_request:
     branches: [v2-dev]
-    paths: [.github/workflows/compiler-trial.yml, scripts/compiler_trial.sh]
+    paths: [.github/workflows/compiler-trial.yml, scripts/compiler_trial.sh, scripts/compiler_trial_test.sh, scripts/measure_compiler.c]
 permissions:
   contents: read
 concurrency:
@@ -85,28 +85,11 @@ jobs:
           crystal --version | grep '^Crystal 1\.22\.3 \[add764b\]'
           shards install --frozen
           test ! -e ../trial-data
-          # Linux wait4 gives the kernel high-water RSS for this invocation.
-          cc -Wall -Werror -x c -o "$RUNNER_TEMP/measure" - <<'C'
-          #include <stdio.h>
-          #include <sys/resource.h>
-          #include <sys/wait.h>
-          #include <unistd.h>
-          int main(int argc, char **argv) {
-            if (argc < 2) return 2;
-            pid_t child = fork();
-            if (child < 0) return 2;
-            if (!child) {
-              execvp(argv[1], argv + 1);
-              _exit(127);
-            }
-            struct rusage usage;
-            int status;
-            if (wait4(child, &status, 0, &usage) != child) return 2;
-            printf("Peak process RSS in KiB: %ld\n", usage.ru_maxrss);
-            if (usage.ru_maxrss <= 0 || usage.ru_maxrss >= 3906250) return 1;
-            return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
-          }
-          C
+          cc -Wall -Werror -o "$RUNNER_TEMP/measure" scripts/measure_compiler.c
+
+      - name: Test trial boundaries
+        working-directory: amber
+        run: bash scripts/compiler_trial_test.sh
 
       - name: Cold
         working-directory: amber
