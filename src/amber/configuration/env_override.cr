@@ -547,19 +547,19 @@ module Amber::Configuration
     def self.apply_params(config : ParamsConfig) : Nil
       list_of_errors = [] of String
       if v = ENV["AMBER_PARAMS_MAX_ARRAY_INDEX"]?
-        apply_param_limit(list_of_errors, "max_array_index", int32_override("AMBER_PARAMS_MAX_ARRAY_INDEX", v)) { |limit| config.max_array_index = limit.to_u32 }
+        apply_param_limit(list_of_errors, "max_array_index", int32_override("AMBER_PARAMS_MAX_ARRAY_INDEX", v).to_i64) { |limit| config.max_array_index = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_ARRAY_INDEX_GAP"]?
-        apply_param_limit(list_of_errors, "max_array_index_gap", int32_override("AMBER_PARAMS_MAX_ARRAY_INDEX_GAP", v)) { |limit| config.max_array_index_gap = limit.to_u32 }
+        apply_param_limit(list_of_errors, "max_array_index_gap", int32_override("AMBER_PARAMS_MAX_ARRAY_INDEX_GAP", v).to_i64) { |limit| config.max_array_index_gap = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_ARRAY_PADDING"]?
-        apply_param_limit(list_of_errors, "max_array_padding", int32_override("AMBER_PARAMS_MAX_ARRAY_PADDING", v)) { |limit| config.max_array_padding = limit.to_u32 }
+        apply_param_limit(list_of_errors, "max_array_padding", int32_override("AMBER_PARAMS_MAX_ARRAY_PADDING", v).to_i64) { |limit| config.max_array_padding = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_PARAMS"]?
-        apply_param_limit(list_of_errors, "max_params", int32_override("AMBER_PARAMS_MAX_PARAMS", v)) { |limit| config.max_params = limit.to_u32 }
+        apply_param_limit(list_of_errors, "max_params", int32_override("AMBER_PARAMS_MAX_PARAMS", v).to_i64) { |limit| config.max_params = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_NESTING_DEPTH"]?
-        apply_param_limit(list_of_errors, "max_nesting_depth", int32_override("AMBER_PARAMS_MAX_NESTING_DEPTH", v)) { |limit| config.max_nesting_depth = limit.to_u16 }
+        apply_param_limit(list_of_errors, "max_nesting_depth", int32_override("AMBER_PARAMS_MAX_NESTING_DEPTH", v).to_i64) { |limit| config.max_nesting_depth = limit.to_u16 }
       end
       if v = ENV["AMBER_PARAMS_ACCEPTS_ENCODED_REQUEST_BODIES"]?
         config.accepts_encoded_request_bodies = parse_bool(v)
@@ -570,22 +570,22 @@ module Amber::Configuration
 
     private def self.apply_params_sizes(config : ParamsConfig, list_of_errors : Array(String)) : Nil
       if v = ENV["AMBER_PARAMS_MAX_KEY_BYTES"]?
-        apply_param_limit(list_of_errors, "max_key_bytes", int32_override("AMBER_PARAMS_MAX_KEY_BYTES", v)) { |limit| config.max_key_bytes = limit.to_u32 }
+        apply_param_limit(list_of_errors, "max_key_bytes", int32_override("AMBER_PARAMS_MAX_KEY_BYTES", v).to_i64) { |limit| config.max_key_bytes = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_VALUE_BYTES"]?
-        apply_param_limit(list_of_errors, "max_value_bytes", int32_override("AMBER_PARAMS_MAX_VALUE_BYTES", v)) { |limit| config.max_value_bytes = limit.to_u32 }
+        apply_param_limit(list_of_errors, "max_value_bytes", int32_override("AMBER_PARAMS_MAX_VALUE_BYTES", v).to_i64) { |limit| config.max_value_bytes = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_FORM_BODY_BYTES"]?
-        apply_param_limit(list_of_errors, "max_form_body_bytes", int32_override("AMBER_PARAMS_MAX_FORM_BODY_BYTES", v)) { |limit| config.max_form_body_bytes = limit.to_u32 }
+        apply_param_limit(list_of_errors, "max_form_body_bytes", int32_override("AMBER_PARAMS_MAX_FORM_BODY_BYTES", v).to_i64) { |limit| config.max_form_body_bytes = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_PART_HEADER_BYTES"]?
-        apply_param_limit(list_of_errors, "max_part_header_bytes", int32_override("AMBER_PARAMS_MAX_PART_HEADER_BYTES", v)) { |limit| config.max_part_header_bytes = limit.to_u32 }
+        apply_param_limit(list_of_errors, "max_part_header_bytes", int32_override("AMBER_PARAMS_MAX_PART_HEADER_BYTES", v).to_i64) { |limit| config.max_part_header_bytes = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_WEBSOCKET_MESSAGE_BYTES"]?
-        apply_param_limit(list_of_errors, "max_websocket_message_bytes", int32_override("AMBER_PARAMS_MAX_WEBSOCKET_MESSAGE_BYTES", v)) { |limit| config.max_websocket_message_bytes = limit.to_u32 }
+        apply_param_limit(list_of_errors, "max_websocket_message_bytes", int32_override("AMBER_PARAMS_MAX_WEBSOCKET_MESSAGE_BYTES", v).to_i64) { |limit| config.max_websocket_message_bytes = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_DOCUMENT_BODY_BYTES"]?
-        apply_param_limit(list_of_errors, "max_document_body_bytes", int32_override("AMBER_PARAMS_MAX_DOCUMENT_BODY_BYTES", v)) { |limit| config.max_document_body_bytes = limit.to_u32 }
+        apply_param_limit(list_of_errors, "max_document_body_bytes", int32_override("AMBER_PARAMS_MAX_DOCUMENT_BODY_BYTES", v).to_i64) { |limit| config.max_document_body_bytes = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES"]?
         apply_param_limit(list_of_errors, "max_multipart_body_bytes", int64_override("AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES", v)) { |limit| config.max_multipart_body_bytes = limit.to_u64 }
@@ -600,12 +600,11 @@ module Amber::Configuration
 
     # Yields *written*, the number given for the limit *name*, when it is in
     # range, and adds its error to *list_of_errors* otherwise.
-    private def self.apply_param_limit(list_of_errors : Array(String), name : String, written : Int32 | Int64, & : Int64 ->) : Nil
-      limit = written.to_i64
-      if error = ParamsConfig.range_error_for(name, limit)
+    private def self.apply_param_limit(list_of_errors : Array(String), name : String, written : Int64, & : Int64 ->) : Nil
+      if error = ParamsConfig.range_error_for(name, written)
         list_of_errors << error
       else
-        yield limit
+        yield written
       end
     end
 
