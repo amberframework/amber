@@ -332,8 +332,8 @@
       "spec/amber/server/slot_response_spec.cr:110": "it \"raises IO::Error, writes nothing and sets no handler\" do",
       "spec/amber/server/slot_response_spec.cr:158": "it \"raises IO::Error\" do",
       "spec/amber/server/slot_response_spec.cr:200": "it \"frees the buffer of the fresh heap lease a retired output wrote on, and leaves the connection's lease alone\" do",
-      "spec/amber/server/request_slot_leak_fuzz_spec.cr:542": "it \"refuses every write and every connection write from a kept response, and leaves the next response's bytes as they were\" do",
-      "spec/amber/server/request_slot_leak_fuzz_spec.cr:633": "it \"closes the connection after a response whose spawned writer is still suspended#{exhausted ? \" (pool exhausted, fallback lease)\" : \"\"}\" do"
+      "spec/amber/server/request_slot_leak_fuzz_spec.cr:546": "it \"refuses every write and every connection write from a kept response, and leaves the next response's bytes as they were\" do",
+      "spec/amber/server/request_slot_leak_fuzz_spec.cr:637": "it \"closes the connection after a response whose spawned writer is still suspended#{exhausted ? \" (pool exhausted, fallback lease)\" : \"\"}\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/slot_response.cr`<br>`src/amber/server/slot_output.cr`",
     "limits": "After `#retire`: every write, `reset`, `upgrade`, `upgrade_handler=`, `respond_with_status` raises `IO::Error`; a write in flight at retire ends the connection (`request_loop.cr`).",
