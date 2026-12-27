@@ -133,7 +133,7 @@ class ActionPinsTest < Minitest::Test
       File.write(wrong, "uses: x/y@main\n")
       ["# invalid \xFF\n".b, "\xFF\xFEa\x00".b, "\xFE\xFF\x00a".b, "# \xC3".b].each do |bytes|
         File.binwrite(bad, bytes)
-        assert_equal ["#{bad}: cannot read workflow (Psych::SyntaxError)", "#{wrong}:1: x/y@main expected full SHA"],
+        assert_equal ["#{bad}: invalid UTF-8", "#{wrong}:1: x/y@main expected full SHA"],
                      ActionPins.check([bad, wrong]), "invalid input must not hide the next pin"
       end
     end
@@ -144,9 +144,11 @@ class ActionPinsTest < Minitest::Test
       File.binwrite(File.join(root, "ci.yml"), "name: caf\u00e9\nuses: #{REF} # #{TAG}\n")
       command = 'abort "wrong external encoding" unless Encoding.default_external == Encoding::US_ASCII; ' \
                 'abort "unexpected refusal" unless ActionPins.check(["ci.yml"], ->(*) { "a" * 40 }).empty?'
-      output, status = Open3.capture2e({"LANG" => "C", "LC_ALL" => "C"}, RbConfig.ruby,
-                                      "-r", File.join(__dir__, "action_pins.rb"), "-e", command, chdir: root)
-      assert status.success?, "the same UTF-8 workflow passes in the C locale: #{output}"
+      ["-EUS-ASCII", "-EUS-ASCII:US-ASCII"].each do |encoding|
+        output, status = Open3.capture2e({"LANG" => "C", "LC_ALL" => "C"}, RbConfig.ruby, encoding,
+                                        "-r", File.join(__dir__, "action_pins.rb"), "-e", command, chdir: root)
+        assert status.success?, "the same UTF-8 workflow passes with #{encoding}: #{output}"
+      end
     end
   end
 

@@ -32,7 +32,12 @@ module ActionPins
     errors = []
     pins = []
     files.each do |file|
-      source = File.read(file, encoding: Encoding::UTF_8)
+      # Read bytes so a caller's internal encoding cannot transcode the file.
+      source = File.binread(file).force_encoding(Encoding::UTF_8)
+      unless source.valid_encoding?
+        errors << "#{file}: invalid UTF-8"
+        next
+      end
       stream = Psych.parse_stream(source)
       lines = source.split(/\r\n|[\r\n\u0085\u2028\u2029]/, -1)
       stream.each do |node|
