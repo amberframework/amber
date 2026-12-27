@@ -12,7 +12,7 @@ The validator accepted only the hyphenated form, so two checks of one value coul
 
 ## Evidence
 
-`spec/amber/schema/uuid_format_spec.cr` checks one table of accepted and refused spellings on all three paths, and walks 467 cases over `Amber::Schema::TypeCoercion::UUIDRule` covering all three paths, all 128 `urn:uuid:` prefix letter-case spellings, hex digit edges, length boundaries, hyphen positions, wrong characters and missing values.
+`spec/amber/schema/uuid_format_spec.cr` checks one table of accepted and refused spellings on all three paths, and walks 469 cases over `Amber::Schema::TypeCoercion::UUIDRule` covering all three paths, all 128 `urn:uuid:` prefix letter-case spellings, hex digit edges, length boundaries, hyphen positions, wrong characters and missing values.
 
 ## Rejected
 

@@ -327,3 +327,145 @@ describe "a channel hook declared again with the same types" do
     end
   end
 end
+
+# Each channel below has its own instance hook and class methods with other
+# names, so the build of this file shows that all of them compile together.
+private module ChannelHelpers
+  def self.handle_joins(client_socket, message) : Nil
+  end
+end
+
+private module ExtendedHelpers
+  def handle_messages(client_socket, msg) : Nil
+  end
+end
+
+private abstract class HelperBaseChannel(T) < CountingJoinChannel
+  class_getter list_of_rooms = [] of String
+
+  def self.handle_join(client_socket, message) : Nil
+  end
+end
+
+private class HelperJoinChannel < HelperBaseChannel(String)
+  include ChannelHelpers
+  extend ExtendedHelpers
+
+  # A type inside a channel is no part of the channel's own class methods.
+  class Rules
+    def self.handle_joined(client_socket, message) : Nil
+    end
+  end
+
+  def self.handle_joined?(topic : String) : Bool
+    topic == "room:1"
+  end
+
+  private def self.after_join(client_socket) : Nil
+  end
+
+  protected def self.handle_message_of(topic : String) : Nil
+  end
+
+  def handle_joined(client_socket, message) : Nil
+    list_of_joins << message.topic if self.class.handle_joined?(message.topic)
+  end
+end
+
+private module SelfExtendedJoinCheck
+  extend self
+
+  def handle_joined(client_socket, message) : Nil
+    list_of_joins << message.topic
+  end
+end
+
+private class SelfExtendedModuleJoinChannel < CountingJoinChannel
+  include SelfExtendedJoinCheck
+end
+
+private abstract class ExtendingBaseChannel < CountingJoinChannel
+  extend JoinCheck
+end
+
+private class IncludedAndExtendedJoinChannel < ExtendingBaseChannel
+  include JoinCheck
+end
+
+private def class_method_refused(method : String, instance_method : String, reason : String) : String
+  "#{method} must be an instance method, written `def #{instance_method} : Nil` without `self.`. " \
+  "Amber never calls a class method of this name. Give a helper another name. Otherwise #{reason}."
+end
+
+private def extended_hook_refused(hook : String, extended : String, extender : String, reason : String) : String
+  "#{extended}##{hook} must be an instance method of the channel. `extend #{extended}` in #{extender} makes it a class method, " \
+  "and Amber never calls a class method of this name. Write `include #{extended}` there. Give a helper another name. Otherwise #{reason}."
+end
+
+describe "a channel hook written as a class method" do
+  {
+    "class methods of other names in the channel, a generic parent and a module" => HelperJoinChannel,
+    "an included module that extends itself"                                     => SelfExtendedModuleJoinChannel,
+    "a module that is included and extended"                                     => IncludedAndExtendedJoinChannel,
+  }.each do |description, channel_class|
+    it "leaves an instance hook as it is with #{description}" do
+      _, socket = create_user_socket
+      channel = channel_class.new("room:1")
+      channel.subscribe_to_channel(socket, Amber::WebSockets::Message.new("join", "room:1")).should be_true
+      channel.list_of_joins.should eq ["room:1"]
+    end
+  end
+
+  context "just past the boundary: Amber would never call it" do
+    {
+      "joined_is_a_class_method"                              => "HookChannel",
+      "joined_is_a_private_class_method_with_a_block"         => "HookChannel", # secret-scan-gate:allow (the name of a compile flag)
+      "joined_is_a_protected_class_method_without_parameters" => "HookChannel",
+      "joined_is_a_class_method_of_a_channel_opened_again"    => "HookChannel",
+      "joined_is_a_class_method_of_a_parent"                  => "HookBaseChannel",
+      "joined_is_a_class_method_of_a_module"                  => "HookFromAModule",
+      "joined_is_a_class_method_of_a_generic_parent"          => "GenericBaseChannel(String)",
+      "joined_is_a_class_method_of_a_generic_module"          => "GenericHook(String)",
+      "joined_is_a_class_method_of_an_extended_module"        => "ExtendedHook",
+      "joined_is_a_class_method_of_a_reopened_channel"        => "Amber::WebSockets::Channel",
+    }.each do |flag, type|
+      it "fails to compile with #{flag}" do
+        compiled, output = type_check_channel_hook(flag)
+        compiled.should be_false
+        output.should contain class_method_refused("#{type}.handle_joined", "handle_joined(client_socket, message)", "a join could be accepted without its check")
+      end
+    end
+
+    {
+      "message_is_a_class_method"             => "HookChannel",
+      "message_is_a_class_method_of_a_parent" => "HookBaseChannel",
+      "message_is_a_class_method_of_a_module" => "HookFromAModule",
+    }.each do |flag, type|
+      it "fails to compile with #{flag} beside an instance method" do
+        compiled, output = type_check_channel_hook(flag)
+        compiled.should be_false
+        output.should contain class_method_refused("#{type}.handle_message", "handle_message(client_socket, msg)", "a message could go to another hook or to none")
+      end
+    end
+
+    {
+      "joined_in_an_extended_module"                       => {"ExtendedHook", "HookChannel"},
+      "joined_in_an_extended_module_that_extends_itself"   => {"ExtendedHook", "HookChannel"},
+      "joined_in_a_generic_module_that_a_parent_extends"   => {"ExtendedGenericHook(String)", "HookBaseChannel"},
+      "joined_in_a_module_that_an_included_module_extends" => {"ExtendedHook", "HookFromAModule"},
+      "joined_in_a_module_that_an_extended_module_extends" => {"ExtendedHook", "ExtendsAHook"},
+    }.each do |flag, (extended, extender)|
+      it "fails to compile with #{flag}" do
+        compiled, output = type_check_channel_hook(flag)
+        compiled.should be_false
+        output.should contain extended_hook_refused("handle_joined", extended, extender, "a join could be accepted without its check")
+      end
+    end
+
+    it "fails to compile with message_in_an_extended_module" do
+      compiled, output = type_check_channel_hook("message_in_an_extended_module")
+      compiled.should be_false
+      output.should contain extended_hook_refused("handle_message", "ExtendedHook", "HookChannel", "a message could go to another hook or to none")
+    end
+  end
+end

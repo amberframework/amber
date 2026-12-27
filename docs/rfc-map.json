@@ -332,8 +332,8 @@
       "spec/amber/server/slot_response_spec.cr:110": "it \"raises IO::Error, writes nothing and sets no handler\" do",
       "spec/amber/server/slot_response_spec.cr:158": "it \"raises IO::Error\" do",
       "spec/amber/server/slot_response_spec.cr:200": "it \"frees the buffer of the fresh heap lease a retired output wrote on, and leaves the connection's lease alone\" do",
-      "spec/amber/server/request_slot_leak_fuzz_spec.cr:542": "it \"refuses every write and every connection write from a kept response, and leaves the next response's bytes as they were\" do",
-      "spec/amber/server/request_slot_leak_fuzz_spec.cr:633": "it \"closes the connection after a response whose spawned writer is still suspended#{exhausted ? \" (pool exhausted, fallback lease)\" : \"\"}\" do"
+      "spec/amber/server/request_slot_leak_fuzz_spec.cr:546": "it \"refuses every write and every connection write from a kept response, and leaves the next response's bytes as they were\" do",
+      "spec/amber/server/request_slot_leak_fuzz_spec.cr:637": "it \"closes the connection after a response whose spawned writer is still suspended#{exhausted ? \" (pool exhausted, fallback lease)\" : \"\"}\" do"
     },
     "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/slot_response.cr`<br>`src/amber/server/slot_output.cr`",
     "limits": "After `#retire`: every write, `reset`, `upgrade`, `upgrade_handler=`, `respond_with_status` raises `IO::Error`; a write in flight at retire ends the connection (`request_loop.cr`).",
@@ -1614,12 +1614,13 @@
       "spec/amber/http2/dual_protocol_server_spec.cr:613": "it \"serves HTTP/2 and closes #{name}, with PROTOCOL_ERROR on every GOAWAY received (§3.4)\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2419": "it \"closes a connection that sends no SETTINGS at the preface deadline with GOAWAY NO_ERROR and serves the next client (§3.4)\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2434": "it \"closes a connection that stops inside the preface at a shorter header deadline with GOAWAY NO_ERROR and serves the next client (§3.4)\" do",
+      "spec/amber/http2/dual_protocol_server_spec.cr:2452": "it \"closes a connection that falls silent #{place} at a shorter idle deadline with GOAWAY NO_ERROR (§3.4)\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2470": "it \"closes a connection whose first frame after the preface is not SETTINGS, with PROTOCOL_ERROR on every GOAWAY received (§3.4)\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2485": "it \"closes a connection whose first frame after the preface has an invalid length, with FRAME_SIZE_ERROR on every GOAWAY received (§4.2)\" do",
       "spec/amber/http2/dual_protocol_server_spec.cr:2501": "it \"answers DATA on stream 0 with GOAWAY PROTOCOL_ERROR and serves the next client (§6.1)\" do"
     },
     "source": "`src/amber/http2/dual_protocol_server.cr`<br>`src/amber/http2/serve_connection.cr`<br>`lib/mica/src/mica/http2/frame_parser.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
-    "limits": "The 24 preface bytes and an empty SETTINGS frame get hello. A wrong 24th byte, an HTTP/1.1 request or a PING where SETTINGS belongs closes the connection without a handler call. RFC 9113 lets a server omit GOAWAY there, so Amber promises the close, and every GOAWAY received carries PROTOCOL_ERROR, or FRAME_SIZE_ERROR for a PING of 7 bytes. A preface with no SETTINGS closes at `preface_timeout_seconds`, and 23 bytes of the preface close at a shorter `header_timeout_seconds`, both with GOAWAY NO_ERROR. The next client is served after each refusal.",
+    "limits": "The 24 preface bytes and an empty SETTINGS frame get hello. A wrong 24th byte, an HTTP/1.1 request or a PING where SETTINGS belongs closes the connection without a handler call. RFC 9113 lets a server omit GOAWAY there, so Amber promises the close, and every GOAWAY received carries PROTOCOL_ERROR, or FRAME_SIZE_ERROR for a PING of 7 bytes. A preface with no SETTINGS closes at `preface_timeout_seconds`, and 23 bytes of the preface close at a shorter `header_timeout_seconds`, and silence after either closes at a shorter `idle_timeout_seconds`, all with GOAWAY NO_ERROR. The next client is served after each refusal.",
     "group": "RFC 9113: HTTP/2"
   },
   {
@@ -2960,7 +2961,7 @@
       "spec/amber/websockets/websocket_limits_spec.cr:56": "it \"refuses #{size} bytes\" do"
     },
     "source": "`src/amber/configuration/params_config.cr`",
-    "limits": "125..1_073_741_824 (`INT32_RANGES`, `params_config.cr`)",
+    "limits": "125..1_073_741_824 (`RANGES`, `params_config.cr`)",
     "group": "RFC 6455: The WebSocket Protocol"
   },
   {
@@ -4243,8 +4244,8 @@
     "issue": null,
     "evidence": {
       "spec/amber/schema/uuid_format_spec.cr:148": "it \"is accepted by a typed field, format: \\\"uuid\\\" and Validator::Format\" do",
-      "spec/amber/schema/uuid_format_spec.cr:589": "it \"walks all 166 accepted and missing-value cases across all three schema paths\" do",
-      "spec/amber/schema/uuid_format_spec.cr:597": "it \"walks all 301 refused cases across all three schema paths\" do"
+      "spec/amber/schema/uuid_format_spec.cr:597": "it \"walks all 166 accepted and missing-value cases across all three schema paths\" do",
+      "spec/amber/schema/uuid_format_spec.cr:605": "it \"walks all 303 refused cases across all three schema paths\" do"
     },
     "source": "`src/amber/schema/type_coercion.cr`<br>`src/amber/schema/validators/format.cr`",
     "limits": "Walks all 128 letter-case spellings of `urn:uuid:` and wrong bytes at every prefix and colon offset across all three paths.",

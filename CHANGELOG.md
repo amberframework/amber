@@ -4,6 +4,14 @@
 
 ### Upgrade notes
 
+- **Beryl 0.2.14 is required** (#2480). An app that names Beryl in its own
+  `shard.yml` asks for 0.2.14 too, and Grant has to be a release that requires
+  the same version. Each TLS connection without a post-quantum key exchange now
+  logs one warning to `beryl.tls`; set that log source's level to change it.
+  Beryl no longer supports Intel Macs. An app that calls Beryl itself reads the
+  upgrade notes of
+  [0.2.13](https://github.com/amberframework/beryl/releases/tag/v0.2.13) and
+  [0.2.14](https://github.com/amberframework/beryl/releases/tag/v0.2.14).
 - A `validates_if` or `validate` block with a second argument no longer compiles.
   Nothing ever set that argument: remove it. `validate :check do ... end`, with a
   method name and a block, no longer compiles either. The block never ran: keep
@@ -38,6 +46,13 @@
   includes a module with one there, no longer compiles (#2206). Declare the hook
   in a channel of your own and inherit from that. One case still compiles: a
   hook in the reopened class with both `::` types, which replaces Amber's own.
+- A `handle_joined` or `handle_message` written as a class method no longer
+  compiles (#2448). Amber never called `def self.handle_joined`, so every join was
+  accepted without its check. Remove the `self.`. The same holds in a parent
+  class and in a module that the channel includes, and for a hook from a module
+  that the channel extends: write `include` instead of `extend`. A module that is
+  included as well as extended, `extend self` too, keeps working. Give a class
+  method with one of these names and another purpose another name.
 - `Channel#subscribe_to_channel` takes a `ClientSocket` and a `Message`. A
   test that passed `"{}"` passes
   `Amber::WebSockets::Message.new("join", "room:1")` (#2206).
@@ -108,6 +123,21 @@
   `max_streams_per_connection` below 1 and a negative `header_table_size`
   already stopped the start, with an `ArgumentError` that did not name the
   `server.http2` key (#2350).
+- `cookies.plain_value(name)` now looks up the URI-encoded name `set` writes
+  first and falls back to `name` as given, matching `cookies.delete`. When a
+  request carries both `100%` and `100%25`, `plain_value("100%")` now reads
+  `100%25`; read `cookies.get("100%")` or `cookies["100%"]` for the literal
+  wire name. For `cookies.deleted?(name)`, the URI-encoded name `set` writes
+  answers first: it answers `false` while that cookie is on the request or
+  waiting to be set, and `true` while it is waiting to expire. When the store
+  knows nothing under the encoded name, `name` as given answers the same way,
+  so `delete("100%")` followed by `set("100%", "y")` on a request carrying
+  `100%=x`, or `permanent.delete("100%")` with a live `100%25` cookie, now
+  answers `false`. `cookies.signed`, `cookies.encrypted` and
+  `cookies.permanent` now expose `delete(name, path: "/", domain: nil)` and
+  `deleted?(name)`, using the cookie's own wire name and returning what
+  `get(name)` returned before expiration; use them instead of `cookies.delete`
+  when deleting cookies owned by those stores (#2483).
 - A `websockets.allowed_origins` entry that names its scheme's default port,
   `:443` for `https` or `:80` for `http`, stops the app at boot. Remove the
   port. A browser never sends it, so the entry never matched (#2327).
@@ -128,6 +158,11 @@
 
 ### Security
 
+- Beryl moves from 0.2.10 to 0.2.14, which corrects certificate verification
+  and the Compatibility AES modes; the release notes of
+  [0.2.12](https://github.com/amberframework/beryl/releases/tag/v0.2.12) and
+  [0.2.14](https://github.com/amberframework/beryl/releases/tag/v0.2.14) name
+  each one (#2480).
 - With the `signed_cookie` and `encrypted_cookie` stores and
   `session.adapter: memory`, a session that was signed out or replaced stays
   refused when the full list of revoked sessions overflows. The list now
@@ -155,6 +190,13 @@
 
 ### Fixed
 
+- `server.gc_incremental` works together with a large
+  `server.gc_initial_heap_mib` on Linux. The collector refuses incremental mode
+  once its heap holds 32,768 memory pages (128 MiB with 4 KiB pages), and Amber
+  grew the heap first, so a starting heap of 128 MiB or more left the mode off
+  without a word. Amber now turns the mode on first and grows the heap after.
+  When the collector still refuses, the server logs a warning with the heap size
+  and leaves the collector's pause target as it was (#2473).
 - `validates_if` without a block stops compilation with a message that says it
   needs one. The schema macros, `ControllerIntegration` and `CBOR::Serializable`
   name standard library and Amber types from the root, so an app namespace with
@@ -193,6 +235,15 @@
   display name with such bytes was sent with `U+FFFD` in their place; it is
   refused too (#2255).
 - `allowed_origins` refuses an entry with a default port (#2327).
+- `cookies.delete`, `cookies.deleted?` and `cookies.plain_value` now share one
+  rule for which cookie a name means: the URI-encoded name `set` writes
+  answers first. For `deleted?`, it answers `false` while that cookie is on
+  the request or waiting to be set, and `true` while it is waiting to expire;
+  when the store knows nothing under the encoded name, `name` as given answers
+  the same way. `cookies.signed`, `cookies.encrypted` and `cookies.permanent`
+  gain their own `delete` and `deleted?` on the cookie's own wire name,
+  `permanent.get` reads the cookie's own wire name directly, and `cookies.get`
+  and `cookies[]` keep reading the literal wire name (#2483).
 - `cookies.delete` expires a cookie set under a name that is URI-encoded on the
   wire, such as one with a space or `%`, and `cookies.deleted?` answers for it.
   `delete` returned `nil` and the cookie stayed. When a request carries both

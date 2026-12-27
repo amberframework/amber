@@ -60,7 +60,7 @@ private def response_to(pipeline : Amber::Pipe::Pipeline, raw : String, form_lim
 end
 
 # A URL-encoded POST whose body, `title=` included, is *body_bytesize* bytes.
-private def form_post_bytes(body_bytesize : Int) : String
+private def form_post_bytes(body_bytesize : UInt32) : String
   body = body_bytesize.zero? ? "" : "title=#{"t" * (body_bytesize - "title=".bytesize)}"
   "POST /allocation-ceilings HTTP/1.1\r\nHost: example.com\r\n" \
   "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"

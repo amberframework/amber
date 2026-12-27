@@ -33,69 +33,64 @@ private def list_of_catalog_anchors(catalog : String) : Set(String)
   end.to_set
 end
 
-# Each problem with the shape of *rule_data* and its agreement with *catalog*, one line each.
-private def list_of_rule_data_problems(rule_data : String, catalog : String) : Array(String)
-  document = YAML.parse(rule_data)
-  top_version = document["rules_version"]?.try(&.as_i?)
-  return ["rules_version: missing or not a number"] unless top_version
-  list_of_rules = document["rules"]?.try(&.as_a?)
-  return ["rules: missing or not a list"] unless list_of_rules
-  list_of_problems = [] of String
-  list_of_ids = Set(String).new
-  anchor_by_cataloged_id = {} of String => String
-  anchors = list_of_catalog_anchors(catalog)
-  list_of_rules.each do |rule|
-    id = rule["id"]?.try(&.as_s?) || "(rule without an id)"
-    list_of_problems << "#{id}: listed twice" unless list_of_ids.add?(id)
-    list_of_problems << "#{id}: no title" unless rule["title"]?.try(&.as_s?)
-    rule_version = rule["rules_version"]?.try(&.as_i?)
-    if rule_version.nil?
-      list_of_problems << "#{id}: no rules_version"
-    elsif rule_version < 1
-      list_of_problems << "#{id}: rules_version #{rule_version} is below 1"
-    elsif rule_version > top_version
-      list_of_problems << "#{id}: rules_version #{rule_version} is above the file's #{top_version}"
-    end
-    enforced_from = rule["enforced_from"]?.try(&.as_s?)
-    is_waiting = !rule["becomes_enforced_when"]?.nil?
-    case enforced_from
-    when "enforced" then list_of_problems << "#{id}: enforced but still has becomes_enforced_when" if is_waiting
-    when "advisory" then list_of_problems << "#{id}: advisory without becomes_enforced_when" unless is_waiting
-    else                 list_of_problems << "#{id}: enforced_from is #{enforced_from.inspect}"
-    end
-    review_severity = rule["review_severity"]?.try(&.as_s?)
-    list_of_problems << "#{id}: review_severity is #{review_severity.inspect}" unless {"MAJOR", "MINOR"}.includes?(review_severity)
-    kind = rule["check"]?.try(&.["kind"]?).try(&.as_s?)
-    list_of_problems << "#{id}: check kind is #{kind.inspect}" unless CHECK_KINDS.includes?(kind)
-    if kind == "line_regex"
-      pattern = rule["check"]["pattern"]?.try(&.as_s?)
-      bad_example = rule["examples"]?.try(&.["bad"]?).try(&.as_s?)
-      good_example = rule["examples"]?.try(&.["good"]?).try(&.as_s?)
-      if pattern.nil? || bad_example.nil? || good_example.nil?
-        list_of_problems << "#{id}: a line_regex rule needs check.pattern, examples.good and examples.bad"
-      else
-        list_of_problems << "#{id}: the pattern does not match its bad example" if matching_line_count(pattern, bad_example) == 0
-        good_matches = matching_line_count(pattern, good_example)
-        list_of_problems << "#{id}: the pattern matches #{good_matches} line(s) of its good example" if good_matches > 0
-      end
-    end
-    if kind == "ci"
-      # pre-review step 3 runs check.command when the rule's CI job is
-      # missing; for program fail_on_parent it runs prepare-pull-request step 6.
-      program = rule["check"]["program"]?.try(&.as_s?)
-      if program.nil?
-        list_of_problems << "#{id}: a ci rule needs check.program"
-      elsif program != "fail_on_parent" && rule["check"]["command"]?.nil?
-        list_of_problems << "#{id}: a ci rule needs check.command"
-      end
-    end
-    source = rule["source"]?.try(&.as_s?) || ""
-    if link_start = source.index(CATALOG_LINK)
-      anchor = source[(link_start + CATALOG_LINK.size)..].split(/[^a-z0-9-]/, 2).first
-      list_of_problems << "#{id}: defect-patterns.md has no section ##{anchor}" unless anchors.includes?(anchor)
-      anchor_by_cataloged_id[id] = anchor
+# Keep the signed YAML value until both bounds have been checked. The
+# contributor process reads a published version as a UInt32.
+private def rule_version_problem(rule : YAML::Any, top_version : UInt32) : String?
+  field = rule["rules_version"]?
+  return "no rules_version" unless field
+  rule_version = field.as_i64?
+  return "rules_version must be a whole number" unless rule_version
+  return "rules_version #{rule_version} is below 1" if rule_version < 1
+  return unless rule_version > top_version
+  # Keep the existing diagnostic for versions the contributor process can represent.
+  if rule_version > UInt32::MAX
+    "rules_version #{rule_version} is above #{top_version}"
+  else
+    "rules_version #{rule_version} is above the file's #{top_version}"
+  end
+end
+
+private def check_rule_enforcement(rule : YAML::Any, id : String, list_of_problems : Array(String)) : Nil
+  enforced_from = rule["enforced_from"]?.try(&.as_s?)
+  is_waiting = !rule["becomes_enforced_when"]?.nil?
+  case enforced_from
+  when "enforced" then list_of_problems << "#{id}: enforced but still has becomes_enforced_when" if is_waiting
+  when "advisory" then list_of_problems << "#{id}: advisory without becomes_enforced_when" unless is_waiting
+  else                 list_of_problems << "#{id}: enforced_from is #{enforced_from.inspect}"
+  end
+  review_severity = rule["review_severity"]?.try(&.as_s?)
+  list_of_problems << "#{id}: review_severity is #{review_severity.inspect}" unless {"MAJOR", "MINOR"}.includes?(review_severity)
+end
+
+private def check_rule_kind(rule : YAML::Any, id : String, list_of_problems : Array(String)) : Nil
+  kind = rule["check"]?.try(&.["kind"]?).try(&.as_s?)
+  list_of_problems << "#{id}: check kind is #{kind.inspect}" unless CHECK_KINDS.includes?(kind)
+  if kind == "line_regex"
+    pattern = rule["check"]["pattern"]?.try(&.as_s?)
+    bad_example = rule["examples"]?.try(&.["bad"]?).try(&.as_s?)
+    good_example = rule["examples"]?.try(&.["good"]?).try(&.as_s?)
+    if pattern.nil? || bad_example.nil? || good_example.nil?
+      list_of_problems << "#{id}: a line_regex rule needs check.pattern, examples.good and examples.bad"
+    else
+      list_of_problems << "#{id}: the pattern does not match its bad example" if matching_line_count(pattern, bad_example) == 0
+      good_matches = matching_line_count(pattern, good_example)
+      list_of_problems << "#{id}: the pattern matches #{good_matches} line(s) of its good example" if good_matches > 0
     end
   end
+  if kind == "ci"
+    # pre-review step 3 runs check.command when the rule's CI job is
+    # missing; for program fail_on_parent it runs prepare-pull-request step 6.
+    program = rule["check"]["program"]?.try(&.as_s?)
+    if program.nil?
+      list_of_problems << "#{id}: a ci rule needs check.program"
+    elsif program != "fail_on_parent" && rule["check"]["command"]?.nil?
+      list_of_problems << "#{id}: a ci rule needs check.command"
+    end
+  end
+end
+
+private def check_catalog_links(catalog : String, anchors : Set(String), list_of_ids : Set(String),
+                                anchor_by_cataloged_id : Hash(String, String), list_of_problems : Array(String)) : Nil
   catalog.scan(/amber-review\/[a-z0-9-]+/) do |match|
     list_of_problems << "defect-patterns.md names #{match[0]}, which is not a rule" unless list_of_ids.includes?(match[0])
   end
@@ -114,6 +109,38 @@ private def list_of_rule_data_problems(rule_data : String, catalog : String) : A
     next if anchor_by_cataloged_id[id]? == anchor
     list_of_problems << "defect-patterns.md row ##{anchor} names #{id}, whose source does not link that section"
   end
+end
+
+# Each problem with the shape of *rule_data* and its agreement with *catalog*, one line each.
+private def list_of_rule_data_problems(rule_data : String, catalog : String) : Array(String)
+  document = YAML.parse(rule_data)
+  file_version = document["rules_version"]?.try(&.as_i64?)
+  return ["rules_version: missing or not a number"] unless file_version
+  return ["rules_version: #{file_version} is not from 1 through #{UInt32::MAX}"] unless 1 <= file_version <= UInt32::MAX
+  top_version = file_version.to_u32
+  list_of_rules = document["rules"]?.try(&.as_a?)
+  return ["rules: missing or not a list"] unless list_of_rules
+  list_of_problems = [] of String
+  list_of_ids = Set(String).new
+  anchor_by_cataloged_id = {} of String => String
+  anchors = list_of_catalog_anchors(catalog)
+  list_of_rules.each do |rule|
+    id = rule["id"]?.try(&.as_s?) || "(rule without an id)"
+    list_of_problems << "#{id}: listed twice" unless list_of_ids.add?(id)
+    list_of_problems << "#{id}: no title" unless rule["title"]?.try(&.as_s?)
+    if problem = rule_version_problem(rule, top_version)
+      list_of_problems << "#{id}: #{problem}"
+    end
+    check_rule_enforcement(rule, id, list_of_problems)
+    check_rule_kind(rule, id, list_of_problems)
+    source = rule["source"]?.try(&.as_s?) || ""
+    if link_start = source.index(CATALOG_LINK)
+      anchor = source[(link_start + CATALOG_LINK.size)..].split(/[^a-z0-9-]/, 2).first
+      list_of_problems << "#{id}: defect-patterns.md has no section ##{anchor}" unless anchors.includes?(anchor)
+      anchor_by_cataloged_id[id] = anchor
+    end
+  end
+  check_catalog_links(catalog, anchors, list_of_ids, anchor_by_cataloged_id, list_of_problems)
   list_of_problems
 end
 
@@ -140,7 +167,7 @@ describe "docs/contributing/review_rules.yml" do
   end
 
   it "is at rules_version 9 or later" do
-    YAML.parse(File.read(RULE_DATA_PATH))["rules_version"].as_i.should be >= 9
+    YAML.parse(File.read(RULE_DATA_PATH))["rules_version"].as_i64.should be >= 9
   end
 
   context "at the boundary: a rule whose pattern matches its bad example and not its good one" do
@@ -197,6 +224,67 @@ describe "docs/contributing/review_rules.yml" do
     it "names a rule whose rules_version is one above the file's" do
       text = rule_text.sub("rules_version: 9", "rules_version: 10")
       list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: rules_version 10 is above the file's 9"]
+    end
+
+    it "accepts the largest UInt32 version when the file carries it too" do
+      text = rule_text.sub("rules_version: 9", "rules_version: 4294967295")
+      versioned_rules = rule_data(text).sub("rules_version: 9", "rules_version: 4294967295")
+      list_of_rule_data_problems(versioned_rules, CATALOG_FOR_EXAMPLES).should be_empty
+    end
+
+    it "keeps the ordinary upper-bound message through UInt32::MAX" do
+      text = rule_text.sub("rules_version: 9", "rules_version: 4294967295")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: rules_version 4294967295 is above the file's 9"]
+    end
+
+    it "reports the full number one above UInt32::MAX within a 1 MiB allocation budget" do
+      text = rule_text.sub("rules_version: 9", "rules_version: 4294967296")
+      before = GC.stats.total_bytes
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: rules_version 4294967296 is above 9"]
+      (GC.stats.total_bytes - before).should be < 1_048_576_u64
+    end
+
+    it "reports the full number at Int64::MAX, the largest integer YAML gives" do
+      text = rule_text.sub("rules_version: 9", "rules_version: 9223372036854775807")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: rules_version 9223372036854775807 is above 9"]
+    end
+
+    it "reports a number one above Int64::MAX as malformed" do
+      text = rule_text.sub("rules_version: 9", "rules_version: 9223372036854775808")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: rules_version must be a whole number"]
+    end
+
+    it "accepts a file at rules_version 1, the lowest a file can carry" do
+      text = rule_text.sub("rules_version: 9", "rules_version: 1")
+      versioned_rules = rule_data(text).sub("rules_version: 9", "rules_version: 1")
+      list_of_rule_data_problems(versioned_rules, CATALOG_FOR_EXAMPLES).should be_empty
+    end
+
+    {0_i64, -1_i64, 4_294_967_296_i64, Int64::MAX}.each do |file_version|
+      it "names a file whose own rules_version is #{file_version}, outside 1 through UInt32::MAX" do
+        versioned_rules = rule_data(rule_text).sub("rules_version: 9", "rules_version: #{file_version}")
+        list_of_rule_data_problems(versioned_rules, CATALOG_FOR_EXAMPLES).should eq ["rules_version: #{file_version} is not from 1 through 4294967295"]
+      end
+    end
+
+    it "names a file whose own rules_version is one above Int64::MAX" do
+      versioned_rules = rule_data(rule_text).sub("rules_version: 9", "rules_version: 9223372036854775808")
+      list_of_rule_data_problems(versioned_rules, CATALOG_FOR_EXAMPLES).should eq ["rules_version: missing or not a number"]
+    end
+
+    it "distinguishes a quoted number from a missing version" do
+      text = rule_text.sub("rules_version: 9", %(rules_version: "1"))
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: rules_version must be a whole number"]
+    end
+
+    it "reports a fractional version" do
+      text = rule_text.sub("rules_version: 9", "rules_version: 1.5")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: rules_version must be a whole number"]
+    end
+
+    it "reports an explicit null as a malformed version" do
+      text = rule_text.sub("rules_version: 9", "rules_version: null")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: rules_version must be a whole number"]
     end
 
     it "names an advisory rule with no becomes_enforced_when" do
