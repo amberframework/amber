@@ -212,6 +212,12 @@
   `delete` returned `nil` and the cookie stayed. When a request carries both
   `100%` and `100%25`, `delete("100%")` expires `100%25`, the one
   `set("100%", ...)` writes (#2250).
+- An `Amber::Jobs::Worker` that is stopped and started again runs one loop at
+  a time. A `start` while the worker still finishes a job begins polling when
+  that job is done; before, two loops could run. A `stop` before the first
+  `start` no longer causes a second poll at once, and a `stop` ends the wait
+  between polls of its own run only. `Amber::Jobs.start` builds new workers, so
+  only an app that restarts a worker it built was affected (#2249).
 
 ## 2.0.0-beta.26 (2026-12-25)
 
