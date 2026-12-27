@@ -34,8 +34,8 @@ private def server_ending_streams(goaways : Channel(Mica::HTTP2::ErrorCode?)) : 
       goaways.send(frame.error_code) if frame.is_a?(Mica::HTTP2::GoawayFrame)
       request = peer.take_request(frame)
       next unless frame.is_a?(Mica::HTTP2::HeadersFrame)
-      stream_id = frame.stream_id.to_i
-      list_of_headers = request ? request.list_of_headers : peer.open_request_headers(stream_id)
+      stream_id = frame.stream_id
+      list_of_headers = request ? request.list_of_headers : peer.open_request_headers(stream_id.to_i)
       next unless list_of_headers
       path = list_of_headers.find { |header| header.name == ":path" }
       answer(peer, stream_id, path ? path.value : "")
@@ -43,22 +43,22 @@ private def server_ending_streams(goaways : Channel(Mica::HTTP2::ErrorCode?)) : 
   end
 end
 
-private def answer(peer : HTTP2HostileServer::Peer, stream_id : Int32, path : String) : Nil
+private def answer(peer : HTTP2HostileServer::Peer, stream_id : UInt32, path : String) : Nil
   if path == "/no-content"
-    peer.respond(stream_id, 204)
+    peer.respond(stream_id.to_i, 204)
   elsif path == "/reset"
-    peer.reset(stream_id, Mica::HTTP2::ErrorCode::InternalError)
+    peer.reset(stream_id.to_i, Mica::HTTP2::ErrorCode::InternalError)
   elsif path == "/refused"
-    peer.respond(stream_id, 403)
+    peer.respond(stream_id.to_i, 403)
   elsif path == "/server-ends-first"
-    peer.respond(stream_id, 200)
+    peer.respond(stream_id.to_i, 200)
   elsif path == "/server-sends-close"
-    peer.respond(stream_id, 200, body: CLOSE_FRAME)
+    peer.respond(stream_id.to_i, 200, body: CLOSE_FRAME)
   elsif path == "/stays-open" || path == "/accepted-then-reset"
-    peer.write_frame(Mica::HTTP2::HeadersFrame.new(stream_id.to_u32, STATUS_200_BLOCK, end_stream: false, end_headers: true))
-    peer.reset(stream_id, Mica::HTTP2::ErrorCode::InternalError) if path == "/accepted-then-reset"
+    peer.write_frame(Mica::HTTP2::HeadersFrame.new(stream_id, STATUS_200_BLOCK, end_stream: false, end_headers: true))
+    peer.reset(stream_id.to_i, Mica::HTTP2::ErrorCode::InternalError) if path == "/accepted-then-reset"
   else
-    peer.respond(stream_id, body: "ok")
+    peer.respond(stream_id.to_i, body: "ok")
   end
 end
 
