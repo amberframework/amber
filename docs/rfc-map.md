@@ -529,7 +529,7 @@ See the [file uploads guide](guides/uploads.md) for multipart limits and tempora
 
 | Feature | RFC section | Source | Specs | Limits | Boundary-tested | Gap issue |
 |---|---|---|---|---|---|---|
-| Accepts the `urn:uuid:` prefix of a UUID in any letter case, in a typed `UUID` field, `format: "uuid"` and `Validator::Format` | RFC 8141 3.1 Procedure (URN-Equivalence) | `src/amber/schema/type_coercion.cr`<br>`src/amber/schema/validators/format.cr` | [spec/amber/schema/uuid_format_spec.cr:148](../spec/amber/schema/uuid_format_spec.cr#L148)<br>[spec/amber/schema/uuid_format_spec.cr:589](../spec/amber/schema/uuid_format_spec.cr#L589)<br>[spec/amber/schema/uuid_format_spec.cr:597](../spec/amber/schema/uuid_format_spec.cr#L597) | Walks all 128 letter-case spellings of `urn:uuid:` and wrong bytes at every prefix and colon offset across all three paths. | yes | - |
+| Accepts the `urn:uuid:` prefix of a UUID in any letter case, in a typed `UUID` field, `format: "uuid"` and `Validator::Format` | RFC 8141 3.1 Procedure (URN-Equivalence) | `src/amber/schema/type_coercion.cr`<br>`src/amber/schema/validators/format.cr` | [spec/amber/schema/uuid_format_spec.cr:148](../spec/amber/schema/uuid_format_spec.cr#L148)<br>[spec/amber/schema/uuid_format_spec.cr:597](../spec/amber/schema/uuid_format_spec.cr#L597)<br>[spec/amber/schema/uuid_format_spec.cr:605](../spec/amber/schema/uuid_format_spec.cr#L605) | Walks all 128 letter-case spellings of `urn:uuid:` and wrong bytes at every prefix and colon offset across all three paths. | yes | - |
 
 ## RFC 6265: HTTP State Management Mechanism
 

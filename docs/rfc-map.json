@@ -4243,8 +4243,8 @@
     "issue": null,
     "evidence": {
       "spec/amber/schema/uuid_format_spec.cr:148": "it \"is accepted by a typed field, format: \\\"uuid\\\" and Validator::Format\" do",
-      "spec/amber/schema/uuid_format_spec.cr:589": "it \"walks all 166 accepted and missing-value cases across all three schema paths\" do",
-      "spec/amber/schema/uuid_format_spec.cr:597": "it \"walks all 301 refused cases across all three schema paths\" do"
+      "spec/amber/schema/uuid_format_spec.cr:597": "it \"walks all 166 accepted and missing-value cases across all three schema paths\" do",
+      "spec/amber/schema/uuid_format_spec.cr:605": "it \"walks all 303 refused cases across all three schema paths\" do"
     },
     "source": "`src/amber/schema/type_coercion.cr`<br>`src/amber/schema/validators/format.cr`",
     "limits": "Walks all 128 letter-case spellings of `urn:uuid:` and wrong bytes at every prefix and colon offset across all three paths.",
