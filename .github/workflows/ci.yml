@@ -430,7 +430,7 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|lock|')) }}
     # Stock shards installs from shard.lock by commit and ignores its
     # `checksum:` lines. This job installs with Minecart (shards-alpha),
-    # built from a pinned commit and Git tree, which verifies every
+    # from a SHA-256 verified release archive, which verifies every
     # checksum, so a lock whose checksum does not match the source fails
     # the build. A copy of the lock with one checksum changed must fail too,
     # which proves the check can fail.
@@ -456,7 +456,10 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin" >> "$GITHUB_PATH"
 
-      - name: Build pinned Minecart
+      - name: Test the pinned Minecart installer
+        run: ruby scripts/install_pinned_minecart_test.rb
+
+      - name: Install pinned Minecart
         env:
           CRYSTAL: crystal
         run: scripts/install_pinned_minecart.sh
