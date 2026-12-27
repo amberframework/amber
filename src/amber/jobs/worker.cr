@@ -40,7 +40,7 @@ module Amber::Jobs
     getter polling_interval : Time::Span
     getter? idle_only : Bool = false
     getter jobs_processed : Int64 = 0_i64
-    # The five lifecycle states of one `Worker` across `start`, `stop` and a
+    # :nodoc: The five lifecycle states of one `Worker` across `start`, `stop` and a
     # run ending.
     enum RunPhase : UInt8
       Stopped
@@ -50,7 +50,7 @@ module Amber::Jobs
       StoppedBeforeNextRunBegan
     end
 
-    # One event that moves a `Worker` between lifecycle states.
+    # :nodoc: One event that moves a `Worker` between lifecycle states.
     enum RunEvent : UInt8
       Start
       Stop
@@ -58,7 +58,7 @@ module Amber::Jobs
       EarlierRunEnded
     end
 
-    # The action `Worker` takes for one lifecycle transition.
+    # :nodoc: The action `Worker` takes for one lifecycle transition.
     enum RunAction : UInt8
       NoOp
       StartRun
@@ -66,7 +66,7 @@ module Amber::Jobs
       FinishRun
     end
 
-    # Outcome of one `Worker.lifecycle_step`: the next phase, the action to
+    # :nodoc: Outcome of one `Worker.lifecycle_step`: the next phase, the action to
     # take, and whether a new run must wait for the previous run to end before
     # polling.
     struct RunTransition
@@ -82,7 +82,7 @@ module Amber::Jobs
       end
     end
 
-    # Single declaration of a `Worker`'s start, stop and restart state rules.
+    # :nodoc: Single declaration of a `Worker`'s start, stop and restart state rules.
     # `Worker` executes these transitions at runtime, and the restart spec
     # walks the reachable state space through this same declaration.
     #
@@ -91,7 +91,7 @@ module Amber::Jobs
       phase.running? || phase.restarted_while_leaving?
     end
 
-    # Returns the next phase and action when *event* arrives in *phase*.
+    # :nodoc: Returns the next phase and action when *event* arrives in *phase*.
     def self.lifecycle_step(phase : RunPhase, event : RunEvent) : RunTransition
       case phase
       in .stopped?
