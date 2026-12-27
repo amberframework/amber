@@ -37,6 +37,47 @@ class SlotPartsTest < Minitest::Test
     end
   end
 
+  def test_one_part_keeps_the_full_file
+    loads = CiSpecParts.plan([FILE], [], {}, {}, 1)
+    assert_nil CiSpecParts.verify(loads, [FILE], [])
+    assert_equal [{"label" => ", part 1 of 1", "files" => FILE, "steps" => ""}], CiSpecParts.matrix_entries(loads)
+    assert_refused([loads.first.merge("files" => [FILE, FILE])], "expected one slot file in part 1, got 2")
+    loads.first["omit"] = "slot_pairs"
+    assert_refused(loads, "unexpected slot group in part 1")
+  end
+
+  def assert_refused(loads, message)
+    error = assert_raises(CiSpecParts::PlanError) { CiSpecParts.matrix_entries(loads, 0) }
+    assert_equal message, error.message
+    error = assert_raises(CiSpecParts::PlanError) { CiSpecParts.verify(loads, [FILE], []) }
+    assert_equal message, error.message
+  end
+
+  def test_only_complementary_groups_can_run_in_parallel
+    first, second = CiSpecParts.plan([FILE], [], {}, {}, 2)
+    assert_nil CiSpecParts.verify([first, second], [FILE], [])
+    other = {"files" => ["spec/other_spec.cr"], "steps" => []}
+    assert_refused([first, first], "slot groups in more than one part: slot_pairs")
+    assert_refused([first, other], "slot groups in no part: slot_writers")
+    assert_refused([other, second], "slot groups in no part: slot_pairs")
+    assert_refused([first, second.merge("omit" => "other")], "unknown slot group in part 2")
+    assert_refused([first, second.merge("omit" => nil)], "unknown slot group in part 2")
+    assert_refused([first, second.merge("files" => [])], "expected one slot file in part 2, got 0")
+    assert_refused([first.merge("files" => [FILE, FILE]), second], "expected one slot file in part 1, got 2")
+    assert_refused([first, second, {"files" => [FILE], "steps" => []}], "untagged slot file in part 3")
+    assert_refused([first, second.reject { |key, _| key == "omit" }], "untagged slot file in part 2")
+    error = assert_raises(CiSpecParts::PlanError) { CiSpecParts.verify([other, other], [FILE], []) }
+    assert_equal "slot groups in no part: slot_pairs, slot_writers", error.message
+  end
+
+  def test_inventory_rejects_a_missing_or_repeated_example
+    examples = %w[pairs writers]
+    error = assert_raises(CiSpecParts::PlanError) { CiSpecParts.verify_once("examples", examples, ["pairs"]) }
+    assert_equal "examples in no part: writers", error.message
+    error = assert_raises(CiSpecParts::PlanError) { CiSpecParts.verify_once("examples", examples, examples + ["pairs"]) }
+    assert_equal "examples in more than one part: pairs", error.message
+  end
+
   def test_inventory
     # Each example inherits its group. The suspended-writer case runs twice.
     source = File.read(File.join(ROOT, FILE))
@@ -45,6 +86,7 @@ class SlotPartsTest < Minitest::Test
       groups.reject { |tag, _| tag == omit }.map(&:last)
     end
     examples = ->(text) { text.scan(/^ +it ".*" do$/).sort }
+    assert_nil CiSpecParts.verify_once("examples", examples.call(source), examples.call(selected.join))
     assert_equal examples.call(source), examples.call(selected.join), "every example runs exactly once"
     assert_equal 12, examples.call(source).size
     assert_includes source, "{false, true}.each do |exhausted|"

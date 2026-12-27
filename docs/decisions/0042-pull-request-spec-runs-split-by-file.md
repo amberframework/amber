@@ -136,7 +136,8 @@ Refresh the times from a run's `spec-timings-*` artifacts:
 `ruby scripts/ci_spec_parts.rb refresh crystal-1.22.1 junit.xml` (and
 `crystal-alpha`), then `ruby scripts/ci_spec_parts.rb show crystal-1.22.1`.
 Run `ruby scripts/ci_spec_parts_test.rb` and `ruby scripts/ci_changes_test.rb`
-for every case.
+for every case. The first command includes `scripts/slot_parts_test.rb`,
+which checks the groups, shared seed and malformed plans.
 
 ## Rejected
 

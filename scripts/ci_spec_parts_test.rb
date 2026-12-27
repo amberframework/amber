@@ -3,6 +3,7 @@
 require "minitest/autorun"
 require "yaml"
 require_relative "ci_spec_parts"
+require_relative "slot_parts_test"
 
 class CiSpecPartsTest < Minitest::Test
   ROOT = File.expand_path("..", __dir__)

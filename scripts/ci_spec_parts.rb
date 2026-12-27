@@ -61,6 +61,7 @@ class CiSpecParts
     loads = Array.new(parts) { {"files" => [], "steps" => [], "seconds" => 0.0} }
     if split
       SLOT_SHARES.each_with_index do |(omit, share), index|
+        loads[index]["files"] << SLOT
         loads[index]["omit"] = omit
         loads[index]["seconds"] = file_seconds.fetch(SLOT, default) * share
       end
@@ -74,31 +75,50 @@ class CiSpecParts
       load["files"].sort!
       load["steps"].sort!
     end
-    verify(loads, ordinary, steps)
-    if split
-      loads.each do |load|
-        next unless load["omit"]
-
-        load["files"] = (load["files"] + [SLOT]).sort
-      end
-    end
+    verify(loads, files, steps)
     loads
   end
 
-  # Every spec file and every step is in exactly one part.
-  def self.verify(loads, files, steps)
-    {"files" => files, "steps" => steps}.each do |key, expected|
-      placed = loads.flat_map { |load| load[key] }
-      twice = placed.tally.select { |_, count| count > 1 }.keys.sort
-      raise PlanError, "#{key} in more than one part: #{twice.join(', ')}" unless twice.empty?
+  def self.verify_once(key, expected, placed)
+    twice = placed.tally.select { |_, count| count > 1 }.keys.sort
+    raise PlanError, "#{key} in more than one part: #{twice.join(', ')}" unless twice.empty?
 
-      missing = (expected - placed).sort
-      raise PlanError, "#{key} in no part: #{missing.join(', ')}" unless missing.empty?
+    missing = (expected - placed).sort
+    raise PlanError, "#{key} in no part: #{missing.join(', ')}" unless missing.empty?
 
-      extra = (placed - expected).sort
-      raise PlanError, "#{key} not in the suite: #{extra.join(', ')}" unless extra.empty?
+    extra = (placed - expected).sort
+    raise PlanError, "#{key} not in the suite: #{extra.join(', ')}" unless extra.empty?
+  end
+
+  # Each exclusion selects one complementary group in exactly one job.
+  # Check both the planner's output and the input to matrix serialization.
+  def self.verify_slot_groups(loads, expected)
+    split = expected && loads.size >= SLOT_SHARES.size
+    groups = []
+    loads.each_with_index do |load, index|
+      count = load["files"].count(SLOT)
+      if load.key?("omit")
+        raise PlanError, "unexpected slot group in part #{index + 1}" unless split
+        raise PlanError, "unknown slot group in part #{index + 1}" unless SLOT_SHARES.key?(load["omit"])
+        raise PlanError, "expected one slot file in part #{index + 1}, got #{count}" unless count == 1
+
+        groups << load["omit"]
+      elsif count > 1
+        raise PlanError, "expected one slot file in part #{index + 1}, got #{count}"
+      elsif split && count > 0
+        raise PlanError, "untagged slot file in part #{index + 1}"
+      end
     end
-    nil
+    verify_once("slot groups", SLOT_SHARES.keys, groups) if split
+    split
+  end
+
+  # Only the split file has more than one copy. Its groups were checked above.
+  def self.verify(loads, files, steps)
+    split = verify_slot_groups(loads, files.include?(SLOT))
+    placed = loads.flat_map { |load| load["files"] }
+    verify_once("files", files, split ? (placed - [SLOT]) + [SLOT] : placed)
+    verify_once("steps", steps, loads.flat_map { |load| load["steps"] })
   end
 
   # The matrix the workflow reads. A pull request gets the parts; every other
@@ -119,6 +139,7 @@ class CiSpecParts
 
   # An empty file list runs the whole suite, so every part must hold a file.
   def self.matrix_entries(loads, seed = nil)
+    verify_slot_groups(loads, loads.any? { |load| load["files"].include?(SLOT) })
     loads.each_with_index.map do |load, index|
       raise PlanError, "part #{index + 1} of #{loads.size} has no spec file" if load["files"].empty?
 

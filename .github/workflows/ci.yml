@@ -81,9 +81,7 @@ jobs:
         run: ruby scripts/ci_changes_test.rb
       - name: Test the spec-part planner
         run: ruby scripts/ci_spec_parts_test.rb
-      - name: Compare slot groups
-        run: ruby scripts/slot_parts_test.rb
-      # Fails when a spec file would run in no part or in two (decision 0042).
+      # Verify every ordinary file and each complementary slot group once (decision 0042).
       - name: Split the spec runs into parts
         id: parts
         env:
