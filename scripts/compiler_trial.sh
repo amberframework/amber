@@ -7,7 +7,30 @@ case "$MODE" in
   incremental) flags=(--incremental) ;;
   *) echo "unknown trial mode" >&2; exit 2 ;;
 esac
-time timeout 840 crystal spec "${flags[@]}" spec/amber --no-color \
+# The cgroup covers the complete process tree. Sample anonymous memory
+# during the invocation separately from file cache and retained pages.
+measure_build() {
+  local pid peak=0 current rc=0
+  timeout 840 "$RUNNER_TEMP/measure" "$@" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    current=$(awk '$1 == "anon" {print $2}' /sys/fs/cgroup/memory.stat)
+    if ((current > peak)); then peak=$current; fi
+    sleep 0.1
+  done
+  wait "$pid" || rc=$?
+  echo "Build group sampled peak anonymous bytes: $peak"
+  if ((peak == 0)); then
+    echo "Build memory measurement missing" >&2
+    return 1
+  fi
+  if ((peak >= 4000000000)); then
+    echo "Build memory must be measured under 4 GB" >&2
+    return 1
+  fi
+  return "$rc"
+}
+time measure_build crystal spec "${flags[@]}" spec/amber --no-color \
   --example 'request slot leak fuzz (HTTP/1.1)' --junit_output "$1.xml"
 grep '<testcase ' "$1.xml" | sed -E 's/.* name="([^"]*)".*/\1/' | sort > "$1.names"
 test "$(wc -l < "$1.names")" -eq 13

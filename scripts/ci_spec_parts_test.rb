@@ -219,6 +219,28 @@ class CiSpecPartsTest < Minitest::Test
     assert_equal expected, expected.keys.to_h { |id| [id, JOBS.fetch(id)["timeout-minutes"]] }
   end
 
+  def test_spec_data_belongs_to_the_exact_runner_and_successful_default_branch
+    job = JOBS.fetch("crystal-alpha")
+    steps = job.fetch("steps")
+    named = steps.to_h { |step| [step["name"], step] }
+    identity = steps.find { |step| step["id"] == "spec-data" }
+    assert_equal job.dig("container", "image").split("@sha256:").last, identity.dig("env", "BUILD_IMAGE")
+    assert_includes identity.dig("with", "script"), "compiler_data_test.js"
+    select = steps.find { |step| step["id"] == "selected" }
+    assert_includes select.dig("with", "script"), "context.eventName, context.ref, context.payload.repository.default_branch"
+    run = named.fetch("Run specs").fetch("run")
+    assert_includes run, 'export CRYSTAL_CACHE_DIR="$GITHUB_WORKSPACE/compiler-work"'
+    refute_includes run, "--incremental"
+    restore = named.fetch("Restore compiler data")
+    save = named.fetch("Save compiler data")
+    assert_equal({"path" => "compiler-store", "key" => "${{ steps.spec-data.outputs.key }}"}, restore["with"])
+    assert_equal restore["with"], save["with"]
+    assert_equal "steps.selected.outputs.publish == 'true'", save["if"]
+    assert_equal save["if"], named.fetch("Stage compiler data")["if"]
+    order = [identity, restore, select, named.fetch("Run specs"), named.fetch("Stage compiler data"), save]
+    assert_equal order, steps.select { |step| order.include?(step) }
+  end
+
   def test_the_crystal_alpha_build_cache_key_names_commit_tree_and_image
     job = JOBS.fetch("crystal-alpha")
     restore = job.fetch("steps").find { |step| step["id"] == "alpha-build" }

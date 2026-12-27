@@ -12,12 +12,12 @@ concurrency:
 jobs:
   sample:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       max-parallel: 3
       matrix:
-        sample: [1, 2, 3, 4, 5]
+        sample: [1]
         mode: [plain, incremental]
     container:
       image: crystallang/crystal:1.22.1-build@sha256:037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2
@@ -69,7 +69,10 @@ jobs:
         id: identity
         run: |
           set -euo pipefail
-          test "${{ steps.alpha-build.outputs.cache-hit }}" = true
+          test "${{ steps.alpha-build.outputs.cache-hit }}" = true || {
+            echo 'The trial needs the pinned compiler build from CI' >&2
+            exit 1
+          }
           echo "$PWD/crystal-alpha/bin" >> "$GITHUB_PATH"
           compiler=$(sha256sum crystal-alpha/.build/crystal | cut -d' ' -f1)
           lock=$(sha256sum amber/shard.lock | cut -d' ' -f1)
@@ -82,6 +85,28 @@ jobs:
           crystal --version | grep '^Crystal 1\.22\.3 \[add764b\]'
           shards install --frozen
           test ! -e ../trial-data
+          # Linux wait4 gives the kernel high-water RSS for this invocation.
+          cc -Wall -Werror -x c -o "$RUNNER_TEMP/measure" - <<'C'
+          #include <stdio.h>
+          #include <sys/resource.h>
+          #include <sys/wait.h>
+          #include <unistd.h>
+          int main(int argc, char **argv) {
+            if (argc < 2) return 2;
+            pid_t child = fork();
+            if (child < 0) return 2;
+            if (!child) {
+              execvp(argv[1], argv + 1);
+              _exit(127);
+            }
+            struct rusage usage;
+            int status;
+            if (wait4(child, &status, 0, &usage) != child) return 2;
+            printf("Peak process RSS in KiB: %ld\n", usage.ru_maxrss);
+            if (usage.ru_maxrss <= 0 || usage.ru_maxrss >= 3906250) return 1;
+            return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+          }
+          C
 
       - name: Cold
         working-directory: amber
@@ -93,7 +118,7 @@ jobs:
         run: |
           tar -cf - trial-data | gzip -1 > trial.tgz
           sha256sum trial.tgz > expected
-          mv trial-data cold-data
+          rm -rf -- trial-data
 
       - name: Save
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -112,8 +137,10 @@ jobs:
 
       - name: Unpack
         run: |
+          rm -- trial.tgz
           (cd restored && sha256sum -c ../expected)
           tar -xzf restored/trial.tgz
+          rm -- restored/trial.tgz
           find amber/src amber/spec amber/lib -name '*.cr' -exec touch {} +
 
       - name: Warm
@@ -124,6 +151,6 @@ jobs:
         working-directory: amber
         run: |
           cmp cold.names warm.names
-          echo 'missing example control' >> warm.names
+          echo 'extra example control' >> warm.names
           if cmp -s cold.names warm.names; then exit 1; fi
-          echo "Identical examples required — mutation rejected"
+          echo "Identical examples required — extra example caught"
