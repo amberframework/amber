@@ -14,7 +14,7 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 
 <!-- RFC counts -->
 
-**350 features** · 241 of 266 applicable rows labeled `yes` (90.6%). Excludes `n/a`.
+**351 features** · 242 of 267 applicable rows labeled `yes` (90.6%). Excludes `n/a`.
 
 | Standard | Rows | yes | partial | no | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -40,6 +40,7 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 | RFC 8259: The JavaScript Object Notation (JSON) Data Interchange Format | 4 | 4 | 0 | 0 | 0 |
 | RFC 3339: Date and Time on the Internet: Timestamps | 5 | 2 | 2 | 0 | 1 |
 | RFC 9562: Universally Unique IDentifiers (UUIDs) | 2 | 2 | 0 | 0 | 0 |
+| RFC 8141: Uniform Resource Names (URNs) | 1 | 1 | 0 | 0 | 0 |
 | RFC 6265: HTTP State Management Mechanism | 15 | 7 | 0 | 0 | 8 |
 | draft-ietf-httpbis-rfc6265bis-22: Cookies: HTTP State Management Mechanism | 4 | 3 | 0 | 0 | 1 |
 | RFC 2104: HMAC (with SHA-2 per FIPS 180-4) | 5 | 2 | 0 | 0 | 3 |
@@ -67,7 +68,7 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 | RFC 8949: Concise Binary Object Representation (CBOR) | 17 | 11 | 2 | 0 | 4 |
 | RFC 9052: CBOR Object Signing and Encryption (COSE): Structures and Process | 7 | 4 | 1 | 0 | 2 |
 | RFC 9053: CBOR Object Signing and Encryption (COSE): Initial Algorithms | 3 | 3 | 0 | 0 | 0 |
-| Total | 350 | 241 | 25 | 0 | 84 |
+| Total | 351 | 242 | 25 | 0 | 84 |
 
 <!-- End RFC counts -->
 
@@ -523,6 +524,12 @@ See the [file uploads guide](guides/uploads.md) for multipart limits and tempora
 |---|---|---|---|---|---|---|
 | Router `:uuid` rule: 36-character hyphenated form, hex in either case; version and variant bits not checked | RFC 9562 4 UUID Format | `src/amber/router/param_constraints/uuid.cr` | [spec/amber/router/param_constraints_spec.cr:122](../spec/amber/router/param_constraints_spec.cr#L122)<br>[spec/amber/router/param_constraints_spec.cr:135](../spec/amber/router/param_constraints_spec.cr#L135)<br>[spec/amber/router/param_constraints_spec.cr:127](../spec/amber/router/param_constraints_spec.cr#L127)<br>[spec/amber/router/constraint_presets_spec.cr:17](../spec/amber/router/constraint_presets_spec.cr#L17)<br>[spec/amber/router/param_constraints_spec.cr:292](../spec/amber/router/param_constraints_spec.cr#L292)<br>[spec/amber/router/param_constraints_spec.cr:309](../spec/amber/router/param_constraints_spec.cr#L309) | Length 36 passes against 35 and 37. All-zero and all-F values pass, so version and variant bits are not checked. An empty segment, a character outside hex and a digit in place of any of the four hyphens are refused | yes | - |
 | Schema `UUID` coercion through Crystal's `UUID.new`, returned in canonical lowercase | RFC 9562 4 UUID Format | `src/amber/schema/type_coercion.cr`<br>`<stdlib>/uuid.cr` | [spec/amber/schema/uuid_format_spec.cr:36](../spec/amber/schema/uuid_format_spec.cr#L36)<br>[spec/amber/schema/uuid_format_spec.cr:51](../spec/amber/schema/uuid_format_spec.cr#L51)<br>[spec/amber/schema/uuid_format_spec.cr:61](../spec/amber/schema/uuid_format_spec.cr#L61)<br>[spec/amber/schema/type_coercion_spec.cr:305](../spec/amber/schema/type_coercion_spec.cr#L305)<br>[spec/amber/schema/type_coercion_spec.cr:323](../spec/amber/schema/type_coercion_spec.cr#L323)<br>[spec/amber/schema/type_coercion_spec.cr:335](../spec/amber/schema/type_coercion_spec.cr#L335) | Crystal accepts 32 hexadecimal digits, the 36-character hyphenated form or its 45-character urn:uuid: form. | yes | - |
+
+## RFC 8141: Uniform Resource Names (URNs)
+
+| Feature | RFC section | Source | Specs | Limits | Boundary-tested | Gap issue |
+|---|---|---|---|---|---|---|
+| Accepts the `urn:uuid:` prefix of a UUID in any letter case, in a typed `UUID` field, `format: "uuid"` and `Validator::Format` | RFC 8141 3.1 Procedure (URN-Equivalence) | `src/amber/schema/type_coercion.cr`<br>`src/amber/schema/validators/format.cr` | [spec/amber/schema/uuid_format_spec.cr:148](../spec/amber/schema/uuid_format_spec.cr#L148)<br>[spec/amber/schema/uuid_format_spec.cr:597](../spec/amber/schema/uuid_format_spec.cr#L597)<br>[spec/amber/schema/uuid_format_spec.cr:605](../spec/amber/schema/uuid_format_spec.cr#L605) | Walks all 128 letter-case spellings of `urn:uuid:` and wrong bytes at every prefix and colon offset across all three paths. | yes | - |
 
 ## RFC 6265: HTTP State Management Mechanism
 

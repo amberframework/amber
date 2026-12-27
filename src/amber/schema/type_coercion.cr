@@ -400,19 +400,134 @@ module Amber::Schema
       time.to_rfc3339(fraction_digits: fraction_digits)
     end
 
-    # The UUID that *text* spells, or `nil`. Accepts 32 hex digits, the
-    # 36-byte hyphenated form (RFC 9562 §4) and that form after a lowercase
-    # `urn:uuid:` prefix, with hex digits in either case. Typed `UUID` fields
-    # and the `format: "uuid"` check both use it, so they accept the same text.
-    def self.parse_uuid?(text : String) : UUID?
-      # Validate the URN payload through the same RFC 9562 §4 parser
-      # as a bare UUID. Crystal's URN branch skips the separator bytes.
-      case text.bytesize
-      when 32, 36
-        UUID.parse?(text)
-      when 45
-        UUID.parse?(text.byte_slice(9, 36)) if text.starts_with?("urn:uuid:")
+    # :nodoc:
+    # Shared facts for the one UUID rule used by typed `UUID` fields,
+    # `format: "uuid"` and `Validator::Format` (RFC 9562 section 4, RFC 8141
+    # section 3.1).
+    module UUIDRule
+      # Accepted UUID spellings and their exact byte lengths.
+      enum Form : UInt8
+        Compact    = 32_u8
+        Hyphenated = 36_u8
+        Urn        = 45_u8
       end
+
+      # Canonical lowercase URN prefix bytes (`urn:uuid:`).
+      URN_PREFIX = "urn:uuid:"
+
+      # Byte length of `URN_PREFIX`.
+      URN_PREFIX_BYTES = 9_u8
+
+      # Byte offsets of the four `-` separators inside the 36-byte hyphenated form.
+      HYPHEN_OFFSETS = {8_u8, 13_u8, 18_u8, 23_u8}
+
+      # ASCII byte of the RFC 9562 section 4 separator (`-`).
+      HYPHEN_BYTE = '-'.ord.to_u8
+
+      # Byte offsets of the 16 hex-digit pairs inside the 36-byte hyphenated form.
+      HYPHENATED_PAIR_OFFSETS = {
+        0_u8, 2_u8, 4_u8, 6_u8,
+        9_u8, 11_u8, 14_u8, 16_u8,
+        19_u8, 21_u8, 24_u8, 26_u8,
+        28_u8, 30_u8, 32_u8, 34_u8,
+      }
+
+      # Number of decoded UUID bytes (128 bits).
+      DECODED_BYTES = 16_u8
+    end
+
+    # The UUID that *text* spells, or `nil`. Accepts 32 hex digits, the
+    # 36-byte hyphenated form (RFC 9562 section 4) and that form after a
+    # `urn:uuid:` prefix, with the hex digits and the prefix in either case
+    # (RFC 8141 section 3.1). Typed `UUID` fields, the `format: "uuid"` check
+    # and `Validator::Format` all use it through `UUIDRule`, so they accept the
+    # same text.
+    def self.parse_uuid?(text : String) : UUID?
+      bytes = text.to_slice
+      form = uuid_form_for_bytesize(bytes.size.to_u32)
+      return unless form
+
+      case form
+      when UUIDRule::Form::Compact
+        parse_compact_uuid_bytes?(bytes)
+      when UUIDRule::Form::Hyphenated
+        parse_hyphenated_uuid_bytes?(bytes)
+      when UUIDRule::Form::Urn
+        return unless uuid_urn_prefix?(bytes)
+
+        parse_hyphenated_uuid_bytes?(bytes[UUIDRule::URN_PREFIX_BYTES, UUIDRule::Form::Hyphenated.value])
+      end
+    end
+
+    # Returns the accepted UUID form matching *byte_length*, or `nil`.
+    private def self.uuid_form_for_bytesize(byte_length : UInt32) : UUIDRule::Form?
+      case byte_length
+      when UUIDRule::Form::Compact.value.to_u32
+        UUIDRule::Form::Compact
+      when UUIDRule::Form::Hyphenated.value.to_u32
+        UUIDRule::Form::Hyphenated
+      when UUIDRule::Form::Urn.value.to_u32
+        UUIDRule::Form::Urn
+      end
+    end
+
+    # Returns `true` when the first `UUIDRule::URN_PREFIX_BYTES` bytes of *bytes*
+    # match `UUIDRule::URN_PREFIX` under ASCII case-insensitivity (RFC 8141 section 3.1).
+    private def self.uuid_urn_prefix?(bytes : Bytes) : Bool
+      return false if bytes.size.to_u32 < UUIDRule::URN_PREFIX_BYTES.to_u32
+
+      expected = UUIDRule::URN_PREFIX.to_slice
+      UUIDRule::URN_PREFIX_BYTES.times do |index|
+        return false unless ascii_lowercase_byte(bytes[index]) == expected[index]
+      end
+      true
+    end
+
+    # Lowercases an ASCII uppercase letter byte (`A`..`Z`); leaves all other bytes unchanged.
+    private def self.ascii_lowercase_byte(byte : UInt8) : UInt8
+      (byte >= 'A'.ord.to_u8 && byte <= 'Z'.ord.to_u8) ? (byte + 32_u8) : byte
+    end
+
+    # Decodes one ASCII hexadecimal digit byte to `0_u8..15_u8`, or `nil`.
+    private def self.hex_nibble?(byte : UInt8) : UInt8?
+      if byte >= '0'.ord.to_u8 && byte <= '9'.ord.to_u8
+        byte - '0'.ord.to_u8
+      elsif byte >= 'a'.ord.to_u8 && byte <= 'f'.ord.to_u8
+        byte - 'a'.ord.to_u8 + 10_u8
+      elsif byte >= 'A'.ord.to_u8 && byte <= 'F'.ord.to_u8
+        byte - 'A'.ord.to_u8 + 10_u8
+      end
+    end
+
+    # Decodes 32 ASCII hex bytes into a `UUID`, or `nil`.
+    private def self.parse_compact_uuid_bytes?(bytes : Bytes) : UUID?
+      uuid_bytes = uninitialized StaticArray(UInt8, 16)
+      UUIDRule::DECODED_BYTES.times do |pair_index|
+        offset = pair_index * 2_u8
+        high = hex_nibble?(bytes[offset])
+        low = hex_nibble?(bytes[offset + 1_u8])
+        return unless high && low
+
+        uuid_bytes[pair_index] = (high << 4) | low
+      end
+      UUID.new(uuid_bytes)
+    end
+
+    # Decodes 36 RFC 9562 section 4 bytes (hyphenated) into a `UUID`, or `nil`.
+    private def self.parse_hyphenated_uuid_bytes?(bytes : Bytes) : UUID?
+      UUIDRule::HYPHEN_OFFSETS.each do |offset|
+        return unless bytes[offset] == UUIDRule::HYPHEN_BYTE
+      end
+
+      uuid_bytes = uninitialized StaticArray(UInt8, 16)
+      UUIDRule::HYPHENATED_PAIR_OFFSETS.each_with_index do |offset, pair_index|
+        high = hex_nibble?(bytes[offset])
+        low = hex_nibble?(bytes[offset + 1_u8])
+        return unless high && low
+
+        uuid_bytes[pair_index] = (high << 4) | low
+      end
+      UUID.new(uuid_bytes)
     end
 
     private def self.coerce_to_uuid(value : JSON::Any) : JSON::Any?

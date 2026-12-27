@@ -141,6 +141,9 @@
 - A `websockets.allowed_origins` entry that names its scheme's default port,
   `:443` for `https` or `:80` for `http`, stops the app at boot. Remove the
   port. A browser never sends it, so the entry never matched (#2327).
+- `Amber::Schema::Validator::Format` with `:uuid` accepts 32 hex digits and the
+  `urn:uuid:` form, as a typed `UUID` field does. To require hyphens, use a
+  `pattern:` (#2251).
 
 ### Changed
 
@@ -242,6 +245,8 @@
   `start` no longer causes a second poll at once, and a `stop` ends the wait
   between polls of its own run only. `Amber::Jobs.start` builds new workers, so
   only an app that restarts a worker it built was affected (#2249).
+- A typed `UUID` field, `format: "uuid"` and `Validator::Format` accept the same
+  text, and the `urn:uuid:` prefix in any letter case (#2251).
 
 ## 2.0.0-beta.26 (2026-12-25)
 

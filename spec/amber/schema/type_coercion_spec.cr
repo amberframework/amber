@@ -632,9 +632,9 @@ module Amber::Schema
           end
         end
 
-        it "returns nil for one byte short, an uppercase prefix and empty text" do
+        it "returns nil for one byte short, another namespace and empty text" do
           TypeCoercion.parse_uuid?("urn:uuid:550e8400-e29b-41d4-a716-44665544000").should be_nil
-          TypeCoercion.parse_uuid?("URN:UUID:550e8400-e29b-41d4-a716-446655440000").should be_nil
+          TypeCoercion.parse_uuid?("urn:guid:550e8400-e29b-41d4-a716-446655440000").should be_nil
           TypeCoercion.parse_uuid?("").should be_nil
         end
       end

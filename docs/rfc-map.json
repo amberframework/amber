@@ -4236,6 +4236,22 @@
     "group": "RFC 9562: Universally Unique IDentifiers (UUIDs)"
   },
   {
+    "rfc": "RFC 8141",
+    "section": "RFC 8141 3.1 Procedure (URN-Equivalence)",
+    "feature": "Accepts the `urn:uuid:` prefix of a UUID in any letter case, in a typed `UUID` field, `format: \"uuid\"` and `Validator::Format`",
+    "status": "yes",
+    "spec": "spec/amber/schema/uuid_format_spec.cr:148",
+    "issue": null,
+    "evidence": {
+      "spec/amber/schema/uuid_format_spec.cr:148": "it \"is accepted by a typed field, format: \\\"uuid\\\" and Validator::Format\" do",
+      "spec/amber/schema/uuid_format_spec.cr:597": "it \"walks all 166 accepted and missing-value cases across all three schema paths\" do",
+      "spec/amber/schema/uuid_format_spec.cr:605": "it \"walks all 303 refused cases across all three schema paths\" do"
+    },
+    "source": "`src/amber/schema/type_coercion.cr`<br>`src/amber/schema/validators/format.cr`",
+    "limits": "Walks all 128 letter-case spellings of `urn:uuid:` and wrong bytes at every prefix and colon offset across all three paths.",
+    "group": "RFC 8141: Uniform Resource Names (URNs)"
+  },
+  {
     "rfc": "RFC 6265",
     "section": "RFC 6265 4.2.1 Syntax (Cookie)",
     "feature": "Splits the request `Cookie` header into pairs on `\"; \"`",

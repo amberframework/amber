@@ -45,7 +45,7 @@ module Amber::Schema::Validator
               when FormatType::URL
                 Support::TextFormats.web_address?(string_value)
               when FormatType::UUID
-                Support::TextFormats.uuid?(string_value)
+                !TypeCoercion.parse_uuid?(string_value).nil?
               when FormatType::IPv4
                 Support::TextFormats.ipv4?(string_value)
               when FormatType::IPv6
