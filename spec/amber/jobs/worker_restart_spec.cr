@@ -152,161 +152,183 @@ private def with_restart_worker(log_raises_once : Bool = false, &block : Amber::
 end
 
 describe "Amber::Jobs::Worker restart (#2249)" do
-  describe "#stop on a worker that is not running" do
-    it "leaves nothing behind for the first start: one poll, then the wait" do
-      with_restart_worker do |worker, adapter, log|
-        worker.stop
-        worker.is_running?.should be_false
+  describe "#is_running?" do
+    context "#stop on a worker that is not running" do
+      it "leaves nothing behind for the first start: one poll, then the wait" do
+        with_restart_worker do |worker, adapter, log|
+          worker.is_running?.should be_false
+          worker.stop
+          worker.is_running?.should be_false
 
-        worker.start
-        worker.is_running?.should be_true
-        adapter.wait_for_poll
-        adapter.release_poll
-        adapter.expect_no_further_poll
+          worker.start
+          worker.is_running?.should be_true
+          adapter.wait_for_poll
+          adapter.release_poll
+          adapter.expect_no_further_poll
 
-        worker.stop
-        log.wait_for_ended_run
-        adapter.poll_count.should eq 1_u16
-      end
-    end
-
-    it "leaves nothing behind for the next start after a run has ended" do
-      with_restart_worker do |worker, adapter, log|
-        worker.start
-        adapter.wait_for_poll
-        adapter.release_poll
-        worker.stop
-        log.wait_for_ended_run
-        worker.stop
-
-        worker.start
-        adapter.wait_for_poll
-        adapter.release_poll
-        adapter.expect_no_further_poll
-
-        worker.stop
-        log.wait_for_ended_run
-        adapter.poll_count.should eq 2_u16
-      end
-    end
-  end
-
-  describe "#stop during a job, then #start at once" do
-    it "polls exactly once more, after the job is done" do
-      with_restart_worker do |worker, adapter, log|
-        adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "HeldRestartJob", payload: "{}", queue: worker.list_of_queues.first))
-        worker.start
-        adapter.wait_for_poll
-        adapter.release_poll
-        select
-        when HeldRestartJob.entered.receive
-        when timeout(5.seconds)
-          fail "the job did not start within 5 seconds"
+          worker.stop
+          log.wait_for_ended_run
+          worker.is_running?.should be_false
+          adapter.poll_count.should eq 1_u16
         end
+      end
 
-        begin
+      it "leaves nothing behind for the next start after a run has ended" do
+        with_restart_worker do |worker, adapter, log|
+          worker.start
+          adapter.wait_for_poll
+          adapter.release_poll
+          worker.stop
+          log.wait_for_ended_run
+          worker.stop
+          worker.is_running?.should be_false
+
+          worker.start
+          worker.is_running?.should be_true
+          adapter.wait_for_poll
+          adapter.release_poll
+          adapter.expect_no_further_poll
+
+          worker.stop
+          log.wait_for_ended_run
+          adapter.poll_count.should eq 2_u16
+        end
+      end
+    end
+
+    context "at the boundary: restarting while the previous job is running" do
+      context "#stop during a job, then #start at once" do
+        it "polls exactly once more, after the job is done" do
+          with_restart_worker do |worker, adapter, log|
+            adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "HeldRestartJob", payload: "{}", queue: worker.list_of_queues.first))
+            worker.start
+            adapter.wait_for_poll
+            adapter.release_poll
+            select
+            when HeldRestartJob.entered.receive
+            when timeout(5.seconds)
+              fail "the job did not start within 5 seconds"
+            end
+
+            begin
+              worker.is_running?.should be_true
+              worker.stop
+              worker.is_running?.should be_false
+              worker.start
+              worker.is_running?.should be_true
+              adapter.expect_no_further_poll
+            ensure
+              HeldRestartJob.release.send(nil)
+            end
+            log.wait_for_ended_run
+            adapter.wait_for_poll
+            worker.is_running?.should be_true
+            adapter.release_poll
+            adapter.expect_no_further_poll
+
+            worker.stop
+            log.wait_for_ended_run
+            worker.is_running?.should be_false
+            adapter.poll_count.should eq 2_u16
+            worker.jobs_processed.should eq 1_i64
+          end
+        end
+      end
+    end
+
+    context "#start while the previous run is still leaving" do
+      it "begins polling once that run has ended, in one loop" do
+        with_restart_worker do |worker, adapter, log|
+          worker.start
+          adapter.wait_for_poll
+          worker.stop
+          worker.start
+          worker.is_running?.should be_true
+          adapter.expect_no_further_poll
+
+          adapter.release_poll
+          log.wait_for_ended_run
+          worker.is_running?.should be_true
+          adapter.wait_for_poll
+          adapter.release_poll
+          adapter.expect_no_further_poll
+
+          worker.stop
+          log.wait_for_ended_run
+          adapter.poll_count.should eq 2_u16
+        end
+      end
+
+      it "waits for it also when a run between the two was stopped before it began" do
+        with_restart_worker do |worker, adapter, log|
+          worker.start
+          adapter.wait_for_poll
+          worker.stop
+          worker.start
           worker.stop
           worker.is_running?.should be_false
           worker.start
           worker.is_running?.should be_true
           adapter.expect_no_further_poll
-        ensure
-          HeldRestartJob.release.send(nil)
+
+          adapter.release_poll
+          2.times { log.wait_for_ended_run }
+          worker.is_running?.should be_true
+          adapter.wait_for_poll
+          adapter.release_poll
+          adapter.expect_no_further_poll
+
+          worker.stop
+          log.wait_for_ended_run
+          adapter.poll_count.should eq 2_u16
         end
-        log.wait_for_ended_run
-        adapter.wait_for_poll
-        adapter.release_poll
-        adapter.expect_no_further_poll
+      end
 
-        worker.stop
-        log.wait_for_ended_run
-        adapter.poll_count.should eq 2_u16
-        worker.jobs_processed.should eq 1_i64
+      it "begins when that run ended with an error from a log backend" do
+        with_restart_worker(log_raises_once: true) do |worker, adapter, log|
+          worker.start
+          adapter.wait_for_poll
+          worker.stop
+          worker.start
+          adapter.release_poll
+          log.wait_for_ended_run
+
+          worker.is_running?.should be_true
+          adapter.wait_for_poll
+          adapter.release_poll
+          worker.stop
+          log.wait_for_ended_run
+          adapter.poll_count.should eq 2_u16
+        end
+      end
+    end
+
+    context "just past the boundary: stopping a restart before its first poll" do
+      context "#stop, #start and #stop in quick succession" do
+        it "ends with a stopped worker that polls no more" do
+          with_restart_worker do |worker, adapter, log|
+            worker.start
+            adapter.wait_for_poll
+            worker.is_running?.should be_true
+            worker.stop
+            worker.is_running?.should be_false
+            worker.start
+            worker.is_running?.should be_true
+            worker.stop
+            worker.is_running?.should be_false
+
+            adapter.release_poll
+            2.times { log.wait_for_ended_run }
+            adapter.expect_no_further_poll
+            adapter.poll_count.should eq 1_u16
+            worker.is_running?.should be_false
+          end
+        end
       end
     end
   end
 
-  describe "#start while the previous run is still leaving" do
-    it "begins polling once that run has ended, in one loop" do
-      with_restart_worker do |worker, adapter, log|
-        worker.start
-        adapter.wait_for_poll
-        worker.stop
-        worker.start
-        adapter.expect_no_further_poll
-
-        adapter.release_poll
-        log.wait_for_ended_run
-        adapter.wait_for_poll
-        adapter.release_poll
-        adapter.expect_no_further_poll
-
-        worker.stop
-        log.wait_for_ended_run
-        adapter.poll_count.should eq 2_u16
-      end
-    end
-
-    it "waits for it also when a run between the two was stopped before it began" do
-      with_restart_worker do |worker, adapter, log|
-        worker.start
-        adapter.wait_for_poll
-        worker.stop
-        worker.start
-        worker.stop
-        worker.start
-        adapter.expect_no_further_poll
-
-        adapter.release_poll
-        2.times { log.wait_for_ended_run }
-        adapter.wait_for_poll
-        adapter.release_poll
-        adapter.expect_no_further_poll
-
-        worker.stop
-        log.wait_for_ended_run
-        adapter.poll_count.should eq 2_u16
-      end
-    end
-
-    it "begins when that run ended with an error from a log backend" do
-      with_restart_worker(log_raises_once: true) do |worker, adapter, log|
-        worker.start
-        adapter.wait_for_poll
-        worker.stop
-        worker.start
-        adapter.release_poll
-        log.wait_for_ended_run
-
-        adapter.wait_for_poll
-        adapter.release_poll
-        worker.stop
-        log.wait_for_ended_run
-        adapter.poll_count.should eq 2_u16
-      end
-    end
-  end
-
-  describe "#stop, #start and #stop in quick succession" do
-    it "ends with a stopped worker that polls no more" do
-      with_restart_worker do |worker, adapter, log|
-        worker.start
-        adapter.wait_for_poll
-        worker.stop
-        worker.start
-        worker.stop
-        worker.is_running?.should be_false
-
-        adapter.release_poll
-        2.times { log.wait_for_ended_run }
-        adapter.expect_no_further_poll
-        adapter.poll_count.should eq 1_u16
-        worker.is_running?.should be_false
-      end
-    end
-  end
-
-  describe "#start on a running worker" do
+  context "#start on a running worker" do
     it "starts no second run" do
       with_restart_worker do |worker, adapter, log|
         worker.start

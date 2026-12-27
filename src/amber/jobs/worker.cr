@@ -143,7 +143,38 @@ module Amber::Jobs
 
         run = Run.new
         @latest_run = run
-        spawn { perform_run(run, previous_run) }
+        spawn_run(run, previous_run)
+      end
+    end
+
+    # Starts one polling fiber with the two runs selected under the lock.
+    # Even a run stopped before its first poll waits for its predecessor:
+    # the next run waits only for this one.
+    private def spawn_run(run : Run, previous_run : Run?) : Nil
+      spawn do
+        previous_run.wait_until_ended if previous_run
+        Log.info { "Job worker started for queues: #{@list_of_queues.join(", ")}" }
+
+        until run.stopped?
+          has_run_a_job = false
+          begin
+            has_run_a_job = process_next_job
+          rescue lost : JobLostError
+            Log.error(exception: lost) { lost.message.to_s }
+          rescue ex
+            Log.error(exception: ex) { "Unexpected error in job worker loop" }
+          end
+          if has_run_a_job
+            Fiber.yield
+          else
+            run.wait_for_next_poll(@polling_interval)
+          end
+        end
+
+        Log.info { "Job worker stopped (queues: #{@list_of_queues.join(", ")})" }
+      ensure
+        # Even a failing log backend must release the next run.
+        run.mark_as_ended
       end
     end
 
@@ -164,35 +195,6 @@ module Amber::Jobs
         latest_run = @latest_run
         !latest_run.nil? && !latest_run.stopped?
       end
-    end
-
-    # Polls until *run* is stopped. It first waits for *previous_run* to end,
-    # also when *run* is stopped already: the run after it waits only for
-    # *run*. *run* is marked as ended even when a log backend raises, so the
-    # next run can begin.
-    private def perform_run(run : Run, previous_run : Run?) : Nil
-      previous_run.try(&.wait_until_ended)
-      Log.info { "Job worker started for queues: #{@list_of_queues.join(", ")}" }
-
-      until run.stopped?
-        has_run_a_job = false
-        begin
-          has_run_a_job = process_next_job
-        rescue lost : JobLostError
-          Log.error(exception: lost) { lost.message.to_s }
-        rescue ex
-          Log.error(exception: ex) { "Unexpected error in job worker loop" }
-        end
-        if has_run_a_job
-          Fiber.yield
-        else
-          run.wait_for_next_poll(@polling_interval)
-        end
-      end
-
-      Log.info { "Job worker stopped (queues: #{@list_of_queues.join(", ")})" }
-    ensure
-      run.mark_as_ended
     end
 
     # Attempts to dequeue and execute a single job from the configured queues.
