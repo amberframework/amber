@@ -333,8 +333,8 @@
         "spec/amber/server/slot_response_spec.cr:110": "Amber::Server::SlotResponse > #upgrade > just past the boundary: the output closed (and retired) while the upgrade waited > raises IO::Error, writes nothing and sets no handler",
         "spec/amber/server/slot_response_spec.cr:158": "Amber::Server::SlotResponse > #upgrade_handler= > just past the boundary: the response retired > raises IO::Error",
         "spec/amber/server/slot_response_spec.cr:200": "Amber::Server::SlotOutput > #free_its_heap_buffer > frees the buffer of the fresh heap lease a retired output wrote on, and leaves the connection's lease alone",
-        "spec/amber/server/request_slot_leak_fuzz_spec.cr:542": "request slot leak fuzz (HTTP/1.1) > refuses every write and every connection write from a kept response, and leaves the next response's bytes as they were",
-        "spec/amber/server/request_slot_leak_fuzz_spec.cr:633": "request slot leak fuzz (HTTP/1.1) > closes the connection after a response whose spawned writer is still suspended#{exhausted ? \" (pool exhausted, fallback lease)\" : \"\"}"
+        "spec/amber/server/request_slot_leak_fuzz_spec.cr:546": "request slot leak fuzz (HTTP/1.1) > refuses every write and every connection write from a kept response, and leaves the next response's bytes as they were",
+        "spec/amber/server/request_slot_leak_fuzz_spec.cr:637": "request slot leak fuzz (HTTP/1.1) > closes the connection after a response whose spawned writer is still suspended#{exhausted ? \" (pool exhausted, fallback lease)\" : \"\"}"
       },
       "source": "`src/amber/server/request_loop.cr`<br>`src/amber/server/slot_response.cr`<br>`src/amber/server/slot_output.cr`",
       "limits": "After `#retire`: every write, `reset`, `upgrade`, `upgrade_handler=`, `respond_with_status` raises `IO::Error`; a write in flight at retire ends the connection (`request_loop.cr`).",
@@ -1621,12 +1621,13 @@
         "spec/amber/http2/dual_protocol_server_spec.cr:626": "Amber::HTTP2::DualProtocolServer > #bind_http2_only_tcp > serves HTTP/2 and closes #{name}, with PROTOCOL_ERROR on every GOAWAY received (§3.4)",
         "spec/amber/http2/dual_protocol_server_spec.cr:2455": "Amber::HTTP2::DualProtocolServer#bind_http2_only_tcp after a valid preface > closes a connection that sends no SETTINGS at the preface deadline with GOAWAY NO_ERROR and serves the next client (§3.4)",
         "spec/amber/http2/dual_protocol_server_spec.cr:2470": "Amber::HTTP2::DualProtocolServer#bind_http2_only_tcp after a valid preface > closes a connection that stops inside the preface at a shorter header deadline with GOAWAY NO_ERROR and serves the next client (§3.4)",
+        "spec/amber/http2/dual_protocol_server_spec.cr:2488": "Amber::HTTP2::DualProtocolServer#bind_http2_only_tcp after a valid preface > closes a connection that falls silent #{place} at a shorter idle deadline with GOAWAY NO_ERROR (§3.4)",
         "spec/amber/http2/dual_protocol_server_spec.cr:2506": "Amber::HTTP2::DualProtocolServer#bind_http2_only_tcp after a valid preface > closes a connection whose first frame after the preface is not SETTINGS, with PROTOCOL_ERROR on every GOAWAY received (§3.4)",
         "spec/amber/http2/dual_protocol_server_spec.cr:2521": "Amber::HTTP2::DualProtocolServer#bind_http2_only_tcp after a valid preface > closes a connection whose first frame after the preface has an invalid length, with FRAME_SIZE_ERROR on every GOAWAY received (§4.2)",
         "spec/amber/http2/dual_protocol_server_spec.cr:2537": "Amber::HTTP2::DualProtocolServer#bind_http2_only_tcp after a valid preface > answers DATA on stream 0 with GOAWAY PROTOCOL_ERROR and serves the next client (§6.1)"
       },
       "source": "`src/amber/http2/dual_protocol_server.cr`<br>`src/amber/http2/serve_connection.cr`<br>`lib/mica/src/mica/http2/frame_parser.cr`<br>`lib/mica/src/mica/http2/connection.cr`",
-      "limits": "The 24 preface bytes and an empty SETTINGS frame get hello. A wrong 24th byte, an HTTP/1.1 request or a PING where SETTINGS belongs closes the connection without a handler call. RFC 9113 lets a server omit GOAWAY there, so Amber promises the close, and every GOAWAY received carries PROTOCOL_ERROR, or FRAME_SIZE_ERROR for a PING of 7 bytes. A preface with no SETTINGS closes at `preface_timeout_seconds`, and 23 bytes of the preface close at a shorter `header_timeout_seconds`, both with GOAWAY NO_ERROR. The next client is served after each refusal.",
+      "limits": "The 24 preface bytes and an empty SETTINGS frame get hello. A wrong 24th byte, an HTTP/1.1 request or a PING where SETTINGS belongs closes the connection without a handler call. RFC 9113 lets a server omit GOAWAY there, so Amber promises the close, and every GOAWAY received carries PROTOCOL_ERROR, or FRAME_SIZE_ERROR for a PING of 7 bytes. A preface with no SETTINGS closes at `preface_timeout_seconds`, and 23 bytes of the preface close at a shorter `header_timeout_seconds`, and silence after either closes at a shorter `idle_timeout_seconds`, all with GOAWAY NO_ERROR. The next client is served after each refusal.",
       "group": "RFC 9113: HTTP/2"
     },
     {
@@ -2993,7 +2994,7 @@
         "spec/amber/websockets/websocket_limits_spec.cr:56": "Amber::Configuration::ParamsConfig > #validate! > just past the boundary: one byte outside either end > refuses #{size} bytes"
       },
       "source": "`src/amber/configuration/params_config.cr`",
-      "limits": "125..1_073_741_824 (`INT32_RANGES`, `params_config.cr`)",
+      "limits": "125..1_073_741_824 (`RANGES`, `params_config.cr`)",
       "group": "RFC 6455: The WebSocket Protocol"
     },
     {
@@ -4281,8 +4282,8 @@
       "issue": null,
       "evidence": {
         "spec/amber/schema/uuid_format_spec.cr:148": "one UUID rule on three paths (#2251) > at the boundary: each accepted spelling > is accepted by a typed field, format: \\\"uuid\\\" and Validator::Format",
-        "spec/amber/schema/uuid_format_spec.cr:589": "shared UUID rule proof walk (#2251) > at the boundary: every accepted letter case, hex edge and missing value > walks all 166 accepted and missing-value cases across all three schema paths",
-        "spec/amber/schema/uuid_format_spec.cr:597": "shared UUID rule proof walk (#2251) > just past the boundary: every refused length, hyphen place and wrong character > walks all 301 refused cases across all three schema paths"
+        "spec/amber/schema/uuid_format_spec.cr:597": "shared UUID rule proof walk (#2251) > at the boundary: every accepted letter case, hex edge and missing value > walks all 166 accepted and missing-value cases across all three schema paths",
+        "spec/amber/schema/uuid_format_spec.cr:605": "shared UUID rule proof walk (#2251) > just past the boundary: every refused length, hyphen place and wrong character > walks all 303 refused cases across all three schema paths"
       },
       "source": "`src/amber/schema/type_coercion.cr`<br>`src/amber/schema/validators/format.cr`",
       "limits": "Walks all 128 letter-case spellings of `urn:uuid:` and wrong bytes at every prefix and colon offset across all three paths.",

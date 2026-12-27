@@ -54,16 +54,24 @@ class HeldPollMemoryAdapter < Amber::Jobs::MemoryQueueAdapter
 end
 
 # Reports the end of each run of the worker on *queue*. With *raises_once* the
-# first report raises, as a failing log backend does.
+# first stop report raises; with *raises_on_start_once* the first start report
+# raises, as a failing log backend does.
 class EndedRunLogBackend < Log::Backend
   @ended_runs = Channel(Nil).new(32)
+  @failed_starts = Channel(Nil).new(32)
 
-  def initialize(queue : String, @raises_once : Bool)
+  def initialize(queue : String, @raises_once : Bool, @raises_on_start_once : Bool = false)
+    @starting_message = "Job worker started for queues: #{queue}"
     @ending_message = "Job worker stopped (queues: #{queue})"
     super(:direct)
   end
 
   def write(entry : Log::Entry) : Nil
+    if @raises_on_start_once && entry.message == @starting_message
+      @raises_on_start_once = false
+      @failed_starts.send(nil)
+      raise IO::Error.new("the log is closed")
+    end
     return unless entry.message == @ending_message
     @ended_runs.send(nil)
     if @raises_once
@@ -77,6 +85,14 @@ class EndedRunLogBackend < Log::Backend
     when @ended_runs.receive
     when timeout(5.seconds)
       fail "no run ended within 5 seconds"
+    end
+  end
+
+  def wait_for_failed_start : Nil
+    select
+    when @failed_starts.receive
+    when timeout(5.seconds)
+      fail "the start log line did not fail within 5 seconds"
     end
   end
 
@@ -99,7 +115,7 @@ class HeldRestartJob < Amber::Jobs::Job
   def initialize
   end
 
-  def perform
+  def perform : Nil
     @@entered.send(nil)
     @@release.receive
   end
@@ -136,11 +152,15 @@ end
 
 # Runs the block with a worker that polls a queue of its own once a day, its
 # adapter, and the log of its ended runs.
-private def with_restart_worker(log_raises_once : Bool = false, &block : Amber::Jobs::Worker, HeldPollMemoryAdapter, EndedRunLogBackend -> Nil) : Nil
+private def with_restart_worker(
+  log_raises_once : Bool = false,
+  log_raises_on_start_once : Bool = false,
+  &block : Amber::Jobs::Worker, HeldPollMemoryAdapter, EndedRunLogBackend -> Nil
+) : Nil
   adapter = HeldPollMemoryAdapter.new
   queue = "restart_#{Random::Secure.hex(4)}"
   worker = Amber::Jobs::Worker.new(adapter: adapter, list_of_queues: [queue], polling_interval: 1.day)
-  log = EndedRunLogBackend.new(queue, log_raises_once)
+  log = EndedRunLogBackend.new(queue, log_raises_once, log_raises_on_start_once)
   Log.builder.bind("amber.jobs.*", :info, log)
   begin
     on_every_thread(-> : Nil { block.call(worker, adapter, log) })
@@ -148,6 +168,39 @@ private def with_restart_worker(log_raises_once : Bool = false, &block : Amber::
     worker.stop
     adapter.release_all_polls
     Log.builder.unbind("amber.jobs.*", :info, log)
+  end
+end
+
+# Captures *worker*'s latest run before calling the block and waits for that
+# run's end signal to close, ensuring `finish_run` has completed.
+private def wait_for_latest_run_to_end(worker : Amber::Jobs::Worker, & : -> Nil) : Nil
+  target_run = worker.@run_mutex.synchronize { worker.@latest_run }
+  yield
+  return unless target_run
+
+  select
+  when target_run.@end_signal.receive?
+  when timeout(5.seconds)
+    fail "the worker run did not finish within 5 seconds"
+  end
+end
+
+# Waits for *worker*'s current latest run (if still live) to close its end
+# signal, ensuring `finish_run` has updated `@lifecycle` and `@latest_run`.
+private def wait_for_current_run_to_end(worker : Amber::Jobs::Worker) : Nil
+  if target_run = worker.@run_mutex.synchronize { worker.@latest_run }
+    select
+    when target_run.@end_signal.receive?
+    when timeout(5.seconds)
+      fail "the worker run did not finish within 5 seconds"
+    end
+  end
+end
+
+# Reads *worker*'s locked live run count and whether `@latest_run` is present.
+private def read_worker_run_state(worker : Amber::Jobs::Worker) : Tuple(UInt32, Bool)
+  worker.@run_mutex.synchronize do
+    {worker.@lifecycle.live_run_count, !worker.@latest_run.nil?}
   end
 end
 
@@ -301,6 +354,107 @@ describe "Amber::Jobs::Worker restart (#2249)" do
           adapter.poll_count.should eq 2_u16
         end
       end
+
+      it "stops cleanly after start, stop, start, first run ends, stop, second run ends, and a later start polls again" do
+        with_restart_worker do |worker, adapter, log|
+          worker.start
+          adapter.wait_for_poll
+          worker.is_running?.should be_true
+          live_count, has_latest_run = read_worker_run_state(worker)
+          live_count.should eq 1_u32
+          has_latest_run.should be_true
+          adapter.poll_count.should eq 1_u16
+
+          worker.stop
+          worker.is_running?.should be_false
+          live_count, has_latest_run = read_worker_run_state(worker)
+          live_count.should eq 1_u32
+          has_latest_run.should be_true
+
+          worker.start
+          worker.is_running?.should be_true
+          live_count, has_latest_run = read_worker_run_state(worker)
+          live_count.should eq 2_u32
+          has_latest_run.should be_true
+          adapter.expect_no_further_poll
+
+          adapter.release_poll
+          log.wait_for_ended_run
+          adapter.wait_for_poll
+          worker.is_running?.should be_true
+          live_count, has_latest_run = read_worker_run_state(worker)
+          live_count.should eq 1_u32
+          has_latest_run.should be_true
+          adapter.poll_count.should eq 2_u16
+
+          worker.stop
+          worker.is_running?.should be_false
+          wait_for_latest_run_to_end(worker) do
+            adapter.release_poll
+            log.wait_for_ended_run
+          end
+
+          worker.is_running?.should be_false
+          live_count, has_latest_run = read_worker_run_state(worker)
+          live_count.should eq 0_u32
+          has_latest_run.should be_false,
+            "rule failed: @latest_run becomes nil when no run is live"
+          adapter.expect_no_further_poll
+
+          worker.start
+          worker.is_running?.should be_true
+          adapter.wait_for_poll
+          adapter.release_poll
+          adapter.expect_no_further_poll
+          adapter.poll_count.should eq 3_u16
+
+          wait_for_latest_run_to_end(worker) do
+            worker.stop
+            log.wait_for_ended_run
+          end
+          worker.is_running?.should be_false
+          live_count, has_latest_run = read_worker_run_state(worker)
+          live_count.should eq 0_u32
+          has_latest_run.should be_false,
+            "rule failed: @latest_run becomes nil when no run is live"
+        end
+      end
+    end
+
+    context "when a run fails while writing its start log line" do
+      it "leaves the worker stopped and the next start polls again" do
+        with_restart_worker(log_raises_on_start_once: true) do |worker, adapter, log|
+          worker.start
+          log.wait_for_failed_start
+          wait_for_current_run_to_end(worker)
+
+          worker.is_running?.should be_false,
+            "rule failed: the end of a run takes one live run away; when none is left, the worker is not running"
+          live_count, has_latest_run = read_worker_run_state(worker)
+          live_count.should eq 0_u32
+          has_latest_run.should be_false,
+            "rule failed: @latest_run becomes nil when no run is live"
+          adapter.expect_no_further_poll
+          adapter.poll_count.should eq 0_u16
+
+          worker.start
+          worker.is_running?.should be_true
+          adapter.wait_for_poll
+          adapter.release_poll
+          adapter.expect_no_further_poll
+          adapter.poll_count.should eq 1_u16
+
+          wait_for_latest_run_to_end(worker) do
+            worker.stop
+            log.wait_for_ended_run
+          end
+          worker.is_running?.should be_false
+          live_count, has_latest_run = read_worker_run_state(worker)
+          live_count.should eq 0_u32
+          has_latest_run.should be_false,
+            "rule failed: @latest_run becomes nil when no run is live"
+        end
+      end
     end
 
     context "just past the boundary: stopping a restart before its first poll" do
@@ -363,7 +517,13 @@ describe "Amber::Jobs::Worker restart (#2249)" do
               returned.send(nil)
             end
           end
-          3.times { returned.receive }
+          3.times do
+            select
+            when returned.receive
+            when timeout(5.seconds)
+              fail "a concurrent start fiber did not return within 5 seconds"
+            end
+          end
           adapter.wait_for_poll
           adapter.release_poll
           worker.stop
@@ -432,298 +592,434 @@ describe "Amber::Jobs::Worker restart (#2249)" do
   end
 end
 
-# One simulated run in the in-memory proof walk of `Worker.lifecycle_step`.
-private struct ProofRun
-  getter? stopped : Bool
-  getter? polling : Bool
-  getter? stopped_before_polling : Bool
-
-  def initialize(
-    @stopped : Bool,
-    @polling : Bool,
-    @stopped_before_polling : Bool,
-  )
-  end
+# One move in the real-worker sequence walk.
+private enum WorkerWalkMove : UInt8
+  Start
+  Stop
+  FrontRunEnds
 end
 
-# One reachable worker snapshot in the in-memory proof walk.
-private record ProofSnapshot,
-  phase : Amber::Jobs::Worker::RunPhase,
-  runs : Array(ProofRun),
-  stray_stops : UInt8 = 0_u8
-
-private def check_proof_invariants(snapshot : ProofSnapshot, step_label : String) : Nil
-  polling_count = snapshot.runs.count(&.polling?).to_u8
-  (polling_count <= 1_u8).should be_true,
-    "rule failed: at most one loop polls at any time (#{step_label}: polling=#{polling_count}, phase=#{snapshot.phase})"
-
-  snapshot.stray_stops.should eq(0_u8),
-    "rule failed: a stop when not running leaves no stray signal behind (#{step_label})"
-
-  expected_running = !snapshot.runs.empty? && !snapshot.runs.last.stopped?
-  Amber::Jobs::Worker.lifecycle_running?(snapshot.phase).should eq(expected_running),
-    "rule failed: is_running? is true if and only if the latest run has not been stopped (#{step_label}: phase=#{snapshot.phase})"
-
-  snapshot.runs.any? { |run| run.stopped_before_polling? && run.polling? }.should be_false,
-    "rule failed: a run stopped before its first poll never polls (#{step_label})"
-
-  expected_phase = if snapshot.runs.empty?
-                     Amber::Jobs::Worker::RunPhase::Stopped
-                   elsif snapshot.runs.size == 1
-                     snapshot.runs.last.stopped? ? Amber::Jobs::Worker::RunPhase::Leaving : Amber::Jobs::Worker::RunPhase::Running
-                   else
-                     snapshot.runs.last.stopped? ? Amber::Jobs::Worker::RunPhase::StoppedBeforeNextRunBegan : Amber::Jobs::Worker::RunPhase::RestartedWhileLeaving
-                   end
-  snapshot.phase.should eq(expected_phase),
-    "rule failed: the phase matches the five documented states of the worker (#{step_label}: got #{snapshot.phase}, expected #{expected_phase})"
-end
-
-private def proof_apply_start(snapshot : ProofSnapshot) : ProofSnapshot
-  was_running = Amber::Jobs::Worker.lifecycle_running?(snapshot.phase)
-  transition = Amber::Jobs::Worker.lifecycle_step(snapshot.phase, Amber::Jobs::Worker::RunEvent::Start)
-
-  if was_running
-    transition.action.should eq(Amber::Jobs::Worker::RunAction::NoOp),
-      "rule failed: a start on a running worker starts no second run (in #{snapshot.phase})"
-    transition.next_phase.should eq(snapshot.phase),
-      "rule failed: a start on a running worker starts no second run (phase #{snapshot.phase} -> #{transition.next_phase})"
+# Checks the plain-word `start` rule against *state* and returns the next state.
+private def verify_lifecycle_start(state : Amber::Jobs::Worker::RunLifecycle) : Amber::Jobs::Worker::RunLifecycle
+  actual = state.start
+  if state.running?
+    expected = Amber::Jobs::Worker::RunTransition.new(
+      state,
+      Amber::Jobs::Worker::RunAction::NoOp,
+      waits_for_previous: false
+    )
+    actual.should eq(expected),
+      "rule failed: a start on a running worker changes nothing (state=#{state}, expected=#{expected}, got=#{actual})"
   else
-    transition.action.should eq(Amber::Jobs::Worker::RunAction::StartRun),
-      "rule failed: a start on a stopped worker begins a run and waits whenever an earlier run is still leaving (in #{snapshot.phase})"
-    transition.waits_for_previous?.should eq(!snapshot.runs.empty?),
-      "rule failed: a start on a stopped worker begins a run and waits whenever an earlier run is still leaving (in #{snapshot.phase}, live runs=#{snapshot.runs.size})"
+    expected = Amber::Jobs::Worker::RunTransition.new(
+      Amber::Jobs::Worker::RunLifecycle.new(state.live_run_count + 1_u32, running: true),
+      Amber::Jobs::Worker::RunAction::StartRun,
+      waits_for_previous: state.live_run_count > 0_u32
+    )
+    actual.should eq(expected),
+      "rule failed: a start on a stopped worker adds one live run, makes the worker running, and waits when another run was live before (state=#{state}, expected=#{expected}, got=#{actual})"
   end
-
-  next_runs = snapshot.runs.dup
-  if transition.action.start_run?
-    waits = transition.waits_for_previous? && !next_runs.empty?
-    next_runs << ProofRun.new(stopped: false, polling: !waits, stopped_before_polling: false)
-  end
-
-  next_snapshot = ProofSnapshot.new(phase: transition.next_phase, runs: next_runs, stray_stops: snapshot.stray_stops)
-  check_proof_invariants(next_snapshot, "Start from #{snapshot.phase} (runs=#{snapshot.runs.size})")
-  next_snapshot
+  actual.next_lifecycle
 end
 
-private def proof_apply_stop(snapshot : ProofSnapshot) : ProofSnapshot
-  was_running = Amber::Jobs::Worker.lifecycle_running?(snapshot.phase)
-  transition = Amber::Jobs::Worker.lifecycle_step(snapshot.phase, Amber::Jobs::Worker::RunEvent::Stop)
-
-  if was_running
-    transition.action.should eq(Amber::Jobs::Worker::RunAction::StopLatestRun),
-      "rule failed: a stop on a running worker marks it not running and stops the latest run (in #{snapshot.phase})"
-    Amber::Jobs::Worker.lifecycle_running?(transition.next_phase).should be_false,
-      "rule failed: a stop on a running worker marks it not running and stops the latest run (in #{snapshot.phase})"
+# Checks the plain-word `stop` rule against *state* and returns the next state.
+private def verify_lifecycle_stop(state : Amber::Jobs::Worker::RunLifecycle) : Amber::Jobs::Worker::RunLifecycle
+  actual = state.stop
+  if state.running?
+    expected = Amber::Jobs::Worker::RunTransition.new(
+      Amber::Jobs::Worker::RunLifecycle.new(state.live_run_count, running: false),
+      Amber::Jobs::Worker::RunAction::StopLatestRun,
+      waits_for_previous: false
+    )
+    actual.should eq(expected),
+      "rule failed: a stop on a running worker makes it not running and stops the latest run (state=#{state}, expected=#{expected}, got=#{actual})"
   else
-    transition.action.should eq(Amber::Jobs::Worker::RunAction::NoOp),
-      "rule failed: a stop when not running leaves no stray signal behind (in #{snapshot.phase})"
-    transition.next_phase.should eq(snapshot.phase),
-      "rule failed: a stop when not running leaves no stray signal behind (phase #{snapshot.phase} -> #{transition.next_phase})"
+    expected = Amber::Jobs::Worker::RunTransition.new(
+      state,
+      Amber::Jobs::Worker::RunAction::NoOp,
+      waits_for_previous: false
+    )
+    actual.should eq(expected),
+      "rule failed: a stop on a worker that is not running changes nothing (state=#{state}, expected=#{expected}, got=#{actual})"
   end
-
-  next_runs = snapshot.runs.dup
-  next_stray = snapshot.stray_stops
-  if transition.action.stop_latest_run?
-    if next_runs.empty?
-      next_stray &+= 1_u8
-    else
-      last = next_runs.last
-      next_runs[-1] = ProofRun.new(stopped: true, polling: last.polling?, stopped_before_polling: !last.polling?)
-    end
-  end
-
-  next_snapshot = ProofSnapshot.new(phase: transition.next_phase, runs: next_runs, stray_stops: next_stray)
-  check_proof_invariants(next_snapshot, "Stop from #{snapshot.phase} (runs=#{snapshot.runs.size})")
-  next_snapshot
+  actual.next_lifecycle
 end
 
-private def proof_apply_finish_front_run(snapshot : ProofSnapshot) : ProofSnapshot
-  has_more_waiting = snapshot.runs.size >= 3
-  event = has_more_waiting ? Amber::Jobs::Worker::RunEvent::EarlierRunEnded : Amber::Jobs::Worker::RunEvent::RunEnded
-  transition = Amber::Jobs::Worker.lifecycle_step(snapshot.phase, event)
-
-  transition.action.should eq(Amber::Jobs::Worker::RunAction::FinishRun),
-    "rule failed: finishing a leaving run advances the lifecycle (in #{snapshot.phase}, event=#{event})"
-
-  next_runs = snapshot.runs[1..]
-  if !next_runs.empty?
-    front = next_runs.first
-    unless front.stopped?
-      next_runs[0] = ProofRun.new(stopped: false, polling: true, stopped_before_polling: false)
-    end
+# Checks the plain-word `run_ended` rules against *state* and returns the next state.
+private def verify_lifecycle_run_ended(state : Amber::Jobs::Worker::RunLifecycle) : Amber::Jobs::Worker::RunLifecycle
+  actual = state.run_ended
+  if state.live_run_count == 0_u32
+    expected = Amber::Jobs::Worker::RunTransition.new(
+      state,
+      Amber::Jobs::Worker::RunAction::NoOp,
+      waits_for_previous: false
+    )
+    actual.should eq(expected),
+      "rule failed: a run end with no live run changes nothing (state=#{state}, expected=#{expected}, got=#{actual})"
+  else
+    remaining = state.live_run_count - 1_u32
+    expected = Amber::Jobs::Worker::RunTransition.new(
+      Amber::Jobs::Worker::RunLifecycle.new(remaining, running: remaining > 0_u32 && state.running?),
+      Amber::Jobs::Worker::RunAction::FinishRun,
+      waits_for_previous: false
+    )
+    actual.should eq(expected),
+      "rule failed: the end of a run takes one live run away; when none is left, the worker is not running (state=#{state}, expected=#{expected}, got=#{actual})"
   end
-
-  next_snapshot = ProofSnapshot.new(phase: transition.next_phase, runs: next_runs, stray_stops: snapshot.stray_stops)
-  check_proof_invariants(next_snapshot, "#{event} from #{snapshot.phase} (runs=#{snapshot.runs.size})")
-  next_snapshot
+  actual.next_lifecycle
 end
 
-describe "Amber::Jobs::Worker lifecycle proof (#2249)" do
-  describe ".lifecycle_running?" do
-    it "returns literal running facts for all five worker lifecycle phases" do
-      Amber::Jobs::Worker.lifecycle_running?(Amber::Jobs::Worker::RunPhase::Stopped).should be_false
-      Amber::Jobs::Worker.lifecycle_running?(Amber::Jobs::Worker::RunPhase::Running).should be_true
-      Amber::Jobs::Worker.lifecycle_running?(Amber::Jobs::Worker::RunPhase::Leaving).should be_false
-      Amber::Jobs::Worker.lifecycle_running?(Amber::Jobs::Worker::RunPhase::RestartedWhileLeaving).should be_true
-      Amber::Jobs::Worker.lifecycle_running?(Amber::Jobs::Worker::RunPhase::StoppedBeforeNextRunBegan).should be_false
+# Builds every valid sequence of *target_length* moves for the real-worker walk.
+private def build_real_worker_sequences(
+  target_length : UInt8,
+  prefix : Array(WorkerWalkMove),
+  running : Bool,
+  live_run_count : UInt32,
+  sequences : Array(Array(WorkerWalkMove)),
+) : Nil
+  if prefix.size.to_u8 == target_length
+    sequences << prefix.dup
+    return
+  end
+
+  # Move 1: Start
+  prefix << WorkerWalkMove::Start
+  next_live_after_start = running ? live_run_count : live_run_count + 1_u32
+  build_real_worker_sequences(target_length, prefix, true, next_live_after_start, sequences)
+  prefix.pop
+
+  # Move 2: Stop
+  prefix << WorkerWalkMove::Stop
+  build_real_worker_sequences(target_length, prefix, false, live_run_count, sequences)
+  prefix.pop
+
+  # Move 3: Front run ends (valid whenever the front run is stopped and held).
+  if live_run_count > 0_u32 && (!running || live_run_count >= 2_u32)
+    prefix << WorkerWalkMove::FrontRunEnds
+    next_live_after_end = running ? 1_u32 : 0_u32
+    build_real_worker_sequences(target_length, prefix, running, next_live_after_end, sequences)
+    prefix.pop
+  end
+end
+
+describe "Amber::Jobs::Worker::RunLifecycle proof (#2249)" do
+  describe "#start" do
+    it "adds one live run and starts without waiting from stopped" do
+      stopped = Amber::Jobs::Worker::RunLifecycle.new
+      stopped.live_run_count.should eq 0_u32
+      stopped.running?.should be_false
+
+      transition = stopped.start
+      transition.should eq Amber::Jobs::Worker::RunTransition.new(
+        Amber::Jobs::Worker::RunLifecycle.new(1_u32, running: true),
+        Amber::Jobs::Worker::RunAction::StartRun,
+        waits_for_previous: false
+      )
     end
 
-    context "at the boundary: restarted while leaving is running" do
-      it "reports true while the previous run is still leaving" do
-        Amber::Jobs::Worker.lifecycle_running?(Amber::Jobs::Worker::RunPhase::RestartedWhileLeaving).should be_true
+    context "at the boundary: restarting while another run is live" do
+      it "adds one live run, marks running, and waits for the previous run up to UInt32::MAX" do
+        one_leaving = Amber::Jobs::Worker::RunLifecycle.new(1_u32, running: false)
+        one_leaving.start.should eq Amber::Jobs::Worker::RunTransition.new(
+          Amber::Jobs::Worker::RunLifecycle.new(2_u32, running: true),
+          Amber::Jobs::Worker::RunAction::StartRun,
+          waits_for_previous: true
+        )
+
+        two_leaving = Amber::Jobs::Worker::RunLifecycle.new(2_u32, running: false)
+        two_leaving.start.should eq Amber::Jobs::Worker::RunTransition.new(
+          Amber::Jobs::Worker::RunLifecycle.new(3_u32, running: true),
+          Amber::Jobs::Worker::RunAction::StartRun,
+          waits_for_previous: true
+        )
+
+        near_max = Amber::Jobs::Worker::RunLifecycle.new(UInt32::MAX - 1_u32, running: false)
+        near_max.start.should eq Amber::Jobs::Worker::RunTransition.new(
+          Amber::Jobs::Worker::RunLifecycle.new(UInt32::MAX, running: true),
+          Amber::Jobs::Worker::RunAction::StartRun,
+          waits_for_previous: true
+        )
       end
     end
 
-    context "just past the boundary: stopped again before the next run began" do
-      it "reports false once the queued restart is stopped" do
-        Amber::Jobs::Worker.lifecycle_running?(Amber::Jobs::Worker::RunPhase::StoppedBeforeNextRunBegan).should be_false
-      end
-    end
-  end
+    context "just past the boundary: start on a running worker or past UInt32::MAX live runs" do
+      it "changes nothing on a running worker and raises OverflowError past UInt32::MAX" do
+        running = Amber::Jobs::Worker::RunLifecycle.new(1_u32, running: true)
+        running.start.should eq Amber::Jobs::Worker::RunTransition.new(
+          running,
+          Amber::Jobs::Worker::RunAction::NoOp,
+          waits_for_previous: false
+        )
 
-  describe ".lifecycle_step" do
-    it "matches the literal issue #2249 transition table for every (phase, event) pair" do
-      expected_table = {
-        {Amber::Jobs::Worker::RunPhase::Stopped, Amber::Jobs::Worker::RunEvent::Start}                             => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::Running, Amber::Jobs::Worker::RunAction::StartRun, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::Stopped, Amber::Jobs::Worker::RunEvent::Stop}                              => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::Stopped, Amber::Jobs::Worker::RunAction::NoOp, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::Stopped, Amber::Jobs::Worker::RunEvent::RunEnded}                          => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::Stopped, Amber::Jobs::Worker::RunAction::NoOp, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::Stopped, Amber::Jobs::Worker::RunEvent::EarlierRunEnded}                   => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::Stopped, Amber::Jobs::Worker::RunAction::NoOp, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::Running, Amber::Jobs::Worker::RunEvent::Start}                             => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::Running, Amber::Jobs::Worker::RunAction::NoOp, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::Running, Amber::Jobs::Worker::RunEvent::Stop}                              => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::Leaving, Amber::Jobs::Worker::RunAction::StopLatestRun, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::Running, Amber::Jobs::Worker::RunEvent::RunEnded}                          => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::Stopped, Amber::Jobs::Worker::RunAction::FinishRun, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::Running, Amber::Jobs::Worker::RunEvent::EarlierRunEnded}                   => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::Running, Amber::Jobs::Worker::RunAction::NoOp, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::Leaving, Amber::Jobs::Worker::RunEvent::Start}                             => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::RestartedWhileLeaving, Amber::Jobs::Worker::RunAction::StartRun, waits_for_previous: true),
-        {Amber::Jobs::Worker::RunPhase::Leaving, Amber::Jobs::Worker::RunEvent::Stop}                              => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::Leaving, Amber::Jobs::Worker::RunAction::NoOp, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::Leaving, Amber::Jobs::Worker::RunEvent::RunEnded}                          => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::Stopped, Amber::Jobs::Worker::RunAction::FinishRun, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::Leaving, Amber::Jobs::Worker::RunEvent::EarlierRunEnded}                   => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::Leaving, Amber::Jobs::Worker::RunAction::NoOp, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::RestartedWhileLeaving, Amber::Jobs::Worker::RunEvent::Start}               => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::RestartedWhileLeaving, Amber::Jobs::Worker::RunAction::NoOp, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::RestartedWhileLeaving, Amber::Jobs::Worker::RunEvent::Stop}                => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::StoppedBeforeNextRunBegan, Amber::Jobs::Worker::RunAction::StopLatestRun, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::RestartedWhileLeaving, Amber::Jobs::Worker::RunEvent::RunEnded}            => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::Running, Amber::Jobs::Worker::RunAction::FinishRun, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::RestartedWhileLeaving, Amber::Jobs::Worker::RunEvent::EarlierRunEnded}     => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::RestartedWhileLeaving, Amber::Jobs::Worker::RunAction::FinishRun, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::StoppedBeforeNextRunBegan, Amber::Jobs::Worker::RunEvent::Start}           => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::RestartedWhileLeaving, Amber::Jobs::Worker::RunAction::StartRun, waits_for_previous: true),
-        {Amber::Jobs::Worker::RunPhase::StoppedBeforeNextRunBegan, Amber::Jobs::Worker::RunEvent::Stop}            => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::StoppedBeforeNextRunBegan, Amber::Jobs::Worker::RunAction::NoOp, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::StoppedBeforeNextRunBegan, Amber::Jobs::Worker::RunEvent::RunEnded}        => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::Leaving, Amber::Jobs::Worker::RunAction::FinishRun, waits_for_previous: false),
-        {Amber::Jobs::Worker::RunPhase::StoppedBeforeNextRunBegan, Amber::Jobs::Worker::RunEvent::EarlierRunEnded} => Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::StoppedBeforeNextRunBegan, Amber::Jobs::Worker::RunAction::FinishRun, waits_for_previous: false),
-      }
+        restarted = Amber::Jobs::Worker::RunLifecycle.new(2_u32, running: true)
+        restarted.start.should eq Amber::Jobs::Worker::RunTransition.new(
+          restarted,
+          Amber::Jobs::Worker::RunAction::NoOp,
+          waits_for_previous: false
+        )
 
-      checked_pairs = 0_u8
-      Amber::Jobs::Worker::RunPhase.each do |phase|
-        Amber::Jobs::Worker::RunEvent.each do |event|
-          expected = expected_table[{phase, event}]
-          actual = Amber::Jobs::Worker.lifecycle_step(phase, event)
-          actual.should eq(expected),
-            "rule failed: literal transition for (#{phase}, #{event}) expected #{expected}, got #{actual}"
-          checked_pairs += 1_u8
+        at_max = Amber::Jobs::Worker::RunLifecycle.new(UInt32::MAX, running: false)
+        expect_raises(OverflowError, "Arithmetic overflow") do
+          at_max.start
         end
       end
-      checked_pairs.should eq 20_u8
+    end
+  end
+
+  describe "#stop" do
+    it "makes a running worker not running and stops the latest run" do
+      running = Amber::Jobs::Worker::RunLifecycle.new(1_u32, running: true)
+      running.stop.should eq Amber::Jobs::Worker::RunTransition.new(
+        Amber::Jobs::Worker::RunLifecycle.new(1_u32, running: false),
+        Amber::Jobs::Worker::RunAction::StopLatestRun,
+        waits_for_previous: false
+      )
     end
 
-    context "at the boundary: restarting while leaving waits for the previous run" do
-      it "chains a restart behind the leaving run and behind a stopped queued run" do
-        from_leaving = Amber::Jobs::Worker.lifecycle_step(Amber::Jobs::Worker::RunPhase::Leaving, Amber::Jobs::Worker::RunEvent::Start)
-        from_leaving.should eq Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::RestartedWhileLeaving, Amber::Jobs::Worker::RunAction::StartRun, waits_for_previous: true)
+    context "at the boundary: stopping while an earlier run is still leaving" do
+      it "makes the worker not running and stops the latest run" do
+        restarted = Amber::Jobs::Worker::RunLifecycle.new(2_u32, running: true)
+        restarted.stop.should eq Amber::Jobs::Worker::RunTransition.new(
+          Amber::Jobs::Worker::RunLifecycle.new(2_u32, running: false),
+          Amber::Jobs::Worker::RunAction::StopLatestRun,
+          waits_for_previous: false
+        )
 
-        from_stopped_queued = Amber::Jobs::Worker.lifecycle_step(Amber::Jobs::Worker::RunPhase::StoppedBeforeNextRunBegan, Amber::Jobs::Worker::RunEvent::Start)
-        from_stopped_queued.should eq Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::RestartedWhileLeaving, Amber::Jobs::Worker::RunAction::StartRun, waits_for_previous: true)
+        at_max = Amber::Jobs::Worker::RunLifecycle.new(UInt32::MAX, running: true)
+        at_max.stop.should eq Amber::Jobs::Worker::RunTransition.new(
+          Amber::Jobs::Worker::RunLifecycle.new(UInt32::MAX, running: false),
+          Amber::Jobs::Worker::RunAction::StopLatestRun,
+          waits_for_previous: false
+        )
       end
     end
 
-    context "just past the boundary: redundant start or stop does nothing" do
-      it "keeps the phase unchanged with NoOp on repeated start or stop" do
-        stop_when_stopped = Amber::Jobs::Worker.lifecycle_step(Amber::Jobs::Worker::RunPhase::Stopped, Amber::Jobs::Worker::RunEvent::Stop)
-        stop_when_stopped.should eq Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::Stopped, Amber::Jobs::Worker::RunAction::NoOp)
-        stop_when_stopped.action.stop_latest_run?.should be_false
+    context "just past the boundary: stop when the worker is not running" do
+      it "changes nothing in every non-running state" do
+        {0_u32, 1_u32, 2_u32}.each do |live_count|
+          stopped = Amber::Jobs::Worker::RunLifecycle.new(live_count, running: false)
+          transition = stopped.stop
+          transition.should eq Amber::Jobs::Worker::RunTransition.new(
+            stopped,
+            Amber::Jobs::Worker::RunAction::NoOp,
+            waits_for_previous: false
+          )
+          transition.action.stop_latest_run?.should be_false
+        end
+      end
+    end
+  end
 
-        start_when_running = Amber::Jobs::Worker.lifecycle_step(Amber::Jobs::Worker::RunPhase::Running, Amber::Jobs::Worker::RunEvent::Start)
-        start_when_running.should eq Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::Running, Amber::Jobs::Worker::RunAction::NoOp)
-        start_when_running.action.start_run?.should be_false
+  describe "#run_ended" do
+    it "takes one live run away and stays running when another run remains" do
+      restarted = Amber::Jobs::Worker::RunLifecycle.new(2_u32, running: true)
+      restarted.run_ended.should eq Amber::Jobs::Worker::RunTransition.new(
+        Amber::Jobs::Worker::RunLifecycle.new(1_u32, running: true),
+        Amber::Jobs::Worker::RunAction::FinishRun,
+        waits_for_previous: false
+      )
+    end
 
-        start_when_restarted = Amber::Jobs::Worker.lifecycle_step(Amber::Jobs::Worker::RunPhase::RestartedWhileLeaving, Amber::Jobs::Worker::RunEvent::Start)
-        start_when_restarted.should eq Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::RestartedWhileLeaving, Amber::Jobs::Worker::RunAction::NoOp)
-        start_when_restarted.action.start_run?.should be_false
+    context "at the boundary: the last live run ends" do
+      it "takes the last live run away and leaves the worker not running" do
+        running = Amber::Jobs::Worker::RunLifecycle.new(1_u32, running: true)
+        running.run_ended.should eq Amber::Jobs::Worker::RunTransition.new(
+          Amber::Jobs::Worker::RunLifecycle.new(0_u32, running: false),
+          Amber::Jobs::Worker::RunAction::FinishRun,
+          waits_for_previous: false
+        )
 
-        stop_when_stopped_before_begin = Amber::Jobs::Worker.lifecycle_step(Amber::Jobs::Worker::RunPhase::StoppedBeforeNextRunBegan, Amber::Jobs::Worker::RunEvent::Stop)
-        stop_when_stopped_before_begin.should eq Amber::Jobs::Worker::RunTransition.new(Amber::Jobs::Worker::RunPhase::StoppedBeforeNextRunBegan, Amber::Jobs::Worker::RunAction::NoOp)
-        stop_when_stopped_before_begin.action.stop_latest_run?.should be_false
+        leaving = Amber::Jobs::Worker::RunLifecycle.new(1_u32, running: false)
+        leaving.run_ended.should eq Amber::Jobs::Worker::RunTransition.new(
+          Amber::Jobs::Worker::RunLifecycle.new(0_u32, running: false),
+          Amber::Jobs::Worker::RunAction::FinishRun,
+          waits_for_previous: false
+        )
+
+        at_max = Amber::Jobs::Worker::RunLifecycle.new(UInt32::MAX, running: true)
+        at_max.run_ended.should eq Amber::Jobs::Worker::RunTransition.new(
+          Amber::Jobs::Worker::RunLifecycle.new(UInt32::MAX - 1_u32, running: true),
+          Amber::Jobs::Worker::RunAction::FinishRun,
+          waits_for_previous: false
+        )
       end
     end
 
-    it "walks the entire reachable start/stop/restart space in memory and preserves every rule" do
-      max_chain_depth = 4_u8
-      initial = ProofSnapshot.new(phase: Amber::Jobs::Worker::RunPhase::Stopped, runs: Array(ProofRun).new)
-      check_proof_invariants(initial, "initial state")
+    context "just past the boundary: a run ends with no live run" do
+      it "changes nothing" do
+        stopped = Amber::Jobs::Worker::RunLifecycle.new(0_u32, running: false)
+        transition = stopped.run_ended
+        transition.should eq Amber::Jobs::Worker::RunTransition.new(
+          stopped,
+          Amber::Jobs::Worker::RunAction::NoOp,
+          waits_for_previous: false
+        )
+        transition.action.finish_run?.should be_false
+      end
+    end
+  end
 
-      visited = Set(ProofSnapshot).new
+  describe "breadth-first walk of RunLifecycle" do
+    it "walks every reachable state up to 4 live runs, verifies every rule, and drains every state" do
+      max_live_runs = 4_u32
+      initial = Amber::Jobs::Worker::RunLifecycle.new
+      visited = Set(Amber::Jobs::Worker::RunLifecycle).new
       visited << initial
-      queue = Deque(ProofSnapshot).new
+      queue = Deque(Amber::Jobs::Worker::RunLifecycle).new
       queue << initial
-      phases_reached = Set(Amber::Jobs::Worker::RunPhase).new
-      phases_reached << initial.phase
-      transitions_checked = 0_u16
+      transitions_checked = 0_u8
 
       while current = queue.shift?
-        # Move 1: Start (skip growing beyond max_chain_depth when it would add a new run)
-        if Amber::Jobs::Worker.lifecycle_running?(current.phase) || current.runs.size < max_chain_depth
-          after_start = proof_apply_start(current)
-          transitions_checked += 1_u16
-          phases_reached << after_start.phase
+        if current.running? || current.live_run_count < max_live_runs
+          after_start = verify_lifecycle_start(current)
+          transitions_checked += 1_u8
           if visited.add?(after_start)
             queue << after_start
           end
         end
 
-        # Move 2: Stop
-        after_stop = proof_apply_stop(current)
-        transitions_checked += 1_u16
-        phases_reached << after_stop.phase
+        after_stop = verify_lifecycle_stop(current)
+        transitions_checked += 1_u8
         if visited.add?(after_stop)
           queue << after_stop
         end
 
-        # Move 3: Front leaving run finishes
-        if !current.runs.empty? && current.runs.first.stopped?
-          after_finish = proof_apply_finish_front_run(current)
-          transitions_checked += 1_u16
-          phases_reached << after_finish.phase
-          if visited.add?(after_finish)
-            queue << after_finish
+        after_end = verify_lifecycle_run_ended(current)
+        transitions_checked += 1_u8
+        if visited.add?(after_end)
+          queue << after_end
+        end
+      end
+
+      drains_checked = 0_u8
+      visited.each do |state|
+        drained = state
+        if state.running?
+          while drained.live_run_count > 1_u32
+            drained = verify_lifecycle_run_ended(drained)
           end
-        end
-      end
-
-      # All five documented phases are reachable from Stopped.
-      phases_reached.size.should eq 5
-      Amber::Jobs::Worker::RunPhase.each do |phase|
-        phases_reached.should contain(phase), "rule failed: phase #{phase} was not reached from Stopped"
-      end
-
-      # Every reachable state drains cleanly once all leaving runs finish.
-      drains_checked = 0_u16
-      visited.each do |snapshot|
-        next if snapshot.runs.empty? || !snapshot.runs.first.stopped?
-
-        drained = snapshot
-        while !drained.runs.empty? && drained.runs.first.stopped?
-          drained = proof_apply_finish_front_run(drained)
-        end
-
-        if Amber::Jobs::Worker.lifecycle_running?(snapshot.phase)
-          drained.phase.should eq(Amber::Jobs::Worker::RunPhase::Running),
-            "rule failed: every restarted state drains to Running (started at #{snapshot.phase}, ended at #{drained.phase})"
-          drained.runs.size.should eq 1
-          drained.runs.first.polling?.should be_true
+          drained.should eq(Amber::Jobs::Worker::RunLifecycle.new(1_u32, running: true)),
+            "rule failed: every running state drains to one live run and stays running (started at #{state}, ended at #{drained})"
+          final_after_last_run = verify_lifecycle_run_ended(drained)
+          final_after_last_run.should eq(Amber::Jobs::Worker::RunLifecycle.new(0_u32, running: false)),
+            "rule failed: the end of a run takes one live run away; when none is left, the worker is not running (started at #{state}, ended at #{final_after_last_run})"
         else
-          drained.phase.should eq(Amber::Jobs::Worker::RunPhase::Stopped),
-            "rule failed: every stopped or leaving state drains to Stopped (started at #{snapshot.phase}, ended at #{drained.phase})"
-          drained.runs.should be_empty
+          while drained.live_run_count > 0_u32
+            drained = verify_lifecycle_run_ended(drained)
+          end
+          drained.should eq(Amber::Jobs::Worker::RunLifecycle.new(0_u32, running: false)),
+            "rule failed: every non-running state drains to zero live runs and stays not running (started at #{state}, ended at #{drained})"
         end
-        drains_checked += 1_u16
+        drains_checked += 1_u8
       end
 
-      visited.size.should eq 16
-      transitions_checked.should eq 44_u16
-      drains_checked.should eq 14_u16
+      visited.size.to_u8.should eq 9_u8
+      transitions_checked.should eq 26_u8
+      drains_checked.should eq 9_u8
+    end
+  end
+
+  describe "real Worker sequence walk" do
+    it "matches literal expectations after every step for every sequence up to length 6" do
+      sequences = Array(Array(WorkerWalkMove)).new
+      build_real_worker_sequences(6_u8, Array(WorkerWalkMove).new, false, 0_u32, sequences)
+
+      review_sequence = [
+        WorkerWalkMove::Start,
+        WorkerWalkMove::Stop,
+        WorkerWalkMove::Start,
+        WorkerWalkMove::FrontRunEnds,
+        WorkerWalkMove::Stop,
+        WorkerWalkMove::FrontRunEnds,
+      ]
+      sequences.should contain(review_sequence)
+
+      sequences_checked = 0_u8
+      steps_checked = 0_u16
+
+      with_restart_worker do |worker, adapter, log|
+        sequences.each do |sequence|
+          base_polls = adapter.poll_count
+          expected_running = false
+          expected_live = 0_u32
+          expected_polls = 0_u16
+
+          sequence.each_with_index do |move, step_index|
+            case move
+            in .start?
+              was_running = expected_running
+              was_live = expected_live
+              worker.start
+              if !was_running
+                expected_running = true
+                expected_live += 1_u32
+                if was_live == 0_u32
+                  adapter.wait_for_poll
+                  expected_polls += 1_u16
+                else
+                  # Yield once so a broken start that fails to wait can poll right away.
+                  Fiber.yield
+                end
+              end
+            in .stop?
+              worker.stop
+              expected_running = false
+            in .front_run_ends?
+              if expected_running
+                ended_count = expected_live - 1_u32
+                adapter.release_poll
+                ended_count.times { log.wait_for_ended_run }
+                adapter.wait_for_poll
+                expected_live = 1_u32
+                expected_polls += 1_u16
+              else
+                ended_count = expected_live
+                wait_for_latest_run_to_end(worker) do
+                  adapter.release_poll
+                  ended_count.times { log.wait_for_ended_run }
+                end
+                expected_live = 0_u32
+              end
+            end
+
+            worker.is_running?.should eq(expected_running),
+              "rule failed: is_running? mismatch after #{move} at step #{step_index} of #{sequence}"
+            live_count, has_latest_run = read_worker_run_state(worker)
+            live_count.should eq(expected_live),
+              "rule failed: live_run_count mismatch after #{move} at step #{step_index} of #{sequence}"
+            has_latest_run.should eq(expected_live > 0_u32),
+              "rule failed: @latest_run becomes nil when no run is live (after #{move} at step #{step_index} of #{sequence})"
+            actual_polls = adapter.poll_count - base_polls
+            actual_polls.should eq(expected_polls),
+              "rule failed: poll_count mismatch after #{move} at step #{step_index} of #{sequence}"
+
+            steps_checked += 1_u16
+          end
+
+          # Drain any live runs so the next sequence starts cleanly from (0, false).
+          if expected_running
+            worker.stop
+            expected_running = false
+          end
+          if expected_live > 0_u32
+            wait_for_latest_run_to_end(worker) do
+              adapter.release_poll
+              expected_live.times { log.wait_for_ended_run }
+            end
+          end
+
+          worker.is_running?.should be_false
+          live_count, has_latest_run = read_worker_run_state(worker)
+          live_count.should eq 0_u32
+          has_latest_run.should be_false,
+            "rule failed: @latest_run becomes nil when no run is live (after draining #{sequence})"
+
+          sequences_checked += 1_u8
+        end
+      end
+
+      sequences_checked.should eq 138_u8
+      steps_checked.should eq 828_u16
     end
   end
 end

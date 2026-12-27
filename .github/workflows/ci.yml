@@ -70,18 +70,25 @@ jobs:
           # spec-part planner's test compares the index with spec/ on disk.
           sparse-checkout: |
             .github/workflows
+            .github/actions
             scripts
             spec
       # Checkout trusts the runner-owned mount only in its temporary HOME.
       - name: Trust the checked-out workspace for Git in this container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Verify action pins against their release tags
+        run: |
+          ruby scripts/action_pins_test.rb
+          ruby scripts/action_pins.rb
       - name: Test workflow concurrency
         run: ruby scripts/ci_concurrency_test.rb
       - name: Test path selection
         run: ruby scripts/ci_changes_test.rb
       - name: Test the spec-part planner
         run: ruby scripts/ci_spec_parts_test.rb
-      # Fails when a spec file would run in no part or in two (decision 0042).
+      - name: Verify archive callers and install order
+        run: ruby scripts/archive_jobs_test.rb
+      # Verify every ordinary file and each complementary slot group once (decision 0042).
       - name: Split the spec runs into parts
         id: parts
         env:
@@ -131,6 +138,8 @@ jobs:
       CRYSTAL_TARBALL: crystal-1.22.1-1-linux-x86_64-bundled.tar.gz
       CRYSTAL_SHA256: 8fe554e47ca8c669694956ad8b0fe5847a3304f154e7b52cbd49f5a9deac794d
       SPEC_FILES: ${{ matrix.part.files }}
+      SLOT_OMIT: ${{ matrix.part.omit }}
+      SLOT_SEED: ${{ matrix.part.seed }}
       SPEC_STEPS: ${{ matrix.part.steps }}
     steps: &test-steps
       - name: Checkout
@@ -185,7 +194,7 @@ jobs:
         run: |
           set -euo pipefail
           work="$(mktemp -d)"
-          crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr
+          crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr spec/amber/jobs/worker_restart_spec.cr
           crystal build -Dpreview_mt -Dexecution_context spec/fixtures/http2/orphaned_read_controls.cr -o "$work/controls"
           run_control() {
             local variant="$1" status=0
@@ -219,8 +228,14 @@ jobs:
         # SPEC_FILES is empty (the whole suite) or this part's spec paths,
         # which the planner limits to [A-Za-z0-9_./-], so word splitting is safe.
         run: |
+          set --
+          if [ -n "${SLOT_OMIT:-}" ]; then
+            : "${SLOT_SEED:?missing slot seed}"
+            export AMBER_SLOT_FUZZ_SEED="$SLOT_SEED"
+            set -- --tag "~$SLOT_OMIT"
+          fi
           # shellcheck disable=SC2086 # SPEC_FILES is a list of words by design.
-          crystal spec --junit_output .spec-timings/junit.xml $SPEC_FILES
+          crystal spec --junit_output .spec-timings/junit.xml "$@" $SPEC_FILES
         env:
           # Spec fixture programs build with the compiler that runs the suite
           # (spec/support/fixture_compiler.cr).
@@ -241,8 +256,8 @@ jobs:
 
       - name: Exercise HTTP/2 on four workers with execution contexts
         # The HTTP/2 suite uses Parallel and Isolated execution contexts;
-        # connection_limit_spec.cr guards races that need several threads
-        # (#2098).
+        # connection_limit_spec.cr (#2098) and worker_restart_spec.cr (#2249)
+        # guard races that need several threads.
         # Every job that shares these test steps runs it once: here, or as
         # the first command of the orphaned-read step on Linux 1.22.1.
         if: contains(env.SPEC_STEPS, '|http2-mt|')
@@ -250,7 +265,7 @@ jobs:
         env:
           CRYSTAL: crystal
           CRYSTAL_WORKERS: "4"
-        run: crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr
+        run: crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr spec/amber/jobs/worker_restart_spec.cr
 
   # macOS jobs run at release time only: tags, release/** branches and manual
   # runs (decision 0040). Every other event skips them, even when the selector
@@ -429,37 +444,22 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|lock|')) }}
     # Stock shards installs from shard.lock by commit and ignores its
-    # `checksum:` lines. This job installs with Minecart (shards-alpha),
-    # built from a pinned commit and Git tree, which verifies every
-    # checksum, so a lock whose checksum does not match the source fails
-    # the build. A copy of the lock with one checksum changed must fail too,
-    # which proves the check can fail.
+    # `checksum:` lines. Verify the Minecart release archive by SHA-256.
+    # Minecart then checks every locked source checksum. A copy of the
+    # lock with one checksum changed must fail too.
     name: shard.lock checksums verified by Minecart
     runs-on: ubuntu-24.04
-    env:
-      CRYSTAL_VERSION: 1.22.1
-      CRYSTAL_TARBALL: crystal-1.22.1-1-linux-x86_64-bundled.tar.gz
-      CRYSTAL_SHA256: 8fe554e47ca8c669694956ad8b0fe5847a3304f154e7b52cbd49f5a9deac794d
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install Crystal 1.22.1 (sha256-verified)
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/$CRYSTAL_TARBALL"
-          curl -fsSL --retry 3 -o "$archive" \
-            "https://github.com/crystal-lang/crystal/releases/download/$CRYSTAL_VERSION/$CRYSTAL_TARBALL"
-          echo "$CRYSTAL_SHA256  $archive" | shasum -a 256 -c -
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin" >> "$GITHUB_PATH"
+      - name: Install the verified release pair
+        run: bash scripts/install_archives.sh
 
-      - name: Build pinned Minecart
-        env:
-          CRYSTAL: crystal
-        run: scripts/install_pinned_minecart.sh
+      - name: Test the pinned Minecart installer
+        run: ruby scripts/install_pinned_minecart_test.rb
 
       - name: Install dependencies with checksum verification
         run: minecart install --frozen --skip-ai-docs --skip-postinstall
@@ -490,13 +490,8 @@ jobs:
   crystal-alpha:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|')) }}
-    # The same suite on crystal-alpha, the crimson-knight/crystal fork. The
-    # fork publishes no prebuilt compiler, so this job builds it from an exact
-    # commit (git verifies every object against that SHA, and the tree hash is
-    # checked too) inside the official Crystal 1.22.1 build image, pinned by
-    # digest, which supplies the bootstrap compiler, shards and LLVM. A pull
-    # request runs the suite in two parts, split like the 1.22.1 job's
-    # (decision 0042).
+    # The digest-pinned build image supplies the native linker and test tools.
+    # Both PR parts use the same verified release (decision 0042).
     strategy:
       # Every part runs to the end, so one run shows every failing file
       # (decision 0042).
@@ -505,17 +500,14 @@ jobs:
         part: ${{ fromJSON(needs.changes.outputs.alpha_parts || '[{"label":"","files":"","steps":"|contract|h2spec|format|http2-mt|"}]') }}
     name: crystal-alpha 1.22.3-incremental-12 on ubuntu-24.04${{ matrix.part.label }}
     runs-on: ubuntu-24.04
-    # About twice the measured time (decision 0042): the whole job took 31
-    # minutes with the compiler build; a part about 12 (14 for the part that
-    # runs the four-worker step), or 24 when a cache miss makes it build the
-    # compiler.
     timeout-minutes: ${{ matrix.part.label == '' && 60 || 45 }}
     container:
       image: crystallang/crystal:1.22.1-build@sha256:037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2
     env:
       CRYSTAL_ALPHA_COMMIT: add764b787a6a1af0f31003e0e1c1cf263382b0e # tag v1.22.3-incremental-12
-      CRYSTAL_ALPHA_TREE: 89ff97860677a0a1b06d872898df1f51f5742f49
       SPEC_FILES: ${{ matrix.part.files }}
+      SLOT_OMIT: ${{ matrix.part.omit }}
+      SLOT_SEED: ${{ matrix.part.seed }}
       SPEC_STEPS: ${{ matrix.part.steps }}
     defaults:
       run:
@@ -527,62 +519,24 @@ jobs:
           path: amber
           persist-credentials: false
 
-      - name: Checkout crystal-alpha source at the pinned commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: crimson-knight/crystal
-          ref: add764b787a6a1af0f31003e0e1c1cf263382b0e # v1.22.3-incremental-12
-          path: crystal-alpha
-          persist-credentials: false
+      - name: Check the image runtime and install the verified release pair
+        working-directory: amber
+        run: |
+          getconf GNU_LIBC_VERSION
+          bash scripts/install_archives_test.sh
+          bash scripts/install_archives.sh
 
-      - name: Verify crystal-alpha commit and tree
-        working-directory: crystal-alpha
+      - name: Confirm the installed compiler
         run: |
           set -euo pipefail
-          git config --global --add safe.directory "$PWD"
-          test "$(git rev-parse HEAD)" = "$CRYSTAL_ALPHA_COMMIT"
-          test "$(git rev-parse 'HEAD^{tree}')" = "$CRYSTAL_ALPHA_TREE"
-          test -z "$(git status --porcelain)"
-
-      # The build is the same for a given commit, tree, build image and make
-      # flags, so the key names all four. The cache holds only .build/; the
-      # source beside it is the checkout verified above, and the next step
-      # checks the compiler's version and commit.
-      - name: Restore the crystal-alpha build
-        id: alpha-build
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v6.1.0
-        with:
-          path: crystal-alpha/.build
-          key: crystal-alpha-${{ env.CRYSTAL_ALPHA_COMMIT }}-${{ env.CRYSTAL_ALPHA_TREE }}-image-037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2-release-no-debug
-
-      - name: Build crystal-alpha
-        if: steps.alpha-build.outputs.cache-hit != 'true'
-        working-directory: crystal-alpha
-        run: |
-          set -euo pipefail
-          make crystal release=1 FLAGS=--no-debug \
-            CRYSTAL_CONFIG_BUILD_COMMIT="${CRYSTAL_ALPHA_COMMIT:0:7}"
-
-      - name: Save the crystal-alpha build
-        if: steps.alpha-build.outputs.cache-hit != 'true'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v6.1.0
-        with:
-          path: crystal-alpha/.build
-          key: ${{ steps.alpha-build.outputs.cache-primary-key }}
-
-      - name: Put crystal-alpha first on PATH
-        working-directory: crystal-alpha
-        run: echo "$PWD/bin" >> "$GITHUB_PATH"
-
-      - name: Confirm compiler version
-        run: |
-          set -euo pipefail
-          crystal --version
-          crystal --version | grep -q '^Crystal 1\.22\.3 \[add764b\]'
+          crystal-alpha --version | grep -F 'Crystal 1.22.3 '
+          test "$(command -v crystal)" -ef "$(command -v crystal-alpha)"
+          ln -s "$(dirname "$(command -v crystal-alpha)")/.." crystal-alpha
+          test "$(cat crystal-alpha/SOURCE_COMMIT.txt)" = "$CRYSTAL_ALPHA_COMMIT"
 
       - name: Install dependencies
         working-directory: amber
-        run: shards install --frozen
+        run: minecart install --frozen --skip-ai-docs
 
       - name: Check Amber V2 beta contract
         if: contains(env.SPEC_STEPS, '|contract|')
@@ -600,7 +554,7 @@ jobs:
       # check the bottle against its digest before extracting any files.
       - name: Download the h2spec 2.6.0 Linux bottle
         if: contains(env.SPEC_STEPS, '|h2spec|')
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         timeout-minutes: 3
         env: &h2spec-bottle
           H2SPEC_SHA256: d72f6c447db109aa6a6bceb41aed5fcc445ce1008633b8e236e457d686915990 # Homebrew 2.6.0 revision 70ac229, Linux x86-64
@@ -644,7 +598,7 @@ jobs:
           tool=(/lib64/ld-linux-x86-64.so.2 "$work/h2spec/2.6.0/bin/h2spec")
           "${tool[@]}" --version
           bash spec/fixtures/tls/make_spec_chain.sh "$work"
-          # Use the fork built from the commit and tree verified in this job.
+          # Use the verified archive installed in this job.
           "$PWD/../crystal-alpha/bin/crystal" build --no-debug spec/fixtures/http2/h2spec_server.cr -o "$work/server"
           "$work/server" "$work/localhost_private_key.pem" "$work/localhost_chain.pem" > "$work/ports" &
           server=$!
@@ -670,16 +624,64 @@ jobs:
             grep -Fx '146 tests, 146 passed, 0 skipped, 0 failed' "$work/$transport.log"
           done
 
+      - name: Identify compatible compiler data
+        id: spec-data
+        env:
+          BUILD_IMAGE: 037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            require('./amber/scripts/compiler_data_test.js')
+            const {key, identify} = require('./amber/scripts/compiler_data.js')
+            const inputs = identify(process.cwd(), process.env.BUILD_IMAGE)
+            core.setOutput('key', key(inputs))
+            core.setOutput('image', process.env.BUILD_IMAGE)
+
+      - name: Restore compiler data
+        if: steps.spec-data.outputs.key != ''
+        id: restored
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.spec-data.outputs.key }}
+          path: compiler-store
+
+      - name: Select an exact hit or a fresh directory
+        id: selected
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          BUILD_IMAGE: ${{ steps.spec-data.outputs.image }}
+          RESTORED: ${{ steps.restored.outcome }}
+          HIT: ${{ steps.restored.outputs.cache-hit }}
+          MATCHED: ${{ steps.restored.outputs.cache-matched-key }}
+        with:
+          script: |
+            const {prepare, identify} = require('./amber/scripts/compiler_data.js')
+            const {BUILD_IMAGE, RESTORED, HIT, MATCHED} = process.env
+            const inputs = identify(process.cwd(), BUILD_IMAGE)
+            const decision = prepare(process.cwd(), inputs, {success: RESTORED, hit: HIT, matched: MATCHED},
+              context.eventName, context.ref, context.payload.repository.default_branch)
+            core.setOutput('publish', decision.publish)
+            core.setOutput('fixture', require('node:path').join(process.cwd(), 'amber/scripts/ci_fixture_compiler.sh'))
+            core.setOutput('directory', require('node:path').join(process.cwd(), 'compiler-work'))
+
       - name: Run specs
         working-directory: amber
         # SPEC_FILES: see the 1.22.1 job's Run specs step.
         run: |
+          set --
+          if [ -n "${SLOT_OMIT:-}" ]; then
+            : "${SLOT_SEED:?missing slot seed}"
+            export AMBER_SLOT_FUZZ_SEED="$SLOT_SEED"
+            set -- --tag "~$SLOT_OMIT"
+          fi
           # shellcheck disable=SC2086 # SPEC_FILES is a list of words by design.
-          crystal spec --junit_output .spec-timings/junit.xml $SPEC_FILES
+          crystal spec --junit_output .spec-timings/junit.xml "$@" $SPEC_FILES
         env:
           # Spec fixture programs build with the compiler that runs the suite
           # (spec/support/fixture_compiler.cr).
-          CRYSTAL: crystal
+          CRYSTAL: ${{ steps.selected.outputs.fixture }}
+          CRYSTAL_CACHE_DIR: ${{ steps.selected.outputs.directory }}
 
       - name: Keep per-file spec times
         if: ${{ !cancelled() }}
@@ -698,15 +700,33 @@ jobs:
       - name: Exercise HTTP/2 on four workers with execution contexts
         # The same four-worker run the 1.22.1 job has, on the compiler Amber
         # ships against (#2120): the HTTP/2 suite uses Parallel and Isolated
-        # execution contexts, and connection_limit_spec.cr guards races that
-        # need several threads (#2098). The planner puts it in one part.
+        # execution contexts, and connection_limit_spec.cr (#2098) and
+        # worker_restart_spec.cr (#2249) guard races that need several threads.
+        # The planner puts it in one part.
         if: contains(env.SPEC_STEPS, '|http2-mt|')
         working-directory: amber
         timeout-minutes: 14
         env:
           CRYSTAL: crystal
           CRYSTAL_WORKERS: "4"
-        run: crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr
+        run: crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr spec/amber/jobs/worker_restart_spec.cr
+
+      - name: Check suite objects
+        run: |
+          # The compiler uses the absolute spec path with slashes replaced.
+          find compiler-work -path '*-spec/*.o' -size +0c -print -quit | grep -q .
+
+      # Only a successful default branch push seeds an immutable entry.
+      - name: Stage compiler data
+        if: steps.selected.outputs.publish == 'true'
+        run: mv compiler-work compiler-store
+
+      - name: Save compiler data
+        if: steps.selected.outputs.publish == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.spec-data.outputs.key }}
+          path: compiler-store
 
   # One check that resolves whether the macOS jobs ran or were skipped. A pull
   # request never runs them (decision 0040), so it skips this check too and

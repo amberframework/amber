@@ -526,7 +526,7 @@ ExampleDeadline.allow(900.seconds, __FILE__)
     Amber::Server::RequestSlotPool.new(count, 4096, poison_on_release: SlotFuzz::POISONING)
   end
 
-  describe "request slot leak fuzz (HTTP/1.1)" do
+  describe "request slot leak fuzz (HTTP/1.1)", tags: "slot_pairs" do
     it "keeps every pair's bytes apart in both directions" do
       run_fuzz
     end
@@ -534,11 +534,15 @@ ExampleDeadline.allow(900.seconds, __FILE__)
     it "keeps every pair's bytes apart with the servers on 4 threads" do
       run_fuzz(Fiber::ExecutionContext::Parallel.new("slot-fuzz", 4), 1_u64)
     end
+  end
 
+  describe "request slot leak fuzz (HTTP/1.1)", tags: "slot_writers" do
     it "keeps every response's bytes its own with several writers per response, with the servers on 4 threads" do
       run_fuzz(Fiber::ExecutionContext::Parallel.new("slot-fuzz-writers", 4), 3_u64, several_writers: true)
     end
+  end
 
+  describe "request slot leak fuzz (HTTP/1.1)", tags: "slot_pairs" do
     it "refuses every write and every connection write from a kept response, and leaves the next response's bytes as they were" do
       pool = poisoned_pool(1)
       kept_channel = Channel(HTTP::Server::Response).new(1)

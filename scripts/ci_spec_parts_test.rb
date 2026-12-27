@@ -2,7 +2,9 @@
 
 require "minitest/autorun"
 require "yaml"
+require "tmpdir"
 require_relative "ci_spec_parts"
+require_relative "slot_parts_test"
 
 class CiSpecPartsTest < Minitest::Test
   ROOT = File.expand_path("..", __dir__)
@@ -106,7 +108,8 @@ class CiSpecPartsTest < Minitest::Test
       parts = CiSpecParts.matrix(toolchain, "pull_request", ROOT)
       count = config.fetch("parts")
       assert_equal (1..count).map { |index| ", part #{index} of #{count}" }, parts.map { |part| part["label"] }
-      assert_equal files, parts.flat_map { |part| part["files"].split }.sort
+      expected = files + [CiSpecParts::SLOT]
+      assert_equal expected.sort, parts.flat_map { |part| part["files"].split }.sort
       assert_equal steps.sort, parts.flat_map { |part| part["steps"].split("|").reject(&:empty?) }.sort
       %w[push workflow_dispatch schedule].push(nil).each do |event|
         assert_equal [{"label" => "", "files" => "", "steps" => "|#{steps.join('|')}|"}],
@@ -168,7 +171,7 @@ class CiSpecPartsTest < Minitest::Test
       shared = id == "test" ? %w[http2-mt] : []
       assert_equal (CiSpecParts::TOOLCHAINS.fetch(toolchain).fetch("steps") + shared).sort, guarded.uniq.sort, id
       run = job.fetch("steps").find { |step| step["name"] == "Run specs" }.fetch("run")
-      assert_equal "crystal spec --junit_output .spec-timings/junit.xml $SPEC_FILES", run.lines.last.strip
+      assert_equal 'crystal spec --junit_output .spec-timings/junit.xml "$@" $SPEC_FILES', run.lines.last.strip
     end
     steps = JOBS.fetch("changes").fetch("steps")
     parts = steps.find { |step| step["id"] == "parts" }
@@ -188,9 +191,9 @@ class CiSpecPartsTest < Minitest::Test
                 .to_h { |step| [step["if"][/'\|([a-z0-9-]+)\|'/, 1], step["name"]] }
     assert_equal "Exercise HTTP/2 on four workers with execution contexts", names.fetch("http2-mt")
     orphaned = JOBS.fetch("test").fetch("steps").find { |step| step["name"].start_with?("Exercise orphaned") }
-    assert_equal "crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr", orphaned["run"].lines[2].strip
+    assert_equal "crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr spec/amber/jobs/worker_restart_spec.cr", orphaned["run"].lines[2].strip
     http2 = JOBS.fetch("test").fetch("steps").find { |step| step["name"] == names.fetch("http2-mt") }
-    assert_equal "crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr", http2["run"]
+    assert_equal "crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr spec/amber/jobs/worker_restart_spec.cr", http2["run"]
     assert_equal orphaned["env"], http2["env"]
   end
 
@@ -198,7 +201,7 @@ class CiSpecPartsTest < Minitest::Test
   # per run: in exactly one part on a pull request and in the whole run on
   # every other event (#2120).
   def test_crystal_alpha_runs_the_four_worker_step_once
-    command = "crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr"
+    command = "crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2 spec/amber/server/connection_limit_spec.cr spec/amber/jobs/worker_restart_spec.cr"
     step = JOBS.fetch("crystal-alpha").fetch("steps").find { |item| item["if"] == "contains(env.SPEC_STEPS, '|http2-mt|')" }
     refute_nil step
     assert_equal "Exercise HTTP/2 on four workers with execution contexts", step["name"]
@@ -219,20 +222,83 @@ class CiSpecPartsTest < Minitest::Test
     assert_equal expected, expected.keys.to_h { |id| [id, JOBS.fetch(id)["timeout-minutes"]] }
   end
 
-  def test_the_crystal_alpha_build_cache_key_names_commit_tree_and_image
+  def test_fixture_compiles_cannot_evict_suite_objects
+    wrapper = File.join(ROOT, "scripts/ci_fixture_compiler.sh")
+    Dir.mktmpdir do |root|
+      compiler = File.join(root, "crystal")
+      File.write(compiler, <<~'SH')
+        #!/bin/sh
+        printf '%s|%s|%s' "$CRYSTAL" "${CRYSTAL_CACHE_DIR:-}" "$*"
+        exit 42
+      SH
+      File.chmod(0755, compiler)
+      [nil, ""].each do |workspace|
+        output, status = Open3.capture2e({"GITHUB_WORKSPACE" => workspace}, wrapper, "--version")
+        assert_equal 2, status.exitstatus
+        assert_equal "Missing fixture workspace\n", output
+      end
+      suite = File.join(root, "compiler-work")
+      {suite => File.join(root, "fixture-work"), "explicit" => "explicit", nil => ""}.each do |given, expected|
+        env = {"GITHUB_WORKSPACE" => root, "CRYSTAL_CACHE_DIR" => given,
+               "PATH" => "#{root}:#{ENV.fetch('PATH')}", "CRYSTAL" => wrapper}
+        output, status = Open3.capture2e(env, wrapper, "build", "fixture.cr")
+        assert_equal 42, status.exitstatus
+        assert_equal "crystal|#{expected}|build fixture.cr", output
+      end
+    end
+  end
+
+  def test_spec_data_belongs_to_the_exact_runner_and_successful_default_branch
     job = JOBS.fetch("crystal-alpha")
-    restore = job.fetch("steps").find { |step| step["id"] == "alpha-build" }
-    key = restore.dig("with", "key")
-    digest = job.dig("container", "image")[/@sha256:(\h{64})\z/, 1]
-    refute_nil digest
-    assert_equal "crystal-alpha-${{ env.CRYSTAL_ALPHA_COMMIT }}-${{ env.CRYSTAL_ALPHA_TREE }}-image-#{digest}" \
-                 "-release-no-debug", key
-    build = job.fetch("steps").find { |step| step["name"] == "Build crystal-alpha" }
-    assert_includes build["run"], "make crystal release=1 FLAGS=--no-debug"
-    save = job.fetch("steps").find { |step| step["name"] == "Save the crystal-alpha build" }
-    assert_equal "steps.alpha-build.outputs.cache-hit != 'true'", build["if"]
-    assert_equal build["if"], save["if"]
-    assert_equal "${{ steps.alpha-build.outputs.cache-primary-key }}", save.dig("with", "key")
-    assert_equal restore.dig("with", "path"), save.dig("with", "path")
+    steps = job.fetch("steps")
+    named = steps.to_h { |step| [step["name"], step] }
+    identity = steps.find { |step| step["id"] == "spec-data" }
+    assert_equal job.dig("container", "image").split("@sha256:").last, identity.dig("env", "BUILD_IMAGE")
+    assert_includes identity.dig("with", "script"), "compiler_data_test.js"
+    select = steps.find { |step| step["id"] == "selected" }
+    assert_includes select.dig("with", "script"), "context.eventName, context.ref, context.payload.repository.default_branch"
+    run = named.fetch("Run specs").fetch("run")
+    assert_equal "${{ steps.selected.outputs.directory }}", named.dig("Run specs", "env", "CRYSTAL_CACHE_DIR")
+    assert_includes select.dig("with", "script"), "join(process.cwd(), 'compiler-work')"
+    refute_includes run, "--incremental"
+    restore = named.fetch("Restore compiler data")
+    assert_equal true, restore.fetch("continue-on-error")
+    assert_equal "${{ steps.selected.outputs.fixture }}", named.dig("Run specs", "env", "CRYSTAL")
+    assert_includes select.dig("with", "script"), "ci_fixture_compiler.sh"
+    assert_includes named.fetch("Check suite objects")["run"], "*.o"
+    save = named.fetch("Save compiler data")
+    assert_equal({"path" => "compiler-store", "key" => "${{ steps.spec-data.outputs.key }}"}, restore["with"])
+    assert_equal restore["with"], save["with"]
+    assert_equal "steps.selected.outputs.publish == 'true'", save["if"]
+    assert_equal save["if"], named.fetch("Stage compiler data")["if"]
+    order = [identity, restore, select, named.fetch("Run specs"), named.fetch("Check suite objects"),
+             named.fetch("Stage compiler data"), save]
+    assert_equal order, steps.select { |step| order.include?(step) }
+  end
+
+  def test_alpha_and_trial_install_the_same_verified_release_before_building
+    trial = YAML.safe_load(File.read(File.join(ROOT, ".github/workflows/compiler-trial.yml")))
+    alpha = JOBS.fetch("crystal-alpha")
+    image = alpha.dig("container", "image")
+    assert_match(/@sha256:[a-f0-9]{64}\z/, image)
+    commit = "add764b787a6a1af0f31003e0e1c1cf263382b0e"
+    installer = File.read(File.join(ROOT, "scripts/install_archives.sh"))
+    assert_includes installer, commit
+    [alpha, trial.fetch("jobs").fetch("sample")].each do |job|
+      assert_equal image, job.dig("container", "image")
+      assert_equal commit, job.dig("env", "CRYSTAL_ALPHA_COMMIT")
+      steps = job.fetch("steps")
+      refute steps.any? { |step| step["id"] == "alpha-build" || step.dig("with", "path") == "crystal-alpha/.build" }
+      commands = steps.map { |step| step["run"].to_s }
+      assert_equal 1, commands.count { |run| run.include?("bash scripts/install_archives.sh") }
+      install = commands.index { |run| run.include?("bash scripts/install_archives.sh") }
+      verify = commands.index { |run| run.include?("crystal-alpha/SOURCE_COMMIT.txt") }
+      dependencies = commands.index { |run| run.include?("minecart install --frozen") }
+      assert_operator install, :<, verify
+      assert_operator verify, :<, dependencies
+      assert_includes commands.fetch(verify), '"$CRYSTAL_ALPHA_COMMIT"'
+    end
+    assert_includes trial.dig("jobs", "sample", "steps").find { |step| step["id"] == "identity" }.fetch("run"),
+                    "sha256sum crystal-alpha/libexec/agent-crystal-bin"
   end
 end
