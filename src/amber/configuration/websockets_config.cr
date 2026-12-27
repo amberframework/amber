@@ -100,31 +100,75 @@ module Amber::Configuration
       list_of_errors << "websockets.#{setting}: #{value} is outside #{range.begin} to #{range.end}"
     end
 
+    # One allowed WebSocket origin scheme and the default port a browser omits
+    # from `Origin` (RFC 6454 section 6.2). :nodoc:
+    record OriginScheme, scheme : String, default_port : UInt16
+
+    # Facts and decision rule for `websockets.allowed_origins` entries
+    # (RFC 6454 section 6.2). Boot validation, assignment validation, and the
+    # in-memory proof walk share this declaration. :nodoc:
+    module OriginRule
+      # Schemes accepted in `allowed_origins` with their RFC 6454 default ports.
+      SCHEMES = {
+        OriginScheme.new("https", 443_u16),
+        OriginScheme.new("http", 80_u16),
+      }
+
+      # Trailing characters forbidden at the end of an authority.
+      FORBIDDEN_TRAILING = {'.', ':'}
+
+      # Characters forbidden anywhere in an authority (whitespace is also
+      # refused).
+      FORBIDDEN_CHARS = {'/', '?', '#', '@'}
+
+      # Returns the default port for *scheme*, or nil when *scheme* is not an
+      # allowed origin scheme.
+      # collar: none, :nodoc: called by OriginRule.serialized_origin?; driven by websockets_config_spec.cr
+      def self.default_port_for(scheme : String) : UInt16?
+        SCHEMES.each do |entry|
+          return entry.default_port if entry.scheme == scheme
+        end
+        nil
+      end
+
+      # Returns true when *origin* is accepted in `websockets.allowed_origins`:
+      # either `ANY_ORIGIN` (`"*"`) or a lowercase `http`/`https` serialized
+      # origin without its default port.
+      # collar: none, :nodoc: called by WebSocketsConfig.list_of_errors_in; driven by websockets_config_spec.cr
+      def self.allowed_entry?(origin : String) : Bool
+        origin == ANY_ORIGIN || serialized_origin?(origin)
+      end
+
+      # Returns true when *origin* is a lowercase `http` or `https` serialized
+      # origin without its scheme's default port (RFC 6454 section 6.2).
+      # collar: none, :nodoc: called by OriginRule.allowed_entry?; driven by websockets_config_spec.cr
+      def self.serialized_origin?(origin : String) : Bool
+        scheme, separator, authority = origin.partition("://")
+        return false unless separator == "://"
+        default_port = default_port_for(scheme)
+        return false unless default_port
+        return false if authority.empty? || authority != authority.downcase
+        return false if FORBIDDEN_TRAILING.any? { |char| authority.ends_with?(char) }
+        # A browser leaves the scheme's default port out of `Origin` (RFC 6454
+        # section 6.2), so an entry that names it would never match.
+        return false if authority.ends_with?(":#{default_port}")
+
+        authority.each_char.none? { |char| FORBIDDEN_CHARS.includes?(char) || char.whitespace? }
+      end
+    end
+
     # :nodoc:
+    # collar: none, :nodoc: called by allowed_origins= and validate! via self.class; driven by websockets_config_spec.cr
     def self.list_of_errors_in(allowed_origins : Array(String)) : Array(String)
       list_of_errors = [] of String
       allowed_origins.each do |origin|
-        next if origin == ANY_ORIGIN || serialized_origin?(origin)
+        next if OriginRule.allowed_entry?(origin)
 
         list_of_errors << "websockets.allowed_origins: #{origin.inspect} is not an origin; " \
                           "write it as a browser sends it, for example \"https://app.example\" " \
                           "(lowercase, scheme and host, a port only when it is not the default, no path)"
       end
       list_of_errors
-    end
-
-    private def self.serialized_origin?(origin : String) : Bool
-      scheme, separator, authority = origin.partition("://")
-      return false unless separator == "://"
-      return false unless scheme == "https" || scheme == "http"
-      return false if authority.empty? || authority != authority.downcase
-      return false if authority.ends_with?('.') || authority.ends_with?(':')
-      # A browser leaves the scheme's default port out of `Origin` (RFC 6454
-      # section 6.2), so an entry that names it would never match.
-      default_port = scheme == "https" ? ":443" : ":80"
-      return false if authority.ends_with?(default_port)
-
-      authority.each_char.none? { |char| char.in?('/', '?', '#', '@') || char.whitespace? }
     end
   end
 end

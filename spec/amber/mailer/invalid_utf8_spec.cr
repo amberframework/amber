@@ -82,4 +82,80 @@ describe "Amber::Mailer text that is not valid UTF-8" do
     email.sender_mailbox.display_name.should eq("José")
     email.list_of_to_mailboxes.first.display_name.should eq("Núñez, Ana")
   end
+
+  it "returns the HELO refusal through the SMTP adapter" do
+    adapter = Amber::Mailer::SMTPAdapter.new(helo_domain: text_with_a_bad_byte)
+    result = adapter.deliver(email_with(subject: "Hello"))
+
+    result.is_successful.should be_false
+    result.error.should eq(%(Email was not sent: HELO domain "X\\xFF" is not a domain name or an address literal))
+  end
+
+  it "names the Bcc field when its display name is malformed" do
+    email = email_with(bcc: ["#{text_with_a_bad_byte} <bob@example.com>"])
+    refusal_of(email).should eq({false, "Email was not sent: A Bcc address is not one address"})
+  end
+
+  it "names Reply-To when its quoted display name is malformed" do
+    email = email_with(reply_to: %("#{text_with_a_bad_byte}" <bob@example.com>))
+    refusal_of(email).should eq({false, "Email was not sent: The Reply-To address is not one address"})
+  end
+end
+
+describe Amber::Mailer::HeaderField do
+  describe ".require_media_type" do
+    it "preserves both tokens" do
+      Amber::Mailer::HeaderField.require_media_type("text/plain").should eq("text/plain")
+    end
+
+    context "at the boundary: one byte per token" do
+      it "accepts the shortest type and subtype" do
+        Amber::Mailer::HeaderField.require_media_type("a/b").should eq("a/b")
+      end
+    end
+
+    context "just past the boundary: an absent or malformed subtype" do
+      it "names the missing subtype" do
+        error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::HeaderField.require_media_type("a/") }
+        error.message.should eq(%(Attachment media type "a/" is not a valid media type))
+      end
+
+      it "identifies an invalid byte before matching the token" do
+        error = expect_raises(Amber::Mailer::InvalidEmailError) do
+          Amber::Mailer::HeaderField.require_media_type("a/#{text_with_a_bad_byte}")
+        end
+        error.message.should eq(%(Attachment media type "a/X\\xFF" is not a valid media type))
+      end
+    end
+  end
+
+  describe ".phrase" do
+    it "preserves a plain display name" do
+      Amber::Mailer::HeaderField.phrase("Ada Lovelace").should eq("Ada Lovelace")
+    end
+
+    context "at the boundary: valid UTF-8" do
+      it "quotes the empty name" do
+        Amber::Mailer::HeaderField.phrase("").should eq(%(""))
+      end
+
+      it "encodes the last Unicode scalar, U+10FFFF" do
+        Amber::Mailer::HeaderField.phrase("\u{10FFFF}").should eq("=?UTF-8?B?9I+/vw==?=")
+      end
+    end
+
+    context "just past the boundary: invalid UTF-8" do
+      it "refuses the first sequence beyond U+10FFFF" do
+        above_maximum = String.new(Bytes[0xF4, 0x90, 0x80, 0x80])
+        error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::HeaderField.phrase(above_maximum) }
+        error.message.should eq("A display name is not valid UTF-8")
+      end
+
+      it "refuses a missing continuation byte" do
+        truncated = String.new(Bytes[0xF4, 0x8F, 0xBF])
+        error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::HeaderField.phrase(truncated) }
+        error.message.should eq("A display name is not valid UTF-8")
+      end
+    end
+  end
 end
