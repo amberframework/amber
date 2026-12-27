@@ -70,11 +70,16 @@ jobs:
           # spec-part planner's test compares the index with spec/ on disk.
           sparse-checkout: |
             .github/workflows
+            .github/actions
             scripts
             spec
       # Checkout trusts the runner-owned mount only in its temporary HOME.
       - name: Trust the checked-out workspace for Git in this container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Verify action pins against their release tags
+        run: |
+          ruby scripts/action_pins_test.rb
+          ruby scripts/action_pins.rb
       - name: Test workflow concurrency
         run: ruby scripts/ci_concurrency_test.rb
       - name: Test path selection
@@ -561,7 +566,7 @@ jobs:
       # checks the compiler's version and commit.
       - name: Restore the crystal-alpha build
         id: alpha-build
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: crystal-alpha/.build
           key: crystal-alpha-${{ env.CRYSTAL_ALPHA_COMMIT }}-${{ env.CRYSTAL_ALPHA_TREE }}-image-037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2-release-no-debug
@@ -576,7 +581,7 @@ jobs:
 
       - name: Save the crystal-alpha build
         if: steps.alpha-build.outputs.cache-hit != 'true'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v6.1.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: crystal-alpha/.build
           key: ${{ steps.alpha-build.outputs.cache-primary-key }}
@@ -611,7 +616,7 @@ jobs:
       # check the bottle against its digest before extracting any files.
       - name: Download the h2spec 2.6.0 Linux bottle
         if: contains(env.SPEC_STEPS, '|h2spec|')
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         timeout-minutes: 3
         env: &h2spec-bottle
           H2SPEC_SHA256: d72f6c447db109aa6a6bceb41aed5fcc445ce1008633b8e236e457d686915990 # Homebrew 2.6.0 revision 70ac229, Linux x86-64
@@ -685,7 +690,7 @@ jobs:
         id: spec-data
         env:
           BUILD_IMAGE: 037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             require('./amber/scripts/compiler_data_test.js')
@@ -698,14 +703,14 @@ jobs:
         if: steps.spec-data.outputs.key != ''
         id: restored
         continue-on-error: true
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.spec-data.outputs.key }}
           path: compiler-store
 
       - name: Select an exact hit or a fresh directory
         id: selected
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           BUILD_IMAGE: ${{ steps.spec-data.outputs.image }}
           RESTORED: ${{ steps.restored.outcome }}
@@ -779,7 +784,7 @@ jobs:
 
       - name: Save compiler data
         if: steps.selected.outputs.publish == 'true'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v6.1.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.spec-data.outputs.key }}
           path: compiler-store
