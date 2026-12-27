@@ -602,3 +602,35 @@ describe "shared UUID rule proof walk (#2251)" do
     end
   end
 end
+
+private class DefaultedUuidSchema2251 < Amber::Schema::Definition
+  field :reference, UUID, default: "URN:UUID:#{VALID_HYPHENATED_1955}"
+end
+
+private class ListedUuidSchema2251 < Amber::Schema::Definition
+  field :reference, UUID, enum: ["Urn:Uuid:550e8400-e29b-41d4-a716-446655440000"]
+end
+
+describe "defaults and allowed values of a typed UUID field (#2251)" do
+  it "reads a default whose URN prefix is in capital letters" do
+    schema = DefaultedUuidSchema2251.new({} of String => JSON::Any)
+
+    schema.validate.errors.should be_empty
+    schema.reference.should eq UUID.new(VALID_HYPHENATED_1955)
+  end
+
+  it "accepts every spelling of an allowed value" do
+    ACCEPTED_SPELLINGS_2251.each do |text|
+      schema = ListedUuidSchema2251.new({"reference" => JSON::Any.new(text)})
+      schema.validate.errors.should be_empty, failure_message: text.inspect
+    end
+  end
+
+  it "refuses a UUID that is one digit away from the allowed value" do
+    schema = ListedUuidSchema2251.new({"reference" => JSON::Any.new("550e8400-e29b-41d4-a716-446655440001")})
+
+    schema.validate.errors.map { |error| error.message.to_s }.should eq [
+      "Value must be one of: Urn:Uuid:550e8400-e29b-41d4-a716-446655440000",
+    ]
+  end
+end
