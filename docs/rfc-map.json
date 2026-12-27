@@ -3247,15 +3247,18 @@
   {
     "rfc": "RFC 6454",
     "section": "RFC 6454 6.2 ASCII Serialization of an Origin",
-    "feature": "Checks allowed origins at boot for a lowercase HTTP or HTTPS scheme and host, with no path or user info",
-    "status": "partial",
+    "feature": "Checks allowed origins at boot for a lowercase HTTP or HTTPS scheme and host, with no default port, path or user info",
+    "status": "yes",
     "spec": "spec/amber/websockets/authorization_boundaries_spec.cr:990",
-    "issue": 2327,
+    "issue": null,
     "evidence": {
-      "spec/amber/websockets/authorization_boundaries_spec.cr:990": "it \"refuses an entry in the settings that no browser could send\" do"
+      "spec/amber/websockets/authorization_boundaries_spec.cr:990": "it \"refuses an entry in the settings that no browser could send\" do",
+      "spec/amber/configuration/websockets_config_spec.cr:127": "it \"refuses #{entry}\" do",
+      "spec/amber/configuration/websockets_config_spec.cr:139": "it \"accepts #{entry}\" do",
+      "spec/amber/configuration/websockets_config_spec.cr:148": "it \"refuses #{entry.inspect}\" do"
     },
     "source": "`src/amber/configuration/websockets_config.cr`",
-    "limits": "Amber currently accepts explicit default ports even though browsers omit them. Boot validation lacks refusal examples for explicit default ports, user info, query, fragment, whitespace and a trailing dot or colon.",
+    "limits": "`:443` (https) and `:80` (http) refused; 442/444 and 79/81 accepted. User info, query, fragment, whitespace, trailing dot and colon refused.",
     "group": "RFC 6454: The Web Origin Concept"
   },
   {

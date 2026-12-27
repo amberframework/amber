@@ -14,7 +14,7 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 
 <!-- RFC counts -->
 
-**350 features** · 240 of 266 applicable rows labeled `yes` (90.2%). Excludes `n/a`.
+**350 features** · 241 of 266 applicable rows labeled `yes` (90.6%). Excludes `n/a`.
 
 | Standard | Rows | yes | partial | no | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -31,7 +31,7 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 | RFC 8441: Bootstrapping WebSockets with HTTP/2 | 5 | 3 | 1 | 0 | 1 |
 | RFC 7301: TLS Application-Layer Protocol Negotiation | 2 | 1 | 0 | 0 | 1 |
 | RFC 6455: The WebSocket Protocol | 33 | 27 | 1 | 0 | 5 |
-| RFC 6454: The Web Origin Concept | 4 | 2 | 2 | 0 | 0 |
+| RFC 6454: The Web Origin Concept | 4 | 3 | 1 | 0 | 0 |
 | RFC 3986: Uniform Resource Identifier (URI): Generic Syntax | 11 | 2 | 1 | 0 | 8 |
 | WHATWG URL Standard 5: application/x-www-form-urlencoded | 14 | 11 | 0 | 0 | 3 |
 | WHATWG Encoding Standard 4.2: Names and labels | 3 | 1 | 1 | 0 | 1 |
@@ -67,7 +67,7 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 | RFC 8949: Concise Binary Object Representation (CBOR) | 17 | 11 | 2 | 0 | 4 |
 | RFC 9052: CBOR Object Signing and Encryption (COSE): Structures and Process | 7 | 4 | 1 | 0 | 2 |
 | RFC 9053: CBOR Object Signing and Encryption (COSE): Initial Algorithms | 3 | 3 | 0 | 0 | 0 |
-| Total | 350 | 240 | 26 | 0 | 84 |
+| Total | 350 | 241 | 25 | 0 | 84 |
 
 <!-- End RFC counts -->
 
@@ -77,7 +77,6 @@ Edit the feature tables and run `ruby scripts/rfc_map.rb` from the repository ro
 - [WHATWG label lookup](https://encoding.spec.whatwg.org/#concept-encoding-get) trims first. Amber counts the parsed label before trimming. Padded UTF-8 resolves at 64 bytes and gives 415 at 65. See [decision 0077](decisions/0077-count-charset-padding-before-lookup.md).
 - [WHATWG names and labels](https://encoding.spec.whatwg.org/#names-and-labels) include four encodings that Amber deliberately excludes from forms. The 13 labels for `replacement`, `x-user-defined`, `windows-1255` and `windows-1258` do not resolve. See [decision 0077](decisions/0077-count-charset-padding-before-lookup.md).
 - RFC 3339 §5.7 permits a leap second. Amber refuses second 60 because Crystal Time cannot represent it. See [decision 0075](decisions/0075-rfc3339-year-zero-and-leap-seconds.md).
-- RFC 6454 §6.2 omits default ports. The allowed_origins validator permits explicit :80 for HTTP and :443 for HTTPS by inspection. A serialized browser origin omits those characters, so that list entry cannot match it literally. See [#2327](https://github.com/amberframework/amber/issues/2327).
 
 ### Parsing and guidance
 
@@ -426,7 +425,7 @@ These examples expand the HTTP/1.1 rows above. Each link names the example and i
 | Accepts the application's own origin: scheme `https` or `http` (not `http` when the request came over HTTPS), authority equal to `Host` with the scheme's default port (`:443`/`:80`) dropped; the `Host` is lowercased | RFC 6454 5 Comparing Origins; 4 Origin of a URI (default port) | `src/amber/websockets/handshake_origin.cr` | [spec/amber/websockets/authorization_boundaries_spec.cr:926](../spec/amber/websockets/authorization_boundaries_spec.cr#L926)<br>[spec/amber/websockets/authorization_boundaries_spec.cr:954](../spec/amber/websockets/authorization_boundaries_spec.cr#L954)<br>[spec/amber/websockets/authorization_boundaries_spec.cr:945](../spec/amber/websockets/authorization_boundaries_spec.cr#L945) | schemes `https`, `http` only; default ports 443/80 No example checks that an HTTP origin with port `:80` matches the same host with the port omitted. | partial | [#2328](https://github.com/amberframework/amber/issues/2328) |
 | Accepts an origin listed in `websockets.allowed_origins` (exact string), or every origin under `"*"` | RFC 6454 5 Comparing Origins; RFC 6455 10.2 Origin Considerations | `src/amber/websockets/handshake_origin.cr`<br>`src/amber/configuration/websockets_config.cr` | [spec/amber/websockets/authorization_boundaries_spec.cr:972](../spec/amber/websockets/authorization_boundaries_spec.cr#L972)<br>[spec/amber/websockets/authorization_boundaries_spec.cr:961](../spec/amber/websockets/authorization_boundaries_spec.cr#L961) | `allowed_origins` default `[]`; `ANY_ORIGIN` = `"*"` | yes | - |
 | A handshake with no `Origin` is accepted unless `websockets.origin_required` is set | RFC 6454 7.2 User Agent Requirements; RFC 6455 4.2.1 (item 8) | `src/amber/websockets/handshake_origin.cr`<br>`src/amber/configuration/websockets_config.cr` | [spec/amber/websockets/authorization_boundaries_spec.cr:980](../spec/amber/websockets/authorization_boundaries_spec.cr#L980) | `origin_required` = false | yes | - |
-| Checks allowed origins at boot for a lowercase HTTP or HTTPS scheme and host, with no path or user info | RFC 6454 6.2 ASCII Serialization of an Origin | `src/amber/configuration/websockets_config.cr` | [spec/amber/websockets/authorization_boundaries_spec.cr:990](../spec/amber/websockets/authorization_boundaries_spec.cr#L990) | Amber currently accepts explicit default ports even though browsers omit them. Boot validation lacks refusal examples for explicit default ports, user info, query, fragment, whitespace and a trailing dot or colon. | partial | [#2327](https://github.com/amberframework/amber/issues/2327) |
+| Checks allowed origins at boot for a lowercase HTTP or HTTPS scheme and host, with no default port, path or user info | RFC 6454 6.2 ASCII Serialization of an Origin | `src/amber/configuration/websockets_config.cr` | [spec/amber/websockets/authorization_boundaries_spec.cr:990](../spec/amber/websockets/authorization_boundaries_spec.cr#L990)<br>[spec/amber/configuration/websockets_config_spec.cr:127](../spec/amber/configuration/websockets_config_spec.cr#L127)<br>[spec/amber/configuration/websockets_config_spec.cr:139](../spec/amber/configuration/websockets_config_spec.cr#L139)<br>[spec/amber/configuration/websockets_config_spec.cr:148](../spec/amber/configuration/websockets_config_spec.cr#L148) | `:443` (https) and `:80` (http) refused; 442/444 and 79/81 accepted. User info, query, fragment, whitespace, trailing dot and colon refused. | yes | - |
 
 ## RFC 3986: Uniform Resource Identifier (URI): Generic Syntax
 

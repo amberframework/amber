@@ -115,6 +115,9 @@
   `max_streams_per_connection` below 1 and a negative `header_table_size`
   already stopped the start, with an `ArgumentError` that did not name the
   `server.http2` key (#2350).
+- A `websockets.allowed_origins` entry that names its scheme's default port,
+  `:443` for `https` or `:80` for `http`, stops the app at boot. Remove the
+  port. A browser never sends it, so the entry never matched (#2327).
 
 ### Changed
 
@@ -190,6 +193,7 @@
   `ArgumentError`, which `deliver` did not turn into a failed result. A quoted
   display name with such bytes was sent with `U+FFFD` in their place; it is
   refused too (#2255).
+- `allowed_origins` refuses an entry with a default port (#2327).
 
 ## 2.0.0-beta.26 (2026-12-25)
 
