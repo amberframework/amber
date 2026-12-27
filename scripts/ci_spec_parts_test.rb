@@ -229,7 +229,8 @@ class CiSpecPartsTest < Minitest::Test
     select = steps.find { |step| step["id"] == "selected" }
     assert_includes select.dig("with", "script"), "context.eventName, context.ref, context.payload.repository.default_branch"
     run = named.fetch("Run specs").fetch("run")
-    assert_includes run, 'export CRYSTAL_CACHE_DIR="$GITHUB_WORKSPACE/compiler-work"'
+    assert_equal "${{ steps.selected.outputs.directory }}", named.dig("Run specs", "env", "CRYSTAL_CACHE_DIR")
+    assert_includes select.dig("with", "script"), "join(process.cwd(), 'compiler-work')"
     refute_includes run, "--incremental"
     restore = named.fetch("Restore compiler data")
     save = named.fetch("Save compiler data")

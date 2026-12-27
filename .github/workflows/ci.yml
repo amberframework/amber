@@ -707,18 +707,19 @@ jobs:
             const decision = prepare(process.cwd(), inputs, {success: RESTORED, hit: HIT, matched: MATCHED},
               context.eventName, context.ref, context.payload.repository.default_branch)
             core.setOutput('publish', decision.publish)
+            core.setOutput('directory', require('node:path').join(process.cwd(), 'compiler-work'))
 
       - name: Run specs
         working-directory: amber
         # SPEC_FILES: see the 1.22.1 job's Run specs step.
         run: |
-          export CRYSTAL_CACHE_DIR="$GITHUB_WORKSPACE/compiler-work"
           # shellcheck disable=SC2086 # SPEC_FILES is a list of words by design.
           crystal spec --junit_output .spec-timings/junit.xml $SPEC_FILES
         env:
           # Spec fixture programs build with the compiler that runs the suite
           # (spec/support/fixture_compiler.cr).
           CRYSTAL: crystal
+          CRYSTAL_CACHE_DIR: ${{ steps.selected.outputs.directory }}
 
       - name: Keep per-file spec times
         if: ${{ !cancelled() }}
