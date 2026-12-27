@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.0-beta.26.1 (unreleased)
+
+Beta.26 with Beryl 0.2.14, so an app can use Grant 0.32.6.
+
+### Upgrade notes
+
+- **Beryl 0.2.14 is required** (#2480). An app that names Beryl in its own
+  `shard.yml` asks for 0.2.14 too, and Grant has to be a release that requires
+  the same version. Each TLS connection without a post-quantum key exchange now
+  logs one warning to `beryl.tls`; set that log source's level to change it.
+  Beryl no longer supports Intel Macs. An app that calls Beryl itself reads the
+  upgrade notes of
+  [0.2.13](https://github.com/amberframework/beryl/releases/tag/v0.2.13) and
+  [0.2.14](https://github.com/amberframework/beryl/releases/tag/v0.2.14).
+
 ## 2.0.0-beta.26 (2026-12-25)
 
 A security release on top of beta.25, with the same compiler, dependency pins and
