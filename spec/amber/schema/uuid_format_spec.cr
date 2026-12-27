@@ -658,6 +658,14 @@ describe "UUIDs inside a list or a hash (#2251)" do
     Amber::Schema::TypeCoercion.coerce(submitted, "Array(UUID)").should eq converted
   end
 
+  it "reads a single UUID sent as text for a list" do
+    all_ones = JSON::Any.new([JSON::Any.new("11111111-1111-1111-1111-111111111111")])
+    from_urn = JSON::Any.new([JSON::Any.new(VALID_HYPHENATED_1955)])
+
+    Amber::Schema::TypeCoercion.coerce(JSON::Any.new("1" * 32), "Array(UUID)").should eq all_ones
+    Amber::Schema::TypeCoercion.coerce(JSON::Any.new("\"URN:UUID:#{VALID_HYPHENATED_1955}\""), "Array(UUID)").should eq from_urn
+  end
+
   it "converts a hash value whose URN prefix is in capital letters" do
     submitted = JSON::Any.new({"reference" => JSON::Any.new("URN:UUID:#{VALID_HYPHENATED_1955}")})
     converted = JSON::Any.new({"reference" => JSON::Any.new(VALID_HYPHENATED_1955)})
