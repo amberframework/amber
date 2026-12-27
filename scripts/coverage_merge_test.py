@@ -7,8 +7,22 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from xml.etree import ElementTree as XML
 
-from coverage_merge import load_part, main, merge
+from coverage_merge import load_part, main, merge, read_lines
+
+
+def report(source, *, tag="coverage", filename="x.cr", number="1", hits="1", copies=1, total=1, covered=1):
+    """Changes one XML field at a time while keeping paths intact."""
+    root = XML.Element(tag, {"lines-valid": str(total), "lines-covered": str(covered)})
+    if source is not None:
+        XML.SubElement(XML.SubElement(root, "sources"), "source").text = str(source)
+    lines = XML.SubElement(XML.SubElement(root, "class", filename=str(filename)), "lines")
+    for _ in range(copies):
+        line = XML.SubElement(lines, "line", number=number)
+        if hits is not None:
+            line.set("hits", hits)
+    return XML.tostring(root)
 
 
 class CoverageMergeTest(unittest.TestCase):
@@ -30,50 +44,50 @@ class CoverageMergeTest(unittest.TestCase):
 
     def test_part_edges(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp) / "coverage" / "src" / "x.cr" / "a&b"
+            source = root / "src"
             path = root / "part-1" / "cobertura.xml"
-            path.parent.mkdir()
-            xml = (f'<coverage lines-valid="1" lines-covered="1"><sources><source>{root}/src/</source>'
-                   '</sources><class filename="x.cr"><lines><line number="1" hits="1"/>'
-                   '</lines></class></coverage>')
-            line = '<line number="1" hits="1"/>'
-            miss = xml.replace('hits="1"', 'hits="0"').replace('lines-covered="1"', 'lines-covered="0"')
-            duplicate = xml.replace(line, line + line)
+            path.parent.mkdir(parents=True)
             with self.assertRaisesRegex(SystemExit, "^coverage: missing part 2$"):
                 load_part(root, 2, root)
 
-            # Keep other fields valid so a second guard cannot hide a regression.
             invalid = {
-                "empty": "",
-                "truncated": xml[:-1],
-                "missing source": "<coverage/>",
-                "wrong root": xml.replace("coverage", "report"),
-                "parent": xml.replace("x.cr", "../x.cr"),
-                "sibling source": xml.replace("/src/", "/src-other/"),
-                "absolute sibling": xml.replace("x.cr", str(root / "lib/x.cr")),
-                "duplicate": duplicate,
-                "duplicate with raw counts": duplicate.replace('lines-valid="1" lines-covered="1"',
-                                                               'lines-valid="2" lines-covered="2"'),
-                "zero line": xml.replace('number="1"', 'number="0"'),
-                "negative hits": miss.replace('hits="0"', 'hits="-1"'),
-                "missing hits": xml.replace(' hits="1"', ""),
-                "invalid number": xml.replace('number="1"', 'number="x"'),
-                "wrong total": xml.replace('lines-valid="1"', 'lines-valid="2"'),
-                "wrong hits": xml.replace('hits="1"', 'hits="0"'),
-                "no measured lines": xml.replace(line, "").replace('lines-valid="1" lines-covered="1"',
-                                                                   'lines-valid="0" lines-covered="0"'),
+                "empty": b"",
+                "truncated": report(source)[:-1],
+                "missing source": report(None),
+                "wrong root": report(source, tag="report"),
+                "parent": report(source, filename="../x.cr"),
+                "sibling source": report(root / "src-other"),
+                "absolute sibling": report(source, filename=root / "lib/x.cr"),
+                "duplicate": report(source, copies=2),
+                "duplicate with raw counts": report(source, copies=2, total=2, covered=2),
+                "zero line": report(source, number="0"),
+                "negative hits": report(source, hits="-1", covered=0),
+                "missing hits": report(source, hits=None),
+                "invalid number": report(source, number="x"),
+                "wrong total": report(source, total=2),
+                "wrong hits": report(source, hits="0"),
+                "no measured lines": report(source, copies=0, total=0, covered=0),
             }
             for case, data in invalid.items():
                 with self.subTest(case=case):
-                    path.write_text(data)
+                    path.write_bytes(data)
                     with self.assertRaisesRegex(SystemExit, "^coverage: invalid part 1$"):
                         load_part(root, 1, root)
 
-            path.write_text(miss)
+            # The public message names the part. Check which guard rejected it too.
+            for case, reason in [("wrong root", "invalid report"), ("sibling source", "invalid source"),
+                                 ("absolute sibling", "invalid source"), ("parent", "invalid source"),
+                                 ("duplicate", "invalid line"), ("duplicate with raw counts", "invalid line")]:
+                with self.subTest(case=case):
+                    with self.assertRaisesRegex(ValueError, f"^{reason}$"):
+                        read_lines(invalid[case], root)
+
+            path.write_bytes(report(source, hits="0", covered=0))
             self.assertEqual({("src/x.cr", 1): False}, load_part(root, 1, root))
-            path.write_text(xml)
+            path.write_bytes(report(source))
             self.assertEqual({("src/x.cr", 1): True}, load_part(root, 1, root))
-            path.write_text(xml.replace('hits="1"', 'hits="2"'))
+            path.write_bytes(report(source, hits="2"))
             self.assertEqual({("src/x.cr", 1): True}, load_part(root, 1, root))
 
     def test_matrix_size_and_missing_report(self):
@@ -82,13 +96,11 @@ class CoverageMergeTest(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "^usage: coverage_merge.py DIRECTORY PART_COUNT_1_TO_256$"):
                     main(args)
         with tempfile.TemporaryDirectory() as folder:
-            data = (f'<coverage lines-valid="1" lines-covered="1"><sources><source>{Path.cwd()}/src/</source>'
-                    '</sources><class filename="x.cr"><lines><line number="1" hits="1"/>'
-                    '</lines></class></coverage>')
+            data = report(Path.cwd() / "src")
             for n in range(1, 257):
                 directory = Path(folder) / f"part-{n}"
                 directory.mkdir()
-                (directory / "cobertura.xml").write_text(data)
+                (directory / "cobertura.xml").write_bytes(data)
                 if n == 1:
                     with self.assertRaisesRegex(SystemExit, "^coverage: missing part 2$"):
                         main([folder, "2"])
