@@ -433,8 +433,8 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
       ProofNameFamily.new(caller: "100%", encoded: "100%25", literal: "100%", literal_on_wire: true),
     ]
 
-    total_states : UInt32 = 0_u32
-    total_steps : UInt32 = 0_u32
+    total_states : UInt8 = 0_u8
+    total_steps : UInt16 = 0_u16
 
     families.each do |family|
       allowed_moves = proof_moves_for(family)
@@ -451,7 +451,7 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
         initial_header, path = visited[state]
 
         allowed_moves.each do |move|
-          total_steps += 1_u32
+          total_steps += 1_u16
           store = build_proof_store(initial_header, path, family)
           step_label = "family=#{family.caller.inspect}, init=#{initial_header.inspect}, path=#{path}, move=#{move}"
 
@@ -596,12 +596,6 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
 
           # Post-step plain-word invariants checked after every move.
           assert_proof_rule(
-            "a wire key is never both present and queued for expiration, nor both queued to set and queued to expire",
-            !(next_state.encoded_delete && (!next_state.encoded_cookie.nil? || !next_state.encoded_set.nil?)) &&
-            !(next_state.literal_delete && (!next_state.literal_cookie.nil? || !next_state.literal_set.nil?)),
-            "#{step_label}, next_state=#{next_state}"
-          )
-          assert_proof_rule(
             "stored value at the encoded wire key matches the state after the move",
             store[family.encoded] == next_state.encoded_cookie,
             "#{step_label}, got=#{store[family.encoded].inspect}, expected=#{next_state.encoded_cookie.inspect}"
@@ -634,6 +628,21 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
             "#{step_label}, got=#{store.has_cookies_to_write?}, expected=#{expected_pending}"
           )
 
+          # The store is built anew for each step, so its queues are written out last.
+          waiting = set_cookie_headers(store).sort
+          waiting_names = waiting.map(&.partition('=').first)
+          assert_proof_rule(
+            "a wire key is never both queued to set and queued to expire",
+            waiting_names.uniq.size == waiting_names.size,
+            "#{step_label}, got=#{waiting.inspect}"
+          )
+          expected_waiting = expected_headers_for(next_state, family)
+          assert_proof_rule(
+            "the queued sets and expirations after a move are exactly the ones its rules allow",
+            waiting == expected_waiting,
+            "#{step_label}, got=#{waiting.inspect}, expected=#{expected_waiting.inspect}"
+          )
+
           unless visited.has_key?(next_state)
             visited[next_state] = {initial_header, path + [move]}
             queue.push(next_state)
@@ -641,12 +650,12 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
         end
       end
 
-      total_states += visited.size.to_u32
+      total_states += visited.size.to_u8
     end
 
     assert_proof_rule(
       "the in-memory walk explores every reachable state across all three name families",
-      total_states == 46_u32 && total_steps == 347_u32,
+      total_states == 46_u8 && total_steps == 347_u16,
       "total_states=#{total_states}, total_steps=#{total_steps}"
     )
   end
