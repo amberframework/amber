@@ -619,6 +619,13 @@ describe "defaults and allowed values of a typed UUID field (#2251)" do
     schema.reference.should eq UUID.new(VALID_HYPHENATED_1955)
   end
 
+  it "reads a value and a default before validation" do
+    schema = ListedUuidSchema2251.new({"reference" => JSON::Any.new("URN:UUID:#{VALID_HYPHENATED_1955}")})
+
+    schema.reference.should eq UUID.new(VALID_HYPHENATED_1955)
+    DefaultedUuidSchema2251.new({} of String => JSON::Any).reference.should eq UUID.new(VALID_HYPHENATED_1955)
+  end
+
   it "accepts every spelling of an allowed value" do
     ACCEPTED_SPELLINGS_2251.each do |text|
       schema = ListedUuidSchema2251.new({"reference" => JSON::Any.new(text)})
