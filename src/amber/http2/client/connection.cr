@@ -213,16 +213,23 @@ module Amber::HTTP2
         count = nil
         has_outbound_bytes = false
         @lock.synchronize do
-          taken = stream.take_into(slice)
-          if taken > 0
+          facts = stream.read_facts(
+            is_connection_over: @is_over,
+            bytes_waiting: slice.empty? ? 0_u32 : stream.buffered_bytesize,
+          )
+          case Stream::BodyReadRule.decide_read(facts)
+          in .bytes?
+            taken = stream.take_into(slice)
             unless @is_over
               @core.acknowledge_received_data(stream.id, taken)
               has_outbound_bytes = @core.outbound_bytes > 0
             end
             count = taken
-          elsif stream.has_ended? && !stream.has_dropped_body_bytes?
+          in .clean_end?
             count = 0
-          else
+          in .wait?
+            # No bytes wait yet and the stream is still live.
+          in .stream_closed_error?, .connection_lost_error?, .abandoned_error?, .timeout_error?
             raise_stream_failure(stream)
           end
         end
@@ -248,7 +255,7 @@ module Amber::HTTP2
           # finds the stream gone at once.
           stream.mark_released
           stream.wake_all
-          unread_bytesize = @is_over && stream.carries_tunnel? ? 0 : stream.discard
+          unread_bytesize = Stream::BodyReadRule.drops_unread_bytes_on_release?(@is_over, stream.carries_tunnel?) ? stream.discard : 0
           unless @is_over
             begin
               if @core.stream_state(stream.id).closed?

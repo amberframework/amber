@@ -1572,3 +1572,818 @@ describe "Amber::HTTP2::Client WebSocket whose stream is released with bytes unr
     end)
   end
 end
+
+# Exposes protected stream transitions to the in-memory proof walk.
+class Amber::HTTP2::Client::Stream
+  def spec_append(data : Bytes) : Nil
+    append(data)
+  end
+
+  def spec_mark_ended : Nil
+    mark_ended
+  end
+
+  def spec_mark_released : Nil
+    mark_released
+  end
+
+  def spec_fail(error : Amber::HTTP2::Client::Error) : Nil
+    fail(error)
+  end
+
+  def spec_take_into(slice : Bytes) : Int32
+    take_into(slice)
+  end
+
+  def spec_discard : Int32
+    discard
+  end
+
+  def spec_buffered_bytesize : UInt32
+    buffered_bytesize
+  end
+
+  def spec_read_facts(
+    *,
+    is_connection_over : Bool,
+    bytes_waiting : UInt32 = buffered_bytesize,
+    has_abandon_signal_fired : Bool = false,
+    time_left_of_request : Time::Span? = nil,
+  ) : BodyReadRule::Facts
+    read_facts(
+      is_connection_over: is_connection_over,
+      bytes_waiting: bytes_waiting,
+      has_abandon_signal_fired: has_abandon_signal_fired,
+      time_left_of_request: time_left_of_request,
+    )
+  end
+end
+
+# Moves walked in every reachable order by the in-memory response body proof.
+private enum BodyProofMove : UInt8
+  BytesArrive
+  ResponseEnds
+  BodyIsRead
+  SignalFires
+  TimePasses
+  StreamIsReleased
+  ConnectionEnds
+end
+
+# Plain-word rules from issue #2452 checked after every step of the walk.
+private enum BodyProofRuleId : UInt8
+  AbandonedWithUnreadOrUnfinished
+  TimeoutWithUnreadOrUnfinished
+  UnreadBytesBeforeTimeout
+  EmptyOrFullyReadCleanEnd
+  ReleasedWithoutSignal
+  TunnelAfterConnectionEnded
+  ConnectionFailedBeforeEnd
+  LiveStreamWaits
+
+  def description : String
+    case self
+    in .abandoned_with_unread_or_unfinished?
+      "An abandoned request whose server sent unread body bytes or had not ended the response raises AbandonedError and never ends cleanly"
+    in .timeout_with_unread_or_unfinished?
+      "A request past its request timeout raises TimeoutError when body bytes wait or the response has not ended"
+    in .unread_bytes_before_timeout?
+      "A stream with unread body bytes waiting before its request timeout returns those bytes"
+    in .empty_or_fully_read_clean_end?
+      "A response whose body is empty, or whose every byte was already read before release, ends cleanly even after the signal fires or the timeout passes"
+    in .released_without_signal?
+      "A stream released without the abandon signal raises StreamClosedError when unread bytes were dropped or the server had not ended the response"
+    in .tunnel_after_connection_ended?
+      "A WebSocket tunnel whose connection ended before release keeps arrived bytes and ends cleanly once every byte is read"
+    in .connection_failed_before_end?
+      "A stream whose connection ended before the server ended the response fails once arrived bytes are read"
+    in .live_stream_waits?
+      "A live stream with no bytes waiting, not ended, not released, not failed and not past its request timeout waits"
+    end
+  end
+end
+
+# Elapsed times walked when a request timeout is set (0, 1 ns before, at, 1 ns past).
+private PROOF_TIME_STAGES = {
+  0.nanoseconds,
+  HELD_REQUEST_TIMEOUT - 1.nanosecond,
+  HELD_REQUEST_TIMEOUT,
+  HELD_REQUEST_TIMEOUT + 1.nanosecond,
+}
+
+# Pure history facts of one state in the in-memory walk; used as the independent
+# oracle so a fault in `BodyReadRule` or `Stream` fails loudly.
+private struct BodyProofState
+  getter? carries_tunnel : Bool
+  getter? has_request_timeout : Bool
+  getter total_body_bytes : UInt8
+  getter bytes_sent : UInt8
+  getter bytes_sent_while_attached : UInt8
+  getter bytes_read : UInt8
+  getter? was_released : Bool
+  getter? was_released_while_unread_bytes_waited : Bool
+  getter? connection_was_over_when_released : Bool
+  getter? server_sent_end : Bool
+  getter? server_ended_while_attached : Bool
+  getter? has_abandon_signal_fired : Bool
+  getter? is_connection_over : Bool
+  getter? connection_failed_before_end : Bool
+  getter time_stage : UInt8
+
+  def initialize(
+    @carries_tunnel : Bool,
+    @has_request_timeout : Bool,
+    @total_body_bytes : UInt8,
+    @bytes_sent : UInt8 = 0_u8,
+    @bytes_sent_while_attached : UInt8 = 0_u8,
+    @bytes_read : UInt8 = 0_u8,
+    @was_released : Bool = false,
+    @was_released_while_unread_bytes_waited : Bool = false,
+    @connection_was_over_when_released : Bool = false,
+    @server_sent_end : Bool = false,
+    @server_ended_while_attached : Bool = false,
+    @has_abandon_signal_fired : Bool = false,
+    @is_connection_over : Bool = false,
+    @connection_failed_before_end : Bool = false,
+    @time_stage : UInt8 = 0_u8,
+  )
+  end
+
+  def elapsed : Time::Span
+    PROOF_TIME_STAGES[@time_stage]
+  end
+
+  def time_left_of_request : Time::Span?
+    @has_request_timeout ? HELD_REQUEST_TIMEOUT - elapsed : nil
+  end
+
+  # Literal expected value of whether release dropped unread body bytes, computed
+  # from history facts alone without calling `BodyReadRule`.
+  def expected_dropped_body_bytes? : Bool
+    @was_released_while_unread_bytes_waited && !(@connection_was_over_when_released && @carries_tunnel)
+  end
+
+  # Literal expected unread bytes still waiting in the stream buffer.
+  def expected_bytes_waiting : UInt32
+    expected_dropped_body_bytes? ? 0_u32 : (@bytes_sent_while_attached - @bytes_read).to_u32
+  end
+
+  # Literal expected timeout state from the elapsed `Time::Span` value.
+  def expected_timeout_passed? : Bool
+    !@carries_tunnel && @has_request_timeout && elapsed >= HELD_REQUEST_TIMEOUT
+  end
+
+  # Literal expected outcome and governing plain-word rule from issue #2452.
+  def expected_outcome_and_rule : {Amber::HTTP2::Client::Stream::BodyReadRule::Outcome, BodyProofRuleId}
+    if expected_bytes_waiting > 0_u32
+      if expected_timeout_passed?
+        if @has_abandon_signal_fired && !@carries_tunnel
+          return {Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::AbandonedError, BodyProofRuleId::AbandonedWithUnreadOrUnfinished}
+        end
+        return {Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::TimeoutError, BodyProofRuleId::TimeoutWithUnreadOrUnfinished}
+      end
+      if @carries_tunnel && @was_released && @connection_was_over_when_released
+        return {Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::Bytes, BodyProofRuleId::TunnelAfterConnectionEnded}
+      end
+      return {Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::Bytes, BodyProofRuleId::UnreadBytesBeforeTimeout}
+    end
+
+    if @server_ended_while_attached && !expected_dropped_body_bytes?
+      if @carries_tunnel && @was_released && @connection_was_over_when_released
+        return {Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::CleanEnd, BodyProofRuleId::TunnelAfterConnectionEnded}
+      end
+      return {Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::CleanEnd, BodyProofRuleId::EmptyOrFullyReadCleanEnd}
+    end
+
+    if @connection_failed_before_end
+      if @has_abandon_signal_fired && !@carries_tunnel
+        return {Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::AbandonedError, BodyProofRuleId::AbandonedWithUnreadOrUnfinished}
+      end
+      return {Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::ConnectionLostError, BodyProofRuleId::ConnectionFailedBeforeEnd}
+    end
+
+    if @was_released
+      if @has_abandon_signal_fired && !@carries_tunnel
+        return {Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::AbandonedError, BodyProofRuleId::AbandonedWithUnreadOrUnfinished}
+      end
+      return {Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::StreamClosedError, BodyProofRuleId::ReleasedWithoutSignal}
+    end
+
+    if expected_timeout_passed?
+      if @has_abandon_signal_fired && !@carries_tunnel
+        return {Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::AbandonedError, BodyProofRuleId::AbandonedWithUnreadOrUnfinished}
+      end
+      return {Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::TimeoutError, BodyProofRuleId::TimeoutWithUnreadOrUnfinished}
+    end
+
+    {Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::Wait, BodyProofRuleId::LiveStreamWaits}
+  end
+
+  # Returns the next pure history state after *move*, or nil if *move* does not
+  # apply in this state.
+  def apply_move(move : BodyProofMove) : BodyProofState?
+    case move
+    in .bytes_arrive?
+      return nil if @is_connection_over || @server_sent_end || @bytes_sent >= @total_body_bytes
+      attached_bytes = @was_released ? @bytes_sent_while_attached : @bytes_sent_while_attached + 1_u8
+      copy_with(bytes_sent: @bytes_sent + 1_u8, bytes_sent_while_attached: attached_bytes)
+    in .response_ends?
+      return nil if @is_connection_over || @server_sent_end || @bytes_sent != @total_body_bytes
+      ended_attached = @was_released ? @server_ended_while_attached : true
+      copy_with(server_sent_end: true, server_ended_while_attached: ended_attached)
+    in .body_is_read?
+      outcome, _rule = expected_outcome_and_rule
+      case outcome
+      in .bytes?
+        copy_with(bytes_read: @bytes_read + 1_u8)
+      in .clean_end?, .timeout_error?, .abandoned_error?, .stream_closed_error?, .connection_lost_error?
+        # `ResponseBody#read` releases the stream on clean end (`finish`) and on
+        # any error (`close`); `StreamTunnel#read` leaves release to `close`/`abort`.
+        return self if @carries_tunnel || @was_released
+        released_state
+      in .wait?
+        self
+      end
+    in .signal_fires?
+      return nil if @carries_tunnel || @has_abandon_signal_fired
+      after_release = @was_released ? self : released_state
+      after_release.copy_with(has_abandon_signal_fired: true)
+    in .time_passes?
+      return nil unless @has_request_timeout
+      return nil if @time_stage >= (PROOF_TIME_STAGES.size - 1).to_u8
+      copy_with(time_stage: @time_stage + 1_u8)
+    in .stream_is_released?
+      return nil if @was_released
+      released_state
+    in .connection_ends?
+      return nil if @is_connection_over
+      failed_before_end = @connection_failed_before_end || (!@was_released && !@server_ended_while_attached)
+      copy_with(is_connection_over: true, connection_failed_before_end: failed_before_end)
+    end
+  end
+
+  private def released_state : BodyProofState
+    had_unread = expected_bytes_waiting > 0_u32
+    copy_with(
+      was_released: true,
+      was_released_while_unread_bytes_waited: @was_released_while_unread_bytes_waited || had_unread,
+      connection_was_over_when_released: @was_released ? @connection_was_over_when_released : @is_connection_over,
+    )
+  end
+
+  def copy_with(
+    bytes_sent : UInt8 = @bytes_sent,
+    bytes_sent_while_attached : UInt8 = @bytes_sent_while_attached,
+    bytes_read : UInt8 = @bytes_read,
+    was_released : Bool = @was_released,
+    was_released_while_unread_bytes_waited : Bool = @was_released_while_unread_bytes_waited,
+    connection_was_over_when_released : Bool = @connection_was_over_when_released,
+    server_sent_end : Bool = @server_sent_end,
+    server_ended_while_attached : Bool = @server_ended_while_attached,
+    has_abandon_signal_fired : Bool = @has_abandon_signal_fired,
+    is_connection_over : Bool = @is_connection_over,
+    connection_failed_before_end : Bool = @connection_failed_before_end,
+    time_stage : UInt8 = @time_stage,
+  ) : BodyProofState
+    BodyProofState.new(
+      carries_tunnel: @carries_tunnel,
+      has_request_timeout: @has_request_timeout,
+      total_body_bytes: @total_body_bytes,
+      bytes_sent: bytes_sent,
+      bytes_sent_while_attached: bytes_sent_while_attached,
+      bytes_read: bytes_read,
+      was_released: was_released,
+      was_released_while_unread_bytes_waited: was_released_while_unread_bytes_waited,
+      connection_was_over_when_released: connection_was_over_when_released,
+      server_sent_end: server_sent_end,
+      server_ended_while_attached: server_ended_while_attached,
+      has_abandon_signal_fired: has_abandon_signal_fired,
+      is_connection_over: is_connection_over,
+      connection_failed_before_end: connection_failed_before_end,
+      time_stage: time_stage,
+    )
+  end
+end
+
+# Replays *trace* on a real `Amber::HTTP2::Client::Stream` using the running
+# client's `Stream::BodyReadRule` decisions and returns the resulting stream and
+# connection/signal/clock flags.
+private def replay_body_proof_on_real_stream(
+  initial : BodyProofState,
+  trace : Array(BodyProofMove),
+) : {Amber::HTTP2::Client::Stream, Bool, Bool, Time::Span?}
+  stream = Amber::HTTP2::Client::Stream.new(1, carries_tunnel: initial.carries_tunnel?)
+  is_connection_over = false
+  has_abandon_signal_fired = false
+  time_stage = 0_u8
+  read_buffer = Bytes.new(1)
+
+  release_real_stream = -> do
+    return if stream.was_released?
+    stream.spec_mark_released
+    if Amber::HTTP2::Client::Stream::BodyReadRule.drops_unread_bytes_on_release?(is_connection_over, stream.carries_tunnel?)
+      stream.spec_discard
+    end
+  end
+
+  trace.each do |move|
+    time_left = initial.has_request_timeout? ? HELD_REQUEST_TIMEOUT - PROOF_TIME_STAGES[time_stage] : nil
+    case move
+    in .bytes_arrive?
+      stream.spec_append(Bytes[0x61_u8]) unless stream.was_released?
+    in .response_ends?
+      stream.spec_mark_ended unless stream.was_released?
+    in .body_is_read?
+      facts = stream.spec_read_facts(
+        is_connection_over: is_connection_over,
+        has_abandon_signal_fired: has_abandon_signal_fired,
+        time_left_of_request: time_left,
+      )
+      outcome = Amber::HTTP2::Client::Stream::BodyReadRule.decide_read(facts)
+      case outcome
+      in .bytes?
+        taken = stream.spec_take_into(read_buffer)
+        taken.should eq(1), "Expected real Stream#take_into to copy 1 byte for trace #{trace.inspect}"
+      in .clean_end?, .timeout_error?, .abandoned_error?, .stream_closed_error?, .connection_lost_error?
+        release_real_stream.call unless stream.carries_tunnel?
+      in .wait?
+      end
+    in .signal_fires?
+      has_abandon_signal_fired = true
+      release_real_stream.call
+    in .time_passes?
+      time_stage += 1_u8
+    in .stream_is_released?
+      release_real_stream.call
+    in .connection_ends?
+      is_connection_over = true
+      if !stream.was_released? && !stream.has_ended?
+        stream.spec_fail(Amber::HTTP2::Client::ConnectionLostError.new("The server closed the HTTP/2 connection"))
+      end
+    end
+  end
+
+  final_time_left = initial.has_request_timeout? ? HELD_REQUEST_TIMEOUT - PROOF_TIME_STAGES[time_stage] : nil
+  {stream, is_connection_over, has_abandon_signal_fired, final_time_left}
+end
+
+# Checks that *stream* and `Stream::BodyReadRule.decide_read` agree with every
+# literal fact and plain-word rule for *state* reached via *trace*.
+private def verify_body_proof_state(
+  initial : BodyProofState,
+  state : BodyProofState,
+  trace : Array(BodyProofMove),
+  rule_hits : Hash(BodyProofRuleId, UInt32),
+) : Nil
+  stream, is_connection_over, has_abandon_signal_fired, time_left = replay_body_proof_on_real_stream(initial, trace)
+  expected_outcome, rule_id = state.expected_outcome_and_rule
+
+  stream.carries_tunnel?.should eq(state.carries_tunnel?),
+    "Rule violated: #{rule_id.description} (carries_tunnel? mismatch on trace #{trace.inspect})"
+  stream.was_released?.should eq(state.was_released?),
+    "Rule violated: #{rule_id.description} (was_released? mismatch on trace #{trace.inspect})"
+  stream.has_ended?.should eq(state.server_ended_while_attached?),
+    "Rule violated: #{rule_id.description} (has_ended? mismatch on trace #{trace.inspect})"
+  stream.has_dropped_body_bytes?.should eq(state.expected_dropped_body_bytes?),
+    "Rule violated: #{rule_id.description} (has_dropped_body_bytes? mismatch on trace #{trace.inspect})"
+  stream.spec_buffered_bytesize.should eq(state.expected_bytes_waiting),
+    "Rule violated: #{rule_id.description} (buffered_bytesize mismatch on trace #{trace.inspect})"
+
+  facts = stream.spec_read_facts(
+    is_connection_over: is_connection_over,
+    has_abandon_signal_fired: has_abandon_signal_fired,
+    time_left_of_request: time_left,
+  )
+  actual_outcome = Amber::HTTP2::Client::Stream::BodyReadRule.decide_read(facts)
+  actual_outcome.should eq(expected_outcome),
+    "Rule violated: #{rule_id.description}\n  trace: #{trace.inspect}\n  expected: #{expected_outcome}, got: #{actual_outcome}\n  facts: #{facts.inspect}"
+  rule_hits[rule_id] = rule_hits[rule_id] + 1_u32
+end
+
+describe Amber::HTTP2::Client::Stream::BodyReadRule do
+  describe ".decide_read" do
+    it "walks every reachable order of the seven moves in memory through Stream and BodyReadRule" do
+      initial_configs = [
+        BodyProofState.new(carries_tunnel: false, has_request_timeout: false, total_body_bytes: 0_u8),
+        BodyProofState.new(carries_tunnel: false, has_request_timeout: false, total_body_bytes: 1_u8),
+        BodyProofState.new(carries_tunnel: false, has_request_timeout: false, total_body_bytes: 2_u8),
+        BodyProofState.new(carries_tunnel: false, has_request_timeout: true, total_body_bytes: 0_u8),
+        BodyProofState.new(carries_tunnel: false, has_request_timeout: true, total_body_bytes: 1_u8),
+        BodyProofState.new(carries_tunnel: false, has_request_timeout: true, total_body_bytes: 2_u8),
+        BodyProofState.new(carries_tunnel: true, has_request_timeout: false, total_body_bytes: 0_u8),
+        BodyProofState.new(carries_tunnel: true, has_request_timeout: false, total_body_bytes: 1_u8),
+        BodyProofState.new(carries_tunnel: true, has_request_timeout: false, total_body_bytes: 2_u8),
+      ]
+      rule_hits = {} of BodyProofRuleId => UInt32
+      BodyProofRuleId.each { |rule_id| rule_hits[rule_id] = 0_u32 }
+      visited_states = 0_u32
+      checked_transitions = 0_u32
+
+      initial_configs.each do |initial|
+        seen = Set(BodyProofState).new
+        queue = Deque({BodyProofState, Array(BodyProofMove)}).new
+        seen.add(initial)
+        queue << {initial, [] of BodyProofMove}
+
+        while item = queue.shift?
+          state, trace = item
+          verify_body_proof_state(initial, state, trace, rule_hits)
+          visited_states += 1_u32
+
+          BodyProofMove.each do |move|
+            next_state = state.apply_move(move)
+            next unless next_state
+            checked_transitions += 1_u32
+            next_trace = trace + [move]
+            if seen.add?(next_state)
+              queue << {next_state, next_trace}
+            else
+              verify_body_proof_state(initial, next_state, next_trace, rule_hits)
+            end
+          end
+        end
+      end
+
+      visited_states.should eq 1_055_u32
+      checked_transitions.should eq 3_023_u32
+      BodyProofRuleId.each do |rule_id|
+        rule_hits[rule_id].should be > 0_u32, "Rule was never exercised: #{rule_id.description}"
+      end
+    end
+
+    context "at the boundary" do
+      it "returns Bytes at 1 ns before request timeout and CleanEnd at 0 unread bytes" do
+        before_limit = Amber::HTTP2::Client::Stream::BodyReadRule::Facts.new(
+          bytes_waiting: 1_u32,
+          has_dropped_body_bytes: false,
+          has_response_ended: true,
+          was_released: false,
+          has_abandon_signal_fired: false,
+          time_left_of_request: 1.nanosecond,
+          is_connection_over: false,
+          carries_tunnel: false,
+        )
+        Amber::HTTP2::Client::Stream::BodyReadRule.decide_read(before_limit).should eq Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::Bytes
+
+        clean_end = Amber::HTTP2::Client::Stream::BodyReadRule::Facts.new(
+          bytes_waiting: 0_u32,
+          has_dropped_body_bytes: false,
+          has_response_ended: true,
+          was_released: true,
+          has_abandon_signal_fired: true,
+          time_left_of_request: 0.nanoseconds,
+          is_connection_over: true,
+          carries_tunnel: false,
+        )
+        Amber::HTTP2::Client::Stream::BodyReadRule.decide_read(clean_end).should eq Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::CleanEnd
+      end
+    end
+
+    context "just past the boundary" do
+      it "returns TimeoutError at 0 ns left, AbandonedError after signal with dropped bytes, and StreamClosedError without signal" do
+        at_limit = Amber::HTTP2::Client::Stream::BodyReadRule::Facts.new(
+          bytes_waiting: 1_u32,
+          has_dropped_body_bytes: false,
+          has_response_ended: true,
+          was_released: false,
+          has_abandon_signal_fired: false,
+          time_left_of_request: 0.nanoseconds,
+          is_connection_over: false,
+          carries_tunnel: false,
+        )
+        Amber::HTTP2::Client::Stream::BodyReadRule.decide_read(at_limit).should eq Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::TimeoutError
+
+        abandoned = Amber::HTTP2::Client::Stream::BodyReadRule::Facts.new(
+          bytes_waiting: 0_u32,
+          has_dropped_body_bytes: true,
+          has_response_ended: true,
+          was_released: true,
+          has_abandon_signal_fired: true,
+          time_left_of_request: nil,
+          is_connection_over: false,
+          carries_tunnel: false,
+        )
+        Amber::HTTP2::Client::Stream::BodyReadRule.decide_read(abandoned).should eq Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::AbandonedError
+
+        closed_tunnel = Amber::HTTP2::Client::Stream::BodyReadRule::Facts.new(
+          bytes_waiting: 0_u32,
+          has_dropped_body_bytes: true,
+          has_response_ended: true,
+          was_released: true,
+          has_abandon_signal_fired: false,
+          time_left_of_request: nil,
+          is_connection_over: false,
+          carries_tunnel: true,
+        )
+        Amber::HTTP2::Client::Stream::BodyReadRule.decide_read(closed_tunnel).should eq Amber::HTTP2::Client::Stream::BodyReadRule::Outcome::StreamClosedError
+
+        with_report_server(request_timeout: HELD_REQUEST_TIMEOUT) do |client|
+          holding_the_request_clock do |started_at|
+            client.before_the_body = -> do
+              wait_for_whole_response(client)
+              Amber::HTTP2::Client::RequestClock.spec_instant = started_at + HELD_REQUEST_TIMEOUT
+              nil
+            end
+            error = expect_raises(Amber::HTTP2::Client::TimeoutError) { client.exec(HTTP::Request.new("GET", "/report")) }
+            error.message.should eq REQUEST_TIMEOUT_MESSAGE
+          end
+        end
+      end
+    end
+  end
+
+  describe ".drops_unread_bytes_on_release?" do
+    it "drops unread bytes for requests in both connection states and for tunnels while the connection is open" do
+      Amber::HTTP2::Client::Stream::BodyReadRule.drops_unread_bytes_on_release?(false, false).should be_true
+      Amber::HTTP2::Client::Stream::BodyReadRule.drops_unread_bytes_on_release?(true, false).should be_true
+      Amber::HTTP2::Client::Stream::BodyReadRule.drops_unread_bytes_on_release?(false, true).should be_true
+    end
+
+    context "at the boundary" do
+      it "keeps unread bytes only for a WebSocket tunnel once the connection is over" do
+        Amber::HTTP2::Client::Stream::BodyReadRule.drops_unread_bytes_on_release?(true, true).should be_false
+      end
+    end
+
+    context "just past the boundary" do
+      it "still drops unread bytes on an open connection for a tunnel, causing StreamClosedError on read" do
+        Amber::HTTP2::Client::Stream::BodyReadRule.drops_unread_bytes_on_release?(false, true).should be_true
+        with_report_server do |client|
+          abandon = Channel(Nil).new
+          error = expect_raises(Amber::HTTP2::Client::AbandonedError) do
+            client.exec(HTTP::Request.new("GET", "/report"), abandon: abandon) do |response|
+              abandon_whole_response(client, abandon)
+              response.body_io.read(Bytes.new(1))
+            end
+          end
+          should_be_abandoned(error)
+        end
+      end
+    end
+  end
+
+  describe ".abandoned_outcome?" do
+    it "turns a read failure into AbandonedError only when the abandon signal fired on a request stream" do
+      Amber::HTTP2::Client::Stream::BodyReadRule.abandoned_outcome?(true, false).should be_true
+      Amber::HTTP2::Client::Stream::BodyReadRule.abandoned_outcome?(false, false).should be_false
+    end
+
+    context "at the boundary" do
+      it "never turns a WebSocket tunnel error into AbandonedError" do
+        Amber::HTTP2::Client::Stream::BodyReadRule.abandoned_outcome?(true, true).should be_false
+        Amber::HTTP2::Client::Stream::BodyReadRule.abandoned_outcome?(false, true).should be_false
+      end
+    end
+
+    context "just past the boundary" do
+      it "raises AbandonedError with StreamClosedError cause when signal fired on a request" do
+        with_report_server do |client|
+          abandon = Channel(Nil).new
+          error = expect_raises(Amber::HTTP2::Client::AbandonedError) do
+            client.exec(HTTP::Request.new("GET", "/report"), abandon: abandon) do |response|
+              abandon_whole_response(client, abandon)
+              response.body_io.read(Bytes.new(1))
+            end
+          end
+          should_be_abandoned(error)
+        end
+      end
+    end
+  end
+end
+
+describe Amber::HTTP2::Client::Stream::BodyReadRule::Facts do
+  describe "#timeout_passed?" do
+    it "reports false when no request timeout is set or time remains" do
+      no_limit = Amber::HTTP2::Client::Stream::BodyReadRule::Facts.new(
+        bytes_waiting: 1_u32,
+        has_dropped_body_bytes: false,
+        has_response_ended: false,
+        was_released: false,
+        has_abandon_signal_fired: false,
+        time_left_of_request: nil,
+        is_connection_over: false,
+        carries_tunnel: false,
+      )
+      no_limit.timeout_passed?.should be_false
+    end
+
+    context "at the boundary" do
+      it "reports false with 1 ns left and true at 0 ns left" do
+        one_ns_left = Amber::HTTP2::Client::Stream::BodyReadRule::Facts.new(
+          bytes_waiting: 1_u32,
+          has_dropped_body_bytes: false,
+          has_response_ended: false,
+          was_released: false,
+          has_abandon_signal_fired: false,
+          time_left_of_request: 1.nanosecond,
+          is_connection_over: false,
+          carries_tunnel: false,
+        )
+        one_ns_left.timeout_passed?.should be_false
+
+        zero_left = Amber::HTTP2::Client::Stream::BodyReadRule::Facts.new(
+          bytes_waiting: 1_u32,
+          has_dropped_body_bytes: false,
+          has_response_ended: false,
+          was_released: false,
+          has_abandon_signal_fired: false,
+          time_left_of_request: 0.nanoseconds,
+          is_connection_over: false,
+          carries_tunnel: false,
+        )
+        zero_left.timeout_passed?.should be_true
+      end
+    end
+
+    context "just past the boundary" do
+      it "reports true at -1 ns left, ignores timeout on a tunnel, and raises TimeoutError on read" do
+        past_limit = Amber::HTTP2::Client::Stream::BodyReadRule::Facts.new(
+          bytes_waiting: 1_u32,
+          has_dropped_body_bytes: false,
+          has_response_ended: false,
+          was_released: false,
+          has_abandon_signal_fired: false,
+          time_left_of_request: -1.nanosecond,
+          is_connection_over: false,
+          carries_tunnel: false,
+        )
+        past_limit.timeout_passed?.should be_true
+
+        tunnel_past_limit = Amber::HTTP2::Client::Stream::BodyReadRule::Facts.new(
+          bytes_waiting: 1_u32,
+          has_dropped_body_bytes: false,
+          has_response_ended: false,
+          was_released: false,
+          has_abandon_signal_fired: false,
+          time_left_of_request: -1.nanosecond,
+          is_connection_over: false,
+          carries_tunnel: true,
+        )
+        tunnel_past_limit.timeout_passed?.should be_false
+
+        with_report_server(request_timeout: HELD_REQUEST_TIMEOUT) do |client|
+          holding_the_request_clock do |started_at|
+            client.before_the_body = -> do
+              wait_for_whole_response(client)
+              Amber::HTTP2::Client::RequestClock.spec_instant = started_at + HELD_REQUEST_TIMEOUT + 1.nanosecond
+              nil
+            end
+            error = expect_raises(Amber::HTTP2::Client::TimeoutError) { client.exec(HTTP::Request.new("GET", "/report")) }
+            error.message.should eq REQUEST_TIMEOUT_MESSAGE
+          end
+        end
+      end
+    end
+  end
+end
+
+describe Amber::HTTP2::Client::Connection do
+  describe "#read_body" do
+    it "copies buffered bytes and returns 0 once the ended response has no dropped bytes" do
+      with_report_server do |client|
+        client.exec(HTTP::Request.new("GET", "/report")) do |_response|
+          connection = open_connection(client)
+          stream = wait_for_whole_response(client)
+          buffer = Bytes.new(REPORT_BODY.bytesize)
+          connection.read_body(stream, buffer).should eq REPORT_BODY.bytesize
+          String.new(buffer).should eq REPORT_BODY
+          connection.read_body(stream, buffer).should eq 0
+        end
+      end
+    end
+
+    context "at the boundary" do
+      it "does not consume buffered bytes for an empty slice and still returns 0 after a release with 0 unread bytes" do
+        with_report_server do |client|
+          client.exec(HTTP::Request.new("GET", "/report")) do |_response|
+            connection = open_connection(client)
+            stream = wait_for_whole_response(client)
+            connection.read_body(stream, Bytes.empty).should eq 0
+            buffer = Bytes.new(REPORT_BODY.bytesize)
+            connection.read_body(stream, buffer).should eq REPORT_BODY.bytesize
+            String.new(buffer).should eq REPORT_BODY
+            connection.release(stream)
+            connection.read_body(stream, buffer).should eq 0
+          end
+        end
+      end
+    end
+
+    context "just past the boundary" do
+      it "raises StreamClosedError when even 1 unread byte was dropped on release" do
+        with_report_server do |client|
+          client.exec(HTTP::Request.new("GET", "/report")) do |_response|
+            connection = open_connection(client)
+            stream = wait_for_whole_response(client)
+            partial = Bytes.new(REPORT_BODY.bytesize - 1)
+            connection.read_body(stream, partial).should eq REPORT_BODY.bytesize - 1
+            connection.release(stream)
+            error = expect_raises(Amber::HTTP2::Client::StreamClosedError) do
+              connection.read_body(stream, Bytes.new(1))
+            end
+            error.message.should eq "HTTP/2 stream 1 was released by the client"
+          end
+        end
+      end
+    end
+  end
+
+  describe "#release" do
+    it "drops unread body bytes and marks the stream released" do
+      with_report_server do |client|
+        client.exec(HTTP::Request.new("GET", "/report")) do |_response|
+          connection = open_connection(client)
+          stream = wait_for_whole_response(client)
+          connection.release(stream)
+          stream.was_released?.should be_true
+          stream.has_dropped_body_bytes?.should be_true
+          stream.spec_buffered_bytesize.should eq 0_u32
+        end
+      end
+    end
+
+    context "at the boundary" do
+      it "leaves has_dropped_body_bytes? false when 0 unread bytes wait" do
+        with_report_server(body: "") do |client|
+          client.exec(HTTP::Request.new("GET", "/report")) do |_response|
+            connection = open_connection(client)
+            stream = wait_for_whole_response(client)
+            connection.release(stream)
+            stream.was_released?.should be_true
+            stream.has_dropped_body_bytes?.should be_false
+          end
+        end
+      end
+    end
+
+    context "just past the boundary" do
+      it "drops 1 unread byte and causes the next read to raise StreamClosedError" do
+        with_report_server(body: "x") do |client|
+          client.exec(HTTP::Request.new("GET", "/report")) do |_response|
+            connection = open_connection(client)
+            stream = wait_for_whole_response(client)
+            connection.release(stream)
+            stream.has_dropped_body_bytes?.should be_true
+            error = expect_raises(Amber::HTTP2::Client::StreamClosedError) do
+              connection.read_body(stream, Bytes.new(1))
+            end
+            error.message.should eq "HTTP/2 stream 1 was released by the client"
+          end
+        end
+      end
+    end
+  end
+end
+
+describe Amber::HTTP2::Client::ResponseBody do
+  describe "#read" do
+    it "reads the whole response body to clean end" do
+      with_report_server do |client|
+        client.exec(HTTP::Request.new("GET", "/report")) do |response|
+          response.body_io.gets_to_end.should eq REPORT_BODY
+          response.body_io.read(Bytes.new(1)).should eq 0
+        end
+      end
+    end
+
+    context "at the boundary" do
+      it "returns 0 without consuming bytes for an empty slice and returns the body 1 ns before request_timeout" do
+        with_report_server(request_timeout: HELD_REQUEST_TIMEOUT) do |client|
+          holding_the_request_clock do |started_at|
+            client.exec(HTTP::Request.new("GET", "/report")) do |response|
+              wait_for_whole_response(client)
+              response.body_io.read(Bytes.empty).should eq 0
+              Amber::HTTP2::Client::RequestClock.spec_instant = started_at + HELD_REQUEST_TIMEOUT - 1.nanosecond
+              response.body_io.gets_to_end.should eq REPORT_BODY
+            end
+          end
+        end
+      end
+    end
+
+    context "just past the boundary" do
+      it "raises IO::Error on a closed response body and TimeoutError at request_timeout" do
+        with_report_server do |client|
+          client.exec(HTTP::Request.new("GET", "/report")) do |response|
+            wait_for_whole_response(client)
+            response.body_io.close
+            error = expect_raises(IO::Error) { response.body_io.read(Bytes.new(1)) }
+            error.message.should eq "Closed stream"
+          end
+        end
+
+        with_report_server(request_timeout: HELD_REQUEST_TIMEOUT) do |client|
+          holding_the_request_clock do |started_at|
+            client.exec(HTTP::Request.new("GET", "/report")) do |response|
+              wait_for_whole_response(client)
+              Amber::HTTP2::Client::RequestClock.spec_instant = started_at + HELD_REQUEST_TIMEOUT
+              error = expect_raises(Amber::HTTP2::Client::TimeoutError) { response.body_io.read(Bytes.new(1)) }
+              error.message.should eq REQUEST_TIMEOUT_MESSAGE
+            end
+          end
+        end
+      end
+    end
+  end
+end

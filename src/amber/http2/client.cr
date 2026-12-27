@@ -581,7 +581,8 @@ module Amber::HTTP2
           deliver_http1(exchange, settings, clock, decodes_response, abandonment) { |response| yield response }
         end
       rescue error
-        raise error unless abandonment && abandonment.abandoned? && !error.is_a?(AbandonedError)
+        has_abandon_signal_fired = !abandonment.nil? && abandonment.abandoned?
+        raise error unless Stream::BodyReadRule.abandoned_outcome?(has_abandon_signal_fired, carries_tunnel: false) && !error.is_a?(AbandonedError)
         raise AbandonedError.new("#{request.request_line_method} #{request.resource} was abandoned by its caller", cause: error)
       ensure
         abandonment.try &.finish
@@ -647,7 +648,7 @@ module Amber::HTTP2
       buffer = Bytes.new(REQUEST_BODY_CHUNK_BYTESIZE)
       memory = IO::Memory.new
       while (count = body_io.read(buffer)) > 0
-        if memory.bytesize.to_u64 + count > max_bytesize
+        if memory.bytesize.to_u64 + count.to_u64 > max_bytesize
           body_io.close
           raise ResponseTooLargeError.new("The response body is larger than max_response_body_bytesize (#{max_bytesize} bytes)")
         end
