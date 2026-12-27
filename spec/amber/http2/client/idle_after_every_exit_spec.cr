@@ -27,7 +27,7 @@ private CLOSE_FRAME = "\x88\x00"
 
 # Answers each request by its path and sends the error code of each GOAWAY
 # it reads to *goaways*.
-private def server_ending_streams(goaways : Channel(Mica::HTTP2::ErrorCode)) : HTTP2HostileServer
+private def server_ending_streams(goaways : Channel(Mica::HTTP2::ErrorCode?)) : HTTP2HostileServer
   HTTP2HostileServer.new do |peer, _index|
     peer.send_settings([Mica::HTTP2::Setting.new(Mica::HTTP2::SettingId::EnableConnectProtocol, 1_u32)])
     while frame = peer.next_frame
@@ -66,7 +66,7 @@ end
 # GOAWAY. A stream the client still counts as open holds that GOAWAY back;
 # the PING timeout stays at 20 s, far past the 5 s waited here.
 private def expect_idle_goaway_after(& : Amber::HTTP2::Client ->) : Nil
-  goaways = Channel(Mica::HTTP2::ErrorCode).new(4)
+  goaways = Channel(Mica::HTTP2::ErrorCode?).new(4)
   server = server_ending_streams(goaways)
   client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, idle_timeout: 300.milliseconds)
   begin
@@ -126,7 +126,7 @@ describe "Amber::HTTP2::Client watchdog" do
   # The idle timeout stays at 90 s and the PING timeout at 20 s, so only the
   # close itself can end the watchdog within 5 s.
   it "ends as soon as the client closes" do
-    server = server_ending_streams(Channel(Mica::HTTP2::ErrorCode).new(4))
+    server = server_ending_streams(Channel(Mica::HTTP2::ErrorCode?).new(4))
     client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true)
     begin
       client.get("/").body.should eq "ok"
