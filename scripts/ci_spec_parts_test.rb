@@ -276,20 +276,29 @@ class CiSpecPartsTest < Minitest::Test
     assert_equal order, steps.select { |step| order.include?(step) }
   end
 
-  def test_the_crystal_alpha_build_cache_key_names_commit_tree_and_image
-    job = JOBS.fetch("crystal-alpha")
-    restore = job.fetch("steps").find { |step| step["id"] == "alpha-build" }
-    key = restore.dig("with", "key")
-    digest = job.dig("container", "image")[/@sha256:(\h{64})\z/, 1]
-    refute_nil digest
-    assert_equal "crystal-alpha-${{ env.CRYSTAL_ALPHA_COMMIT }}-${{ env.CRYSTAL_ALPHA_TREE }}-image-#{digest}" \
-                 "-release-no-debug", key
-    build = job.fetch("steps").find { |step| step["name"] == "Build crystal-alpha" }
-    assert_includes build["run"], "make crystal release=1 FLAGS=--no-debug"
-    save = job.fetch("steps").find { |step| step["name"] == "Save the crystal-alpha build" }
-    assert_equal "steps.alpha-build.outputs.cache-hit != 'true'", build["if"]
-    assert_equal build["if"], save["if"]
-    assert_equal "${{ steps.alpha-build.outputs.cache-primary-key }}", save.dig("with", "key")
-    assert_equal restore.dig("with", "path"), save.dig("with", "path")
+  def test_alpha_and_trial_install_the_same_verified_release_before_building
+    trial = YAML.safe_load(File.read(File.join(ROOT, ".github/workflows/compiler-trial.yml")))
+    alpha = JOBS.fetch("crystal-alpha")
+    image = alpha.dig("container", "image")
+    assert_match(/@sha256:[a-f0-9]{64}\z/, image)
+    commit = "add764b787a6a1af0f31003e0e1c1cf263382b0e"
+    installer = File.read(File.join(ROOT, "scripts/install_archives.sh"))
+    assert_includes installer, commit
+    [alpha, trial.fetch("jobs").fetch("sample")].each do |job|
+      assert_equal image, job.dig("container", "image")
+      assert_equal commit, job.dig("env", "CRYSTAL_ALPHA_COMMIT")
+      steps = job.fetch("steps")
+      refute steps.any? { |step| step["id"] == "alpha-build" || step.dig("with", "path") == "crystal-alpha/.build" }
+      commands = steps.map { |step| step["run"].to_s }
+      assert_equal 1, commands.count { |run| run.include?("bash scripts/install_archives.sh") }
+      install = commands.index { |run| run.include?("bash scripts/install_archives.sh") }
+      verify = commands.index { |run| run.include?("crystal-alpha/SOURCE_COMMIT.txt") }
+      dependencies = commands.index { |run| run.include?("minecart install --frozen") }
+      assert_operator install, :<, verify
+      assert_operator verify, :<, dependencies
+      assert_includes commands.fetch(verify), '"$CRYSTAL_ALPHA_COMMIT"'
+    end
+    assert_includes trial.dig("jobs", "sample", "steps").find { |step| step["id"] == "identity" }.fetch("run"),
+                    "sha256sum crystal-alpha/libexec/agent-crystal-bin"
   end
 end

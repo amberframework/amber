@@ -12,7 +12,7 @@ archive_platform() {
 }
 
 check_runtime() {
-  if [[ ! $1 =~ ^glibc\ ([0-9]+)\.([0-9]+)$ ]] ||
+  if [[ ! ${1-} =~ ^glibc\ ([0-9]+)\.([0-9]+)$ ]] ||
      ! (( 10#${BASH_REMATCH[1]} > 2 || (10#${BASH_REMATCH[1]} == 2 && 10#${BASH_REMATCH[2]} >= 38) )); then
     echo "release archives require glibc 2.38 or newer" >&2
     return 1
@@ -39,7 +39,19 @@ fetch_archive() {
   echo "$actual"
 }
 
+check_version() {
+  local output
+  if ! output=$("./$1" --version) || [[ $output != "$2 "* ]]; then
+    echo "$1: version mismatch" >&2
+    return 1
+  fi
+  echo "$output"
+}
+
 install_archives() (
+  for field in RUNNER_TEMP GITHUB_PATH GITHUB_ENV; do
+    [[ -n ${!field:-} ]] || { echo "missing $field" >&2; exit 1; }
+  done
   target=$(archive_platform "$(uname -s)" "$(uname -m)")
   if [[ $target == linux-* ]]; then check_runtime "$(getconf GNU_LIBC_VERSION || :)"; fi
   case $target in
@@ -65,14 +77,14 @@ install_archives() (
   # Linux arm64 tar members start with ./, the other releases use bare names.
   tar xzf "minecart-$target.tar.gz" -C "$prefix/bin"
   rm "crystal-alpha-$target.tar.gz" "minecart-$target.tar.gz"
-  [[ $(cat "$prefix/SOURCE_COMMIT.txt") == add764b787a6a1af0f31003e0e1c1cf263382b0e ]] ||
+  [[ -r $prefix/SOURCE_COMMIT.txt && $(cat "$prefix/SOURCE_COMMIT.txt") == add764b787a6a1af0f31003e0e1c1cf263382b0e ]] ||
     { echo "crystal-alpha: source commit mismatch" >&2; exit 1; }
   cd "$prefix/bin"
   ln -s crystal-alpha crystal
   ln -s shards-alpha shards
-  ./crystal-alpha --version
-  ./minecart --version | grep -F 'Minecart 2025.11.25.14 '
-  ./shards-alpha --version | grep -F 'Minecart 2025.11.25.14 '
+  check_version crystal-alpha 'Crystal 1.22.3'
+  check_version minecart 'Minecart 2025.11.25.14'
+  check_version shards-alpha 'Minecart 2025.11.25.14'
   echo "$PWD" >> "${GITHUB_PATH:?}"
   echo "CRYSTAL=crystal-alpha" >> "${GITHUB_ENV:?}"
   echo "COMPILER_SHA256=$compiler" >> "$GITHUB_ENV"
