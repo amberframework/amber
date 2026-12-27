@@ -31,3 +31,10 @@ verify_archive_jobs([
   'coverage.yml measure',
   'coverage.yml coverage',
 ])
+
+# The planner checks that its entry point runs as a separate command.
+changes = YAML.safe_load(File.read(".github/workflows/ci.yml"), aliases: true).fetch("jobs").fetch("changes")
+commands = changes.fetch("steps").map { |step| step["run"] }
+%w[ci_spec_parts_test archive_jobs_test].each do |test|
+  raise "#{test} requires a separate CI step" unless commands.count("ruby scripts/#{test}.rb") == 1
+end
