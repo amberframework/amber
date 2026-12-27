@@ -429,11 +429,9 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|lock|')) }}
     # Stock shards installs from shard.lock by commit and ignores its
-    # `checksum:` lines. This job installs with Minecart (shards-alpha),
-    # from a SHA-256 verified release archive, which verifies every
-    # checksum, so a lock whose checksum does not match the source fails
-    # the build. A copy of the lock with one checksum changed must fail too,
-    # which proves the check can fail.
+    # `checksum:` lines. Verify the Minecart release archive by SHA-256.
+    # Minecart then checks every locked source checksum. A copy of the
+    # lock with one checksum changed must fail too.
     name: shard.lock checksums verified by Minecart
     runs-on: ubuntu-24.04
     env:

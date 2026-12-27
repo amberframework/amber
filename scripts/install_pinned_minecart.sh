@@ -5,7 +5,8 @@ set -euo pipefail
 # it is downloaded and checked against the sha256 below. Every other machine
 # builds the release's source commit, which is checked by its Git tree first.
 # To move to a new release, update the version, the commit, the tree and the
-# sha256 of each archive (the release's SHA256SUMS lists them).
+# sha256 of each archive (the release's SHA256SUMS lists them). Update
+# the independent archive pins and fixture tag in install_pinned_minecart_test.rb.
 minecart_version=2025.11.25.14
 minecart_commit=74a421d7e115ec63a926d23cb344987232514f9e
 minecart_tree=00df75469b1436582b8e221e2dfca4c416117dea
@@ -68,8 +69,8 @@ fi
 
 test -x "$install_root/bin/minecart"
 test -x "$install_root/bin/shards-alpha"
-"$install_root/bin/minecart" --version | grep -F "Minecart $minecart_version"
-"$install_root/bin/shards-alpha" --version | grep -F "Minecart $minecart_version"
+"$install_root/bin/minecart" --version | grep -F "Minecart $minecart_version "
+"$install_root/bin/shards-alpha" --version | grep -F "Minecart $minecart_version "
 
 if [[ -n "${GITHUB_PATH:-}" ]]; then
   echo "$install_root/bin" >> "$GITHUB_PATH"
