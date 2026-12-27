@@ -14,6 +14,8 @@ require 'tmpdir'
 class InstallPinnedMinecartTest < Minitest::Test
   SCRIPT = File.expand_path('install_pinned_minecart.sh', __dir__)
 
+  SOURCE_COMMIT = '74a421d7e115ec63a926d23cb344987232514f9e'
+  SOURCE_TREE = '00df75469b1436582b8e221e2dfca4c416117dea'
   PINS = {
     'Linux-x86_64' => '6e588ab8a1e0a1c2981f4108f73e6ce6f7daee7ddfe4182d73836bae12d234f4',
     'Darwin-arm64' => 'ceeabb2dfafaaea68f29efb73379c9ac827ef26b33e3421a7cafd8e9f0480d8b'
@@ -78,19 +80,32 @@ class InstallPinnedMinecartTest < Minitest::Test
     source = File.join(@root, 'source')
     git = ['git', '-C', source, '-c', 'user.name=Test', '-c', 'user.email=test@example.org']
     assert system('git', 'init', '-q', source)
-    assert system(*git, 'commit', '-q', '--allow-empty', '-m', 'Another commit')
+    FileUtils.mkdir_p(File.join(source, 'bin'))
+    File.write(File.join(source, 'bin/minecart'), 'fixture')
+    assert system(*git, 'add', 'bin/minecart')
+    assert system(*git, '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'Another commit')
+    actual, status = Open3.capture2(*git, 'log', '-1', '--format=commit %H, tree %T')
+    assert status.success?
     assert system(*git, 'tag', 'v2025.11.25.14')
     output, status = install('Linux-aarch64')
     assert_equal 1, status.exitstatus
-    assert_match(/\AThe Minecart source is commit \h{40}, tree \h{40}, expected commit \h{40}, tree \h{40}\n\z/,
-                 output.lines.last)
+    assert_equal "The Minecart source is #{actual.chomp}, expected commit #{SOURCE_COMMIT}, tree #{SOURCE_TREE}\n",
+                 output.lines.last
     assert_nothing_installed
   end
 
   def test_an_empty_platform_means_this_machine
     this_machine = "#{`uname -s`.chomp}-#{`uname -m`.chomp}"
-    expected = install(this_machine).first.lines.last
-    assert_equal expected, install('').first.lines.last
-    assert_equal expected, install(nil).first.lines.last
+    output, status = install(this_machine)
+    expected = output.lines.last
+    refute_nil expected
+    assert_equal PINS.key?(this_machine) ? 1 : 128, status.exitstatus
+    assert_nothing_installed
+    ['', nil].each do |platform|
+      result, code = install(platform)
+      assert_equal status.exitstatus, code.exitstatus
+      assert_equal expected, result.lines.last
+      assert_nothing_installed
+    end
   end
 end

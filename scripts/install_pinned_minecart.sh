@@ -6,7 +6,7 @@ set -euo pipefail
 # builds the release's source commit, which is checked by its Git tree first.
 # To move to a new release, update the version, the commit, the tree and the
 # sha256 of each archive (the release's SHA256SUMS lists them). Update
-# the independent archive pins and fixture tag in install_pinned_minecart_test.rb.
+# the independent archive and source pins and fixture tag in install_pinned_minecart_test.rb.
 minecart_version=2025.11.25.14
 minecart_commit=74a421d7e115ec63a926d23cb344987232514f9e
 minecart_tree=00df75469b1436582b8e221e2dfca4c416117dea
@@ -53,12 +53,13 @@ else
     git -C "$install_root" remote add origin "$minecart_repository"
   fi
   git -C "$install_root" fetch --depth=1 origin "$minecart_source_ref"
-  git -C "$install_root" checkout -q --detach FETCH_HEAD
-  actual_source=$(git -C "$install_root" log -1 --format='commit %H, tree %T')
+  actual_source=$(git -C "$install_root" log -1 --format='commit %H, tree %T' FETCH_HEAD)
   if [[ "$actual_source" != "commit $minecart_commit, tree $minecart_tree" ]]; then
     echo "The Minecart source is $actual_source, expected commit $minecart_commit, tree $minecart_tree" >&2
     exit 1
   fi
+
+  git -C "$install_root" checkout -q --detach "$minecart_commit"
 
   # crystal-alpha is preferred; CI runners and Homebrew have stock crystal.
   if [[ -z "${CRYSTAL:-}" ]]; then
