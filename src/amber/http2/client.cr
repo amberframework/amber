@@ -111,7 +111,7 @@ module Amber::HTTP2
     # The largest value of every timeout of the client. It keeps each wait
     # within a signed millisecond count and leaves room to add it to the
     # monotonic clock when opening a transport or stream.
-    MAX_READ_TIMEOUT = Int32::MAX.milliseconds
+    MAX_READ_TIMEOUT = TimeLimits::LARGEST
     # How long an HTTP/2 connection with no open request stays open (Go's
     # `net/http` keeps idle connections as long).
     DEFAULT_IDLE_TIMEOUT = 90.seconds
@@ -125,6 +125,203 @@ module Amber::HTTP2
     DEFAULT_MAX_HTTP1_CONNECTIONS = 32
     # How long an idle HTTP/1.1 connection is kept for a later request.
     DEFAULT_HTTP1_IDLE_TIMEOUT = 30.seconds
+
+    # The client's time limits, their valid range, and the idle-close
+    # decision of an HTTP/2 connection. Both the running client and its
+    # in-memory proof use this declaration.
+    module TimeLimits
+      # The smallest value any client timeout accepts: one nanosecond.
+      SMALLEST = 1.nanosecond
+      # The largest value any client timeout accepts, in milliseconds.
+      LARGEST_MILLISECONDS = Int32::MAX.to_u32
+      # The largest value any client timeout accepts: 2,147,483,647 milliseconds.
+      LARGEST = Int32::MAX.milliseconds
+      # The shortest pause the watchdog takes between two idle checks.
+      SHORTEST_WATCHDOG_PAUSE = 50.milliseconds
+
+      # Every timeout setting of `Amber::HTTP2::Client`.
+      enum Setting : UInt8
+        ConnectTimeout
+        ReadTimeout
+        ResponseHeadTimeout
+        BodyReadTimeout
+        RequestTimeout
+        IdleTimeout
+        PingTimeout
+        Http1IdleTimeout
+
+        # Returns the rule entry of this setting from `SETTINGS`.
+        def rule : SettingRule
+          SETTINGS[value]
+        end
+
+        # Returns the public method name of this setting.
+        def label : String
+          rule.label
+        end
+
+        # Returns true when this setting accepts nil.
+        def allows_nil? : Bool
+          rule.allows_nil?
+        end
+
+        # Returns true when `Client.new` accepts this setting as a named option.
+        def in_constructor? : Bool
+          rule.in_constructor?
+        end
+
+        # Returns the default timeout of this setting, or nil when unset by default.
+        def default : Time::Span?
+          rule.default
+        end
+      end
+
+      # One timeout setting's facts: setting enum, public name, default,
+      # whether nil is accepted, and whether `Client.new` accepts it.
+      record SettingRule,
+        setting : Setting,
+        label : String,
+        default : Time::Span?,
+        allows_nil : Bool,
+        in_constructor : Bool do
+        # Returns true when this setting accepts nil.
+        def allows_nil? : Bool
+          @allows_nil
+        end
+
+        # Returns true when `Client.new` accepts this setting as a named option.
+        def in_constructor? : Bool
+          @in_constructor
+        end
+      end
+
+      # Every timeout setting of the client, in `Setting` order.
+      SETTINGS = {
+        SettingRule.new(Setting::ConnectTimeout, "connect_timeout", DEFAULT_CONNECT_TIMEOUT, false, true),
+        SettingRule.new(Setting::ReadTimeout, "read_timeout", DEFAULT_READ_TIMEOUT, false, true),
+        SettingRule.new(Setting::ResponseHeadTimeout, "response_head_timeout", nil, true, true),
+        SettingRule.new(Setting::BodyReadTimeout, "body_read_timeout", nil, true, true),
+        SettingRule.new(Setting::RequestTimeout, "request_timeout", nil, true, true),
+        SettingRule.new(Setting::IdleTimeout, "idle_timeout", DEFAULT_IDLE_TIMEOUT, false, true),
+        SettingRule.new(Setting::PingTimeout, "ping_timeout", DEFAULT_PING_TIMEOUT, false, true),
+        SettingRule.new(Setting::Http1IdleTimeout, "http1_idle_timeout", DEFAULT_HTTP1_IDLE_TIMEOUT, false, false),
+      }
+
+      # Returns *value* when it lies in `SMALLEST..LARGEST`, and raises
+      # `ArgumentError` naming *setting* otherwise.
+      def self.check(setting : Setting, value : Time::Span) : Time::Span
+        label = setting.label
+        raise ArgumentError.new("#{label} must be positive") if value < SMALLEST
+        raise ArgumentError.new("#{label} must be at most #{LARGEST_MILLISECONDS} milliseconds") if value > LARGEST
+        value
+      end
+
+      # Returns *value* when it is nil for an optional *setting* or lies in
+      # `SMALLEST..LARGEST`, and raises `ArgumentError` naming *setting* otherwise.
+      def self.check_optional(setting : Setting, value : Time::Span?) : Time::Span?
+        if value
+          check(setting, value)
+        elsif setting.allows_nil?
+          nil
+        else
+          raise ArgumentError.new("#{setting.label} must be positive")
+        end
+      end
+
+      # What the idle-close decision asks an HTTP/2 connection to do.
+      enum IdleAction : UInt8
+        # The connection is already closing or closed; the watchdog stops.
+        Stop
+        # Requests are open; the idle deadline does not apply.
+        WaitForRequests
+        # Idle and before `idle_timeout`; sleep for `pause` before checking again.
+        WaitIdle
+        # Idle at or past `idle_timeout`; send GOAWAY NO_ERROR and close.
+        CloseIdle
+      end
+
+      # Outcome of checking an idle HTTP/2 connection at one point in time.
+      record IdleDecision, action : IdleAction, pause : Time::Span?
+
+      # Next state and watchdog-wake signal produced by one connection move.
+      record IdleMoveResult, watch : IdleWatch, should_wake_watchdog : Bool do
+        # Returns true when the watchdog fiber must be woken after this move.
+        def should_wake_watchdog? : Bool
+          @should_wake_watchdog
+        end
+      end
+
+      # The idle state of one HTTP/2 connection, with time given as a
+      # monotonic `Time::Span` elapsed since the connection opened.
+      struct IdleWatch
+        # The idle timeout that bounds how long this connection stays open with
+        # no open requests.
+        getter idle_timeout : Time::Span
+        # How many streams are currently open on the connection.
+        getter open_stream_count : UInt32
+        # Elapsed time when the last stream opened or ended (zero at connect).
+        getter last_active_at : Time::Span
+        # Whether the connection is closing or closed.
+        getter? closed : Bool
+
+        # Creates an idle watch for *idle_timeout*. Raises `ArgumentError` when
+        # *idle_timeout* is outside `SMALLEST..LARGEST`.
+        def initialize(idle_timeout : Time::Span, @open_stream_count : UInt32 = 0_u32,
+                       @last_active_at : Time::Span = Time::Span.zero, @closed : Bool = false)
+          @idle_timeout = TimeLimits.check(Setting::IdleTimeout, idle_timeout)
+        end
+
+        # Records that a request opened a stream at elapsed time *now*.
+        # Wakes the watchdog only on the idle-to-active transition so it
+        # switches from the idle deadline to the PING deadline.
+        def request_starts(now : Time::Span) : IdleMoveResult
+          return IdleMoveResult.new(self, false) if @closed
+          was_idle = @open_stream_count == 0_u32
+          next_watch = IdleWatch.new(@idle_timeout, @open_stream_count + 1_u32, now, false)
+          IdleMoveResult.new(next_watch, was_idle)
+        end
+
+        # Records that a request released its stream at elapsed time *now*.
+        # Wakes the watchdog only when the last open request leaves an open
+        # connection, so the idle deadline takes over from the PING deadline.
+        def request_ends(now : Time::Span) : IdleMoveResult
+          return IdleMoveResult.new(self, false) if @open_stream_count == 0_u32
+          next_count = @open_stream_count - 1_u32
+          next_watch = IdleWatch.new(@idle_timeout, next_count, now, @closed)
+          IdleMoveResult.new(next_watch, !@closed && next_count == 0_u32)
+        end
+
+        # Records that the connection started closing or ended.
+        # Wakes the watchdog when the connection transitions from open to closed.
+        def connection_closes : IdleMoveResult
+          return IdleMoveResult.new(self, false) if @closed
+          IdleMoveResult.new(IdleWatch.new(@idle_timeout, @open_stream_count, @last_active_at, true), true)
+        end
+
+        # Decides what the watchdog does for the idle rule at elapsed time *now*.
+        def decide_at(now : Time::Span) : IdleDecision
+          return IdleDecision.new(IdleAction::Stop, nil) if @closed
+          return IdleDecision.new(IdleAction::WaitForRequests, nil) if @open_stream_count > 0_u32
+          left = @idle_timeout - (now - @last_active_at)
+          if left <= Time::Span.zero
+            return IdleDecision.new(IdleAction::CloseIdle, nil)
+          end
+          IdleDecision.new(IdleAction::WaitIdle, Math.max(left, SHORTEST_WATCHDOG_PAUSE))
+        end
+
+        # Checks the idle rule at elapsed time *now* and returns the updated
+        # watch (closed when `CloseIdle`) together with the decision.
+        def check_at(now : Time::Span) : Tuple(IdleWatch, IdleDecision)
+          decision = decide_at(now)
+          if decision.action.close_idle?
+            {IdleWatch.new(@idle_timeout, @open_stream_count, @last_active_at, true), decision}
+          else
+            {self, decision}
+          end
+        end
+      end
+    end
+
     # :nodoc:
     # A signal no one sends on or closes: what a request without an
     # `abandon:` signal waits on in its place.
@@ -158,7 +355,7 @@ module Amber::HTTP2
     # request. Valid values are one nanosecond through 2,147,483,647
     # milliseconds; any other raises `ArgumentError`.
     def connect_timeout=(value : Time::Span) : Nil
-      @connect_timeout = check_timeout("connect_timeout", value)
+      @connect_timeout = TimeLimits.check(TimeLimits::Setting::ConnectTimeout, value)
     end
 
     # How long each wait of a request may take: for a free stream or
@@ -171,7 +368,7 @@ module Amber::HTTP2
     # Sets the timeout for each read before the first request. Valid values
     # range from one nanosecond through 2,147,483,647 milliseconds.
     def read_timeout=(value : Time::Span) : Nil
-      @read_timeout = check_timeout("read_timeout", value)
+      @read_timeout = TimeLimits.check(TimeLimits::Setting::ReadTimeout, value)
     end
 
     # How long the wait for a response's head may take, counted from when
@@ -187,7 +384,7 @@ module Amber::HTTP2
     # the first request. Valid values are nil and one nanosecond through
     # 2,147,483,647 milliseconds; any other raises `ArgumentError`.
     def response_head_timeout=(value : Time::Span?) : Nil
-      @response_head_timeout = value ? check_timeout("response_head_timeout", value) : nil
+      @response_head_timeout = TimeLimits.check_optional(TimeLimits::Setting::ResponseHeadTimeout, value)
     end
 
     # How long each read of a response's body may wait for bytes. Nil (the
@@ -200,7 +397,7 @@ module Amber::HTTP2
     # request. Valid values are nil and one nanosecond through 2,147,483,647
     # milliseconds; any other raises `ArgumentError`.
     def body_read_timeout=(value : Time::Span?) : Nil
-      @body_read_timeout = value ? check_timeout("body_read_timeout", value) : nil
+      @body_read_timeout = TimeLimits.check_optional(TimeLimits::Setting::BodyReadTimeout, value)
     end
 
     # How long a whole request may take, from its start through the last
@@ -215,7 +412,7 @@ module Amber::HTTP2
     # request. Valid values are nil and one nanosecond through 2,147,483,647
     # milliseconds; any other raises `ArgumentError`.
     def request_timeout=(value : Time::Span?) : Nil
-      @request_timeout = value ? check_timeout("request_timeout", value) : nil
+      @request_timeout = TimeLimits.check_optional(TimeLimits::Setting::RequestTimeout, value)
     end
 
     # How long an HTTP/2 connection with no open request stays open. Set
@@ -226,7 +423,7 @@ module Amber::HTTP2
     # first request. Valid values are one nanosecond through 2,147,483,647
     # milliseconds; any other raises `ArgumentError`.
     def idle_timeout=(value : Time::Span) : Nil
-      @idle_timeout = check_timeout("idle_timeout", value)
+      @idle_timeout = TimeLimits.check(TimeLimits::Setting::IdleTimeout, value)
     end
 
     # How long a server may stay silent while requests are open before a
@@ -239,7 +436,7 @@ module Amber::HTTP2
     # request. Valid values are one nanosecond through 2,147,483,647
     # milliseconds; any other raises `ArgumentError`.
     def ping_timeout=(value : Time::Span) : Nil
-      @ping_timeout = check_timeout("ping_timeout", value)
+      @ping_timeout = TimeLimits.check(TimeLimits::Setting::PingTimeout, value)
     end
 
     # How many times a refused request is sent again before
@@ -291,7 +488,7 @@ module Amber::HTTP2
     # first request. Valid values are one nanosecond through 2,147,483,647
     # milliseconds; any other raises `ArgumentError`.
     def http1_idle_timeout=(value : Time::Span) : Nil
-      @http1_idle_timeout = check_timeout("http1_idle_timeout", value)
+      @http1_idle_timeout = TimeLimits.check(TimeLimits::Setting::Http1IdleTimeout, value)
     end
 
     # Whether a request with a body may be sent again after a reused
@@ -397,7 +594,7 @@ module Amber::HTTP2
       settings = take_settings
       exec_with(request, settings, abandon) do |response|
         body_io = response.body_io?
-        body = body_io ? read_whole_body(body_io, settings.max_response_body_bytesize.to_i64) : nil
+        body = body_io ? read_whole_body(body_io, settings.max_response_body_bytesize) : nil
         Response.new(response.status, body, response.headers, response.status_message, response.version,
           was_retried: response.was_retried?)
       end
@@ -542,14 +739,6 @@ module Amber::HTTP2
       attempt + 1_u32
     end
 
-    # Returns *value* when it is a timeout the client can wait for, and raises
-    # `ArgumentError` naming *setting* otherwise.
-    private def check_timeout(setting : String, value : Time::Span) : Time::Span
-      raise ArgumentError.new("#{setting} must be positive") unless value > Time::Span.zero
-      raise ArgumentError.new("#{setting} must be at most 2147483647 milliseconds") if value > MAX_READ_TIMEOUT
-      value
-    end
-
     # Reads the client's settings for one request, under the connection
     # lock.
     private def take_settings : SettingsSnapshot
@@ -581,7 +770,8 @@ module Amber::HTTP2
           deliver_http1(exchange, settings, clock, decodes_response, abandonment) { |response| yield response }
         end
       rescue error
-        raise error unless abandonment && abandonment.abandoned? && !error.is_a?(AbandonedError)
+        has_abandon_signal_fired = !abandonment.nil? && abandonment.abandoned?
+        raise error unless Stream::BodyReadRule.abandoned_outcome?(has_abandon_signal_fired, carries_tunnel: false) && !error.is_a?(AbandonedError)
         raise AbandonedError.new("#{request.request_line_method} #{request.resource} was abandoned by its caller", cause: error)
       ensure
         abandonment.try &.finish
@@ -643,11 +833,11 @@ module Amber::HTTP2
     end
 
     # Reads *body_io* to its end, up to *max_bytesize* bytes.
-    private def read_whole_body(body_io : IO, max_bytesize : Int64) : String
+    private def read_whole_body(body_io : IO, max_bytesize : UInt64) : String
       buffer = Bytes.new(REQUEST_BODY_CHUNK_BYTESIZE)
       memory = IO::Memory.new
       while (count = body_io.read(buffer)) > 0
-        if memory.bytesize + count > max_bytesize
+        if memory.bytesize.to_u64 + count.to_u64 > max_bytesize
           body_io.close
           raise ResponseTooLargeError.new("The response body is larger than max_response_body_bytesize (#{max_bytesize} bytes)")
         end
