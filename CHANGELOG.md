@@ -190,6 +190,13 @@
 
 ### Fixed
 
+- `server.gc_incremental` works together with a large
+  `server.gc_initial_heap_mib` on Linux. The collector refuses incremental mode
+  once its heap holds 32,768 memory pages (128 MiB with 4 KiB pages), and Amber
+  grew the heap first, so a starting heap of 128 MiB or more left the mode off
+  without a word. Amber now turns the mode on first and grows the heap after.
+  When the collector still refuses, the server logs a warning with the heap size
+  and leaves the collector's pause target as it was (#2473).
 - `validates_if` without a block stops compilation with a message that says it
   needs one. The schema macros, `ControllerIntegration` and `CBOR::Serializable`
   name standard library and Amber types from the root, so an app namespace with
