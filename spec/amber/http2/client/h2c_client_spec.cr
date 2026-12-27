@@ -733,3 +733,31 @@ describe "Amber::HTTP2::Client timeout values" do
     end
   end
 end
+
+require "../../../support/http2_held_connection_setup"
+
+# RFC 9113 section 9.1: a connection attempt that gets no answer ends at
+# `connect_timeout` with `TimeoutError`.
+describe "Amber::HTTP2::Client connect_timeout" do
+  it "ends an unanswered connection attempt at connect_timeout with TimeoutError" do
+    server = goaway_watching_server(Channel(GoawayArrival).new(4))
+    port = server.port
+    client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, connect_timeout: 200.milliseconds)
+    begin
+      Amber::HTTP2::Client::UpstreamSocket.spec_silent_port = port.to_u16
+      started_at = Time.instant
+      error = expect_raises(Amber::HTTP2::Client::TimeoutError) { client.get("/") }
+      elapsed = Time.instant - started_at
+      error.message.should eq "Connecting to 127.0.0.1:#{port} took longer than 00:00:00.200000000"
+      elapsed.should be >= 200.milliseconds
+      # `connect_timeout` is 200 ms here (default is 10 s), proving the configured value is used.
+      elapsed.should be < 5.seconds
+      Amber::HTTP2::Client::UpstreamSocket.spec_silent_port = nil
+      client.get("/").body.should eq "ok"
+    ensure
+      Amber::HTTP2::Client::UpstreamSocket.spec_silent_port = nil
+      client.close
+      server.close
+    end
+  end
+end

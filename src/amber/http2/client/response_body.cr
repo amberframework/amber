@@ -39,11 +39,23 @@ module Amber::HTTP2
             raise error
           end
           if count
-            if count > 0 && @clock.expired?
+            outcome = Stream::BodyReadRule.decide_read(
+              Stream::BodyReadRule::Facts.new(
+                bytes_waiting: count.to_u32,
+                has_dropped_body_bytes: false,
+                has_response_ended: count == 0,
+                was_released: false,
+                has_abandon_signal_fired: false,
+                time_left_of_request: @clock.time_left_of_request,
+                is_connection_over: false,
+                carries_tunnel: false,
+              )
+            )
+            if outcome.timeout_error?
               close
               raise @clock.timeout_error("The HTTP/2 response body on stream #{@stream.id} was not read in time", RequestClock::Phase::ReadingBody)
             end
-            finish if count == 0
+            finish if outcome.clean_end?
             return count
           end
           unless @stream.wait_for_wakeup(@clock.next_wait(RequestClock::Phase::ReadingBody))
