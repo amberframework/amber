@@ -144,6 +144,9 @@
 - `Amber::Schema::Validator::Format` with `:uuid` accepts 32 hex digits and the
   `urn:uuid:` form, as a typed `UUID` field does. To require hyphens, use a
   `pattern:` (#2251).
+- A `resources` name with a leading, trailing or repeated slash now gives the
+  path without it. Update a test that compares `//users` or `/users//:id`
+  (#2252).
 
 ### Changed
 
@@ -247,6 +250,8 @@
   only an app that restarts a worker it built was affected (#2249).
 - A typed `UUID` field, `format: "uuid"` and `Validator::Format` accept the same
   text, and the `urn:uuid:` prefix in any letter case (#2251).
+- `resources "users"`, `"/users"`, `:users` and `"users/"` draw the same routes,
+  in the block too (#2252).
 
 ## 2.0.0-beta.26 (2026-12-25)
 

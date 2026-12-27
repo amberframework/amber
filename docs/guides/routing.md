@@ -131,6 +131,12 @@ This generates:
 | PUT/PATCH | `/posts/:id` | `:update` | Update a post |
 | DELETE | `/posts/:id` | `:destroy` | Delete a post |
 
+### Spelling the Name
+
+`resources "posts"`, `"/posts"`, `"posts/"` and `:posts` draw the same routes,
+in a namespace or outside one. Slashes at the ends of the name are dropped, and
+repeated ones count once.
+
 ### Limiting Resource Actions
 
 ```crystal
@@ -158,6 +164,42 @@ end
 Because the block comes first, `GET /admin/users/profile` reaches `:profile`
 rather than `:show` with `profile` as its id. Routes after the block are not
 scoped under the resource.
+
+A `resources` inside the block is drawn under the outer resource's path, with no
+id segment for the outer resource:
+
+```crystal
+routes :web do
+  resources "users", UsersController, only: [:show] do
+    resources "posts", PostsController, only: [:show] # GET /users/posts/:id
+  end
+end
+```
+
+So `GET /users/5/posts/7` gets 404.
+
+`constraints:` applies to the seven standard routes (index, new, create, show,
+edit, update and destroy). Routes in the block are not given it:
+
+```crystal
+routes :web do
+  resources "users", UsersController, constraints: {"id" => :numeric} do
+    get "/reports/:id", ReportsController, :show # any id: /users/reports/q3
+  end                                            # /users/abc gets 404
+end
+```
+
+A block route that draws `:id` in the same place as the resource is drawn first,
+so its rule is the rule for that segment (see [Which Route
+Wins](#which-route-wins)). Give it the same rule:
+
+```crystal
+resources "users", UsersController, constraints: {"id" => :numeric} do
+  get "/:id/photos", PhotosController, :index, {"id" => :numeric}
+end
+```
+
+Without the rule on `/:id/photos`, `GET /users/abc` reaches `:show`.
 
 ## Namespaces
 
