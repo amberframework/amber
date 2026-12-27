@@ -127,10 +127,13 @@
   first and falls back to `name` as given, matching `cookies.delete`. When a
   request carries both `100%` and `100%25`, `plain_value("100%")` now reads
   `100%25`; read `cookies.get("100%")` or `cookies["100%"]` for the literal
-  wire name. `cookies.deleted?(name)` checks the URI-encoded name first:
-  waiting to be set answers `false` and waiting to expire answers `true`, so
-  `delete("100%")` followed by `set("100%", "y")` on a request carrying
-  `100%=x` now answers `false`. `cookies.signed`, `cookies.encrypted` and
+  wire name. For `cookies.deleted?(name)`, the URI-encoded name `set` writes
+  answers first: it answers `false` while that cookie is on the request or
+  waiting to be set, and `true` while it is waiting to expire. When the store
+  knows nothing under the encoded name, `name` as given answers the same way,
+  so `delete("100%")` followed by `set("100%", "y")` on a request carrying
+  `100%=x`, or `permanent.delete("100%")` with a live `100%25` cookie, now
+  answers `false`. `cookies.signed`, `cookies.encrypted` and
   `cookies.permanent` now expose `delete(name, path: "/", domain: nil)` and
   `deleted?(name)`, using the cookie's own wire name and returning what
   `get(name)` returned before expiration; use them instead of `cookies.delete`
@@ -220,12 +223,14 @@
   refused too (#2255).
 - `allowed_origins` refuses an entry with a default port (#2327).
 - `cookies.delete`, `cookies.deleted?` and `cookies.plain_value` now share one
-  rule for which cookie a name means: the URI-encoded name `set` writes comes
-  first, then `name` as given, and `deleted?` answers `false` once that cookie
-  is waiting to be set again. `cookies.signed`, `cookies.encrypted` and
-  `cookies.permanent` gain their own `delete` and `deleted?` on the cookie's
-  own wire name, `permanent.get` reads the cookie's own wire name directly, and
-  `cookies.get` and `cookies[]` keep reading the literal wire name (#2483).
+  rule for which cookie a name means: the URI-encoded name `set` writes
+  answers first. For `deleted?`, it answers `false` while that cookie is on
+  the request or waiting to be set, and `true` while it is waiting to expire;
+  when the store knows nothing under the encoded name, `name` as given answers
+  the same way. `cookies.signed`, `cookies.encrypted` and `cookies.permanent`
+  gain their own `delete` and `deleted?` on the cookie's own wire name,
+  `permanent.get` reads the cookie's own wire name directly, and `cookies.get`
+  and `cookies[]` keep reading the literal wire name (#2483).
 - `cookies.delete` expires a cookie set under a name that is URI-encoded on the
   wire, such as one with a space or `%`, and `cookies.deleted?` answers for it.
   `delete` returned `nil` and the cookie stayed. When a request carries both

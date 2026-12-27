@@ -149,12 +149,13 @@ module Amber::Router::Cookies
       delete_wire_name(wire_name, path, domain)
     end
 
-    # Returns `true` when this response expires the cookie *name*. Checks the
-    # URI-encoded name `#set` writes first: waiting to be set answers `false`,
-    # waiting to expire answers `true`; when it is neither, *name* as given
-    # answers the same way.
+    # Returns `true` when this response expires the cookie *name*. The
+    # URI-encoded name `#set` writes answers first: it answers `false` while
+    # that cookie is on the request or waiting to be set, and `true` while it
+    # is waiting to expire. When the store knows nothing under the encoded
+    # name, *name* as given answers the same way.
     def deleted?(name : String) : Bool
-      wire_name = resolve_wire_name(name) { |key| @set_cookies.has_key?(key) || @delete_cookies.has_key?(key) }
+      wire_name = resolve_wire_name(name) { |key| @cookies.has_key?(key) || @set_cookies.has_key?(key) || @delete_cookies.has_key?(key) }
       !wire_name.nil? && wire_name_deleted?(wire_name)
     end
 

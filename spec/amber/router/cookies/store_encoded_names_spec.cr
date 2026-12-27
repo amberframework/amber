@@ -371,6 +371,67 @@ describe Amber::Router::Cookies::Store, "one rule for delete, deleted? and plain
     ]
   end
 
+  it "answers deleted? as false while 100%25 stays live on the request after permanent.delete(\"100%\")" do
+    store = store_for("100%=x; 100%25=y")
+
+    store.permanent.delete("100%").should eq "x"
+
+    store.plain_value("100%").should eq "y"
+    store.deleted?("100%").should be_false
+    store.permanent.deleted?("100%").should be_true
+    set_cookie_headers(store).should eq ["100%=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT"]
+  end
+
+  it "answers deleted? as false after permanent.delete(\"100%\") followed by set(\"100%\", \"y\")" do
+    store = store_for("100%=x; 100%25=y")
+
+    store.permanent.delete("100%").should eq "x"
+    store.set("100%", "y")
+
+    store.plain_value("100%").should eq "y"
+    store.deleted?("100%").should be_false
+    store.permanent.deleted?("100%").should be_true
+    set_cookie_headers(store).should eq ["100%=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT"]
+  end
+
+  it "answers deleted? as false while cart%21 stays live after signed.delete(\"cart!\"), before and after set(\"cart!\", \"plain\")" do
+    signed_val = signed_wire_value("cart!", "items")
+
+    before_set = store_for_secret("cart!=#{signed_val}; cart%21=plain")
+    before_set.signed.delete("cart!").should eq "items"
+    before_set.plain_value("cart!").should eq "plain"
+    before_set.deleted?("cart!").should be_false
+    before_set.signed.deleted?("cart!").should be_true
+    set_cookie_headers(before_set).should eq ["cart!=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT"]
+
+    after_set = store_for_secret("cart!=#{signed_val}; cart%21=plain")
+    after_set.signed.delete("cart!").should eq "items"
+    after_set.set("cart!", "plain")
+    after_set.plain_value("cart!").should eq "plain"
+    after_set.deleted?("cart!").should be_false
+    after_set.signed.deleted?("cart!").should be_true
+    set_cookie_headers(after_set).should eq ["cart!=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT"]
+  end
+
+  it "answers deleted? as false while cart%21 stays live after encrypted.delete(\"cart!\"), before and after set(\"cart!\", \"plain\")" do
+    enc_val = encrypted_wire_value("cart!", "items")
+
+    before_set = store_for_secret("cart!=#{enc_val}; cart%21=plain")
+    before_set.encrypted.delete("cart!").should eq "items"
+    before_set.plain_value("cart!").should eq "plain"
+    before_set.deleted?("cart!").should be_false
+    before_set.encrypted.deleted?("cart!").should be_true
+    set_cookie_headers(before_set).should eq ["cart!=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT"]
+
+    after_set = store_for_secret("cart!=#{enc_val}; cart%21=plain")
+    after_set.encrypted.delete("cart!").should eq "items"
+    after_set.set("cart!", "plain")
+    after_set.plain_value("cart!").should eq "plain"
+    after_set.deleted?("cart!").should be_false
+    after_set.encrypted.deleted?("cart!").should be_true
+    set_cookie_headers(after_set).should eq ["cart!=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT"]
+  end
+
   context "at the boundary: 1-byte cookie names and empty values on #plain_value" do
     {
       "a plain token"  => {"a", "a"},
@@ -534,6 +595,38 @@ describe Amber::Router::Cookies::AbstractStore do
           wrapper.deleted?("cart!").should be_true
           set_cookie_headers(store).should eq [
             "cart!=; domain=#{domain}; path=#{path}; expires=Thu, 01 Jan 1970 00:00:00 GMT",
+          ]
+          wrapper.deleted?("cart!").should be_false
+        end
+      end
+
+      it "accepts an empty path on signed, encrypted and permanent stores" do
+        [WrapperKind::Signed, WrapperKind::Encrypted, WrapperKind::Permanent].each do |kind|
+          store = Amber::Router::Cookies::Store.new(secret: PROOF_SECRET)
+          wrapper = wrapper_view(store, kind)
+          wrapper.set("cart!", "v")
+
+          wrapper.delete("cart!", path: "").should eq "v"
+
+          wrapper.deleted?("cart!").should be_true
+          set_cookie_headers(store).should eq [
+            "cart!=; path=; expires=Thu, 01 Jan 1970 00:00:00 GMT",
+          ]
+          wrapper.deleted?("cart!").should be_false
+        end
+      end
+
+      it "accepts an empty domain on signed, encrypted and permanent stores" do
+        [WrapperKind::Signed, WrapperKind::Encrypted, WrapperKind::Permanent].each do |kind|
+          store = Amber::Router::Cookies::Store.new(secret: PROOF_SECRET)
+          wrapper = wrapper_view(store, kind)
+          wrapper.set("cart!", "v")
+
+          wrapper.delete("cart!", domain: "").should eq "v"
+
+          wrapper.deleted?("cart!").should be_true
+          set_cookie_headers(store).should eq [
+            "cart!=; domain=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT",
           ]
           wrapper.deleted?("cart!").should be_false
         end
@@ -855,6 +948,11 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
                        in .set_app1?, .set_app2?
                          val = move.set_app1? ? "app1" : "app2"
                          store.set(family.caller, val)
+                         assert_proof_rule(
+                           "after set(name), deleted?(name) is false for every name",
+                           store.deleted?(family.caller) == false,
+                           "#{step_label}, got=#{store.deleted?(family.caller)}, expected=false"
+                         )
                          if state.encoded_cookie != val || !state.encoded_set.nil?
                            ProofStoreState.new(
                              encoded_cookie: val,
@@ -869,6 +967,13 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
                          end
                        in .delete_caller?
                          returned = store.delete(family.caller)
+                         unless returned.nil?
+                           assert_proof_rule(
+                             "after delete(name) found a cookie, deleted?(name) is true",
+                             store.deleted?(family.caller) == true,
+                             "#{step_label}, got=#{store.deleted?(family.caller)}, expected=true"
+                           )
+                         end
                          if previous = state.encoded_cookie
                            assert_proof_rule(
                              "delete prefers the encoded cookie set wrote over a literal cookie with the same caller name",
@@ -907,6 +1012,13 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
                          end
                        in .delete_encoded?
                          returned = store.delete(family.encoded)
+                         unless returned.nil?
+                           assert_proof_rule(
+                             "after delete(name) found a cookie, deleted?(name) is true",
+                             store.deleted?(family.encoded) == true,
+                             "#{step_label}, got=#{store.deleted?(family.encoded)}, expected=true"
+                           )
+                         end
                          if previous = state.encoded_cookie
                            assert_proof_rule(
                              "delete given the encoded wire name expires that cookie and leaves a literal sibling alone",
@@ -1035,11 +1147,11 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
               "#{step_label}, got=#{store.plain_value(family.encoded).inspect}, expected=#{expected_encoded_plain.inspect}"
             )
           end
-          expected_caller_deleted = if !next_state.encoded_set.nil?
+          expected_caller_deleted = if !next_state.encoded_cookie.nil? || !next_state.encoded_set.nil?
                                       false
                                     elsif next_state.encoded_delete
                                       true
-                                    elsif family.literal != family.encoded && !next_state.literal_set.nil?
+                                    elsif family.literal != family.encoded && (!next_state.literal_cookie.nil? || !next_state.literal_set.nil?)
                                       false
                                     elsif family.literal != family.encoded && next_state.literal_delete
                                       true
@@ -1047,7 +1159,7 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
                                       false
                                     end
           assert_proof_rule(
-            "deleted? checks the encoded name first (false if waiting to set, true if waiting to expire), then the name as given",
+            "for deleted?, the URI-encoded name set writes answers first (false while on the request or waiting to be set, true while waiting to expire); when nothing is known under it, the name as given answers the same way",
             store.deleted?(family.caller) == expected_caller_deleted,
             "#{step_label}, got=#{store.deleted?(family.caller)}, expected=#{expected_caller_deleted}"
           )
@@ -1191,6 +1303,11 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
                            state
                          in .plain_set?
                            store.set(family.caller, WRAPPER_OTHER_PLAIN)
+                           assert_proof_rule(
+                             "after set(name), deleted?(name) is false for every name",
+                             store.deleted?(family.caller) == false,
+                             "#{step_label}, got=#{store.deleted?(family.caller)}, expected=false"
+                           )
                            if family.literal == family.encoded
                              if !state.literal_value.plain_val? || state.literal_pending.set_plain? || state.literal_pending.set_wrapper?
                                WrapperWalkState.new(
@@ -1216,6 +1333,13 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
                            end
                          in .plain_delete?
                            returned = store.delete(family.caller)
+                           unless returned.nil?
+                             assert_proof_rule(
+                               "after delete(name) found a cookie, deleted?(name) is true",
+                               store.deleted?(family.caller) == true,
+                               "#{step_label}, got=#{store.deleted?(family.caller)}, expected=true"
+                             )
+                           end
                            if family.literal != family.encoded && !state.encoded_value.absent?
                              assert_proof_rule(
                                "plain store delete prefers the encoded cookie over the literal cookie and falls back to the literal cookie when absent",
@@ -1298,6 +1422,7 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
               store.get(family.literal) == literal_wire_after &&
               !literal_wire_after.nil? == expected_raw_literal_present &&
               (!next_state.literal_value.plain_val? || literal_wire_after == WRAPPER_OTHER_WIRE) &&
+              (!next_state.literal_value.tampered? || literal_wire_after == WRAPPER_TAMPERED_WIRE) &&
               (!(next_state.literal_value.wrapper_val? && kind.permanent?) || literal_wire_after == WRAPPER_PLAIN_WIRE),
               "#{step_label}, got=#{literal_wire_after.inspect}, expected_present=#{expected_raw_literal_present}"
             )
@@ -1332,11 +1457,11 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
 
             expected_store_deleted = if family.literal == family.encoded
                                        next_state.literal_pending.expire?
-                                     elsif next_state.encoded_pending.set_plain?
+                                     elsif !next_state.encoded_value.absent? || next_state.encoded_pending.set_plain?
                                        false
                                      elsif next_state.encoded_pending.expire?
                                        true
-                                     elsif next_state.literal_pending.set_wrapper?
+                                     elsif !next_state.literal_value.absent? || next_state.literal_pending.set_wrapper?
                                        false
                                      elsif next_state.literal_pending.expire?
                                        true
@@ -1344,7 +1469,7 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
                                        false
                                      end
             assert_proof_rule(
-              "store deleted? checks the encoded name first (false if waiting to set, true if waiting to expire), then the name as given",
+              "for store deleted?, the URI-encoded name set writes answers first (false while on the request or waiting to be set, true while waiting to expire); when nothing is known under it, the name as given answers the same way",
               store.deleted?(family.caller) == expected_store_deleted,
               "#{step_label}, got=#{store.deleted?(family.caller)}, expected=#{expected_store_deleted}"
             )
@@ -1381,16 +1506,17 @@ describe Amber::Router::Cookies::Store, "proof of wire-key rule and state space"
 
     assert_proof_rule(
       "the wrapper-store walk explores every reachable state across signed, encrypted and permanent stores",
-      total_states == 66_u16 && total_steps == 462_u16,
+      total_states == 78_u16 && total_steps == 546_u16,
       "total_states=#{total_states}, total_steps=#{total_steps}"
     )
   end
 end
 
-private WRAPPER_PLAIN_VALUE = "w 1"
-private WRAPPER_PLAIN_WIRE  = "w+1"
-private WRAPPER_OTHER_PLAIN = "p 1"
-private WRAPPER_OTHER_WIRE  = "p+1"
+private WRAPPER_PLAIN_VALUE   = "w 1"
+private WRAPPER_PLAIN_WIRE    = "w+1"
+private WRAPPER_OTHER_PLAIN   = "p 1"
+private WRAPPER_OTHER_WIRE    = "p+1"
+private WRAPPER_TAMPERED_WIRE = "tampered"
 
 private enum WrapperKind : UInt8
   Signed
@@ -1412,6 +1538,7 @@ private enum WrapperSlotValue : UInt8
   Absent
   WrapperVal
   PlainVal
+  Tampered
 end
 
 private enum WrapperPending : UInt8
@@ -1456,6 +1583,7 @@ private def wrapper_expected_value(slot : WrapperSlotValue, kind : WrapperKind) 
   in .absent?      then nil
   in .wrapper_val? then WRAPPER_PLAIN_VALUE
   in .plain_val?   then kind.permanent? ? WRAPPER_OTHER_PLAIN : nil
+  in .tampered?    then kind.permanent? ? WRAPPER_TAMPERED_WIRE : nil
   end
 end
 
@@ -1472,11 +1600,13 @@ private def wrapper_initial_states_for(family : ProofNameFamily, initial_wrapper
   else
     encoded_only = WrapperWalkState.new(WrapperSlotValue::Absent, WrapperSlotValue::PlainVal, WrapperPending::None, WrapperPending::None)
     both = WrapperWalkState.new(WrapperSlotValue::WrapperVal, WrapperSlotValue::PlainVal, WrapperPending::None, WrapperPending::None)
+    tampered_and_encoded = WrapperWalkState.new(WrapperSlotValue::Tampered, WrapperSlotValue::PlainVal, WrapperPending::None, WrapperPending::None)
     [
       {nil, empty},
       {"#{family.literal}=#{initial_wrapper_wire}", wrapper_only},
       {"#{family.encoded}=#{WRAPPER_OTHER_WIRE}", encoded_only},
       {"#{family.literal}=#{initial_wrapper_wire}; #{family.encoded}=#{WRAPPER_OTHER_WIRE}", both},
+      {"#{family.literal}=#{WRAPPER_TAMPERED_WIRE}; #{family.encoded}=#{WRAPPER_OTHER_WIRE}", tampered_and_encoded},
     ] of {String?, WrapperWalkState}
   end
 end

@@ -26,8 +26,8 @@ back to the name as sent on the wire
 `spec/amber/router/cookies/store_encoded_names_spec.cr:350`).
 `cookies.permanent` (like `cookies.signed` and `cookies.encrypted`) uses the
 cookie's own wire name for `set`, `get`, `[]`, `delete` and `deleted?`
-(`spec/amber/router/cookies/store_encoded_names_spec.cr:449`,
-`spec/amber/router/cookies/store_encoded_names_spec.cr:653`).
+(`spec/amber/router/cookies/store_encoded_names_spec.cr:510`,
+`spec/amber/router/cookies/store_encoded_names_spec.cr:746`).
 `plain_value` and permanent reads decode once, and missing cookies return
 `nil`. Both `cookies["label"]` and `cookies.get("label")` take the literal
 wire name and preserve the original wire bytes, including plus signs in signed
