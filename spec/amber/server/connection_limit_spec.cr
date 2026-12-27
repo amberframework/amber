@@ -114,15 +114,15 @@ end
 # A request head of about 80 bytes; sent a byte every 50 ms it takes 4 s.
 SLOW_REQUEST_HEAD = "GET / HTTP/1.1\r\nHost: localhost\r\nX-Slow: #{"a" * 40}\r\n\r\n"
 
-# 32 MiB, more than the socket buffers hold.
-LARGE_WEB_SOCKET_MESSAGE = "a" * (32 * 1024 * 1024)
+# 32 MiB, more than the socket buffers hold; built only when a client asks.
+LARGE_WEB_SOCKET_MESSAGE_BYTESIZE = 32 * 1024 * 1024
 
 # Upgrades every request to a WebSocket that echoes each message, and
-# answers "large" with `LARGE_WEB_SOCKET_MESSAGE`.
+# answers "large" with a 32 MiB text message.
 private def echoing_web_socket : HTTP::Handler
   HTTP::WebSocketHandler.new do |socket, _context|
     socket.on_message do |message|
-      socket.send(message == "large" ? LARGE_WEB_SOCKET_MESSAGE : message)
+      socket.send(message == "large" ? ("a" * LARGE_WEB_SOCKET_MESSAGE_BYTESIZE) : message)
     end
   end
 end
@@ -132,16 +132,16 @@ end
 private class AnsweringWithLargeBody
   include HTTP::Handler
 
-  BODY  = Bytes.new(32 * 1024 * 1024, 'a'.ord.to_u8)
-  PIECE = 16 * 1024
+  BODY_BYTESIZE = 32 * 1024 * 1024
+  PIECE         = Bytes.new(16 * 1024, 'a'.ord.to_u8)
 
   def call(context : HTTP::Server::Context) : Nil
     context.response.content_type = "text/plain"
     if context.request.path == "/large"
-      offset = 0
-      while offset < BODY.size
-        context.response.write(BODY[offset, PIECE])
-        offset += PIECE
+      remaining = BODY_BYTESIZE
+      while remaining > 0
+        context.response.write(PIECE)
+        remaining -= PIECE.size
       end
     else
       context.response.print "ok"
@@ -649,7 +649,7 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
         received_size += info.size
         break if info.final
       end
-      received_size.should eq LARGE_WEB_SOCKET_MESSAGE.bytesize
+      received_size.should eq LARGE_WEB_SOCKET_MESSAGE_BYTESIZE
     ensure
       socket.close
       server.close
