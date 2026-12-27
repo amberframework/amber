@@ -33,7 +33,7 @@ module ActionPins
     pins = []
     files.each do |file|
       source = File.read(file)
-      lines = source.lines
+      lines = source.split(/\r\n|[\r\n\u0085\u2028\u2029]/, -1)
       Psych.parse_stream(source).each do |node|
         next unless node.mapping?
         node.children.each_slice(2) do |key, value|

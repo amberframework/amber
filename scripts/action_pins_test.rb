@@ -65,6 +65,24 @@ class ActionPinsTest < Minitest::Test
     end
   end
 
+  def test_inline_non_scalars
+    ["[entry]", "{key: value}", "[]", "{}"].each do |value|
+      assert_equal ["ci.yml:1: expected single-line uses value"], in_workflow("uses: #{value}\n")
+    end
+    assert_equal ["ci.yml:2: expected single-line uses value"], in_workflow("ref: &a #{REF}\nuses: *a\n")
+  end
+
+  def test_yaml_line_endings
+    ["\n", "\r\n", "\r", "\u0085", "\u2028", "\u2029"].each do |separator|
+      ["", separator].each do |ending|
+        text = "steps:#{separator}- uses: #{REF} # #{TAG}#{ending}"
+        assert_empty in_workflow(text), "read the comment on the YAML line #{separator.inspect}"
+        other = "b" * 40
+        assert_equal ["ci.yml:2: #{REF} # #{TAG} resolves to #{other}"], in_workflow(text, ->(*) { other })
+      end
+    end
+  end
+
   def test_entrypoint
     Dir.mktmpdir do |root|
       workflows = File.join(root, ".github/workflows")
@@ -90,6 +108,9 @@ class ActionPinsTest < Minitest::Test
         File.write(composite, "runs:\n  steps:\n    - uses: #{REF} # #{TAG}\n")
         run.call(nil)
       end
+      File.delete("#{workflows}/good.yml")
+      run.call("no external action pins")
+      File.write("#{workflows}/good.yml", "uses: #{REF} # #{TAG}\n")
       bad = "#{workflows}/bad.yaml"
       ["x/y@main", REF, REF.sub(PIN, "b" * 40) + " # #{TAG}", "#{REF} # v1.2.3"].zip(
         ["expected full SHA", "expected version # vX.Y.Z", "resolves to #{PIN}", "lookup failed"]
