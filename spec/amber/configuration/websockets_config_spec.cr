@@ -151,6 +151,98 @@ module Amber::Configuration
         end
       end
 
+      context "proof: exhaustive in-memory walk of allowed_origins combinations" do
+        it "proves the shared OriginRule facts and every scheme, host, port, and malformed combination through validate! and allowed_origins=" do
+          # Literal RFC 6454 section 6.2 / issue #2327 facts checked against the
+          # shared declaration so any mistake in the declaration itself fails.
+          declared_schemes = WebSocketsConfig::OriginRule::SCHEMES.map { |item| {item.scheme, item.default_port} }
+          unless declared_schemes == { {"https", 443_u16}, {"http", 80_u16} }
+            fail "rule violated: declared origin schemes are https (default port 443) and http (default port 80) — got #{declared_schemes.inspect}"
+          end
+          unless WebSocketsConfig::OriginRule::FORBIDDEN_TRAILING == {'.', ':'}
+            fail "rule violated: forbidden trailing characters are '.' and ':' — got #{WebSocketsConfig::OriginRule::FORBIDDEN_TRAILING.inspect}"
+          end
+          unless WebSocketsConfig::OriginRule::FORBIDDEN_CHARS == {'/', '?', '#', '@'}
+            fail "rule violated: forbidden authority characters are '/', '?', '#', and '@' — got #{WebSocketsConfig::OriginRule::FORBIDDEN_CHARS.inspect}"
+          end
+          unless WebSocketsConfig::ANY_ORIGIN == "*"
+            fail "rule violated: the any-origin wildcard is \"*\" — got #{WebSocketsConfig::ANY_ORIGIN.inspect}"
+          end
+
+          # Literal expected default-port suffix per scheme from RFC 6454 section 6.2.
+          literal_default_port = {"https" => ":443", "http" => ":80"}
+          hosts = {"app.example", "[::1]", "[::80]", "[::443]"}
+          ports = {"", ":79", ":80", ":81", ":442", ":443", ":444", ":4430", ":8080", ":8443", ":"}
+
+          default_port_rule = "an entry naming its scheme's default port is refused at boot and on assignment with the exact configuration error"
+          accepted_port_rule = "an entry with no port, the other scheme's default port, an adjacent port, or a non-default port containing the default port digits is accepted"
+          malformed_rule = "an entry with a malformed scheme, separator, case, empty host, forbidden character, trailing dot, or trailing colon is refused at boot and on assignment with the exact configuration error"
+          wildcard_rule = "the any-origin wildcard \"*\" is accepted at boot and on assignment"
+
+          checked_cases : UInt16 = 0_u16
+
+          # 1. Exhaustive scheme x host x port grid (2 x 4 x 11 = 88 origins x 2 entry points = 176 cases).
+          WebSocketsConfig::OriginRule::SCHEMES.each do |scheme_entry|
+            scheme = scheme_entry.scheme
+            expected_default = literal_default_port[scheme]
+            hosts.each do |host|
+              ports.each do |port|
+                entry = "#{scheme}://#{host}#{port}"
+                if port == expected_default
+                  assert_origin_refused_by_rule(entry, default_port_rule)
+                elsif port == ":"
+                  assert_origin_refused_by_rule(entry, malformed_rule)
+                else
+                  assert_origin_accepted_by_rule(entry, accepted_port_rule)
+                end
+                checked_cases += 2_u16
+              end
+            end
+          end
+
+          # 2. Malformed tokens across both schemes and both host shapes (2 x 2 x 8 + 2 x 4 = 40 origins x 2 entry points = 80 cases).
+          WebSocketsConfig::OriginRule::SCHEMES.each do |scheme_entry|
+            scheme = scheme_entry.scheme
+            {"app.example", "[::1]"}.each do |host|
+              {
+                "#{scheme}://#{host}.",
+                "#{scheme}://#{host}/",
+                "#{scheme}://#{host}?q",
+                "#{scheme}://#{host}#f",
+                "#{scheme}://user@#{host}",
+                "#{scheme}://#{host} ",
+                "#{scheme}://#{host}\t",
+                "#{scheme.upcase}://#{host}",
+              }.each do |entry|
+                assert_origin_refused_by_rule(entry, malformed_rule)
+                checked_cases += 2_u16
+              end
+            end
+
+            {
+              "#{scheme}://",
+              "#{scheme}://APP.example",
+              "#{scheme}://[::A]",
+              "#{scheme}://app .example",
+            }.each do |entry|
+              assert_origin_refused_by_rule(entry, malformed_rule)
+              checked_cases += 2_u16
+            end
+          end
+
+          # 3. Scheme-independent malformed origins and the wildcard (6 origins x 2 entry points = 12 cases).
+          {"app.example", "ftp://app.example", "ws://app.example", "wss://app.example", ""}.each do |entry|
+            assert_origin_refused_by_rule(entry, malformed_rule)
+            checked_cases += 2_u16
+          end
+
+          assert_origin_accepted_by_rule("*", wildcard_rule)
+          checked_cases += 2_u16
+
+          checked_cases.should eq 268_u16
+        end
+      end
+
       it "reports every setting out of range at once" do
         config = websockets_config_from("heartbeat_interval_seconds: 0\nmax_channels_per_socket: 0\nmax_subscribers_per_channel: 0")
         errors_validating(config).should eq [
@@ -159,6 +251,63 @@ module Amber::Configuration
           "websockets.max_subscribers_per_channel: 0 is outside 1 to 1000000",
         ]
       end
+    end
+  end
+end
+
+# Checks that OriginRule.allowed_entry?, validate!, and allowed_origins= all
+# refuse *entry* with the exact ConfigurationError message, naming *rule* on
+# any discrepancy.
+private def assert_origin_refused_by_rule(entry : String, rule : String) : Nil
+  expected_message = refusal_of_origin(entry)
+
+  if Amber::Configuration::WebSocketsConfig::OriginRule.allowed_entry?(entry)
+    fail "rule violated: #{rule} (entry=#{entry.inspect}, via=OriginRule.allowed_entry?): expected false, got true"
+  end
+
+  {:validate, :assign}.each do |entry_point|
+    raised_message : String? = nil
+    begin
+      case entry_point
+      when :validate
+        websockets_config_from({"allowed_origins" => [entry]}.to_yaml).validate!
+      when :assign
+        Amber::Configuration::WebSocketsConfig.new.allowed_origins = [entry]
+      end
+    rescue ex : Amber::Exceptions::ConfigurationError
+      raised_message = ex.message
+    end
+
+    if raised_message.nil?
+      fail "rule violated: #{rule} (entry=#{entry.inspect}, via=#{entry_point}): expected Amber::Exceptions::ConfigurationError, got none"
+    end
+    if raised_message != expected_message
+      fail "rule violated: #{rule} (entry=#{entry.inspect}, via=#{entry_point}): expected message #{expected_message.inspect}, got #{raised_message.inspect}"
+    end
+  end
+end
+
+# Checks that OriginRule.allowed_entry?, validate!, and allowed_origins= all
+# accept *entry* without error, naming *rule* on any discrepancy.
+private def assert_origin_accepted_by_rule(entry : String, rule : String) : Nil
+  unless Amber::Configuration::WebSocketsConfig::OriginRule.allowed_entry?(entry)
+    fail "rule violated: #{rule} (entry=#{entry.inspect}, via=OriginRule.allowed_entry?): expected true, got false"
+  end
+
+  {:validate, :assign}.each do |entry_point|
+    begin
+      case entry_point
+      when :validate
+        websockets_config_from({"allowed_origins" => [entry]}.to_yaml).validate!
+      when :assign
+        config = Amber::Configuration::WebSocketsConfig.new
+        config.allowed_origins = [entry]
+        unless config.allowed_origins == [entry]
+          fail "rule violated: #{rule} (entry=#{entry.inspect}, via=:assign): stored #{config.allowed_origins.inspect}, expected #{[entry].inspect}"
+        end
+      end
+    rescue ex : Amber::Exceptions::ConfigurationError
+      fail "rule violated: #{rule} (entry=#{entry.inspect}, via=#{entry_point}): unexpected ConfigurationError: #{ex.message}"
     end
   end
 end
