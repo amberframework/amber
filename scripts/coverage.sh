@@ -65,7 +65,7 @@ list_of_groups=()
 part_number=""
 list_of_filters=()
 if [ "${1:-}" = --part ]; then
-  selection="$(ruby scripts/coverage_parts.rb "${2:-}")"
+  selection="$(ruby scripts/coverage_parts.rb "${@:2}")"
   part_number="$2"
   read -r tag files <<<"$selection"
   list_of_groups=("$files")
@@ -113,6 +113,14 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd -P)"
 if [ -z "$part_number" ]; then "$crystal" run scripts/coverage_report.cr -- --self-test; fi
 
+# Crystal emits line tables by default. The serial control keeps the original
+# variable symbols too. Time the compiler separately from kcov on hosted Linux.
+build=("$crystal" build)
+if [ -z "$part_number" ]; then build+=(--debug); fi
+if [ "${RUNNER_OS:-}" = Linux ]; then
+  build=(/usr/bin/time -f 'coverage build: %e s, peak RSS %M KiB' timeout 14m "${build[@]}")
+fi
+
 # Each group is built with debug information and run under kcov into its own
 # folder; kcov ends with the spec run's status. Every group runs even after a
 # failure, so a failing spec still shows the coverage the suite reached.
@@ -131,7 +139,7 @@ for index in "${!list_of_entries[@]}"; do
   entry="$binary.cr"
   printf '%s' "${list_of_entries[$index]}" > "$entry"
   echo "coverage: group $group_number of ${#list_of_groups[@]} (${list_of_group_sizes[$index]} spec files)"
-  "$crystal" build --debug ${list_of_build_flags[@]+"${list_of_build_flags[@]}"} -o "$binary" "$entry"
+  "${build[@]}" ${list_of_build_flags[@]+"${list_of_build_flags[@]}"} -o "$binary" "$entry"
   group_status=0
   GC_RETRY_SIGNALS=0 kcov --include-path="$source_folder" "$out/kcov-$group_number" "$binary" --no-color \
     --junit_output "$out/examples-$group_number.xml" ${list_of_filters[@]+"${list_of_filters[@]}"} || group_status=$?

@@ -47,7 +47,6 @@ class CoverageMergeTest(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "^coverage: invalid part 1$"):
                     load_part(root, 1, root)
 
-
     def test_matrix_size_and_missing_report(self):
         for args in [[], ["."], [".", "0"], [".", "257"], [".", "x"]]:
             with self.assertRaisesRegex(SystemExit, "^usage: coverage_merge.py DIRECTORY PART_COUNT_1_TO_256$"):

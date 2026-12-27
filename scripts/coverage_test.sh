@@ -254,12 +254,16 @@ cp "$repository"/scripts/{coverage_groups.sh,coverage_parts.rb,ci_spec_parts.rb}
 expect "failed part keeps its status" 5 STUB_KCOV_STATUS_1=5 -- --part 2
 expect_output "failed part is named" "coverage: part 2 failed (status 5)"
 expect "the writer runs alone before the floor" 0 -- --part 5
+expect_output "parts use the compiler default line tables" "build build -o"
 expect_output "writer tag reaches kcov" "--tag slot_writers"
 expect "the other examples run together" 0 -- --part 2
 expect_output "complement reaches kcov" "--tag ~slot_writers"
 expect "a missing part number fails" 1 -- --part
 expect_output "missing number names the range" "coverage: expected part 1 through 5"
 expect_no_build "a missing number builds nothing"
+expect "a second number fails" 1 -- --part 2 3
+expect_output "extra number names the range" "coverage: expected part 1 through 5"
+expect_no_build "a second number builds nothing"
 
 for failure in ${list_of_failures[@]+"${list_of_failures[@]}"}; do echo "coverage_test failed: $failure" >&2; done
 echo "coverage_test: $passes passed, ${#list_of_failures[@]} failed"

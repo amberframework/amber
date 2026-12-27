@@ -33,7 +33,7 @@ if $PROGRAM_NAME == __FILE__
     abort "coverage: grouping failed" unless status.success?
 
     parts = CoverageParts.plan(lines.lines.map(&:split), CiSpecParts.spec_files("."))
-    puts CoverageParts.select(parts, ARGV.first).join(" ")
+    puts CoverageParts.select(parts, ARGV.one? ? ARGV.first : nil).join(" ")
   rescue ArgumentError, CiSpecParts::PlanError => error
     abort "coverage: #{error.message}"
   end

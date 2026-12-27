@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "yaml"
 require_relative "coverage_parts"
 
 class CoveragePartsTest < Minitest::Test
@@ -15,6 +16,21 @@ class CoveragePartsTest < Minitest::Test
       error = assert_raises(ArgumentError) { CoverageParts.select(parts, number) }
       assert_equal "expected part 1 through 5", error.message
     end
+  end
+
+  def test_workflow_measures_and_requires_every_part
+    jobs = YAML.safe_load(File.read(File.join(__dir__, "../.github/workflows/coverage.yml")), aliases: true).fetch("jobs")
+    parts = CoverageParts.plan(GROUPS, GROUPS.flatten)
+    matrix = jobs.fetch("measure").dig("strategy", "matrix", "part")
+    assert_includes matrix, "inputs.serial && '[0]' || '#{JSON.generate((1..parts.size).to_a)}'"
+    assert_equal false, jobs.fetch("measure").dig("strategy", "fail-fast")
+    gate = jobs.fetch("coverage")
+    assert_equal "measure", gate.fetch("needs")
+    assert_includes gate.fetch("if"), "!cancelled()"
+    commands = gate.fetch("steps").map { |step| step["run"] }.compact.join("\n")
+    assert_includes commands, "python3 scripts/coverage_merge.py reports #{parts.size} > coverage.json"
+    assert_includes commands, 'test "${{ needs.measure.result }}" = success'
+    assert_includes commands, "coverage_report.cr -- coverage.json .coverage-floor"
   end
 
   def test_inventory
