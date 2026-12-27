@@ -77,7 +77,7 @@ install_archives() (
   # Linux arm64 tar members start with ./, the other releases use bare names.
   tar xzf "minecart-$target.tar.gz" -C "$prefix/bin"
   rm "crystal-alpha-$target.tar.gz" "minecart-$target.tar.gz"
-  [[ -r $prefix/SOURCE_COMMIT.txt && $(cat "$prefix/SOURCE_COMMIT.txt") == add764b787a6a1af0f31003e0e1c1cf263382b0e ]] ||
+  [[ -f $prefix/SOURCE_COMMIT.txt && -r $prefix/SOURCE_COMMIT.txt && $(cat "$prefix/SOURCE_COMMIT.txt") == add764b787a6a1af0f31003e0e1c1cf263382b0e ]] ||
     { echo "crystal-alpha: source commit mismatch" >&2; exit 1; }
   cd "$prefix/bin"
   ln -s crystal-alpha crystal
