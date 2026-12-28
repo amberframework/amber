@@ -1,242 +1,143 @@
-# Amber LSP — Claude Code Integration Guide
+# Language server and rules
 
-The Amber LSP is a diagnostics-only language server that checks your Crystal code against Amber framework conventions. It works with Claude Code to catch mistakes automatically as files are edited.
+`amber-lsp` checks Crystal files against Amber's conventions while you or a
+coding agent write them, and looks up methods in your app's real code. It comes
+with Amber CLI. This page covers setup and `.amber-lsp.yml`, the file that turns
+rules on and off and adds your own.
 
-## Quick Start
+## Set up an app
 
-### 1. Build the LSP binary
-
-```bash
-cd path/to/amber_cli
-crystal build src/amber_lsp.cr -o bin/amber-lsp --release
-```
-
-The `amber_cli` repository is at https://github.com/amberframework/amber_cli.
-
-### 2. Set up your project
-
-From your Amber application directory, run:
+`amber new` does this for you. In an app made earlier, or after an upgrade of
+Amber CLI, run this in the folder that holds `shard.yml`:
 
 ```bash
-amber setup:lsp
+amber setup:agent
+amber doctor
 ```
 
-This creates three files:
+`setup:agent` connects Claude Code and Codex to `amber-lsp`. `amber doctor` names
+the fix for each item that is not ready. The
+[agent tooling guide](https://github.com/amberframework/amber_cli/blob/main/docs/guides/ai-assistants.md)
+lists the generated files, what the agent sees at each step, and the fixes for
+common problems.
 
-| File | Purpose |
-|------|---------|
-| `.lsp.json` | Tells Claude Code where the LSP binary is and what files it handles |
-| `.claude-plugin/plugin.json` | Plugin manifest so Claude Code discovers the LSP |
-| `.amber-lsp.yml` | Rule configuration — customize severity, disable rules, add custom rules |
+Any other editor can start the language server itself: run `amber-lsp --stdio`
+for Crystal files.
 
-### 3. Start Claude Code
+## Check files yourself
 
-That's it. Open Claude Code in your project directory and the LSP activates automatically.
+| Command | What it does |
+|---|---|
+| `amber-lsp --check src/controllers/posts_controller.cr` | Checks one file. Exits with 1 when a finding is an error. |
+| `amber-lsp check --since origin/main` | Runs the library rules on the lines you changed. Exits with 1 on a warning or an error. |
+| `amber-lsp context` | Prints the rule packs that apply to this app, with their guidance. |
+| `amber-lsp lookup 'String#split'` | Prints a method's signature, return type and location. |
 
----
+## Rules for Amber apps
 
-## Manual Setup (Without CLI)
+These rules run in projects that depend on `amber`:
 
-If you prefer to set things up by hand or the CLI command isn't available:
-
-### `.lsp.json` (project root)
-
-```json
-{
-  "amber": {
-    "command": "/full/path/to/bin/amber-lsp",
-    "args": [],
-    "extensionToLanguage": {
-      ".cr": "crystal"
-    },
-    "transport": "stdio",
-    "restartOnCrash": true,
-    "maxRestarts": 3
-  }
-}
-```
-
-Replace `/full/path/to/bin/amber-lsp` with the actual absolute path to your compiled binary.
-
-### `.claude-plugin/plugin.json`
-
-```json
-{
-  "name": "amber-framework-lsp",
-  "version": "1.0.0",
-  "description": "Convention diagnostics for Amber V2 web framework projects.",
-  "author": { "name": "Amber Framework" },
-  "lspServers": "./.lsp.json"
-}
-```
-
----
-
-## What the LSP Checks
-
-The LSP ships with 15 built-in convention rules:
-
-| Rule | Severity | What It Checks |
+| Rule | Severity | What it checks |
 |------|----------|----------------|
-| `amber/controller-naming` | Error | Controller classes must end with `Controller` |
-| `amber/controller-inheritance` | Error | Must inherit from `ApplicationController` or `Amber::Controller::Base` |
-| `amber/action-return-type` | Warning | Actions should call `render`, `redirect_to`, or `respond_with` |
-| `amber/filter-syntax` | Error | Detects Rails-style `before_action :symbol` and deprecated `before_filter` |
-| `amber/job-perform` | Error | Job classes must define a `perform` method |
-| `amber/job-serializable` | Warning | Jobs should include `JSON::Serializable` |
-| `amber/channel-handle-message` | Error | Channels must define `handle_message` |
-| `amber/pipe-call-next` | Error | Pipes overriding `call` must invoke `call_next` |
-| `amber/spec-existence` | Info | Controllers should have a corresponding spec file |
-| `amber/route-controller-exists` | Warning | Controllers referenced in routes should exist as files |
-| `amber/schema-field-type` | Error | Schema field types must be valid Crystal types |
-| `amber/mailer-methods` | Error | Mailers must define `html_body` and `text_body` |
-| `amber/file-naming` | Warning | Crystal files must be snake_case |
-| `amber/directory-structure` | Warning | Classes should be in their expected directories |
-| `amber/socket-channel-macro` | Warning | ClientSockets should define at least one `channel` |
+| `amber/controller-naming` | Error | Controller classes end with `Controller` |
+| `amber/controller-inheritance` | Error | Controllers inherit from `ApplicationController` or `Amber::Controller::Base` |
+| `amber/action-return-type` | Warning | Actions call `render`, `redirect_to` or `respond_with` |
+| `amber/filter-syntax` | Error | Filters use Amber's block syntax, not `before_action :symbol` or `before_filter` |
+| `amber/job-perform` | Error | Job classes define a `perform` method |
+| `amber/job-serializable` | Warning | Jobs include `JSON::Serializable` |
+| `amber/channel-handle-message` | Error | Channels define `handle_message` |
+| `amber/pipe-call-next` | Error | Pipes that define `call` invoke `call_next` |
+| `amber/spec-existence` | Information | Controllers have a spec file |
+| `amber/route-controller-exists` | Warning | Controllers named in routes exist as files |
+| `amber/schema-field-type` | Error | Schema field types are valid Crystal types |
+| `amber/mailer-methods` | Error | Mailers define `html_body` and `text_body` |
+| `amber/file-naming` | Warning | Crystal file names are snake_case |
+| `amber/directory-structure` | Warning | Classes are in their expected folders |
+| `amber/socket-channel-macro` | Warning | Client sockets define at least one `channel` |
 
----
+Four more rules, with ids that start with `fsdd/`, ask for a doc comment on each
+public class and method, full types on each method, and a clear shape for process
+managers and feature stories. They warn or inform and never fail `--check`.
 
-## Rule packs
+Libraries add rules of their own. `amber-lsp` loads them from
+`lib/<shard>/.amber-lsp/packs/*.yml` with no setup. Amber's pack covers Grant
+models, the security headers pipe, ECR views, JSON input, nil and output through
+`Log`. Grant's pack covers tenants, and applies when the app uses `multitenant`
+or `Grant::SchemaTenant`. The
+[rule pack guide](https://github.com/amberframework/amber_cli/blob/main/docs/rule-packs.md)
+describes the format and the library rules of `amber-lsp check`.
 
-Libraries ship rules with their code, and `amber-lsp` loads them from
-`lib/<shard>/.amber-lsp/packs/*.yml` with no setup. Amber's pack checks for Grant
-models, the V2 security headers pipe, ECR views, the JSON perimeter, nil narrowing
-and output through `Log`. Grant's pack checks tenant scoping, and turns on when
-the app uses `multitenant` or `Grant::SchemaTenant`.
+## Change a rule
 
-Run `amber-lsp context` to print the packs that apply and their guidance. The
-assistant hooks print the same text at the start of each session. Disable or
-re-rank a pack's rule by its id in `.amber-lsp.yml`, as shown below.
-
-## Configuration
-
-### `.amber-lsp.yml`
-
-Place this file in your project root to customize behavior.
-
-#### Disable a rule
+Put `.amber-lsp.yml` next to `shard.yml`. Any rule can be turned off or given
+another severity by its id:
 
 ```yaml
 rules:
   amber/spec-existence:
     enabled: false
-```
-
-#### Change severity
-
-```yaml
-rules:
-  amber/spec-existence:
-    severity: hint
   amber/file-naming:
     severity: error
 ```
 
-Valid severities: `error`, `warning`, `information`, `hint`
+The severities here are `error`, `warning`, `information` and `hint`.
 
-#### Exclude directories
+## Leave files out
+
+Two settings leave files out, because the two checks read paths differently:
+
+| Setting | Read by | Each entry is |
+|---|---|---|
+| `exclude` | The editor, the agent hooks and `amber-lsp --check` | A part of a path: `lib/` leaves out every path that contains it |
+| `exclude_patterns` | `amber-lsp check` | A path pattern, such as `src/generated/**/*.cr`. Without this setting it uses `exclude` |
 
 ```yaml
 exclude:
   - lib/
   - tmp/
   - db/migrations/
-  - vendor/
+  - src/generated/
+exclude_patterns:
+  - src/generated/**/*.cr
 ```
 
----
+Without an `exclude` setting, `lib/`, `tmp/` and `db/migrations/` are left out.
+Your list replaces those three, so keep them in it.
 
-## Custom Rules
+## Add your own rules
 
-You can define project-specific rules using regex patterns in `.amber-lsp.yml`. No recompilation needed.
-
-### Basic pattern rule
-
-Flag `puts` statements in production code:
+A rule of your own is a regular expression in `.amber-lsp.yml`:
 
 ```yaml
 custom_rules:
-  - id: "project/no-puts"
-    description: "Do not use puts in production code"
+  - id: project/no-sleep
+    description: Requests never wait on a timer
     severity: warning
+    applies_to: ["src/controllers/**"]
+    pattern: '^\s*sleep\b'
+    message: "Move this wait into a background job."
+  - id: project/no-fixed-urls
+    description: Addresses come from the settings
     applies_to: ["src/**"]
-    pattern: "^\\s*puts\\b"
-    message: "Avoid 'puts' in production code. Use Log.info instead."
-```
-
-### Negated rule (require something exists)
-
-Require a copyright header in every file:
-
-```yaml
-custom_rules:
-  - id: "project/require-copyright"
-    description: "Every source file must have a copyright header"
+    pattern: "https?://[^\\s\"']+"
+    message: "Read {0} from the settings."
+  - id: project/copyright-line
+    description: Every source file starts with a copyright line
     severity: info
     applies_to: ["src/**"]
     pattern: "^# Copyright"
     negate: true
-    message: "Missing copyright header."
+    message: "Add the copyright line."
 ```
 
-When `negate: true`, the rule reports a diagnostic when the pattern is NOT found in the file.
+| Field | Required | Meaning |
+|-------|----------|---------|
+| `id` | Yes | The rule's name, such as `project/no-sleep` |
+| `pattern` | Yes | The regular expression, tried on each line. In double quotes, write each backslash twice |
+| `message` | No | The text of the finding. `{0}` is the matched text, `{1}` the first group |
+| `severity` | No | `error`, `warning` (the default), `info` or `hint` |
+| `applies_to` | No | The files to check. The default is `["src/**"]` |
+| `negate` | No | `true` reports a file in which no line matches |
+| `description` | No | A note for people who read the file |
 
-### Pattern with capture groups
-
-Use `{0}`, `{1}`, etc. in the message to reference regex capture groups:
-
-```yaml
-custom_rules:
-  - id: "project/no-hardcoded-urls"
-    description: "Flag hardcoded URLs"
-    severity: warning
-    applies_to: ["src/**"]
-    pattern: "https?://[^\\s\"']+"
-    message: "Hardcoded URL found: {0}. Consider using a configuration variable."
-```
-
-### Custom rule fields
-
-| Field | Required | Description |
-|-------|----------|-------------|
-| `id` | Yes | Unique rule identifier (e.g., `"project/no-puts"`) |
-| `pattern` | Yes | Regex pattern to match against each line |
-| `description` | No | Human-readable description |
-| `severity` | No | `error`, `warning` (default), `info`, or `hint` |
-| `applies_to` | No | Array of file patterns (default: `["**/*.cr"]`) |
-| `message` | No | Diagnostic message (supports `{0}`, `{1}` substitution) |
-| `negate` | No | `true` to report when pattern is NOT found (default: `false`) |
-
-Custom rules can be disabled or have their severity overridden using the `rules:` section, just like built-in rules:
-
-```yaml
-rules:
-  project/no-puts:
-    severity: error
-  project/require-copyright:
-    enabled: false
-```
-
----
-
-## How It Works
-
-1. Claude Code reads `.lsp.json` and spawns the `amber-lsp` binary
-2. They communicate via JSON-RPC over stdio (LSP protocol)
-3. Every time a `.cr` file is saved, the LSP analyzes it against all enabled rules
-4. Diagnostics (errors, warnings) are sent back to Claude Code
-5. Claude sees the diagnostics and can self-correct
-
-The LSP only activates for Amber projects — it checks for `shard.yml` with an `amber` dependency.
-
----
-
-## Troubleshooting
-
-**LSP not activating**: Verify `amber-lsp` is at the path specified in `.lsp.json`. Run it manually: `echo '' | /path/to/amber-lsp` — it should wait for input without errors.
-
-**No diagnostics appearing**: Check that your project has a `shard.yml` with an `amber` dependency. The LSP skips non-Amber projects.
-
-**Custom rule not working**: Verify the regex is valid. Test it: `crystal eval 'puts /your_pattern/.matches?("test line")'`. Remember to double-escape backslashes in YAML (`\\s` not `\s`).
-
-**Binary not found**: Rebuild from the `amber_cli` repository: `crystal build src/amber_lsp.cr -o bin/amber-lsp --release`
+The `rules:` section turns these rules off or changes their severity too.
