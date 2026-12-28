@@ -972,7 +972,7 @@ describe "HTTP/2 client CLIENT limits (RFC 9113 sections 6.5.2 and 10.5)" do
     client = h2c_client(server.port)
     begin
       client.get("/").status_code.should eq 200
-      list_of_settings, increment = observed.receive
+      list_of_settings, increment = receive_client_settings(observed)
       list_of_settings.sort_by(&.[0].value).should eq [
         {H2::SettingId::EnablePush, 0_u32},
         {H2::SettingId::MaxConcurrentStreams, 100_u32},
@@ -1115,5 +1115,14 @@ describe "HTTP/2 client CLIENT limits (RFC 9113 sections 6.5.2 and 10.5)" do
         server.close
       end
     end
+  end
+end
+
+private def receive_client_settings(observed : Channel({Array({H2::SettingId, UInt32}), UInt32})) : {Array({H2::SettingId, UInt32}), UInt32}
+  select
+  when settings_and_increment = observed.receive
+    settings_and_increment
+  when timeout(10.seconds)
+    fail "The client sent no WINDOW_UPDATE for the connection."
   end
 end
