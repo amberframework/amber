@@ -80,4 +80,24 @@ rm head/docs/moved.md
 ln -s "$work/body.md" head/docs/link.md
 commit_head
 expect_workflow_failure 'docs/link.md: expected a regular Markdown file'
+
+# The exact predecessor has no --root: it runs inside the head, and only when
+# the head holds no link. The fixture's checker source stands in for it here,
+# and a recorder in place of the binary shows how it is called.
+predecessor=$(shasum -a 256 trusted/scripts/contributing/bin/check_cited_lines.cr | cut -d ' ' -f 1)
+sed "s/^previous=.*/previous=$predecessor/" check.sh > check.previous.sh
+mv check.previous.sh check.sh
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$PWD" "$@" > "$RUNNER_TEMP/called"' > check_cited_lines
+chmod +x check_cited_lines
+rm head/docs/link.md
+printf 'spec/example.cr:1\n' > head/docs/page.md
+commit_head
+bash check.sh
+printf '%s\n' "$work/head" "$work/body.md" "$work/head/docs/page.md" > called.expected
+cmp called called.expected
+rm called
+ln -s ../spec/example.cr head/docs/example.cr
+commit_head
+expect_workflow_failure 'The previous checker cannot follow links safely.'
+test ! -e called
 echo "Citation workflow cases passed"
