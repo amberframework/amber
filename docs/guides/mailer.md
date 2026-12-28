@@ -287,9 +287,10 @@ returns a failed `DeliveryResult` ("Email was not sent: ...") when:
   field, for example "The text body is not valid UTF-8". An attachment's
   content may hold any bytes;
 - the subject, a custom header's value or a display name without quotes holds
-  another control character: U+0000 to U+001F, U+007F, or U+0080 to U+009F. A tab is allowed in
-  the subject and in a custom header's value. Characters that join others, such
-  as the ones in the family emoji or in Persian words, are sent unchanged;
+  another control character: U+0000 to U+001F, U+007F, or U+0080 to U+009F. A
+  tab is allowed in the subject and in a custom header's value. Characters that
+  join others, such as the ones in the family emoji or in Persian words, are
+  sent unchanged;
 - the subject, a custom header's value or a display name without quotes holds one
   of the characters that set the reading direction: U+202A to U+202E, or U+2066
   to U+2069. They can make a name look like another one;
