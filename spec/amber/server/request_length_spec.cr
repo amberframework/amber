@@ -19,7 +19,7 @@ describe Amber::Server::RequestLoop do
     end
   end
 
-  it "accepts only identical nonempty decimal fields in the absence of transfer coding" do
+  it "accepts no length at all, or identical decimal fields without transfer coding" do
     processor = RequestLengthProbe.new { |_| }
     list_of_fields = {nil, "", "0", "00", "1", "9", "/", ":", "0,0", "+1", "1_0"}
     list_of_fields.each do |first|
