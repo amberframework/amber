@@ -68,7 +68,7 @@ cat > stubs/curl <<'SH'
 file=$9
 case "$file" in
   crystal-alpha-*) release=crystal/releases/download/v1.22.3-incremental-12 ;;
-  minecart-*) release=shards/releases/download/v2025.11.25.14 ;;
+  minecart-*) release=shards/releases/download/v2025.11.25.15 ;;
   *) exit 22 ;;
 esac
 [[ $# == 10 && ${10} == "https://github.com/crimson-knight/$release/$file" ]] || exit 22
@@ -81,11 +81,11 @@ cat > stubs/sha256sum <<'SH'
 echo "hash $1" >> "$TRACE"
 case "$1" in
   crystal-alpha-linux-arm64.tar.gz) sha=f51627f67565508d336f69965d27707104c31bdc0097cf5f7672944af0791a24 ;;
-  minecart-linux-arm64.tar.gz) sha=a6c9419fc74f415e8fc9de575e90769cbce8ea0aea57e8b30ef8c239e2b73afa ;;
+  minecart-linux-arm64.tar.gz) sha=d5f4d211d776ebc9c917307ca1fd0cf8e719f453d60b0c6f163b6b601121cfb4 ;;
   crystal-alpha-linux-x86_64.tar.gz) sha=2314219e7529f55a2697886e8f571d3d2a61a85bf0233dc91281e9a8d9e5feb8 ;;
-  minecart-linux-x86_64.tar.gz) sha=6e588ab8a1e0a1c2981f4108f73e6ce6f7daee7ddfe4182d73836bae12d234f4 ;;
+  minecart-linux-x86_64.tar.gz) sha=bdac271529cb95434ba75a0ccc6be963703d277c7ba6fecb7b98f63412d851a3 ;;
   crystal-alpha-darwin-arm64.tar.gz) sha=823b4904057da677415b4a15b3693a0999d657d2a0df2f411ff20551d8b01359 ;;
-  minecart-darwin-arm64.tar.gz) sha=ceeabb2dfafaaea68f29efb73379c9ac827ef26b33e3421a7cafd8e9f0480d8b ;;
+  minecart-darwin-arm64.tar.gz) sha=1189c150d9e6f51ab15dec1e3b01a3202c88406155b1cb34a268f29f7453aea4 ;;
   *) exit 7 ;;
 esac
 if [[ $FAULT == "hash-$1" ]]; then sha=bad; fi
@@ -107,11 +107,11 @@ else
   tools="minecart shards-alpha"
 fi
 for tool in $tools; do
-  version="Minecart 2025.11.25.14 [fixture]"
+  version="Minecart 2025.11.25.15 [fixture]"
   if [[ $tool == crystal-alpha ]]; then version="Crystal 1.22.3 (fixture)"; fi
   if [[ $FAULT == "$tool" ]]; then version="wrong"; fi
   if [[ $FAULT == "adjacent-$tool" ]]; then
-    if [[ $tool == crystal-alpha ]]; then version="Crystal 1.22.30 (fixture)"; else version="Minecart 2025.11.25.140 (fixture)"; fi
+    if [[ $tool == crystal-alpha ]]; then version="Crystal 1.22.30 (fixture)"; else version="Minecart 2025.11.25.150 (fixture)"; fi
   fi
   printf '#!/bin/bash\necho "%s"\n' "$version" > "$dest/$tool"
   if [[ $FAULT == "exit-$tool" ]]; then echo 'exit 42' >> "$dest/$tool"; fi

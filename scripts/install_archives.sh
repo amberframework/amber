@@ -57,20 +57,20 @@ install_archives() (
   case $target in
     darwin-arm64)
       compiler=823b4904057da677415b4a15b3693a0999d657d2a0df2f411ff20551d8b01359
-      minecart=ceeabb2dfafaaea68f29efb73379c9ac827ef26b33e3421a7cafd8e9f0480d8b ;;
+      minecart=1189c150d9e6f51ab15dec1e3b01a3202c88406155b1cb34a268f29f7453aea4 ;;
     linux-arm64)
       compiler=f51627f67565508d336f69965d27707104c31bdc0097cf5f7672944af0791a24
-      minecart=a6c9419fc74f415e8fc9de575e90769cbce8ea0aea57e8b30ef8c239e2b73afa ;;
+      minecart=d5f4d211d776ebc9c917307ca1fd0cf8e719f453d60b0c6f163b6b601121cfb4 ;;
     linux-x86_64)
       compiler=2314219e7529f55a2697886e8f571d3d2a61a85bf0233dc91281e9a8d9e5feb8
-      minecart=6e588ab8a1e0a1c2981f4108f73e6ce6f7daee7ddfe4182d73836bae12d234f4 ;;
+      minecart=bdac271529cb95434ba75a0ccc6be963703d277c7ba6fecb7b98f63412d851a3 ;;
   esac
   version=1.22.3-incremental-12
   root=$(mktemp -d "${RUNNER_TEMP:?}/archives.XXXXXXXX")
   cd "$root"
   base=https://github.com/crimson-knight
   fetch_archive "$base/crystal/releases/download/v$version/crystal-alpha-$target.tar.gz" "$compiler"
-  fetch_archive "$base/shards/releases/download/v2025.11.25.14/minecart-$target.tar.gz" "$minecart"
+  fetch_archive "$base/shards/releases/download/v2025.11.25.15/minecart-$target.tar.gz" "$minecart"
   prefix="$root/agent-crystal/$version"
   mkdir -p "$prefix"
   tar xzf "crystal-alpha-$target.tar.gz" -C "$prefix"
@@ -83,8 +83,8 @@ install_archives() (
   ln -s crystal-alpha crystal
   ln -s shards-alpha shards
   check_version crystal-alpha 'Crystal 1.22.3'
-  check_version minecart 'Minecart 2025.11.25.14'
-  check_version shards-alpha 'Minecart 2025.11.25.14'
+  check_version minecart 'Minecart 2025.11.25.15'
+  check_version shards-alpha 'Minecart 2025.11.25.15'
   echo "$PWD" >> "${GITHUB_PATH:?}"
   echo "CRYSTAL=crystal-alpha" >> "${GITHUB_ENV:?}"
   echo "COMPILER_SHA256=$compiler" >> "$GITHUB_ENV"

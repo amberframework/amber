@@ -14,11 +14,11 @@ require 'tmpdir'
 class InstallPinnedMinecartTest < Minitest::Test
   SCRIPT = File.expand_path('install_pinned_minecart.sh', __dir__)
 
-  SOURCE_COMMIT = '74a421d7e115ec63a926d23cb344987232514f9e'
-  SOURCE_TREE = '00df75469b1436582b8e221e2dfca4c416117dea'
+  SOURCE_COMMIT = '44b4fa5db2d3537a9475392308245a085f68a177'
+  SOURCE_TREE = '5d510d21374c11042f38e509c65db25cc779a4ac'
   PINS = {
-    'Linux-x86_64' => '6e588ab8a1e0a1c2981f4108f73e6ce6f7daee7ddfe4182d73836bae12d234f4',
-    'Darwin-arm64' => 'ceeabb2dfafaaea68f29efb73379c9ac827ef26b33e3421a7cafd8e9f0480d8b'
+    'Linux-x86_64' => 'bdac271529cb95434ba75a0ccc6be963703d277c7ba6fecb7b98f63412d851a3',
+    'Darwin-arm64' => '1189c150d9e6f51ab15dec1e3b01a3202c88406155b1cb34a268f29f7453aea4'
   }.freeze
 
   def setup
@@ -86,7 +86,7 @@ class InstallPinnedMinecartTest < Minitest::Test
     assert system(*git, '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'Another commit')
     actual, status = Open3.capture2(*git, 'log', '-1', '--format=commit %H, tree %T')
     assert status.success?
-    assert system(*git, 'tag', 'v2025.11.25.14')
+    assert system(*git, 'tag', 'v2025.11.25.15')
     output, status = install('Linux-aarch64')
     assert_equal 1, status.exitstatus
     assert_equal "The Minecart source is #{actual.chomp}, expected commit #{SOURCE_COMMIT}, tree #{SOURCE_TREE}\n",

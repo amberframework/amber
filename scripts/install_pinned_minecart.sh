@@ -7,9 +7,9 @@ set -euo pipefail
 # To move to a new release, update the version, the commit, the tree and the
 # sha256 of each archive (the release's SHA256SUMS lists them). Update
 # the independent archive and source pins and fixture tag in install_pinned_minecart_test.rb.
-minecart_version=2025.11.25.14
-minecart_commit=74a421d7e115ec63a926d23cb344987232514f9e
-minecart_tree=00df75469b1436582b8e221e2dfca4c416117dea
+minecart_version=2025.11.25.15
+minecart_commit=44b4fa5db2d3537a9475392308245a085f68a177
+minecart_tree=5d510d21374c11042f38e509c65db25cc779a4ac
 minecart_release="${MINECART_RELEASE_URL:-https://github.com/crimson-knight/shards/releases/download/v$minecart_version}"
 minecart_repository="${MINECART_SOURCE_REPOSITORY:-https://github.com/crimson-knight/shards.git}"
 minecart_source_ref="${MINECART_SOURCE_REF:-refs/tags/v$minecart_version}"
@@ -18,10 +18,10 @@ install_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/amber-pinned-minecart"
 case "${MINECART_PLATFORM:-$(uname -s)-$(uname -m)}" in
   Linux-x86_64)
     archive=minecart-linux-x86_64.tar.gz
-    archive_sha256=6e588ab8a1e0a1c2981f4108f73e6ce6f7daee7ddfe4182d73836bae12d234f4 ;;
+    archive_sha256=bdac271529cb95434ba75a0ccc6be963703d277c7ba6fecb7b98f63412d851a3 ;;
   Darwin-arm64)
     archive=minecart-darwin-arm64.tar.gz
-    archive_sha256=ceeabb2dfafaaea68f29efb73379c9ac827ef26b33e3421a7cafd8e9f0480d8b ;;
+    archive_sha256=1189c150d9e6f51ab15dec1e3b01a3202c88406155b1cb34a268f29f7453aea4 ;;
   *)
     archive=
     archive_sha256= ;;

@@ -55,7 +55,7 @@ jobs:
           test "$(command -v crystal)" -ef "$(command -v crystal-alpha)"
           test "$(command -v shards)" -ef "$(command -v shards-alpha)"
           crystal-alpha --version | grep -F 'Crystal 1.22.3 '
-          minecart --version | grep -F 'Minecart 2025.11.25.14 '
+          minecart --version | grep -F 'Minecart 2025.11.25.15 '
 
       - name: Build kcov ${{ env.KCOV_VERSION }} (sha256-verified source)
         run: |
