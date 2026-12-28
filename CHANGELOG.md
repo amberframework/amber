@@ -172,6 +172,9 @@
 - Reading one route parameter with `params[:id]`, `params[:id]?` or
   `params.fetch_all(:id)` no longer builds a hash of the route's parameters
   first. Every read returns what it returned before (#2486).
+- HTTP/1: checking a request's single `Content-Length` no longer builds a list
+  of the header's lines. Repeated, joined and invalid lengths get the same
+  answer as before (#2487).
 - **CI checks every `path:line` a pull request cites** (#2028). The new
   `amber-review/citations-match-head` job builds the citation checker from
   `v2-dev`, then reads the description and the changed files under `docs/`

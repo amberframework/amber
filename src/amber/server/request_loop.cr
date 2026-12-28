@@ -520,16 +520,21 @@ module Amber
         # RequestHeadIO handles outer SP and HTAB before numeric conversion.
         # RFC 9112 §§6.1 and 6.3 permit only one effective decimal length.
         private def valid_length?(headers : HTTP::Headers) : Bool
-          fields = headers.get?("Content-Length")
-          return true unless fields
+          length = headers["Content-Length"]?
+          return true unless length
           return false if headers.has_key?("Transfer-Encoding")
-          length = fields.first
+          # Only a comma can indicate joined fields. A single field with a
+          # comma still has to pass the same decimal check as any other.
+          if length.includes?(',')
+            fields = headers.get("Content-Length")
+            length = fields.first
+            fields.each do |field|
+              return false unless field == length
+            end
+          end
           return false if length.empty?
           length.each_byte do |byte|
             return false unless byte.unsafe_chr.ascii_number?
-          end
-          fields.each do |field|
-            return false unless field == length
           end
           true
         end
