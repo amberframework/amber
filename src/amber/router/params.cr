@@ -31,9 +31,12 @@ module Amber::Router
       self.[key]? || raise Amber::Exceptions::Validator::InvalidParam.new(key)
     end
 
-    def []?(key : Types::Key)
+    # Returns the value for *key*: the current route match's, otherwise the one
+    # in the query, the form or multipart fields, or the JSON body. Returns `nil`
+    # when none of them has it.
+    def []?(key : Types::Key) : String?
       _key = key.to_s
-      route[_key]? || override_method?(_key) || json_value?(_key)
+      @request.matched_route[_key]? || override_method?(_key) || json_value?(_key)
     end
 
     def files
@@ -104,7 +107,7 @@ module Amber::Router
     # multipart or URL-encoded form values. A JSON body is not read.
     def fetch_all(key : Types::Key) : Array(String)
       _key = key.to_s
-      if route_value = route[_key]?
+      if route_value = @request.matched_route[_key]?
         [route_value]
       elsif query.has_key?(_key)
         query.fetch_all(_key)
