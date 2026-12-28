@@ -54,7 +54,7 @@ describe Amber::Router::Params do
     params = request.params
     list_of_keys = %w[id group region tag]
     5_u8.times do |size|
-      # Indexable counts down past zero, including for the empty subset.
+      # `each_permutation` takes a signed size, because it counts down past zero itself.
       list_of_keys.each_permutation(size.to_i32) do |ordered_keys|
         candidate = ParameterMatch.new(nil)
         ordered_keys.each { |key| candidate[key] = "value-#{key}" }
