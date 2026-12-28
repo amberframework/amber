@@ -164,6 +164,9 @@
   `AMBER_PARAMS_*` variables are read, as the `server` limits do. The error
   lists every refused limit of that source. An environment variable no longer
   replaces an out-of-range number in the YAML: correct the YAML (#2314).
+- Reading one route parameter with `params[:id]`, `params[:id]?` or
+  `params.fetch_all(:id)` no longer builds a hash of the route's parameters
+  first. Every read returns what it returned before (#2486).
 
 ### Security
 
