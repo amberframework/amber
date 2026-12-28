@@ -169,6 +169,13 @@
   `AMBER_PARAMS_*` variables are read, as the `server` limits do. The error
   lists every refused limit of that source. An environment variable no longer
   replaces an out-of-range number in the YAML: correct the YAML (#2314).
+- **CI checks every `path:line` a pull request cites** (#2028). The new
+  `amber-review/citations-match-head` job builds the citation checker from
+  `v2-dev`, then reads the description and the changed files under `docs/`
+  against the pull request's head. The review rules move to version 11.
+- The contributor check shows an oversized review rules version in full, and
+  answers a quoted, fractional or null version with a message that asks for a
+  whole number (#2253).
 
 ### Security
 

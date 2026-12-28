@@ -25,18 +25,18 @@ module Contributing
   class CitedLinesInDocument
     # The first group keeps a path from starting in the middle of a longer
     # one (`lib/x/src/a.cr`); Mica has no lookbehind, so it is matched, not asserted.
-    CITATION = /(?:\A|[^\w\/.-])((?:src\/amber|spec\/|docs\/|scripts\/)[\w.\/-]*\.(?:cr|md|yml|rb|sh|c)):(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)/
+    CITATION = /(?:\A|[^\w\/.-])((?:\.\.\/|src\/amber|spec\/|docs\/|scripts\/)[\w.\/-]*\.(?:cr|md|yml|rb|sh|c)):(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)/
 
     # The start of a link whose label begins with a citation path, up to the
     # target's opening parenthesis or the reference's opening bracket: the
     # whole label, the path, the rest of the label and the opener
     # (`[src/amber/a.cr:3-5](`, `` [`src/amber/a.cr`:3][ ``; the label or
     # its path may sit in backticks).
-    CITED_LINK = /\[(`?((?:src\/amber|spec\/|docs\/|scripts\/)[\w.\/-]*\.(?:cr|md|yml|rb|sh|c))`?:([^\]\n]*))\]([(\[])/
+    CITED_LINK = /\[(`?((?:\.\.\/|src\/amber|spec\/|docs\/|scripts\/)[\w.\/-]*\.(?:cr|md|yml|rb|sh|c))`?:([^\]\n]*))\]([(\[])/
 
     # A label that is a citation, for a link reference definition whose own
     # label is the cite (`[src/amber/a.cr:3]: ../src/amber/a.cr#L3`).
-    CITED_LABEL = /\A`?((?:src\/amber|spec\/|docs\/|scripts\/)[\w.\/-]*\.(?:cr|md|yml|rb|sh|c))`?:(.*)\z/
+    CITED_LABEL = /\A`?((?:\.\.\/|src\/amber|spec\/|docs\/|scripts\/)[\w.\/-]*\.(?:cr|md|yml|rb|sh|c))`?:(.*)\z/
 
     # A link reference definition line: up to three spaces, the label, then
     # its target and title (`[rfc-9112]: ../spec/a_spec.cr#L12 "title"`).
@@ -103,11 +103,12 @@ module Contributing
     private record LinkDefinition, label : String, target_and_title : String
 
     @set_of_reported_problems = Set(String).new
-    @line_count_by_path = {} of String => UInt32?
-    @list_of_lines_by_path = {} of String => Array(String)?
+    @line_count_by_path = {} of String => UInt32
+    @list_of_lines_by_path = {} of String => Array(String)
 
     # Checks every citation in *document* against the files under *root*.
-    def initialize(document : String, @root : String)
+    def initialize(document : String, root : String)
+      @root = File.realpath(root).rchop(File::SEPARATOR) + File::SEPARATOR
       list_of_seen_citations = Set(String).new
       document.scan(CITATION) do |match|
         path = match[1]
@@ -229,7 +230,7 @@ module Contributing
         report("#{label}: the link's label is not one line or one range, so the link cannot be read")
         return
       end
-      check(path, label_lines)
+      full_path = check(path, label_lines)
       unless link_match
         report("#{label}: #{unreadable_problem}")
         return
@@ -243,7 +244,7 @@ module Contributing
       # A line number past UInt32::MAX is already reported by `check`.
       return unless label_first && label_last
       check_anchor(label, label_first, label_last, anchor) unless anchor_separator.empty?
-      check_title(path, label, label_first, link_match[2]?)
+      check_title(full_path, label, label_first, link_match[2]?) if full_path
     end
 
     # A relative target names the label's path (or ends with `/` and it). An
@@ -294,10 +295,9 @@ module Contributing
       end
     end
 
-    private def check_title(path : String, label : String, line_number : UInt32, title : String?) : Nil
+    private def check_title(full_path : String, label : String, line_number : UInt32, title : String?) : Nil
       return unless title && line_number > 0
-      list_of_lines = list_of_lines_of(path)
-      return unless list_of_lines
+      list_of_lines = @list_of_lines_by_path.put_if_absent(full_path) { File.read_lines(full_path) }
       cited_line = list_of_lines[line_number - 1]?
       return unless cited_line
       unless cited_line.includes?(title)
@@ -350,16 +350,28 @@ module Contributing
       end
     end
 
-    private def check(path : String, lines : String) : Nil
+    # Counts and titles must read the same file. A directory symlink can
+    # lead outside the checkout even when the citation contains no "..".
+    private def check(path : String, lines : String) : String?
       if path.split('/').includes?("..")
         report("#{path}:#{lines}: the path leaves the repository")
         return
       end
-      line_count = line_count_of(path)
-      unless line_count
+      candidate = File.join(@root, path)
+      unless File.file?(candidate)
         report("#{path}:#{lines}: no such file at this commit")
         return
       end
+      full_path = File.realpath(candidate)
+      unless full_path.starts_with?(@root)
+        report("#{path}:#{lines}: the path leaves the repository")
+        return
+      end
+      check_spans(path, lines, line_count_of(full_path))
+      full_path
+    end
+
+    private def check_spans(path : String, lines : String, line_count : UInt32) : Nil
       lines.split(',').each do |span|
         first_text, _, last_text = span.partition('-')
         first = first_text.to_u32?
@@ -376,18 +388,8 @@ module Contributing
       end
     end
 
-    private def list_of_lines_of(path : String) : Array(String)?
-      @list_of_lines_by_path.put_if_absent(path) do
-        full_path = File.join(@root, path)
-        next nil if path.split('/').includes?("..") || !File.file?(full_path)
-        File.read_lines(full_path)
-      end
-    end
-
-    private def line_count_of(path : String) : UInt32?
-      @line_count_by_path.put_if_absent(path) do
-        full_path = File.join(@root, path)
-        next nil unless File.file?(full_path)
+    private def line_count_of(full_path : String) : UInt32
+      @line_count_by_path.put_if_absent(full_path) do
         line_count = 0_u32
         File.each_line(full_path) { line_count += 1 }
         line_count

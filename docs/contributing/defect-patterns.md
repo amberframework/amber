@@ -27,7 +27,7 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 | [Review stays in scope](#review-stays-in-scope) | `amber-review/review-stays-in-scope` | review |
 | [Unsigned smallest width](#unsigned-smallest-width) | `amber-review/unsigned-smallest-width` | pattern scan |
 | [Exact error message asserted](#exact-error-message-asserted) | `amber-review/exact-error-message-asserted` | pattern scan |
-| [Citations match head](#citations-match-head) | `amber-review/citations-match-head` | `check_cited_lines` script (advisory until its CI job exists) |
+| [Citations match head](#citations-match-head) | `amber-review/citations-match-head` | `check_cited_lines` in CI |
 | [Spec can fail](#spec-can-fail) | `amber-review/spec-can-fail` | review + fail on parent |
 | [Normalize once before decisions](#normalize-once-before-decisions) | `amber-review/normalize-once-before-decisions` | review |
 | [State transition specs](#state-transition-specs) | `amber-review/state-transition-specs` | review |
@@ -192,9 +192,9 @@ A case marked v2-dev cites the code as it is on v2-dev now. A case linked to a c
 
 **Seen in:**
 - #1894: the Boundaries table, Testing paragraph and `docs/rfc-map.md` cited spec lines from the previous commit.
-- #1928: Scope rows, Testing and Boundaries cited spec lines that had moved ([`spec/amber/mailer/smtp_adapter_spec.cr:261`](https://github.com/amberframework/amber/blob/9e51112bcfd6e9bf28f1d38d76cc0d8c04949e0a/spec/amber/mailer/smtp_adapter_spec.cr#L261)). On v2-dev, `docs/rfc-map.md` cites `encoding_label.cr:24-76` for a 74-line file.
+- #1928: Scope rows, Testing and Boundaries cited spec lines that had moved ([`spec/amber/mailer/smtp_adapter_spec.cr:261`](https://github.com/amberframework/amber/blob/9e51112bcfd6e9bf28f1d38d76cc0d8c04949e0a/spec/amber/mailer/smtp_adapter_spec.cr#L261)). The RFC map cited lines 24 through 76 of `encoding_label.cr` when the file had only 74 lines.
 
-**How to check:** the author runs `gh pr view <N> --json body --jq .body > "${TMPDIR:-/tmp}/body.md"`, then `crystal run scripts/contributing/bin/check_cited_lines.cr -- "${TMPDIR:-/tmp}/body.md"` from the repository root, in pre-review; it names every citation past the end of its file or to a missing file. The rule is advisory until a CI job runs the v2-dev copy of the checker (a reviewer does not run a pull request's own copy).
+**How to check:** CI builds the checker from the pull request’s `v2-dev` base and checks the description and changed Markdown under `docs/` against the head. Description edits run the check again. Authors can save the description to a file and run their own build of `check_cited_lines --root HEAD_DIRECTORY BODY_FILE` with any changed Markdown files after it. Document paths are relative to the current directory. Citations resolve inside the selected checkout, including through symbolic links.
 
 ## Spec can fail
 
