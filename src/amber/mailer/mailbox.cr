@@ -1,3 +1,4 @@
+require "../support/control_characters"
 require "./error"
 
 module Amber::Mailer
@@ -153,7 +154,7 @@ module Amber::Mailer
       end
 
       text.each_char do |char|
-        if char == '<' || char == '>' || char == '"' || char == ',' || char == ';' || char == ':' || char == '@' || char.control?
+        if char == '<' || char == '>' || char == '"' || char == ',' || char == ';' || char == ':' || char == '@' || Support::ControlCharacters.control_character?(char)
           raise InvalidEmailError.new("#{described_as} is not one address; write a display name that holds punctuation in double quotes")
         end
       end

@@ -1,0 +1,147 @@
+require "../../spec_helper"
+
+# Every character Unicode has: U+0000 to U+10FFFF without the surrogates.
+private NUMBER_OF_CHARACTERS = 1_112_064_u32
+
+private FAMILY_EMOJI = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+# "I want" in Persian, which is spelled with U+200C between its two parts.
+private PERSIAN_WORD = "\u{645}\u{6CC}\u{200C}\u{62E}\u{648}\u{627}\u{647}\u{645}"
+
+private def each_character(& : Char ->) : Nil
+  (0..0xD7FF).each { |code_point| yield code_point.chr }
+  (0xE000..0x10FFFF).each { |code_point| yield code_point.chr }
+end
+
+# The limits as the guide states them, written out here on purpose: C0, DEL
+# and U+0080 to U+009F.
+private def listed_as_control?(char : Char) : Bool
+  char <= '\u{1F}' || '\u{7F}' <= char <= '\u{9F}'
+end
+
+# The text a mail reader shows for a header value or a display name.
+private def shown_text(written : String) : String
+  return written unless written.includes?("=?UTF-8?B?")
+  String.build do |io|
+    written.scan(/=\?UTF-8\?B\?([^?]*)\?=/) { |match| io << Base64.decode_string(match[1]) }
+  end
+end
+
+private def message_raised(& : ->) : String?
+  yield
+  nil
+rescue ex : Amber::Mailer::InvalidEmailError
+  ex.message
+end
+
+describe Amber::Support::ControlCharacters do
+  describe ".control_character?" do
+    it "answers that a line break is a control character and a letter is not" do
+      Amber::Support::ControlCharacters.control_character?('\n').should be_true
+      Amber::Support::ControlCharacters.control_character?('a').should be_false
+    end
+
+    context "at the boundary: the first and last of C0, DEL and C1" do
+      it "answers true" do
+        ['\u{0}', '\u{1F}', '\u{7F}', '\u{80}', '\u{9F}'].each do |char|
+          Amber::Support::ControlCharacters.control_character?(char).should be_true, char.inspect
+        end
+      end
+    end
+
+    context "just past the boundary: their neighbors and the characters of category C" do
+      it "answers false" do
+        [' ', '~', '\u{A0}', '\u{AD}', '\u{200C}', '\u{200D}', '\u{FEFF}', '\u{E000}', '\u{E0067}', '\u{10FFFF}'].each do |char|
+          Amber::Support::ControlCharacters.control_character?(char).should be_false, char.inspect
+        end
+      end
+    end
+  end
+end
+
+describe "Amber::Mailer control characters" do
+  # One walk over every character, in the middle of a subject and of a
+  # display name without quotes.
+  it "refuses exactly C0, DEL and C1, and sends every other character unchanged" do
+    number_of_characters = 0_u32
+    number_of_refused_subjects = 0_u32
+    number_of_refused_names = 0_u32
+
+    each_character do |char|
+      number_of_characters += 1_u32
+      text = "a#{char}b"
+      ends_a_line = char == '\r' || char == '\n' || char == '\0'
+
+      line = nil
+      error = message_raised { line = Amber::Mailer::HeaderField.text_line("Subject", text, "The subject") }
+      if ends_a_line
+        error.should eq("The subject holds a line break or a NUL character")
+      elsif listed_as_control?(char) && char != '\t'
+        error.should eq("The subject holds a control character")
+      else
+        error.should be_nil, "U+#{char.ord.to_s(16)}: #{error}"
+        shown = line.try { |written| shown_text(written.lchop("Subject: ").rchop("\r\n")) }
+        shown.should eq(text), "U+#{char.ord.to_s(16)} arrives as #{shown.inspect}"
+      end
+      number_of_refused_subjects += 1_u32 if error
+
+      # Seven characters separate mailboxes, so a name holds them in quotes.
+      next if char.in?('<', '>', '"', ',', ';', ':', '@')
+      mailbox = nil
+      error = message_raised { mailbox = Amber::Mailer::Mailbox.parse("#{text} <ada@example.com>", "To address") }
+      if ends_a_line
+        error.should eq("To address holds a line break or a NUL character")
+      elsif listed_as_control?(char)
+        error.should eq("To address is not one address; write a display name that holds punctuation in double quotes")
+      else
+        error.should be_nil, "U+#{char.ord.to_s(16)}: #{error}"
+        written = mailbox.try(&.to_header.rchop(" <ada@example.com>"))
+        shown = written.try { |name| shown_text(name).strip('"').gsub("\\\\", "\\") }
+        shown.should eq(text), "U+#{char.ord.to_s(16)} arrives as #{shown.inspect}"
+      end
+      number_of_refused_names += 1_u32 if error
+    end
+
+    number_of_characters.should eq(NUMBER_OF_CHARACTERS)
+    # 32 C0, DEL and 32 C1. HTAB is allowed in a subject.
+    number_of_refused_subjects.should eq(64_u32)
+    number_of_refused_names.should eq(65_u32)
+  end
+
+  it "refuses a line break first, in the middle and last in every field" do
+    ["\r", "\n", "\0", "\r\n"].each do |line_break|
+      ["#{line_break}ab", "a#{line_break}b", "ab#{line_break}"].each do |text|
+        {
+          "The subject"           => Amber::Mailer::Email.new(to: ["ada@example.com"], from: "app@example.com", subject: text),
+          "The X-Campaign header" => Amber::Mailer::Email.new(to: ["ada@example.com"], from: "app@example.com", subject: "Hello", headers: {"X-Campaign" => text}),
+          "Attachment file name"  => Amber::Mailer::Email.new(to: ["ada@example.com"], from: "app@example.com", subject: "Hello", attachments: [Amber::Mailer::Attachment.new(text, "x".to_slice, "text/plain")]),
+        }.each do |described_as, email|
+          message_raised { email.validate! }.should eq("#{described_as} holds a line break or a NUL character")
+        end
+        message_raised { Amber::Mailer::Mailbox.parse("#{text} <ada@example.com>", "To address") }.should eq("To address holds a line break or a NUL character")
+      end
+    end
+  end
+
+  {"a joined emoji" => FAMILY_EMOJI, "a Persian word with a joiner" => PERSIAN_WORD}.each do |description, text|
+    it "delivers #{description} in the subject, a custom header, a display name and a file name" do
+      email = Amber::Mailer::Email.new(
+        to: ["#{text} <ada@example.com>"],
+        from: "app@example.com",
+        subject: "Hello #{text}",
+        text_body: text,
+        headers: {"X-Campaign" => text},
+        attachments: [Amber::Mailer::Attachment.new("#{text}.txt", "x".to_slice, "text/plain")],
+      )
+      Amber::Mailer::MemoryAdapter.new.deliver(email).error.should be_nil
+
+      unfolded = email.to_mime.gsub("\r\n ", " ")
+      value_of = ->(name : String) { unfolded.lines.find!(&.starts_with?("#{name}: ")).lchop("#{name}: ") }
+      shown_text(value_of.call("Subject")).should eq("Hello #{text}")
+      shown_text(value_of.call("X-Campaign")).should eq(text)
+      shown_text(value_of.call("To").rchop(" <ada@example.com>")).should eq(text)
+      unfolded.should contain("filename*=UTF-8''#{URI.encode_path_segment(text)}.txt")
+    ensure
+      Amber::Mailer::MemoryAdapter.clear
+    end
+  end
+end

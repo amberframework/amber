@@ -147,9 +147,7 @@ describe Amber::Mailer::Utf8Text do
   end
 
   it "sends each edge character unchanged in every field" do
-    # `Char#control?`, which `HeaderField.text_line` asks, counts the private
-    # use character U+E000 as a control character, so a header refuses it.
-    LIST_OF_EDGE_CHARACTERS.reject('\u{E000}').each do |char|
+    LIST_OF_EDGE_CHARACTERS.each do |char|
       text = "a#{char}b"
       message = email_where(Utf8TextSpecField.values, text).to_mime
       quoted = Amber::Mailer::QuotedPrintable.encode(text)

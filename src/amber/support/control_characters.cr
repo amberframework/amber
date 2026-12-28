@@ -1,8 +1,8 @@
 module Amber::Support
   # :nodoc:
   #
-  # Writes control characters as escapes. It stands on its own, so the HTTP/1.1
-  # and HTTP/2 servers can use it without the rest of Amber.
+  # Knows the control characters and writes them as escapes. It stands on its
+  # own, so the HTTP/1.1 and HTTP/2 servers can use it without the rest of Amber.
   module ControlCharacters
     # See `Amber::Pipe::Logger.escape_control_characters`.
     def self.escape(value : String) : String
@@ -33,7 +33,11 @@ module Amber::Support
       end
     end
 
-    private def self.control_character?(char : Char) : Bool
+    # Whether *char* is a control character: C0 (U+0000 to U+001F), DEL
+    # (U+007F) or C1 (U+0080 to U+009F), Unicode's general category Cc.
+    # `Char#control?` answers true for all of category C, so also for the
+    # joiner U+200D inside an emoji, which is part of the text.
+    def self.control_character?(char : Char) : Bool
       char.ord < 0x20 || (0x7F..0x9F).includes?(char.ord)
     end
 

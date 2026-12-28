@@ -1,5 +1,6 @@
 require "base64"
 require "uri"
+require "../support/control_characters"
 require "./error"
 require "./utf8_text"
 
@@ -128,7 +129,7 @@ module Amber::Mailer
       Utf8Text.require(value, described_as)
       require_single_line(value, described_as)
       value.each_char do |char|
-        if char.control? && char != '\t'
+        if char != '\t' && Support::ControlCharacters.control_character?(char)
           raise InvalidEmailError.new("#{described_as} holds a control character")
         end
       end
