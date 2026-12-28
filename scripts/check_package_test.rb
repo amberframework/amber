@@ -194,26 +194,38 @@ class CheckPackageTest < Minitest::Test
     refused 'runtime file mismatch: src is extra'
   end
 
+  def test_an_empty_folder_is_refused
+    Dir.mkdir(installed('src/more'))
+    refused 'runtime file mismatch: src/more is extra'
+    Dir.rmdir(installed('src/more'))
+    File.delete(installed('lib'))
+    Dir.mkdir(installed('lib'))
+    refused 'runtime file mismatch: lib is extra'
+  end
+
   def test_an_unreadable_file_or_folder_is_refused
     skip 'root reads every file' if Process.uid.zero?
-    File.chmod(0, installed('src/package.cr'))
-    assert_match(/\Acannot read the installed copy: Permission denied .*package\.cr\n\z/, check(@source, @installed)[1])
-    File.chmod(0, installed('src'))
-    assert_match(/\Acannot read the installed copy: Permission denied .*src\n\z/, check(@source, @installed)[1])
+    { 'src/package.cr' => 0o644, 'src' => 0o755 }.each do |path, mode|
+      File.chmod(0, installed(path))
+      output, errors, status = check(@source, @installed)
+      File.chmod(mode, installed(path))
+      assert_match(/\Acannot read the installed copy: Permission denied .*#{Regexp.escape(path)}\n\z/, errors)
+      assert_equal ['', 1], [output, status.exitstatus]
+    end
   end
 
   def test_anything_but_one_folder_is_refused
     [[''], [File.join(@scratch, 'absent')], [installed('src/package.cr')], [@installed, @installed]].each do |arguments|
       refused USAGE, *arguments
     end
-    _, errors, status = check(@source)
-    assert_equal ["#{USAGE}\n", 1], [errors, status.exitstatus]
+    output, errors, status = check(@source)
+    assert_equal ["#{USAGE}\n", '', 1], [errors, output, status.exitstatus]
   end
 
   def test_a_folder_without_a_commit_is_refused
     FileUtils.rm_rf(File.join(@source, '.git'))
-    _, errors, status = check(@source, @installed)
+    output, errors, status = check(@source, @installed)
     assert_includes errors, "cannot read this commit: git ls-tree failed\n"
-    assert_equal 1, status.exitstatus
+    assert_equal ['', 1], [output, status.exitstatus]
   end
 end

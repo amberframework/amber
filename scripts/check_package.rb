@@ -36,6 +36,8 @@ def installed_files(directory, prefix = ''.b, found = {})
     stat = File.lstat(place)
     if stat.directory?
       installed_files(place, "#{path}/".b, found)
+      # Git keeps no empty folder, so one is an addition.
+      found[path] = ['folder', nil] if Dir.empty?(place)
     elsif stat.symlink?
       target = File.readlink(place).b
       # The installer links lib to the app's lib folder.
