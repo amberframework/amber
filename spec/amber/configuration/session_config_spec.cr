@@ -82,7 +82,7 @@ module Amber::Configuration
         {"encrypted_cookie", "redis"}.each do |store|
           config = SessionConfig.new
           config.store = store
-          config.validate!
+          config.validate!.should be_nil
         end
       end
 
