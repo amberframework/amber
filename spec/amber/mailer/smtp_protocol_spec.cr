@@ -820,11 +820,11 @@ end
 
 # The exact bytes the client sends before the message to three distinct
 # recipients, and after it.
-private THREE_RECIPIENT_ENVELOPE = "EHLO localhost\r\nMAIL FROM:<app@example.com>\r\nRCPT TO:<to@example.com>\r\nRCPT TO:<cc@example.com>\r\nRCPT TO:<bcc@example.com>\r\nDATA\r\n"
+private THREE_RECIPIENT_ENVELOPE = "EHLO localhost\r\nMAIL FROM:<app@example.com>\r\nRCPT TO:<to@example.com>\r\nRCPT TO:<cc@example.com>\r\nRCPT TO:<hidden@example.com>\r\nDATA\r\n"
 private END_OF_CONVERSATION      = "\r\n\r\nBody\r\n.\r\nQUIT\r\n"
 
 private def three_recipient_email : Amber::Mailer::Email
-  plain_email(to: ["to@example.com"], cc: ["cc@example.com"], bcc: ["bcc@example.com"])
+  plain_email(to: ["to@example.com"], cc: ["cc@example.com"], bcc: ["hidden@example.com"])
 end
 
 describe "Amber::Mailer::SMTPAdapter and the server's greeting (RFC 5321 sections 3.1 and 4.3.2)" do
@@ -846,7 +846,7 @@ describe "Amber::Mailer::SMTPAdapter and the server's greeting (RFC 5321 section
           received.should start_with(THREE_RECIPIENT_ENVELOPE)
           received.should end_with(END_OF_CONVERSATION)
           received.scan("QUIT\r\n").size.should eq 1
-          server.message.should_not contain("bcc@example.com")
+          server.message.should_not contain("hidden@example.com")
         end
       end
     end
