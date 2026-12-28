@@ -12,6 +12,9 @@ module Amber::Schema::CBOR
   TRUE_BYTE  = 0xf5_u8
   FALSE_BYTE = 0xf4_u8
 
+  # The longest response `write_sized_json` encodes before it writes it.
+  SINGLE_WRITE_BYTES = 1_024
+
   private CANONICAL_ORDER_STACK_KEYS = 32
 
   class DecodeError < RequestParseError
@@ -29,9 +32,12 @@ module Amber::Schema::CBOR
   # `HTTP::Server::ClientError` goes through untouched too (see
   # `Amber::Pipe::Error#call`).
   def decode_object(io : IO, max_document_body_bytes : UInt32? = nil) : Hash(String, JSON::Any)
-    reader = Reader.new(io, document_limit: max_document_body_bytes)
-    value = reader.read_json
-    reader.finish!
+    value = BufferedBody.read(io) do |body|
+      reader = Reader.new(body, document_limit: max_document_body_bytes)
+      document = reader.read_json
+      reader.finish!
+      document
+    end
     value.as_h? || raise DecodeError.new("request body must be a map")
   rescue ex
     raise ex unless Amber::Support::RefusedBody.read_failure?(ex, io)
@@ -107,6 +113,124 @@ module Amber::Schema::CBOR
     def write(slice : Bytes) : NoReturn
       raise IO::Error.new("ByteReader is read-only")
     end
+  end
+
+  # :nodoc:
+  # Reads a request body out of the bytes its `IO` already has in memory.
+  #
+  # A CBOR document is mostly values of a few bytes, and a call to a request
+  # body passes the deadline, the retirement check, the body's framing and
+  # the connection's buffer. This reader makes one `IO#peek` and one
+  # `IO#skip` for each buffer of bytes instead of one read for each value. It
+  # copies nothing beyond what a value keeps.
+  #
+  # The body stands where a direct read would have left it whenever the bytes
+  # in hand run out and when `.read` ends, whether it returns or raises.
+  class BufferedBody < IO
+    # A read this long, made with no bytes in hand, goes to the body itself,
+    # which can fill it without going through its own buffer.
+    DIRECT_READ_BYTES = 4_096
+
+    # The bytes in hand: peeked and not read yet.
+    @unread = Bytes.empty
+    # The bytes read since the last peek, which the body still has to skip.
+    @bytes_to_skip = 0
+    # Whether the body answers `#peek`; one that does not is read directly.
+    @peeks = true
+
+    # Yields a reader of *body* and returns what the block returns. A block
+    # that raises leaves *body* past exactly the bytes it read.
+    def self.read(body : IO, & : IO -> T) : T forall T
+      # Bytes in memory have no layers to spare.
+      return yield body if body.is_a?(ByteReader)
+
+      buffered_body = new(body)
+      begin
+        result = yield buffered_body
+      rescue error
+        # A limit or a deadline that the bytes read have passed comes first,
+        # as it does when each read reaches the body.
+        buffered_body.skip_read_bytes
+        raise error
+      end
+      buffered_body.skip_read_bytes
+      result
+    end
+
+    def initialize(@body : IO)
+    end
+
+    def read(slice : Bytes) : Int32
+      return 0 if slice.empty?
+      return @body.read(slice) unless fill_for?(slice.size)
+
+      count = Math.min(slice.size, @unread.size)
+      @unread.to_unsafe.copy_to(slice.to_unsafe, count)
+      take(count)
+      count
+    end
+
+    def read_byte : UInt8?
+      return @body.read_byte unless fill_for?(1)
+
+      byte = @unread.first?
+      take(1) if byte
+      byte
+    end
+
+    def write(slice : Bytes) : NoReturn
+      raise IO::Error.new("Can't write to a request body")
+    end
+
+    # Moves the body past the bytes read from it.
+    def skip_read_bytes : Nil
+      count = @bytes_to_skip
+      return if count == 0
+
+      @bytes_to_skip = 0
+      @unread = Bytes.empty
+      @body.skip(count)
+    end
+
+    # Whether a read of *size* bytes is served from the bytes in hand, which
+    # are peeked first when there are none. They are empty at the end of the
+    # body. False for a long read, and for a body that cannot peek.
+    private def fill_for?(size : Int32) : Bool
+      return true unless @unread.empty?
+      return false unless @peeks
+
+      skip_read_bytes
+      return false if size >= DIRECT_READ_BYTES
+      if peeked = @body.peek
+        @unread = peeked
+      else
+        @peeks = false
+      end
+      @peeks
+    end
+
+    private def take(count : Int32) : Nil
+      @unread += count
+      @bytes_to_skip += count
+    end
+  end
+
+  # :nodoc:
+  # Writes *value*, which encodes to *size* bytes, to *io*. A value of up to
+  # `SINGLE_WRITE_BYTES` is encoded on the stack first and reaches *io* in one
+  # write, since each write to a response takes its lock and counts on its
+  # buffer. A longer one is written piece by piece, so it needs no buffer of
+  # its own size.
+  def write_sized_json(io : IO, value : JSON::Any, size : Int32) : Nil
+    return write_json(io, value) if size > SINGLE_WRITE_BYTES
+
+    buffer = uninitialized UInt8[SINGLE_WRITE_BYTES]
+    encoded = buffer.to_slice[0, size]
+    writer = ByteWriter.new(encoded)
+    write_json(writer, value)
+    # An unfilled buffer still holds whatever the stack held.
+    raise IO::Error.new("CBOR output did not fill its sized buffer") unless writer.filled?
+    io.write(encoded)
   end
 
   def write_json(io : IO, value : JSON::Any) : Nil

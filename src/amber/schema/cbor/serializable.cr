@@ -295,10 +295,12 @@ module Amber::Schema::CBOR
   # `Amber::Pipe::Error#call`).
   def decode_typed(type : T.class, io : IO, max_document_body_bytes : UInt32? = nil) : T forall T
     body = Amber::Router::Parsers::BoundedIO.new(io, UInt64::MAX, "max_document_body_bytes")
-    reader = Reader.new(body, document_limit: max_document_body_bytes)
-    value = read_typed(reader, T, reader.read_initial_byte, 0)
-    reader.finish!
-    value
+    BufferedBody.read(body) do |buffered_body|
+      reader = Reader.new(buffered_body, document_limit: max_document_body_bytes)
+      value = read_typed(reader, T, reader.read_initial_byte, 0)
+      reader.finish!
+      value
+    end
   rescue ex
     # Only what reading the body raised can be the client's; the type's own
     # `after_initialize` runs in here too.

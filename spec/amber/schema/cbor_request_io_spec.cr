@@ -1,0 +1,120 @@
+require "../../spec_helper"
+
+# A request body that counts the calls that reach it.
+private class CountedBody < IO
+  getter calls = 0_u32
+
+  def initialize(bytes : Bytes)
+    @bytes = IO::Memory.new(bytes)
+  end
+
+  def read(slice : Bytes) : Int32
+    @calls += 1_u32
+    @bytes.read(slice)
+  end
+
+  def peek : Bytes
+    @calls += 1_u32
+    @bytes.peek
+  end
+
+  def skip(bytes_count : Int) : Nil
+    @calls += 1_u32
+    @bytes.skip(bytes_count)
+  end
+
+  def write(slice : Bytes) : NoReturn
+    raise IO::Error.new("read-only")
+  end
+end
+
+# A response output that counts the writes that reach it.
+private class CountedOutput < IO
+  getter writes = 0_u32
+  getter written = IO::Memory.new
+
+  def read(slice : Bytes) : NoReturn
+    raise IO::Error.new("write-only")
+  end
+
+  def write(slice : Bytes) : Nil
+    @writes += 1_u32
+    @written.write(slice)
+  end
+end
+
+struct CBORRequestIOLetterCounts
+  include Amber::Schema::CBOR::Serializable
+
+  getter a : Int64
+  getter b : Int64
+  getter c : Int64
+
+  def initialize(@a, @b, @c)
+  end
+end
+
+private class CBORNoteController < Amber::Controller::Base
+  def show
+    respond_with({title: "latest", votes: 3, tags: ["mobile", "priority"]}, format: :cbor)
+  end
+end
+
+describe "CBOR calls to a request's body and a response's output" do
+  it "reads a document with a peek, a skip and a look for trailing bytes, however many values it holds" do
+    {3_u8, 26_u8}.each do |count|
+      fields = {} of String => JSON::Any
+      count.times { |index| fields[('a' + index).to_s] = JSON::Any.new(1_i64) }
+      body = CountedBody.new(Amber::Schema::CBOR.encode(fields))
+      Amber::Schema::CBOR.decode_object(body).should eq(fields)
+      body.calls.should eq 3_u32
+    end
+
+    typed_body = CountedBody.new(CBORRequestIOLetterCounts.new(1, 2, 3).to_cbor)
+    CBORRequestIOLetterCounts.from_cbor(typed_body).should eq CBORRequestIOLetterCounts.new(1, 2, 3)
+    typed_body.calls.should eq 3_u32
+  end
+
+  it "hands a short response to its output in one write" do
+    context = create_context(HTTP::Request.new("GET", "/notes/latest"))
+    output = CountedOutput.new
+    context.response.output = output
+    controller = CBORNoteController.new(context)
+    controller.run_before_filter(:show)
+    controller.show
+
+    output.writes.should eq 1_u32
+    context.response.headers["Content-Length"].should eq output.written.size.to_s
+    Amber::Schema::CBOR.decode_object(output.written.rewind).should eq({
+      "title" => JSON::Any.new("latest"),
+      "votes" => JSON::Any.new(3_i64),
+      "tags"  => JSON::Any.new([JSON::Any.new("mobile"), JSON::Any.new("priority")]),
+    })
+  end
+
+  it "raises the body's own limit before what the byte past that limit means" do
+    # A map of one pair whose value, the fourth byte, is a reserved one.
+    bytes = Bytes[0xa1, 0x61, 0x61, 0xfc]
+    expect_raises(Amber::Schema::CBOR::DecodeError) do
+      Amber::Schema::CBOR.decode_object(Amber::Router::Parsers::BoundedIO.new(IO::Memory.new(bytes), 4_u64, "max_body"))
+    end
+    expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_body limit of 3.") do
+      Amber::Schema::CBOR.decode_object(Amber::Router::Parsers::BoundedIO.new(IO::Memory.new(bytes), 3_u64, "max_body"))
+    end
+  end
+
+  it "reads a document split over the chunks of a chunked body and leaves the next request" do
+    wire = Amber::Schema::CBOR.encode({"name" => JSON::Any.new("Amber")})
+    chunked = String.build do |io|
+      wire.each do |byte|
+        io << "1\r\n"
+        io.write_byte(byte)
+        io << "\r\n"
+      end
+      io << "0\r\n\r\nNEXT"
+    end
+    connection = IO::Memory.new(chunked)
+    Amber::Schema::CBOR.decode_object(HTTP::ChunkedContent.new(connection)).should eq({"name" => JSON::Any.new("Amber")})
+    connection.gets_to_end.should eq "NEXT"
+  end
+end

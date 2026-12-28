@@ -1,0 +1,164 @@
+require "../../spec_helper"
+
+# A request body of *bytes* that shows at most *window* of them per peek, as
+# a connection's buffer does.
+private class WindowedBody < IO
+  def initialize(bytes : Bytes, @window : Int32, @peekable : Bool = true)
+    @bytes = bytes
+  end
+
+  # The bytes nobody has read or skipped.
+  def rest : Bytes
+    @bytes
+  end
+
+  def read(slice : Bytes) : Int32
+    count = {slice.size, @bytes.size, @window}.min
+    @bytes[0, count].copy_to(slice)
+    @bytes += count
+    count
+  end
+
+  def peek : Bytes?
+    @bytes[0, Math.min(@bytes.size, @window)] if @peekable
+  end
+
+  def skip(bytes_count : Int) : Nil
+    raise IO::EOFError.new if bytes_count > @bytes.size
+    @bytes += bytes_count
+  end
+
+  def write(slice : Bytes) : NoReturn
+    raise IO::Error.new("read-only")
+  end
+end
+
+private class CountedWrites < IO
+  getter writes = 0_u32
+  getter written = IO::Memory.new
+
+  def read(slice : Bytes) : NoReturn
+    raise IO::Error.new("write-only")
+  end
+
+  def write(slice : Bytes) : Nil
+    @writes += 1_u32
+    @written.write(slice)
+  end
+end
+
+# Broken on purpose: leaves the body before the bytes it read.
+private class ForgetfulBody < Amber::Schema::CBOR::BufferedBody
+  def skip_read_bytes : Nil
+    @unread = Bytes.empty
+    @bytes_to_skip = 0
+  end
+end
+
+private class StoppedReading < Exception
+end
+
+private RULE = "Rule: a document reads the body's bytes once each, in order, and the body then stands after the last byte read."
+
+# Reads bodies of 0 to 5 bytes, in windows of 1 to 3, with every list of up to
+# four reads, ending normally and with an error. Returns the cases, or the
+# first one that breaks `RULE`.
+private def walk_reads(reader : T.class) : UInt32 | String forall T
+  # 0 is `read_byte`; the last size goes past the buffer when none is in hand.
+  read_sizes = {0, 1, 2, T::DIRECT_READ_BYTES}
+  buffer = Bytes.new(T::DIRECT_READ_BYTES)
+  cases = 0_u32
+  {true, false}.each do |peekable|
+    (0..5).each do |body_size|
+      whole = Bytes.new(body_size) { |index| (index + 1).to_u8 }
+      (1..3).each do |window|
+        (0..4).each do |read_count|
+          (read_sizes.size ** read_count).times do |choice|
+            {false, true}.each do |fails|
+              body = WindowedBody.new(whole, window, peekable)
+              seen = [] of UInt8
+              ended_early = false
+              begin
+                reader.read(body) do |document|
+                  remaining = choice
+                  read_count.times do
+                    size = read_sizes[remaining % read_sizes.size]
+                    remaining //= read_sizes.size
+                    if size == 0
+                      byte = document.read_byte
+                      count = byte ? 1 : 0
+                      seen << byte if byte
+                    else
+                      count = document.read(buffer[0, size])
+                      seen.concat(buffer[0, count])
+                    end
+                    ended_early ||= count == 0 && seen.size < body_size
+                  end
+                  raise StoppedReading.new if fails
+                end
+              rescue StoppedReading
+              end
+              unless !ended_early && seen == whole[0, seen.size].to_a && body.rest == whole[seen.size..]
+                return "#{RULE} Body #{whole.to_a}, window #{window}, choice #{choice} of #{read_count} reads, fails #{fails}: read #{seen}, left #{body.rest.to_a}"
+              end
+              cases += 1_u32
+            end
+          end
+        end
+      end
+    end
+  end
+  cases
+end
+
+# A string value whose encoding, with its three-byte head, is *size* bytes.
+private def text_of_encoded_size(size : Int32) : JSON::Any
+  JSON::Any.new("a" * (size - 3))
+end
+
+describe Amber::Schema::CBOR::BufferedBody do
+  describe ".read" do
+    it "reads every small body once and leaves it after the last byte read" do
+      walk_reads(Amber::Schema::CBOR::BufferedBody).should eq 24_552_u32
+    end
+
+    it "fails the walk when the reader does not move the body" do
+      walk_reads(ForgetfulBody).as?(String).to_s.should start_with(RULE)
+    end
+  end
+end
+
+describe Amber::Schema::CBOR do
+  describe "#write_sized_json" do
+    context "at the boundary: a value of 1,024 encoded bytes" do
+      it "reaches the response in one write" do
+        {1_023, 1_024}.each do |size|
+          value = text_of_encoded_size(size)
+          output = CountedWrites.new
+          Amber::Schema::CBOR.write_sized_json(output, value, Amber::Schema::CBOR.encoded_size(value))
+          output.writes.should eq 1_u32
+          output.written.size.should eq size
+          Amber::Schema::CBOR::Reader.new(output.written.rewind).read_json.should eq value
+        end
+      end
+    end
+
+    context "just past the boundary: a value of 1,025 encoded bytes" do
+      it "is written piece by piece with the same bytes" do
+        value = text_of_encoded_size(1_025)
+        output = CountedWrites.new
+        Amber::Schema::CBOR.write_sized_json(output, value, 1_025)
+        output.writes.should be > 1_u32
+        Amber::Schema::CBOR::Reader.new(output.written.rewind).read_json.should eq value
+      end
+    end
+
+    it "writes nothing when the value does not fill the size it was given" do
+      output = CountedWrites.new
+      expect_raises(IO::Error, "CBOR output did not fill its sized buffer") do
+        Amber::Schema::CBOR.write_sized_json(output, JSON::Any.new(1_i64), 2)
+      end
+      output.writes.should eq 0_u32
+    end
+  end
+end
