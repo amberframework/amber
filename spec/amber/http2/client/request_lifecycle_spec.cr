@@ -1165,3 +1165,39 @@ describe "Amber::HTTP2::Client request timeout while connecting" do
     client.close
   end
 end
+
+describe "Amber::HTTP2::Client connect timeout" do
+  {false, true}.each do |uses_h2c|
+    it "gives up a server that never answers the connect, and connects once it does (h2c: #{uses_h2c})" do
+      server = HTTP::Server.new { |context| context.response.print "ok" } unless uses_h2c
+      hostile_server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        answer_every_request(peer)
+      end
+      port = hostile_server.port
+      if server
+        port = server.bind_tcp("127.0.0.1", 0).port
+        spawn { server.listen }
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: uses_h2c, connect_timeout: 200.milliseconds)
+      begin
+        Amber::HTTP2::Client::UpstreamSocket.spec_silent_port = port.to_u16
+        started_at = Time.instant
+        error = expect_raises(Amber::HTTP2::Client::TimeoutError) { client.get("/") }
+        elapsed = Time.instant - started_at
+        error.message.should eq "Connecting to 127.0.0.1:#{port} took longer than 00:00:00.200000000"
+        elapsed.should be >= 200.milliseconds
+        # `connect_timeout` is 200 ms here. Its default is 10 s, so the bound shows that the setting is used.
+        elapsed.should be < 5.seconds # 25 times `connect_timeout` (200 ms), half its default (10 s)
+        client.spec_connection_state.should eq given_up_connection_state
+        Amber::HTTP2::Client::UpstreamSocket.spec_silent_port = nil
+        client.get("/").body.should eq "ok"
+      ensure
+        Amber::HTTP2::Client::UpstreamSocket.spec_silent_port = nil
+        client.close
+        hostile_server.close
+        server.try(&.close)
+      end
+    end
+  end
+end
