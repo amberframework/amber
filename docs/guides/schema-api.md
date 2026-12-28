@@ -470,6 +470,8 @@ get "/openapi.json", OpenAPIController, :show
 
 Request-body components contain only body fields. Path, query, header, and cookie fields are emitted as OpenAPI parameters, so the generated document does not incorrectly require a header field inside the JSON body.
 
+The document lists the status that `response_schema` declares. An action without a `response_schema` is listed under `default`, because Amber cannot know which status it answers. Declare one to publish the status and the body.
+
 ## Migrate the deprecated validator gradually
 
 Existing V1-style code continues to compile and run in Amber V2:

@@ -217,6 +217,10 @@
 
 ### Fixed
 
+- The generated OpenAPI document no longer says 200 for an action that declares
+  no response. It lists that action's response under `default`, the entry OpenAPI
+  has for a status that is not named. Declare the status and the body with
+  `response_schema :create, PetResponseSchema, status: 201`.
 - `server.gc_incremental` works together with a large
   `server.gc_initial_heap_mib` on Linux. The collector refuses incremental mode
   once its heap holds 32,768 memory pages (128 MiB with 4 KiB pages), and Amber
