@@ -163,9 +163,16 @@ module Amber
       # by the write timeout each time the client has accepted another
       # `PROGRESS_BYTES`. A write made while the body is being read (the
       # `100 Continue` of `Expect: 100-continue`) stays under the body's
-      # deadline and starts no response deadline.
+      # deadline and starts no response deadline. A write inside another one's
+      # block is under that one's deadline already, so only its bytes count.
       def writing_response(byte_count : Int32 = 0, &)
         return yield if @state.handed_off? || @state.reading_body?
+
+        if @state.writing_response?
+          yield
+          note_bytes_accepted(byte_count)
+          return
+        end
 
         if timeout = @timeouts.write
           @response_write_deadline ||= Time.instant + timeout
@@ -192,7 +199,10 @@ module Amber
         return if @bytes_accepted_since_extension < PROGRESS_BYTES
 
         @bytes_accepted_since_extension = 0
-        @response_write_deadline = Time.instant + timeout
+        extended_deadline = Time.instant + timeout
+        @response_write_deadline = extended_deadline
+        # Still inside another write's block: the reaper sees the extension.
+        @deadline_nanoseconds.set(nanoseconds_after_epoch(extended_deadline)) if @state.writing_response?
       end
 
       private def within(state : State, deadline : Time::Instant?, &)
@@ -217,7 +227,11 @@ module Amber
       private def move_to(state : State, deadline : Time::Instant?) : Nil
         @state = state
         @awaiting_next_request_since_nanoseconds.set(state.awaiting_next_request? ? (Time.instant - @epoch).total_nanoseconds.to_i64 : NO_DEADLINE)
-        @deadline_nanoseconds.set(deadline ? (deadline - @epoch).total_nanoseconds.to_i64 : NO_DEADLINE)
+        @deadline_nanoseconds.set(deadline ? nanoseconds_after_epoch(deadline) : NO_DEADLINE)
+      end
+
+      private def nanoseconds_after_epoch(deadline : Time::Instant) : Int64
+        (deadline - @epoch).total_nanoseconds.to_i64
       end
 
       private def deadline_after(timeout : Time::Span?) : Time::Instant?

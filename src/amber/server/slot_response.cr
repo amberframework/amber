@@ -1,6 +1,7 @@
 require "./slot_output"
 require "../support/field_list"
 require "./discarded_response_body"
+require "./connection_with_deadlines"
 
 module Amber
   class Server
@@ -363,7 +364,13 @@ module Amber
         # collar: none, :nodoc: called by Crystal's output and #upgrade; the "just past the boundary" cases of response_content_length_spec.cr assert the error and an empty wire at the handler's flush and at the loop's own close
         def write_headers : Bool
           InvalidContentLength.declared_length(@headers)
-          super
+          connection = @io
+          return super unless connection.is_a?(ConnectionWithDeadlines)
+
+          # Crystal writes a head in about four pieces a field. They share one
+          # deadline, set once, instead of each setting and restoring it.
+          connection.deadline.writing_response { super }
+          headers_written?
         end
 
         # Crystal checks this before changing the status, reason or version.
