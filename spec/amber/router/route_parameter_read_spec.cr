@@ -34,6 +34,7 @@ describe Amber::Router::Params do
       params.fetch_all("id").should eq ["a%2Fb"]
       inner = ParameterMatch.new(nil)
       request.matching_candidate(inner) do
+        params[:id].should eq "query"
         params.fetch_all(:id).should eq ["query", "last"]
         inner["id"] = ""
         params["id"].should eq ""
