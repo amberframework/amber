@@ -727,6 +727,15 @@ describe Amber::Mailer::SMTPAdapter do
         end
       end
 
+      it "stops at EHLO on a 560 reply, one past the highest reply code" do
+        with_recording_server do |server|
+          server.ehlo_reply = "560 x\n"
+          result = adapter_for(server).deliver(plain_email)
+          result.error.should eq("SMTP reply line is malformed: \"560 x\"")
+          server.list_of_commands.should eq(["EHLO localhost"])
+        end
+      end
+
       it "stops after the DATA terminator if the acknowledgment misses the deadline" do
         with_recording_server do |server|
           # The server answers the terminator only by waiting for the

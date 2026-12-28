@@ -164,6 +164,6 @@ describe "File uploads newcomer guide (docs/guides/uploads.md, #2288)" do
 
     paragraph.should contain("raises `Amber::Exceptions::ParameterLimitExceeded` (`400 Bad Request`)")
     paragraph.should contain("Exceeding `max_multipart_restore_bytes` raises nothing: Amber parses the form and leaves `request.body` drained")
-    paragraph.should contain("parameter_limits_one_past_spec.cr#L1043")
+    paragraph.should contain("parameter_limits_one_past_spec.cr#L1078")
   end
 end

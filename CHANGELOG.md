@@ -156,6 +156,11 @@
   and `request_timeout` take nil for that. For the others give the time you want
   to wait. An app that set `http1_idle_timeout` to zero, so that no connection
   is reused, sets `1.nanosecond` (#2451).
+- A request of `Amber::HTTP2::Client` over HTTP/2 with a `request_timeout`
+  raises `TimeoutError` when a block reads body bytes after that time, also
+  when they had all arrived before. It did so over HTTP/1.1 already. An app
+  whose block works on a long body between reads sets a longer
+  `request_timeout`, or uses `body_read_timeout` to bound each read (#2452).
 
 ### Changed
 
@@ -167,6 +172,13 @@
 - HTTP/1: checking a request's single `Content-Length` no longer builds a list
   of the header's lines. Repeated, joined and invalid lengths get the same
   answer as before (#2487).
+- **CI checks every `path:line` a pull request cites** (#2028). The new
+  `amber-review/citations-match-head` job builds the citation checker from
+  `v2-dev`, then reads the description and the changed files under `docs/`
+  against the pull request's head. The review rules move to version 11.
+- The contributor check shows an oversized review rules version in full, and
+  answers a quoted, fractional or null version with a message that asks for a
+  whole number (#2253).
 
 ### Security
 
@@ -283,6 +295,14 @@
   last request ends. It stayed open until the next PING check was due, up to
   `ping_timeout` (20 seconds) later, when `idle_timeout` was the shorter one
   (#2451).
+- A request over HTTP/2 that is abandoned after its response head and before
+  its body is read raises `AbandonedError`. When the server had already sent the
+  whole response it returned `200` with an empty body, or with only the part
+  read before (#2452).
+- A read of a WebSocket tunnel (`Amber::HTTP2::Client::StreamTunnel`) whose
+  stream was released with bytes unread raises `StreamClosedError` instead of
+  reporting the end of the stream. `WebSocketSession#receive?` returns nil as
+  before (#2452).
 
 ## 2.0.0-beta.26 (2026-12-25)
 
