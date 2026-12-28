@@ -306,6 +306,11 @@
   stream was released with bytes unread raises `StreamClosedError` instead of
   reporting the end of the stream. `WebSocketSession#receive?` returns nil as
   before (#2452).
+- An email whose subject, custom header value, body or attachment file name is
+  not valid UTF-8 is refused with an `InvalidEmailError` that names the field,
+  such as "The text body is not valid UTF-8". `MemoryAdapter` stored such an
+  email, and the SMTP adapter sent a malformed subject, custom header value or
+  attachment file name (#2482).
 
 ## 2.0.0-beta.26 (2026-12-25)
 
