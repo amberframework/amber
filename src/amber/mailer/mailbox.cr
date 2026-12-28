@@ -153,6 +153,7 @@ module Amber::Mailer
         return unquoted
       end
 
+      HeaderField.require_no_direction_character(text, described_as)
       text.each_char do |char|
         if char == '<' || char == '>' || char == '"' || char == ',' || char == ';' || char == ':' || char == '@' || Support::ControlCharacters.control_character?(char)
           raise InvalidEmailError.new("#{described_as} is not one address; write a display name that holds punctuation in double quotes")
