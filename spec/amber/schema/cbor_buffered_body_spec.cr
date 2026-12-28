@@ -3,6 +3,9 @@ require "../../spec_helper"
 # A request body of *bytes* that shows at most *window* of them per peek, as
 # a connection's buffer does.
 private class WindowedBody < IO
+  # The reads that reached the body itself.
+  getter reads = 0_u32
+
   def initialize(bytes : Bytes, @window : Int32, @peekable : Bool = true)
     @bytes = bytes
   end
@@ -13,6 +16,7 @@ private class WindowedBody < IO
   end
 
   def read(slice : Bytes) : Int32
+    @reads += 1_u32
     count = {slice.size, @bytes.size, @window}.min
     @bytes[0, count].copy_to(slice)
     @bytes += count
@@ -125,11 +129,61 @@ describe Amber::Schema::CBOR::BufferedBody do
     it "fails the walk when the reader does not move the body" do
       walk_reads(ForgetfulBody).as?(String).to_s.should start_with(RULE)
     end
+
+    context "at the boundary: a body as long as its own limit, 4 bytes" do
+      it "raises what the reader raised" do
+        body = Amber::Router::Parsers::BoundedIO.new(IO::Memory.new("abcd"), 4_u64, "max_body")
+        expect_raises(StoppedReading, "stopped") do
+          Amber::Schema::CBOR::BufferedBody.read(body) do |document|
+            document.read(Bytes.new(4))
+            raise StoppedReading.new("stopped")
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: a body one byte longer than its limit" do
+      it "raises the limit, whatever the reader raised" do
+        body = Amber::Router::Parsers::BoundedIO.new(IO::Memory.new("abcd"), 3_u64, "max_body")
+        expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_body limit of 3.") do
+          Amber::Schema::CBOR::BufferedBody.read(body) do |document|
+            document.read(Bytes.new(4))
+            raise StoppedReading.new("stopped")
+          end
+        end
+      end
+    end
+
+    context "at the boundary: a read of 4,095 bytes, the longest that is peeked for" do
+      it "is served from the body's buffer" do
+        body = WindowedBody.new(Bytes.new(5_000), 5_000)
+        count = Amber::Schema::CBOR::BufferedBody.read(body, &.read(Bytes.new(4_095)))
+        count.should eq 4_095
+        body.reads.should eq 0_u32
+        body.rest.size.should eq 905
+      end
+    end
+
+    context "just past the boundary: a read of 4,096 bytes" do
+      it "goes to the body itself" do
+        body = WindowedBody.new(Bytes.new(5_000), 5_000)
+        count = Amber::Schema::CBOR::BufferedBody.read(body, &.read(Bytes.new(4_096)))
+        count.should eq 4_096
+        body.reads.should eq 1_u32
+        body.rest.size.should eq 904
+      end
+    end
   end
 end
 
 describe Amber::Schema::CBOR do
   describe "#write_sized_json" do
+    it "writes the bytes of the value" do
+      output = CountedWrites.new
+      Amber::Schema::CBOR.write_sized_json(output, JSON.parse(%({"a": 1})), 4)
+      output.written.to_slice.should eq Bytes[0xa1, 0x61, 0x61, 0x01]
+    end
+
     context "at the boundary: a value of 1,024 encoded bytes" do
       it "reaches the response in one write" do
         {1_023, 1_024}.each do |size|
@@ -148,17 +202,19 @@ describe Amber::Schema::CBOR do
         value = text_of_encoded_size(1_025)
         output = CountedWrites.new
         Amber::Schema::CBOR.write_sized_json(output, value, 1_025)
-        output.writes.should be > 1_u32
+        output.writes.should_not eq 1_u32
         Amber::Schema::CBOR::Reader.new(output.written.rewind).read_json.should eq value
       end
     end
 
-    it "writes nothing when the value does not fill the size it was given" do
-      output = CountedWrites.new
-      expect_raises(IO::Error, "CBOR output did not fill its sized buffer") do
-        Amber::Schema::CBOR.write_sized_json(output, JSON::Any.new(1_i64), 2)
+    context "just past the boundary: a size one byte longer than the value" do
+      it "raises and writes nothing" do
+        output = CountedWrites.new
+        expect_raises(IO::Error, "CBOR output did not fill its sized buffer") do
+          Amber::Schema::CBOR.write_sized_json(output, JSON::Any.new(1_i64), 2)
+        end
+        output.writes.should eq 0_u32
       end
-      output.writes.should eq 0_u32
     end
   end
 end

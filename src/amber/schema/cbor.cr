@@ -140,6 +140,7 @@ module Amber::Schema::CBOR
 
     # Yields a reader of *body* and returns what the block returns. A block
     # that raises leaves *body* past exactly the bytes it read.
+    # collar: none, :nodoc: called by decode_object and decode_typed; cbor_buffered_body_spec.cr covers both sides of the direct read and of a body's limit
     def self.read(body : IO, & : IO -> T) : T forall T
       # Bytes in memory have no layers to spare.
       return yield body if body.is_a?(ByteReader)
@@ -160,6 +161,7 @@ module Amber::Schema::CBOR
     def initialize(@body : IO)
     end
 
+    # collar: none, :nodoc: the CBOR reader calls it; the walk in cbor_buffered_body_spec.cr covers it
     def read(slice : Bytes) : Int32
       return 0 if slice.empty?
       return @body.read(slice) unless fill_for?(slice.size)
@@ -170,6 +172,7 @@ module Amber::Schema::CBOR
       count
     end
 
+    # collar: none, :nodoc: the CBOR reader calls it; the walk in cbor_buffered_body_spec.cr covers it
     def read_byte : UInt8?
       return @body.read_byte unless fill_for?(1)
 
@@ -178,11 +181,13 @@ module Amber::Schema::CBOR
       byte
     end
 
+    # collar: none, :nodoc: IO requires it; a decoder never writes
     def write(slice : Bytes) : NoReturn
       raise IO::Error.new("Can't write to a request body")
     end
 
     # Moves the body past the bytes read from it.
+    # collar: none, :nodoc: .read and #fill_for? call it; the walk in cbor_buffered_body_spec.cr covers it
     def skip_read_bytes : Nil
       count = @bytes_to_skip
       return if count == 0
@@ -195,6 +200,7 @@ module Amber::Schema::CBOR
     # Whether a read of *size* bytes is served from the bytes in hand, which
     # are peeked first when there are none. They are empty at the end of the
     # body. False for a long read, and for a body that cannot peek.
+    # collar: none, #read and #read_byte call it; cbor_buffered_body_spec.cr covers 4,095 and 4,096 bytes
     private def fill_for?(size : Int32) : Bool
       return true unless @unread.empty?
       return false unless @peeks
@@ -221,6 +227,7 @@ module Amber::Schema::CBOR
   # write, since each write to a response takes its lock and counts on its
   # buffer. A longer one is written piece by piece, so it needs no buffer of
   # its own size.
+  # collar: none, :nodoc: called by respond_with; cbor_buffered_body_spec.cr covers 1,024 and 1,025 bytes and a wrong size
   def write_sized_json(io : IO, value : JSON::Any, size : Int32) : Nil
     return write_json(io, value) if size > SINGLE_WRITE_BYTES
 
