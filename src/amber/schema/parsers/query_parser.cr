@@ -83,7 +83,7 @@ module Amber::Schema::Parser
         return true
       end
 
-      budget.check_depth!(parts.size + 1)
+      budget.check_depth!((parts.size + 1).to_u32)
 
       # Use the same literal key as set_nested_value for the first upload.
       if !is_append && parts.size == 1
@@ -139,7 +139,7 @@ module Amber::Schema::Parser
       end
 
       # Trailing `[]` adds an array container level on top of the named segments.
-      budget.check_depth!(parts.size + 1) if is_append
+      budget.check_depth!((parts.size + 1).to_u32) if is_append
 
       if !is_append && parts.size == 1
         hash[key] = yield

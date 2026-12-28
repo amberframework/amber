@@ -5,10 +5,10 @@ module WebSocketHelpersSpec
   extend Amber::Testing::WebSocketHelpers
 
   class EchoTestChannel < Amber::WebSockets::Channel
-    def handle_joined(client_socket, message)
+    def handle_joined(client_socket, message) : Nil
     end
 
-    def handle_message(client_socket, msg)
+    def handle_message(client_socket, msg) : Nil
       rebroadcast!(msg.payload, topic: msg.topic)
     end
 

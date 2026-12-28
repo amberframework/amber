@@ -28,7 +28,7 @@ module Amber::Schema::CBOR
   # raised as it is, so it is answered as a server error rather than a 400.
   # `HTTP::Server::ClientError` goes through untouched too (see
   # `Amber::Pipe::Error#call`).
-  def decode_object(io : IO, max_document_body_bytes : Int32? = nil) : Hash(String, JSON::Any)
+  def decode_object(io : IO, max_document_body_bytes : UInt32? = nil) : Hash(String, JSON::Any)
     reader = Reader.new(io, document_limit: max_document_body_bytes)
     value = reader.read_json
     reader.finish!
@@ -46,7 +46,7 @@ module Amber::Schema::CBOR
   end
 
   # Decodes a CBOR map held in *bytes*, as `decode_object(io)` does.
-  def decode_object(bytes : Bytes, max_document_body_bytes : Int32? = nil) : Hash(String, JSON::Any)
+  def decode_object(bytes : Bytes, max_document_body_bytes : UInt32? = nil) : Hash(String, JSON::Any)
     decode_object(ByteReader.new(bytes), max_document_body_bytes)
   end
 
@@ -319,7 +319,7 @@ module Amber::Schema::CBOR
     private READ_CHUNK_BYTES  = 65_536
     private UNPOOLED_MAP_KEYS =     16
 
-    @bytes_read = 0
+    @bytes_read = 0_u32
     # Holds a fixed-width argument, a float, or a short map key while it is
     # decoded; it lives inside the reader, so reading one allocates nothing.
     @scratch = StaticArray(UInt8, 64).new(0_u8)
@@ -331,7 +331,7 @@ module Amber::Schema::CBOR
     # *document_limit* is the request's `max_document_body_bytes`; past it
     # the reader raises `Amber::Exceptions::ParameterLimitExceeded` rather
     # than `DecodeError`.
-    def initialize(@io : IO, @max_bytes = MAX_BODY_BYTES, @document_limit : Int32? = nil)
+    def initialize(@io : IO, @max_bytes = MAX_BODY_BYTES, @document_limit : UInt32? = nil)
     end
 
     def read_json(depth : Int32 = 0) : JSON::Any
@@ -722,7 +722,7 @@ module Amber::Schema::CBOR
     private def enforce_document_limit(increment : UInt64) : Nil
       document_limit = @document_limit
       return unless document_limit
-      remaining = document_limit > @bytes_read ? (document_limit - @bytes_read).to_u64 : 0_u64
+      remaining = document_limit > @bytes_read ? document_limit - @bytes_read : 0_u32
       if increment > remaining
         raise Amber::Exceptions::ParameterLimitExceeded.new("max_document_body_bytes", document_limit)
       end

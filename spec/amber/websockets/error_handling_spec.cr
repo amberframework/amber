@@ -35,7 +35,7 @@ module Amber
         _, client_socket = create_user_socket
 
         # Should not propagate the error
-        error_channel.subscribe_to_channel(client_socket, "{}")
+        error_channel.subscribe_to_channel(client_socket, Amber::WebSockets::Message.new("join", "room:1"))
 
         error_channel.list_of_errors.size.should eq 1
         error_channel.list_of_errors.first.message.should eq "join error"

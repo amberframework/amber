@@ -35,7 +35,7 @@ end
 
 # Keep the signed YAML value until both bounds have been checked. The
 # contributor process reads a published version as a UInt32.
-private def rule_version_problem(rule : YAML::Any, top_version : Int64) : String?
+private def rule_version_problem(rule : YAML::Any, top_version : UInt32) : String?
   field = rule["rules_version"]?
   return "no rules_version" unless field
   rule_version = field.as_i64?
@@ -114,8 +114,10 @@ end
 # Each problem with the shape of *rule_data* and its agreement with *catalog*, one line each.
 private def list_of_rule_data_problems(rule_data : String, catalog : String) : Array(String)
   document = YAML.parse(rule_data)
-  top_version = document["rules_version"]?.try(&.as_i64?)
-  return ["rules_version: missing or not a number"] unless top_version
+  file_version = document["rules_version"]?.try(&.as_i64?)
+  return ["rules_version: missing or not a number"] unless file_version
+  return ["rules_version: #{file_version} is not from 1 through #{UInt32::MAX}"] unless 1 <= file_version <= UInt32::MAX
+  top_version = file_version.to_u32
   list_of_rules = document["rules"]?.try(&.as_a?)
   return ["rules: missing or not a list"] unless list_of_rules
   list_of_problems = [] of String
@@ -240,6 +242,34 @@ describe "docs/contributing/review_rules.yml" do
       before = GC.stats.total_bytes
       list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: rules_version 4294967296 is above 9"]
       (GC.stats.total_bytes - before).should be < 1_048_576_u64
+    end
+
+    it "reports the full number at Int64::MAX, the largest integer YAML gives" do
+      text = rule_text.sub("rules_version: 9", "rules_version: 9223372036854775807")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: rules_version 9223372036854775807 is above 9"]
+    end
+
+    it "reports a number one above Int64::MAX as malformed" do
+      text = rule_text.sub("rules_version: 9", "rules_version: 9223372036854775808")
+      list_of_rule_data_problems(rule_data(text), CATALOG_FOR_EXAMPLES).should eq ["amber-review/example: rules_version must be a whole number"]
+    end
+
+    it "accepts a file at rules_version 1, the lowest a file can carry" do
+      text = rule_text.sub("rules_version: 9", "rules_version: 1")
+      versioned_rules = rule_data(text).sub("rules_version: 9", "rules_version: 1")
+      list_of_rule_data_problems(versioned_rules, CATALOG_FOR_EXAMPLES).should be_empty
+    end
+
+    {0_i64, -1_i64, 4_294_967_296_i64, Int64::MAX}.each do |file_version|
+      it "names a file whose own rules_version is #{file_version}, outside 1 through UInt32::MAX" do
+        versioned_rules = rule_data(rule_text).sub("rules_version: 9", "rules_version: #{file_version}")
+        list_of_rule_data_problems(versioned_rules, CATALOG_FOR_EXAMPLES).should eq ["rules_version: #{file_version} is not from 1 through 4294967295"]
+      end
+    end
+
+    it "names a file whose own rules_version is one above Int64::MAX" do
+      versioned_rules = rule_data(rule_text).sub("rules_version: 9", "rules_version: 9223372036854775808")
+      list_of_rule_data_problems(versioned_rules, CATALOG_FOR_EXAMPLES).should eq ["rules_version: missing or not a number"]
     end
 
     it "distinguishes a quoted number from a missing version" do

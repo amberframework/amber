@@ -541,56 +541,70 @@ module Amber::Configuration
     end
 
     # Applies `AMBER_PARAMS_*` overrides. Public so the V1 settings path can
-    # apply the same overrides to its parameter limits.
+    # apply the same overrides to its parameter limits. Limits outside their
+    # range in `ParamsConfig::RANGES` raise one
+    # `Amber::Exceptions::ConfigurationError` that lists them all.
     def self.apply_params(config : ParamsConfig) : Nil
+      list_of_errors = [] of String
       if v = ENV["AMBER_PARAMS_MAX_ARRAY_INDEX"]?
-        config.max_array_index = int32_override("AMBER_PARAMS_MAX_ARRAY_INDEX", v)
+        apply_param_limit(list_of_errors, "max_array_index", int32_override("AMBER_PARAMS_MAX_ARRAY_INDEX", v).to_i64) { |limit| config.max_array_index = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_ARRAY_INDEX_GAP"]?
-        config.max_array_index_gap = int32_override("AMBER_PARAMS_MAX_ARRAY_INDEX_GAP", v)
+        apply_param_limit(list_of_errors, "max_array_index_gap", int32_override("AMBER_PARAMS_MAX_ARRAY_INDEX_GAP", v).to_i64) { |limit| config.max_array_index_gap = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_ARRAY_PADDING"]?
-        config.max_array_padding = int32_override("AMBER_PARAMS_MAX_ARRAY_PADDING", v)
+        apply_param_limit(list_of_errors, "max_array_padding", int32_override("AMBER_PARAMS_MAX_ARRAY_PADDING", v).to_i64) { |limit| config.max_array_padding = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_PARAMS"]?
-        config.max_params = int32_override("AMBER_PARAMS_MAX_PARAMS", v)
+        apply_param_limit(list_of_errors, "max_params", int32_override("AMBER_PARAMS_MAX_PARAMS", v).to_i64) { |limit| config.max_params = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_NESTING_DEPTH"]?
-        config.max_nesting_depth = int32_override("AMBER_PARAMS_MAX_NESTING_DEPTH", v)
+        apply_param_limit(list_of_errors, "max_nesting_depth", int32_override("AMBER_PARAMS_MAX_NESTING_DEPTH", v).to_i64) { |limit| config.max_nesting_depth = limit.to_u16 }
       end
       if v = ENV["AMBER_PARAMS_ACCEPTS_ENCODED_REQUEST_BODIES"]?
         config.accepts_encoded_request_bodies = parse_bool(v)
       end
-      apply_params_sizes(config)
+      apply_params_sizes(config, list_of_errors)
+      ParamsConfig.refuse_limits!(list_of_errors)
     end
 
-    private def self.apply_params_sizes(config : ParamsConfig) : Nil
+    private def self.apply_params_sizes(config : ParamsConfig, list_of_errors : Array(String)) : Nil
       if v = ENV["AMBER_PARAMS_MAX_KEY_BYTES"]?
-        config.max_key_bytes = int32_override("AMBER_PARAMS_MAX_KEY_BYTES", v)
+        apply_param_limit(list_of_errors, "max_key_bytes", int32_override("AMBER_PARAMS_MAX_KEY_BYTES", v).to_i64) { |limit| config.max_key_bytes = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_VALUE_BYTES"]?
-        config.max_value_bytes = int32_override("AMBER_PARAMS_MAX_VALUE_BYTES", v)
+        apply_param_limit(list_of_errors, "max_value_bytes", int32_override("AMBER_PARAMS_MAX_VALUE_BYTES", v).to_i64) { |limit| config.max_value_bytes = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_FORM_BODY_BYTES"]?
-        config.max_form_body_bytes = int32_override("AMBER_PARAMS_MAX_FORM_BODY_BYTES", v)
-      end
-      if v = ENV["AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES"]?
-        config.max_multipart_body_bytes = int64_override("AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES", v)
-      end
-      if v = ENV["AMBER_PARAMS_MAX_MULTIPART_RESTORE_BYTES"]?
-        config.max_multipart_restore_bytes = int64_override("AMBER_PARAMS_MAX_MULTIPART_RESTORE_BYTES", v)
-      end
-      if v = ENV["AMBER_PARAMS_MAX_FILE_BYTES"]?
-        config.max_file_bytes = int64_override("AMBER_PARAMS_MAX_FILE_BYTES", v)
+        apply_param_limit(list_of_errors, "max_form_body_bytes", int32_override("AMBER_PARAMS_MAX_FORM_BODY_BYTES", v).to_i64) { |limit| config.max_form_body_bytes = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_PART_HEADER_BYTES"]?
-        config.max_part_header_bytes = int32_override("AMBER_PARAMS_MAX_PART_HEADER_BYTES", v)
+        apply_param_limit(list_of_errors, "max_part_header_bytes", int32_override("AMBER_PARAMS_MAX_PART_HEADER_BYTES", v).to_i64) { |limit| config.max_part_header_bytes = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_WEBSOCKET_MESSAGE_BYTES"]?
-        config.max_websocket_message_bytes = int32_override("AMBER_PARAMS_MAX_WEBSOCKET_MESSAGE_BYTES", v)
+        apply_param_limit(list_of_errors, "max_websocket_message_bytes", int32_override("AMBER_PARAMS_MAX_WEBSOCKET_MESSAGE_BYTES", v).to_i64) { |limit| config.max_websocket_message_bytes = limit.to_u32 }
       end
       if v = ENV["AMBER_PARAMS_MAX_DOCUMENT_BODY_BYTES"]?
-        config.max_document_body_bytes = int32_override("AMBER_PARAMS_MAX_DOCUMENT_BODY_BYTES", v)
+        apply_param_limit(list_of_errors, "max_document_body_bytes", int32_override("AMBER_PARAMS_MAX_DOCUMENT_BODY_BYTES", v).to_i64) { |limit| config.max_document_body_bytes = limit.to_u32 }
+      end
+      if v = ENV["AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES"]?
+        apply_param_limit(list_of_errors, "max_multipart_body_bytes", int64_override("AMBER_PARAMS_MAX_MULTIPART_BODY_BYTES", v)) { |limit| config.max_multipart_body_bytes = limit.to_u64 }
+      end
+      if v = ENV["AMBER_PARAMS_MAX_MULTIPART_RESTORE_BYTES"]?
+        apply_param_limit(list_of_errors, "max_multipart_restore_bytes", int64_override("AMBER_PARAMS_MAX_MULTIPART_RESTORE_BYTES", v)) { |limit| config.max_multipart_restore_bytes = limit.to_u64 }
+      end
+      if v = ENV["AMBER_PARAMS_MAX_FILE_BYTES"]?
+        apply_param_limit(list_of_errors, "max_file_bytes", int64_override("AMBER_PARAMS_MAX_FILE_BYTES", v)) { |limit| config.max_file_bytes = limit.to_u32 }
+      end
+    end
+
+    # Yields *written*, the number given for the limit *name*, when it is in
+    # range, and adds its error to *list_of_errors* otherwise.
+    private def self.apply_param_limit(list_of_errors : Array(String), name : String, written : Int64, & : Int64 ->) : Nil
+      if error = ParamsConfig.range_error_for(name, written)
+        list_of_errors << error
+      else
+        yield written
       end
     end
 

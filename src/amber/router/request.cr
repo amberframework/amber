@@ -187,27 +187,28 @@ class HTTP::Request
   # :nodoc:
   # The `Content-Length` as a non-negative number, or nil when it is missing
   # or not a number.
-  def declared_content_length : Int64?
+  def declared_content_length : UInt64?
     header_value = headers["Content-Length"]?
     return unless header_value
 
     declared_length = header_value.to_i64?
     return unless declared_length
     return if declared_length < 0
-    declared_length
+    declared_length.to_u64
   end
 
   # :nodoc:
   # The number of body bytes left to read, or nil when only reading the body
   # would tell. A rewindable body is measured; any other goes by its
   # `Content-Length`.
-  def known_body_length : Int64?
+  def known_body_length : UInt64?
     current_body = body
-    return 0_i64 unless current_body
+    return 0_u64 unless current_body
     return declared_content_length unless HTTP::Request.rewindable_body?(current_body)
 
     if current_body.is_a?(IO::Memory) || current_body.is_a?(::File)
-      current_body.size.to_i64 - current_body.pos
+      # A body positioned past its end has nothing left to read.
+      Math.max(current_body.size.to_i64 - current_body.pos, 0_i64).to_u64
     end
   end
 
@@ -223,7 +224,7 @@ class HTTP::Request
     content_type = headers["Content-Type"]?
     if Amber::Router::Params.media_type?(content_type, Amber::Router::Params::URL_ENCODED_FORM)
       limit_name = "max_form_body_bytes"
-      limit = param_budget.limits.max_form_body_bytes.to_i64
+      limit = param_budget.limits.max_form_body_bytes.to_u64
     elsif Amber::Router::Params.media_type?(content_type, Amber::Router::Params::MULTIPART_FORM)
       limit_name = "max_multipart_body_bytes"
       limit = param_budget.limits.max_multipart_body_bytes

@@ -181,7 +181,7 @@ module Amber::Router::Parsers
       end
 
       it "keeps no more than the limit when a large value runs one byte over" do
-        limit = 4 * 1_048_576
+        limit = 4_194_304_u32
         budget = ParamBudget.new(Amber::Configuration::ParamsConfig.new)
         body = "x" * (limit + 1)
 
@@ -192,7 +192,7 @@ module Amber::Router::Parsers
         end
         # Growing an in-memory buffer past the limit would cost at least
         # four times the limit in total; reading by blocks stays near two.
-        allocated.should be < (limit * 5 // 2).to_u64
+        allocated.should be < limit * 5 // 2
       end
 
       it "reads a body longer than its read buffer intact" do
@@ -361,7 +361,7 @@ module Amber::Router::Parsers
 
     it "rejects a file past max_file_bytes without holding it in memory" do
       config = Amber::Configuration::ParamsConfig.new
-      config.max_file_bytes = 1_048_576_i64
+      config.max_file_bytes = 1_048_576
       request = multipart_request("AmberLimitBoundary", [{"upload", "big.bin", "x" * 20_000_000}])
 
       allocated = bytes_allocated_by do
@@ -470,16 +470,16 @@ module Amber::Router::Parsers
   describe "extreme configuration values" do
     it "returns limit errors, never overflow, with every limit at its type maximum" do
       config = Amber::Configuration::ParamsConfig.new
-      config.max_array_index = Int32::MAX
-      config.max_array_index_gap = Int32::MAX
-      config.max_array_padding = Int32::MAX
-      config.max_params = Int32::MAX
-      config.max_nesting_depth = Int32::MAX
-      config.max_key_bytes = Int32::MAX
-      config.max_value_bytes = Int32::MAX
-      config.max_form_body_bytes = Int32::MAX
-      config.max_multipart_body_bytes = Int64::MAX
-      config.max_file_bytes = Int64::MAX
+      config.max_array_index = UInt32::MAX
+      config.max_array_index_gap = UInt32::MAX
+      config.max_array_padding = UInt32::MAX
+      config.max_params = UInt32::MAX
+      config.max_nesting_depth = UInt16::MAX
+      config.max_key_bytes = UInt32::MAX
+      config.max_value_bytes = UInt32::MAX
+      config.max_form_body_bytes = UInt32::MAX
+      config.max_multipart_body_bytes = UInt64::MAX
+      config.max_file_bytes = UInt32::MAX
 
       result = Amber::Schema::Parser::QueryParser.parse_query_string("items[0]=a&items[1]=b", config)
       result["items"].as_a.map(&.as_s).should eq ["a", "b"]

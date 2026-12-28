@@ -1,8 +1,170 @@
 # Extension to Router DSL to support Schema annotations
 module Amber::DSL
+  # Declares the single resource-name normalization rule and RESTful action
+  # table shared by `DSL::Router` and `DSL::SchemaRouter`.
+  module ResourceNameRule
+    # Path segment separator byte (RFC 3986 section 3.3).
+    SEPARATOR_BYTE = '/'.ord.to_u8
+
+    # Collection route path when a resource name contains no non-empty segments.
+    ROOT_PATH = "/"
+
+    # Relative path suffixes for non-collection RESTful actions.
+    NEW_SEGMENT    = "/new"
+    MEMBER_SEGMENT = "/:id"
+    EDIT_SEGMENT   = "/:id/edit"
+
+    # Standard RESTful actions drawn by `resources`, in drawn order.
+    enum ResourceAction : UInt8
+      Index   = 0_u8
+      New     = 1_u8
+      Create  = 2_u8
+      Show    = 3_u8
+      Edit    = 4_u8
+      Update  = 5_u8
+      Destroy = 6_u8
+
+      # Returns the DSL action symbol matching this action.
+      def to_symbol : Symbol
+        case self
+        in Index   then :index
+        in New     then :new
+        in Create  then :create
+        in Show    then :show
+        in Edit    then :edit
+        in Update  then :update
+        in Destroy then :destroy
+        end
+      end
+    end
+
+    # Ordered symbols of the seven standard RESTful actions.
+    STANDARD_ACTION_SYMBOLS = {:index, :new, :create, :show, :edit, :update, :destroy}
+
+    # Ordered `ResourceAction` values matching `STANDARD_ACTION_SYMBOLS`.
+    STANDARD_ACTIONS = {
+      ResourceAction::Index,
+      ResourceAction::New,
+      ResourceAction::Create,
+      ResourceAction::Show,
+      ResourceAction::Edit,
+      ResourceAction::Update,
+      ResourceAction::Destroy,
+    }
+
+    # Normalized base prefix and collection index path for one resource name.
+    record ResourcePaths, base : String, index : String
+
+    # Returns the normalized path prefix for *raw_name*: `""` when *raw_name*
+    # has no non-empty slash-separated segments, otherwise one `'/'` before
+    # each non-empty segment (RFC 3986 section 3.3).
+    def self.base_path(raw_name : String) : String
+      return "" if raw_name.empty?
+
+      String.build(raw_name.bytesize + 1) do |io|
+        in_segment = false
+        raw_name.each_byte do |byte|
+          if byte == SEPARATOR_BYTE
+            in_segment = false
+          else
+            unless in_segment
+              io.write_byte(SEPARATOR_BYTE)
+              in_segment = true
+            end
+            io.write_byte(byte)
+          end
+        end
+      end
+    end
+
+    # Returns the collection route path for normalized *base*: `"/"` when
+    # *base* is empty, otherwise *base*.
+    def self.index_path(base : String) : String
+      base.empty? ? ROOT_PATH : base
+    end
+
+    # Returns both the normalized `base` and `index` paths for *raw_name*.
+    def self.paths_for(raw_name : String) : ResourcePaths
+      base = base_path(raw_name)
+      ResourcePaths.new(base: base, index: index_path(base))
+    end
+
+    # Returns the route path drawn for *action* under normalized *paths*.
+    def self.action_path(paths : ResourcePaths, action : ResourceAction) : String
+      case action
+      in ResourceAction::Index, ResourceAction::Create
+        paths.index
+      in ResourceAction::New
+        "#{paths.base}#{NEW_SEGMENT}"
+      in ResourceAction::Show, ResourceAction::Update, ResourceAction::Destroy
+        "#{paths.base}#{MEMBER_SEGMENT}"
+      in ResourceAction::Edit
+        "#{paths.base}#{EDIT_SEGMENT}"
+      end
+    end
+
+    # Draws the RESTful routes for *resource* (all seven actions, or those
+    # *only* names or *except* leaves out). Routes drawn in the block are
+    # scoped under the resource's path, as `namespace` scopes them, and are
+    # drawn before the resource's own routes, so `get "/profile"` in the
+    # block answers `/<resource>/profile` instead of `:show` taking it as
+    # an id. Slashes at the ends of *resource* are dropped and repeated ones
+    # count once, so `"users"`, `"/users"`, `"users/"` and `:users` draw the
+    # same routes. A name of nothing else draws them at the current path.
+    # *constraints* goes to the resource's own routes, not to the block's.
+    macro resources(resource, controller, only = nil, except = nil, constraints = {} of String => Amber::Router::ParamConstraint, file = __FILE__, line = __LINE__, &block)
+      %resource_paths = ::Amber::DSL::ResourceNameRule.paths_for({{resource.id.stringify}})
+      {% if block %}
+        namespace %resource_paths.base do
+          {{block.body}}
+        end
+      {% end %}
+      {% actions = ::Amber::DSL::ResourceNameRule::STANDARD_ACTION_SYMBOLS %}
+
+      {% if only %}
+        {% actions = only %}
+      {% elsif except %}
+        {% actions = actions.reject { |i| except.includes? i } %}
+      {% end %}
+
+      {% for action in actions %}
+        define_action(%resource_paths, {{controller}}, {{action}}, {{constraints}}, {{file}}, {{line}})
+      {% end %}
+    end
+
+    private macro define_action(paths, controller, action, constraints = {} of String => Amber::Router::ParamConstraint, file = __FILE__, line = __LINE__)
+      {% if action == :index %}
+        %action_path = ::Amber::DSL::ResourceNameRule.action_path({{paths}}, ::Amber::DSL::ResourceNameRule::ResourceAction::Index)
+        get %action_path, {{controller}}, :index, {{constraints}}, nil, {{file}}, {{line}}
+      {% elsif action == :show %}
+        %action_path = ::Amber::DSL::ResourceNameRule.action_path({{paths}}, ::Amber::DSL::ResourceNameRule::ResourceAction::Show)
+        get %action_path, {{controller}}, :show, {{constraints}}, nil, {{file}}, {{line}}
+      {% elsif action == :new %}
+        %action_path = ::Amber::DSL::ResourceNameRule.action_path({{paths}}, ::Amber::DSL::ResourceNameRule::ResourceAction::New)
+        get %action_path, {{controller}}, :new, {{constraints}}, nil, {{file}}, {{line}}
+      {% elsif action == :edit %}
+        %action_path = ::Amber::DSL::ResourceNameRule.action_path({{paths}}, ::Amber::DSL::ResourceNameRule::ResourceAction::Edit)
+        get %action_path, {{controller}}, :edit, {{constraints}}, nil, {{file}}, {{line}}
+      {% elsif action == :create %}
+        %action_path = ::Amber::DSL::ResourceNameRule.action_path({{paths}}, ::Amber::DSL::ResourceNameRule::ResourceAction::Create)
+        post %action_path, {{controller}}, :create, {{constraints}}, nil, {{file}}, {{line}}
+      {% elsif action == :update %}
+        %action_path = ::Amber::DSL::ResourceNameRule.action_path({{paths}}, ::Amber::DSL::ResourceNameRule::ResourceAction::Update)
+        put %action_path, {{controller}}, :update, {{constraints}}, nil, {{file}}, {{line}}
+        patch %action_path, {{controller}}, :update, {{constraints}}, nil, {{file}}, {{line}}
+      {% elsif action == :destroy %}
+        %action_path = ::Amber::DSL::ResourceNameRule.action_path({{paths}}, ::Amber::DSL::ResourceNameRule::ResourceAction::Destroy)
+        delete %action_path, {{controller}}, :destroy, {{constraints}}, nil, {{file}}, {{line}}
+      {% else %}
+        {% raise "Invalid route action '#{action}'" %}
+      {% end %}
+    end
+  end
+
   # Extended Router that processes Schema annotations
   # This is identical to the regular Router but adds Schema annotation processing
   class SchemaRouter
+    include ResourceNameRule
     getter router : Amber::Router::Router
     getter valve : Symbol
     getter scope : Amber::Router::Scope
@@ -117,53 +279,6 @@ module Amber::DSL
         {% end %}
       end
     {% end %}
-
-    # Draws the RESTful routes for *resource* (all seven actions, or those
-    # *only* names or *except* leaves out). Routes drawn in the block are
-    # scoped under the resource's path, as `namespace` scopes them, and are
-    # drawn before the resource's own routes, so `get "/profile"` in the
-    # block answers `/<resource>/profile` instead of `:show` taking it as
-    # an id.
-    macro resources(resource, controller, only = nil, except = nil, constraints = {} of String => Amber::Router::ParamConstraint, file = __FILE__, line = __LINE__, &block)
-      {% if block %}
-        {% block_path = (resource.is_a?(StringLiteral) && resource.starts_with?("/")) ? resource : "/#{resource.id}" %}
-        namespace {{block_path}} do
-          {{block.body}}
-        end
-      {% end %}
-      {% actions = [:index, :new, :create, :show, :edit, :update, :destroy] %}
-
-      {% if only %}
-        {% actions = only %}
-      {% elsif except %}
-        {% actions = actions.reject { |i| except.includes? i } %}
-      {% end %}
-
-      {% for action in actions %}
-        define_action({{resource}}, {{controller}}, {{action}}, {{constraints}}, {{file}}, {{line}})
-      {% end %}
-    end
-
-    private macro define_action(path, controller, action, constraints = {} of String => Amber::Router::ParamConstraint, file = __FILE__, line = __LINE__)
-      {% if action == :index %}
-        get "/{{path.id}}", {{controller}}, :index, {{constraints}}, nil, {{file}}, {{line}}
-      {% elsif action == :show %}
-        get "/{{path.id}}/:id", {{controller}}, :show, {{constraints}}, nil, {{file}}, {{line}}
-      {% elsif action == :new %}
-        get "/{{path.id}}/new", {{controller}}, :new, {{constraints}}, nil, {{file}}, {{line}}
-      {% elsif action == :edit %}
-        get "/{{path.id}}/:id/edit", {{controller}}, :edit, {{constraints}}, nil, {{file}}, {{line}}
-      {% elsif action == :create %}
-        post "/{{path.id}}", {{controller}}, :create, {{constraints}}, nil, {{file}}, {{line}}
-      {% elsif action == :update %}
-        put "/{{path.id}}/:id", {{controller}}, :update, {{constraints}}, nil, {{file}}, {{line}}
-        patch "/{{path.id}}/:id", {{controller}}, :update, {{constraints}}, nil, {{file}}, {{line}}
-      {% elsif action == :destroy %}
-        delete "/{{path.id}}/:id", {{controller}}, :destroy, {{constraints}}, nil, {{file}}, {{line}}
-      {% else %}
-        {% raise "Invalid route action '#{action}'" %}
-      {% end %}
-    end
 
     # Declares a WebSocket endpoint at *path*, prefixed by any enclosing
     # `namespace`, scoped `routes`, or URL-based `api_version`. Inside a

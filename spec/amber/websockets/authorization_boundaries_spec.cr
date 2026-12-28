@@ -82,7 +82,7 @@ private class MembersOnlyChannel < Amber::WebSockets::Channel
   class_property list_of_messages = [] of String
   class_property after_join_count = 0
 
-  def handle_joined(client_socket, message)
+  def handle_joined(client_socket, message) : Nil
     raise Amber::WebSockets::JoinRefused.new("Unauthorized")
   end
 
@@ -90,7 +90,7 @@ private class MembersOnlyChannel < Amber::WebSockets::Channel
     @@after_join_count += 1
   end
 
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
     @@list_of_messages << msg.to_json
   end
 
@@ -104,7 +104,7 @@ private class FailsAfterJoinChannel < Amber::WebSockets::Channel
     raise "the welcome message failed"
   end
 
-  def handle_message(client_socket, msg); end
+  def handle_message(client_socket, msg) : Nil; end
 
   def on_error(ex : Exception, client_socket); end
 end
@@ -951,6 +951,15 @@ module Amber
         end
       end
 
+      it "drops the default port :80 from an http origin and from Host, and refuses another port or scheme" do
+        handler = Amber::WebSockets::Server.create_endpoint("/authz/origin_port_80", SessionBoundSocket)
+
+        handshake_status(handler, "/authz/origin_port_80", "http://app.example:80").should eq 101
+        handshake_status(handler, "/authz/origin_port_80", "http://app.example", host: "app.example:80").should eq 101
+        handshake_status(handler, "/authz/origin_port_80", "http://app.example:81").should eq 403
+        handshake_status(handler, "/authz/origin_port_80", "ftp://app.example").should eq 403
+      end
+
       it "is refused when a page loaded over plain HTTP opens a socket to the application reached over HTTPS" do
         handler = Amber::WebSockets::Server.create_endpoint("/authz/origin_downgrade", SessionBoundSocket)
 
@@ -1037,7 +1046,7 @@ module Amber
         request = HTTP::Request.new("GET", "/")
         socket = JoiningSocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(request))
 
-        MembersOnlyChannel.new("members").subscribe_to_channel(socket, "{}").should be_false
+        MembersOnlyChannel.new("members").subscribe_to_channel(socket, Amber::WebSockets::Message.new("join", "room:1")).should be_false
       end
     end
 

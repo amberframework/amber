@@ -15,29 +15,30 @@ module Amber::Router::Parsers
   # With *checks_utf8* it also checks that the bytes are UTF-8, for
   # `#holds_invalid_utf8?`. The bytes themselves are handed out unchanged.
   class BoundedIO < IO
-    getter bytes_read : Int64 = 0_i64
+    getter bytes_read : UInt64 = 0_u64
 
     # :nodoc:
     getter wrapped_io : IO
 
     @read_failure : Exception? = nil
-    @segment_limit : Int64? = nil
+    @segment_limit : UInt32? = nil
     @segment_name : String = ""
-    @segment_bytes : Int64 = 0_i64
+    # Wider than its limit: one `#skip` can pass over more than a `UInt32` holds.
+    @segment_bytes : UInt64 = 0_u64
 
     @utf8_check : UTF8Check?
 
     # Allows *limit* bytes of *wrapped_io*, and names *limit_name* in the error
     # past them. With *checks_utf8* it can answer `#holds_invalid_utf8?`.
-    def initialize(@wrapped_io : IO, @limit : Int64, @limit_name : String, checks_utf8 : Bool = false)
+    def initialize(@wrapped_io : IO, @limit : UInt64, @limit_name : String, checks_utf8 : Bool = false)
       @utf8_check = checks_utf8 ? UTF8Check.new : nil
     end
 
     # Starts counting a segment that may consume at most *limit* bytes.
-    def begin_segment(limit : Int, limit_name : String) : Nil
-      @segment_limit = limit.to_i64
+    def begin_segment(limit : UInt32, limit_name : String) : Nil
+      @segment_limit = limit
       @segment_name = limit_name
-      @segment_bytes = 0_i64
+      @segment_bytes = 0_u64
     end
 
     def end_segment : Nil
@@ -109,12 +110,16 @@ module Amber::Router::Parsers
       peeked = remember_failure { @wrapped_io.peek }
       return peeked unless peeked
 
-      allowance = @limit - @bytes_read
+      allowance = remaining_allowance(@limit, @bytes_read)
       if segment_limit = @segment_limit
-        allowance = Math.min(allowance, segment_limit - @segment_bytes)
+        allowance = Math.min(allowance, remaining_allowance(segment_limit.to_u64, @segment_bytes))
       end
-      visible = Math.min(peeked.size.to_i64, Math.max(allowance, 0_i64) + 1)
-      peeked[0, visible.to_i32]
+      allowance < peeked.size ? peeked[0, allowance + 1] : peeked
+    end
+
+    # What *limit* leaves after *used* bytes: 0 once a read has passed it.
+    private def remaining_allowance(limit : UInt64, used : UInt64) : UInt64
+      used < limit ? limit - used : 0_u64
     end
 
     # Reads the bytes when they have to be checked, and skips them otherwise.

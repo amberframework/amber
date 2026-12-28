@@ -83,9 +83,10 @@ module Amber
                                        "any page can send it, so list the origins that may send credentials, " \
                                        "for example origins: [\"https://app.example\"]"
 
-      getter origins : OriginList
-      property headers : Array(String)
-      property methods : Array(String)
+      @origins : OriginList
+      @headers : Array(String)
+      @methods : Array(String)
+      @expose_headers : Array(String)?
       # Keeps the existing reader paired with the credentials= setter.
       @credentials : Bool
       getter credentials
@@ -133,23 +134,66 @@ module Amber
       protected def initialize(
         *,
         origin_rules @origins : OriginList,
-        allowed_methods @methods : Array(String),
-        allowed_headers @headers : Array(String),
+        allowed_methods list_of_methods : Array(String),
+        allowed_headers list_of_headers : Array(String),
         allows_credentials @credentials : Bool,
         preflight_max_age : (Int32 | UInt32)?,
-        exposed_headers @expose_headers : Array(String)?,
+        exposed_headers list_of_exposed_headers : Array(String)?,
         also_varies_on @vary : String?,
       )
+        # The pipe's own copies, so that a change to a given array, a default
+        # constant included, stays outside the pipe.
+        @methods = list_of_methods.dup
+        @headers = list_of_headers.dup
+        @expose_headers = list_of_exposed_headers.dup
         @max_age = checked_max_age(preflight_max_age)
         check_credentials_have_listed_origins(@credentials, @origins)
       end
 
-      # Replaces the allowed origins. Raises `ArgumentError` for `"*"` or
-      # `"null"` while credentials are allowed, and keeps the earlier origins.
+      # A copy of the allowed origins: adding to it or removing from it leaves
+      # the pipe as it is. To change them, assign the whole list with
+      # `origins=`, for example `cors.origins = cors.origins << origin`.
+      def origins : OriginList
+        @origins.dup
+      end
+
+      # Replaces the allowed origins with the entries of *origins* and returns a
+      # copy of the new list; a later change to either array leaves the pipe as
+      # it is. Raises `ArgumentError` for `"*"` or `"null"` while credentials
+      # are allowed, and keeps the earlier origins.
       def origins=(origins : Array) : OriginList
         origin_rules = self.class.origin_rules_from(origins)
         check_credentials_have_listed_origins(@credentials, origin_rules)
         @origins = origin_rules
+        origin_rules.dup
+      end
+
+      # A copy of the methods a preflight may name beside the safelisted ones.
+      # To change them, assign the whole list with `methods=`, for example
+      # `cors.methods = cors.methods << method`.
+      def methods : Array(String)
+        @methods.dup
+      end
+
+      # Replaces the allowed methods with a copy of *methods* and returns
+      # another copy.
+      def methods=(methods : Array(String)) : Array(String)
+        @methods = methods.dup
+        methods.dup
+      end
+
+      # A copy of the header names a preflight may name. To change them,
+      # assign the whole list with `headers=`, for example
+      # `cors.headers = cors.headers << name`.
+      def headers : Array(String)
+        @headers.dup
+      end
+
+      # Replaces the allowed header names with a copy of *headers* and returns
+      # another copy.
+      def headers=(headers : Array(String)) : Array(String)
+        @headers = headers.dup
+        headers.dup
       end
 
       # Turns credentials on or off. Raises `ArgumentError` when turned on

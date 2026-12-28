@@ -120,15 +120,14 @@ module Amber
     # `Amber::Configuration::ParamsConfig`. Answered with `400 Bad Request`.
     class ParameterLimitExceeded < BadRequest
       getter limit_name : String
-      getter limit_value : Int64
+      # The limit that was passed, as `Amber::Configuration::ParamsConfig` holds it.
+      getter limit_value : UInt64
 
-      def initialize(@limit_name : String, limit_value : Int)
-        @limit_value = limit_value.to_i64
+      def initialize(@limit_name : String, @limit_value : UInt64)
         super("Request parameters exceed the #{@limit_name} limit of #{@limit_value}.")
       end
 
-      def initialize(message : String, @limit_name : String, limit_value : Int)
-        @limit_value = limit_value.to_i64
+      def initialize(message : String, @limit_name : String, @limit_value : UInt64)
         super(message)
       end
     end

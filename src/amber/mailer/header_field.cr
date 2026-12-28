@@ -62,9 +62,12 @@ module Amber::Mailer
 
     # Raises `InvalidEmailError` unless *name* is a header name an
     # application may add: printable ASCII without ":", at most 64
-    # characters, and not one of `NAMES_THE_BUILDER_WRITES`.
+    # characters, and not one of `NAMES_THE_BUILDER_WRITES`. A name that is
+    # not valid UTF-8 is refused too.
     def self.require_custom_header_name(name : String) : String
-      unless HEADER_NAME.matches?(name) && name.size <= HEADER_NAME_MAX_LENGTH
+      # The regexes here raise `ArgumentError` on text that is not valid
+      # UTF-8, so each check asks that first.
+      unless name.valid_encoding? && HEADER_NAME.matches?(name) && name.size <= HEADER_NAME_MAX_LENGTH
         raise InvalidEmailError.new("Header name #{name.inspect} is not a valid header name")
       end
       if NAMES_THE_BUILDER_WRITES.includes?(name.downcase)
@@ -74,9 +77,10 @@ module Amber::Mailer
     end
 
     # Raises `InvalidEmailError` unless *media_type* is `type/subtype` with
-    # each part an RFC 2045 section 5.1 token.
+    # each part an RFC 2045 section 5.1 token. Text that is not valid UTF-8
+    # is refused the same way.
     def self.require_media_type(media_type : String) : String
-      return media_type if MEDIA_TYPE.matches?(media_type)
+      return media_type if media_type.valid_encoding? && MEDIA_TYPE.matches?(media_type)
       raise InvalidEmailError.new("Attachment media type #{media_type.inspect} is not a valid media type")
     end
 
@@ -99,9 +103,10 @@ module Amber::Mailer
       value
     end
 
-    # Raises `InvalidEmailError` unless *domain* can follow `EHLO`.
+    # Raises `InvalidEmailError` unless *domain* can follow `EHLO`. Text that
+    # is not valid UTF-8 is refused the same way.
     def self.require_helo_domain(domain : String) : String
-      return domain if domain.bytesize <= Mailbox::DOMAIN_MAX_BYTES && HELO_DOMAIN.matches?(domain)
+      return domain if domain.valid_encoding? && domain.bytesize <= Mailbox::DOMAIN_MAX_BYTES && HELO_DOMAIN.matches?(domain)
       raise InvalidEmailError.new("HELO domain #{domain.inspect} is not a domain name or an address literal")
     end
 
@@ -164,8 +169,12 @@ module Amber::Mailer
 
     # A display name as RFC 5322 writes it before `<address>`: plain words as
     # they are, other ASCII text as a quoted string, and text outside ASCII
-    # as encoded words.
+    # as encoded words. Raises `InvalidEmailError` when the name is not valid
+    # UTF-8.
     def self.phrase(display_name : String) : String
+      unless display_name.valid_encoding?
+        raise InvalidEmailError.new("A display name is not valid UTF-8")
+      end
       return display_name if Mailbox.plain_phrase?(display_name)
       return list_of_encoded_words(display_name).join(' ') unless display_name.ascii_only?
       %("#{display_name.gsub('\\', "\\\\").gsub('"', "\\\"")}")

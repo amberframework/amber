@@ -17,7 +17,7 @@ module Amber
       # decoded = decoder.decode(%|{"event":"message","topic":"room:1"}|)
       # decoded.event # => "message"
       #
-      # encoded = decoder.encode({"event" => "message", "topic" => "room:1"})
+      # encoded = decoder.encode(Amber::WebSockets::Message.new("message", "room:1"))
       # # => "{\"event\":\"message\",\"topic\":\"room:1\"}"
       # ```
       class JsonDecoder < Decoder
@@ -26,10 +26,6 @@ module Amber
         # string `event` or `topic`.
         def decode(raw : String) : Message
           Message.parse(raw)
-        end
-
-        def encode(payload : Hash) : String
-          payload.to_json
         end
 
         # Writes *message* as JSON text; a null payload is left out.

@@ -26,21 +26,21 @@ module Amber::Router::Parsers
     end
 
     def each_pair(& : String, String ->) : Nil
-      max_body = @limits.max_form_body_bytes.to_i64
-      max_raw_key = 3_i64 * @limits.max_key_bytes
-      max_raw_value = 3_i64 * @limits.max_value_bytes
+      allowance = @limits.max_form_body_bytes
+      max_raw_key = 3_u64 * @limits.max_key_bytes
+      max_raw_value = 3_u64 * @limits.max_value_bytes
       # On the fiber stack, so a scan allocates no block buffer on the heap.
       buffer = uninitialized UInt8[BLOCK_SIZE]
       block = buffer.to_slice
-      bytes_read = 0_i64
 
       loop do
-        allowance = max_body - bytes_read
-        count = @io.read(block[0, Math.min(BLOCK_SIZE.to_i64, allowance + 1).to_i32])
+        # One byte past the allowance tells an over-limit body from a full one.
+        count = @io.read(block[0, allowance < BLOCK_SIZE ? allowance.to_i32 + 1 : BLOCK_SIZE])
         break if count == 0
 
-        bytes_read += count
-        exceed!("max_form_body_bytes", @limits.max_form_body_bytes) if bytes_read > max_body
+        # Compare before subtracting so the allowance never passes below 0.
+        exceed!("max_form_body_bytes", @limits.max_form_body_bytes) if count > allowance
+        allowance -= count
 
         block[0, count].each do |byte|
           if byte == AMPERSAND
@@ -82,7 +82,7 @@ module Amber::Router::Parsers
       Mica::Encoding.decode(decoded.to_slice, Mica::Encoding::Codec::UTF8)
     end
 
-    private def exceed!(limit_name : String, limit_value : Int) : NoReturn
+    private def exceed!(limit_name : String, limit_value : UInt64) : NoReturn
       raise Amber::Exceptions::ParameterLimitExceeded.new(limit_name, limit_value)
     end
   end

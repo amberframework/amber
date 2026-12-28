@@ -178,7 +178,7 @@ module Amber::Schema::COSE
   # `Amber::Exceptions::ParameterLimitExceeded` before any declared length
   # is allocated. The protected header, key id and nonce are read into the
   # stack; only the ciphertext and the plaintext are allocated.
-  def decrypt0(io : IO, provider : KeyProvider, external_aad : Bytes = Bytes.empty, max_document_body_bytes : Int32? = nil) : Bytes
+  def decrypt0(io : IO, provider : KeyProvider, external_aad : Bytes = Bytes.empty, max_document_body_bytes : UInt32? = nil) : Bytes
     open_into(io, provider, external_aad, max_document_body_bytes, Bytes.empty)
   end
 
@@ -186,7 +186,7 @@ module Amber::Schema::COSE
   # `CBOR.decode_object(decrypt0(io, provider))` does. A plaintext of up to
   # 1 KiB is opened on the stack and wiped once it is decoded, so a small
   # message allocates no plaintext buffer.
-  def decrypt_object(io : IO, provider : KeyProvider, max_document_body_bytes : Int32? = nil) : Hash(String, JSON::Any)
+  def decrypt_object(io : IO, provider : KeyProvider, max_document_body_bytes : UInt32? = nil) : Hash(String, JSON::Any)
     storage = StaticArray(UInt8, STACK_PLAINTEXT_BYTES).new(0_u8)
     plaintext = open_into(io, provider, Bytes.empty, max_document_body_bytes, storage.to_slice)
     begin
@@ -215,7 +215,7 @@ module Amber::Schema::COSE
 
   # Reads and authenticates one message, then opens it into the front of
   # *storage* when it fits there, or into a new buffer when it does not.
-  private def open_into(io : IO, provider : KeyProvider, external_aad : Bytes, max_document_body_bytes : Int32?, storage : Bytes) : Bytes
+  private def open_into(io : IO, provider : KeyProvider, external_aad : Bytes, max_document_body_bytes : UInt32?, storage : Bytes) : Bytes
     has_read_the_message = false
     reader = CBOR::Reader.new(io, document_limit: max_document_body_bytes)
     raise Error.new unless reader.read_tag == TAG_ENCRYPT0

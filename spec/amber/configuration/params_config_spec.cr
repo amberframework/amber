@@ -6,18 +6,18 @@ module Amber::Configuration
     describe "defaults" do
       it "bounds every parameter dimension" do
         config = ParamsConfig.new
-        config.max_array_index.should eq 100
-        config.max_array_index_gap.should eq 32
+        {config.max_array_index, config.max_array_index_gap}.should eq({100, 32})
+        config.max_part_header_bytes.should eq 16_384
         config.max_array_padding.should eq 1_000
         config.max_params.should eq 1_000
         config.max_nesting_depth.should eq 32
         config.max_key_bytes.should eq 1_024
         config.max_value_bytes.should eq 1_048_576
         config.max_form_body_bytes.should eq 8_388_608
-        config.max_multipart_body_bytes.should eq 134_217_728_i64
-        config.max_file_bytes.should eq 67_108_864_i64
+        config.max_multipart_body_bytes.should eq 134_217_728
+        config.max_file_bytes.should eq 67_108_864
         config.max_document_body_bytes.should eq 8_388_608
-        config.max_multipart_restore_bytes.should eq 8_388_608_i64
+        config.max_multipart_restore_bytes.should eq 8_388_608
       end
 
       it "refuses encoded request bodies" do
@@ -45,9 +45,9 @@ module Amber::Configuration
 
       it "rejects values outside each range, including type maximums" do
         config = ParamsConfig.new
-        config.max_array_index_gap = Int32::MAX
-        config.max_array_index = -1
-        config.max_file_bytes = Int64::MAX
+        config.max_array_index_gap = UInt32::MAX
+        config.max_nesting_depth = UInt16::MAX
+        config.max_multipart_body_bytes = UInt64::MAX
 
         error = expect_raises(Amber::Exceptions::ConfigurationError) do
           config.validate!
@@ -55,21 +55,21 @@ module Amber::Configuration
         error.list_of_errors.size.should eq 3
         error.message.should eq <<-MESSAGE.chomp
           Configuration errors:
-            - params.max_array_index must be between 0 and 1000000, got -1
-            - params.max_array_index_gap must be between 0 and 1000000, got 2147483647
-            - params.max_file_bytes must be between 1 and 1073741824, got 9223372036854775807
+            - params.max_array_index_gap must be between 0 and 1000000, got 4294967295
+            - params.max_nesting_depth must be between 1 and 1024, got 65535
+            - params.max_multipart_body_bytes must be between 1 and 68719476736, got 18446744073709551615
           MESSAGE
       end
 
       it "accepts 0 for max_multipart_restore_bytes, which turns the body copy off" do
         config = ParamsConfig.new
-        config.max_multipart_restore_bytes = 0_i64
+        config.max_multipart_restore_bytes = 0
         config.validate!
 
-        config.max_multipart_restore_bytes = -1_i64
-        expect_raises(Amber::Exceptions::ConfigurationError, /params.max_multipart_restore_bytes must be between 0/) do
-          config.validate!
+        error = expect_raises(Amber::Exceptions::ConfigurationError) do
+          AppConfig.from_yaml("params:\n  max_multipart_restore_bytes: -1\n")
         end
+        error.message.should eq "Configuration errors:\n  - params.max_multipart_restore_bytes must be between 0 and 68719476736, got -1"
       end
 
       it "rejects a limit below 1" do
@@ -107,7 +107,7 @@ module Amber::Configuration
         ENV["AMBER_PARAMS_MAX_MULTIPART_RESTORE_BYTES"] = "0"
         begin
           config = EnvOverride.apply_all(AppConfig.new)
-          config.params.max_multipart_restore_bytes.should eq 0_i64
+          config.params.max_multipart_restore_bytes.should eq 0
         ensure
           ENV.delete("AMBER_PARAMS_MAX_MULTIPART_RESTORE_BYTES")
         end

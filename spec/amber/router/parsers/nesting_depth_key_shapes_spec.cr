@@ -3,7 +3,7 @@ require "../../../spec_helper"
 # `max_nesting_depth` holds for every shape of key a parser splits. A key
 # with dots and only one of the two bracket characters is split on its dots,
 # so its dot-separated parts count toward the depth.
-private def limits_with_depth(depth : Int32) : Amber::Configuration::ParamsConfig
+private def limits_with_depth(depth : UInt16) : Amber::Configuration::ParamsConfig
   limits = Amber::Configuration::ParamsConfig.new
   limits.max_nesting_depth = depth
   limits

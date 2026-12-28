@@ -38,11 +38,139 @@ module Amber::Jobs
     getter adapter : QueueAdapter
     getter list_of_queues : Array(String)
     getter polling_interval : Time::Span
-    getter? is_running : Bool = false
     getter? idle_only : Bool = false
     getter jobs_processed : Int64 = 0_i64
-    # Holds one wakeup from `stop` for the fiber waiting between polls.
-    @stop_signal = Channel(Nil).new(1)
+    # :nodoc: The action `Worker` takes for one lifecycle transition.
+    enum RunAction : UInt8
+      NoOp
+      StartRun
+      StopLatestRun
+      FinishRun
+    end
+
+    # :nodoc: Outcome of one `RunLifecycle` step: the next lifecycle value,
+    # the action to take, and whether a new run must wait for the previous
+    # run to end before polling.
+    struct RunTransition
+      getter next_lifecycle : RunLifecycle
+      getter action : RunAction
+      getter? waits_for_previous : Bool
+
+      def initialize(
+        @next_lifecycle : RunLifecycle,
+        @action : RunAction,
+        @waits_for_previous : Bool = false,
+      )
+      end
+    end
+
+    # :nodoc: Two-fact lifecycle value of one `Worker`: how many runs are live
+    # and whether the worker is running. `Worker` executes these transitions at
+    # runtime, and the restart spec walks the reachable state space through
+    # this same value.
+    #
+    # Rules:
+    # - A start on a running worker changes nothing. Otherwise it adds one live
+    #   run, makes the worker running, and the new run waits when another run
+    #   was live before.
+    # - A stop on a running worker makes it not running and stops the latest
+    #   run. Otherwise it changes nothing.
+    # - The end of a run takes one live run away. When none is left, the worker
+    #   is not running.
+    # - A run end with no live run changes nothing.
+    struct RunLifecycle
+      getter live_run_count : UInt32
+      getter? running : Bool
+
+      def initialize(@live_run_count : UInt32 = 0_u32, @running : Bool = false)
+      end
+
+      # Applies a `start` request and returns the next lifecycle value and action.
+      # collar: none, :nodoc: called by Worker#start; driven by worker_restart_spec.cr "#start"
+      def start : RunTransition
+        if @running
+          RunTransition.new(self, RunAction::NoOp)
+        else
+          RunTransition.new(
+            RunLifecycle.new(@live_run_count + 1_u32, running: true),
+            RunAction::StartRun,
+            waits_for_previous: @live_run_count > 0_u32
+          )
+        end
+      end
+
+      # Applies a `stop` request and returns the next lifecycle value and action.
+      # collar: none, :nodoc: called by Worker#stop; driven by worker_restart_spec.cr "#stop"
+      def stop : RunTransition
+        if @running
+          RunTransition.new(
+            RunLifecycle.new(@live_run_count, running: false),
+            RunAction::StopLatestRun
+          )
+        else
+          RunTransition.new(self, RunAction::NoOp)
+        end
+      end
+
+      # Applies the end of a run and returns the next lifecycle value and action.
+      # collar: none, :nodoc: called by Worker#finish_run; driven by worker_restart_spec.cr "#run_ended"
+      def run_ended : RunTransition
+        if @live_run_count == 0_u32
+          RunTransition.new(self, RunAction::NoOp)
+        else
+          remaining = @live_run_count - 1_u32
+          RunTransition.new(
+            RunLifecycle.new(remaining, running: remaining > 0_u32 && @running),
+            RunAction::FinishRun
+          )
+        end
+      end
+    end
+
+    # The current lifecycle value, guarded by `@run_mutex`.
+    @lifecycle : RunLifecycle = RunLifecycle.new
+    # The run the last `start` began, nil when no run is live.
+    @latest_run : Run?
+    # Guards `@lifecycle` and `@latest_run`: `start`, `stop`, `is_running?`
+    # and run exit may run on different threads.
+    @run_mutex = Mutex.new
+
+    # One run of the worker, from a `start` to the end of its loop. Each run
+    # has its own two channels, so a `stop` and the end of a loop reach only
+    # the run they belong to. Nothing is sent on them: closing one is the
+    # signal, and it stays readable for a fiber that looks later.
+    private class Run
+      @stop_signal = Channel(Nil).new
+      @end_signal = Channel(Nil).new
+
+      # Asks the run's loop to end, and ends its wait between polls.
+      def stop : Nil
+        @stop_signal.close
+      end
+
+      # Returns true once `stop` was called.
+      def stopped? : Bool
+        @stop_signal.closed?
+      end
+
+      # Waits *polling_interval*, or until `stop` ends the wait.
+      def wait_for_next_poll(polling_interval : Time::Span) : Nil
+        select
+        when @stop_signal.receive?
+        when timeout(polling_interval)
+        end
+      end
+
+      # Tells the next run that this one has ended.
+      def mark_as_ended : Nil
+        @end_signal.close
+      end
+
+      # Waits until the run has ended.
+      def wait_until_ended : Nil
+        @end_signal.receive?
+      end
+    end
 
     # Tracks pending HTTP request count for work-stealing mode.
     # This is incremented/decremented by the HTTP server middleware.
@@ -93,14 +221,32 @@ module Amber::Jobs
     # `JobLostError` when a failed job could be neither retried nor recorded
     # dead). Between two jobs it yields, so other fibers run. This is a
     # no-op if the worker is already running.
+    #
+    # A stopped worker can be started again. When it still finishes a job
+    # from before the `stop`, `start` returns at once and polling begins when
+    # that job is done, so one loop polls at any time.
     def start : Nil
-      return if @is_running
-      @is_running = true
+      @run_mutex.synchronize do
+        transition = @lifecycle.start
+        @lifecycle = transition.next_lifecycle
+        return unless transition.action.start_run?
 
+        previous_run = transition.waits_for_previous? ? @latest_run : nil
+        run = Run.new
+        @latest_run = run
+        spawn_run(run, previous_run)
+      end
+    end
+
+    # Starts one polling fiber with the two runs selected under the lock.
+    # Even a run stopped before its first poll waits for its predecessor:
+    # the next run waits only for this one.
+    private def spawn_run(run : Run, previous_run : Run?) : Nil
       spawn do
+        previous_run.wait_until_ended if previous_run
         Log.info { "Job worker started for queues: #{@list_of_queues.join(", ")}" }
 
-        while @is_running
+        until run.stopped?
           has_run_a_job = false
           begin
             has_run_a_job = process_next_job
@@ -112,12 +258,26 @@ module Amber::Jobs
           if has_run_a_job
             Fiber.yield
           else
-            wait_for_next_poll
+            run.wait_for_next_poll(@polling_interval)
           end
         end
 
-        discard_unread_stop_signal
         Log.info { "Job worker stopped (queues: #{@list_of_queues.join(", ")})" }
+      ensure
+        # Even a failing log backend must release the next run.
+        finish_run(run)
+      end
+    end
+
+    # Advances the lifecycle value and releases the next run when *run* exits.
+    private def finish_run(run : Run) : Nil
+      @run_mutex.synchronize do
+        transition = @lifecycle.run_ended
+        @lifecycle = transition.next_lifecycle
+        return unless transition.action.finish_run?
+
+        @latest_run = nil if @lifecycle.live_run_count == 0_u32
+        run.mark_as_ended
       end
     end
 
@@ -125,29 +285,25 @@ module Amber::Jobs
     #
     # The worker finishes its current job (if any) and stops; a worker
     # waiting for its next poll stops at once rather than at the end of the
-    # wait, which can be as long as a day.
+    # wait, which can be as long as a day. This returns without waiting for
+    # the current job. It is a no-op if the worker is not running.
     def stop : Nil
-      @is_running = false
-      select
-      when @stop_signal.send(nil)
-      else
+      @run_mutex.synchronize do
+        transition = @lifecycle.stop
+        @lifecycle = transition.next_lifecycle
+        return unless transition.action.stop_latest_run?
+
+        if latest_run = @latest_run
+          latest_run.stop
+        end
       end
     end
 
-    # Takes the wakeup a `stop` left while a job ran, if any, so a later
-    # `start` waits its first interval in full.
-    private def discard_unread_stop_signal : Nil
-      select
-      when @stop_signal.receive
-      else
-      end
-    end
-
-    # Waits `polling_interval`, or until `stop` ends the wait.
-    private def wait_for_next_poll : Nil
-      select
-      when @stop_signal.receive
-      when timeout(@polling_interval)
+    # Returns true from `start` until `stop`. After `stop` it is false even
+    # while the worker finishes its current job.
+    def is_running? : Bool
+      @run_mutex.synchronize do
+        @lifecycle.running?
       end
     end
 

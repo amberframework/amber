@@ -173,7 +173,7 @@ module Amber::Schema
         # 0047). The readers above answer a body they cannot read with 400.
       end
 
-      private def self.max_document_body_bytes(request : HTTP::Request) : Int32
+      private def self.max_document_body_bytes(request : HTTP::Request) : UInt32
         request.param_budget.limits.max_document_body_bytes
       end
 
@@ -228,7 +228,7 @@ module Amber::Schema
         request_body = request.body
         return {} of String => JSON::Any unless request_body
 
-        max_bytes = max_document_body_bytes(request).to_i64
+        max_bytes = max_document_body_bytes(request)
         bounded_body = Amber::Router::Parsers::BoundedIO.new(request_body, max_bytes, "max_document_body_bytes", checks_utf8: true)
         begin
           fields = request_body_parser.call(bounded_body)

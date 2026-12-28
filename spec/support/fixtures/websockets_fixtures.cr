@@ -63,7 +63,7 @@ struct SlowDisconnectSocket < Amber::WebSockets::ClientSocket
 end
 
 class SlowRoomChannel < Amber::WebSockets::Channel
-  def handle_message(client_socket, msg); end
+  def handle_message(client_socket, msg) : Nil; end
 end
 
 # A socket whose channel's `handle_joined` yields for a while, as one that
@@ -82,7 +82,7 @@ struct SlowJoinSocket < Amber::WebSockets::ClientSocket
 end
 
 class GateRoomChannel < Amber::WebSockets::Channel
-  def handle_joined(client_socket, msg)
+  def handle_joined(client_socket, msg) : Nil
     if client_socket.responds_to?(:list_of_started_joins)
       client_socket.list_of_started_joins.push(client_socket.id)
     end
@@ -95,7 +95,7 @@ class GateRoomChannel < Amber::WebSockets::Channel
     end
   end
 
-  def handle_message(client_socket, msg); end
+  def handle_message(client_socket, msg) : Nil; end
 end
 
 # Counts every disconnect cleanup attempt, including the ones the run-once
@@ -126,7 +126,7 @@ class UserChannel < Amber::WebSockets::Channel
     test_field.push("handle leave #{client_socket.id}")
   end
 
-  def handle_joined(client_socket, msg)
+  def handle_joined(client_socket, msg) : Nil
     test_field.push("handle joined #{client_socket.id}")
   end
 
@@ -142,7 +142,7 @@ class UserChannel < Amber::WebSockets::Channel
     list_of_errors.push(ex)
   end
 
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
     test_field.push(msg.payload_as(WebSocketsFixtureChat).message)
   end
 end
@@ -150,7 +150,7 @@ end
 class TextChannel < Amber::WebSockets::Channel
   property test_field = Array(String).new
 
-  def handle_joined(client_socket, msg)
+  def handle_joined(client_socket, msg) : Nil
     test_field.push("handle joined #{client_socket.id}")
   end
 
@@ -158,7 +158,7 @@ class TextChannel < Amber::WebSockets::Channel
     test_field.push("handle leave #{client_socket.id}")
   end
 
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
     test_field.push(msg.payload_as(String?) || "no payload")
   end
 end
@@ -168,11 +168,11 @@ class ErrorChannel < Amber::WebSockets::Channel
   property test_field = Array(String).new
   property list_of_errors = Array(Exception).new
 
-  def handle_joined(client_socket, msg)
+  def handle_joined(client_socket, msg) : Nil
     raise "join error"
   end
 
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
     raise "message error"
   end
 
@@ -213,7 +213,7 @@ struct ChatRoomSocket < Amber::WebSockets::ClientSocket
 end
 
 class ChatRoomChannel < Amber::WebSockets::Channel
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
     rebroadcast!(msg)
   end
 end
@@ -221,7 +221,7 @@ end
 # Relays what it receives with each of the calls a channel can use, named by
 # the message's `subject`.
 class RelayRoomChannel < Amber::WebSockets::Channel
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
     case msg.json_unmapped["subject"].as_s
     when "message"           then rebroadcast!(msg)
     when "payload"           then rebroadcast!(msg.payload)

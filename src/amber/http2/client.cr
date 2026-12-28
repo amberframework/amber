@@ -108,9 +108,10 @@ module Amber::HTTP2
     # of its body (the last two unless `response_head_timeout` or
     # `body_read_timeout` is set).
     DEFAULT_READ_TIMEOUT = 60.seconds
-    # Keeps each wait within a signed millisecond count and leaves room
-    # to add it to the monotonic clock when opening a transport or stream.
-    MAX_READ_TIMEOUT = Int32::MAX.milliseconds
+    # The largest value of every timeout of the client. It keeps each wait
+    # within a signed millisecond count and leaves room to add it to the
+    # monotonic clock when opening a transport or stream.
+    MAX_READ_TIMEOUT = TimeLimits::LARGEST
     # How long an HTTP/2 connection with no open request stays open (Go's
     # `net/http` keeps idle connections as long).
     DEFAULT_IDLE_TIMEOUT = 90.seconds
@@ -124,6 +125,203 @@ module Amber::HTTP2
     DEFAULT_MAX_HTTP1_CONNECTIONS = 32
     # How long an idle HTTP/1.1 connection is kept for a later request.
     DEFAULT_HTTP1_IDLE_TIMEOUT = 30.seconds
+
+    # The client's time limits, their valid range, and the idle-close
+    # decision of an HTTP/2 connection. Both the running client and its
+    # in-memory proof use this declaration.
+    module TimeLimits
+      # The smallest value any client timeout accepts: one nanosecond.
+      SMALLEST = 1.nanosecond
+      # The largest value any client timeout accepts, in milliseconds.
+      LARGEST_MILLISECONDS = Int32::MAX.to_u32
+      # The largest value any client timeout accepts: 2,147,483,647 milliseconds.
+      LARGEST = Int32::MAX.milliseconds
+      # The shortest pause the watchdog takes between two idle checks.
+      SHORTEST_WATCHDOG_PAUSE = 50.milliseconds
+
+      # Every timeout setting of `Amber::HTTP2::Client`.
+      enum Setting : UInt8
+        ConnectTimeout
+        ReadTimeout
+        ResponseHeadTimeout
+        BodyReadTimeout
+        RequestTimeout
+        IdleTimeout
+        PingTimeout
+        Http1IdleTimeout
+
+        # Returns the rule entry of this setting from `SETTINGS`.
+        def rule : SettingRule
+          SETTINGS[value]
+        end
+
+        # Returns the public method name of this setting.
+        def label : String
+          rule.label
+        end
+
+        # Returns true when this setting accepts nil.
+        def allows_nil? : Bool
+          rule.allows_nil?
+        end
+
+        # Returns true when `Client.new` accepts this setting as a named option.
+        def in_constructor? : Bool
+          rule.in_constructor?
+        end
+
+        # Returns the default timeout of this setting, or nil when unset by default.
+        def default : Time::Span?
+          rule.default
+        end
+      end
+
+      # One timeout setting's facts: setting enum, public name, default,
+      # whether nil is accepted, and whether `Client.new` accepts it.
+      record SettingRule,
+        setting : Setting,
+        label : String,
+        default : Time::Span?,
+        allows_nil : Bool,
+        in_constructor : Bool do
+        # Returns true when this setting accepts nil.
+        def allows_nil? : Bool
+          @allows_nil
+        end
+
+        # Returns true when `Client.new` accepts this setting as a named option.
+        def in_constructor? : Bool
+          @in_constructor
+        end
+      end
+
+      # Every timeout setting of the client, in `Setting` order.
+      SETTINGS = {
+        SettingRule.new(Setting::ConnectTimeout, "connect_timeout", DEFAULT_CONNECT_TIMEOUT, false, true),
+        SettingRule.new(Setting::ReadTimeout, "read_timeout", DEFAULT_READ_TIMEOUT, false, true),
+        SettingRule.new(Setting::ResponseHeadTimeout, "response_head_timeout", nil, true, true),
+        SettingRule.new(Setting::BodyReadTimeout, "body_read_timeout", nil, true, true),
+        SettingRule.new(Setting::RequestTimeout, "request_timeout", nil, true, true),
+        SettingRule.new(Setting::IdleTimeout, "idle_timeout", DEFAULT_IDLE_TIMEOUT, false, true),
+        SettingRule.new(Setting::PingTimeout, "ping_timeout", DEFAULT_PING_TIMEOUT, false, true),
+        SettingRule.new(Setting::Http1IdleTimeout, "http1_idle_timeout", DEFAULT_HTTP1_IDLE_TIMEOUT, false, false),
+      }
+
+      # Returns *value* when it lies in `SMALLEST..LARGEST`, and raises
+      # `ArgumentError` naming *setting* otherwise.
+      def self.check(setting : Setting, value : Time::Span) : Time::Span
+        label = setting.label
+        raise ArgumentError.new("#{label} must be positive") if value < SMALLEST
+        raise ArgumentError.new("#{label} must be at most #{LARGEST_MILLISECONDS} milliseconds") if value > LARGEST
+        value
+      end
+
+      # Returns *value* when it is nil for an optional *setting* or lies in
+      # `SMALLEST..LARGEST`, and raises `ArgumentError` naming *setting* otherwise.
+      def self.check_optional(setting : Setting, value : Time::Span?) : Time::Span?
+        if value
+          check(setting, value)
+        elsif setting.allows_nil?
+          nil
+        else
+          raise ArgumentError.new("#{setting.label} must be positive")
+        end
+      end
+
+      # What the idle-close decision asks an HTTP/2 connection to do.
+      enum IdleAction : UInt8
+        # The connection is already closing or closed; the watchdog stops.
+        Stop
+        # Requests are open; the idle deadline does not apply.
+        WaitForRequests
+        # Idle and before `idle_timeout`; sleep for `pause` before checking again.
+        WaitIdle
+        # Idle at or past `idle_timeout`; send GOAWAY NO_ERROR and close.
+        CloseIdle
+      end
+
+      # Outcome of checking an idle HTTP/2 connection at one point in time.
+      record IdleDecision, action : IdleAction, pause : Time::Span?
+
+      # Next state and watchdog-wake signal produced by one connection move.
+      record IdleMoveResult, watch : IdleWatch, should_wake_watchdog : Bool do
+        # Returns true when the watchdog fiber must be woken after this move.
+        def should_wake_watchdog? : Bool
+          @should_wake_watchdog
+        end
+      end
+
+      # The idle state of one HTTP/2 connection, with time given as a
+      # monotonic `Time::Span` elapsed since the connection opened.
+      struct IdleWatch
+        # The idle timeout that bounds how long this connection stays open with
+        # no open requests.
+        getter idle_timeout : Time::Span
+        # How many streams are currently open on the connection.
+        getter open_stream_count : UInt32
+        # Elapsed time when the last stream opened or ended (zero at connect).
+        getter last_active_at : Time::Span
+        # Whether the connection is closing or closed.
+        getter? closed : Bool
+
+        # Creates an idle watch for *idle_timeout*. Raises `ArgumentError` when
+        # *idle_timeout* is outside `SMALLEST..LARGEST`.
+        def initialize(idle_timeout : Time::Span, @open_stream_count : UInt32 = 0_u32,
+                       @last_active_at : Time::Span = Time::Span.zero, @closed : Bool = false)
+          @idle_timeout = TimeLimits.check(Setting::IdleTimeout, idle_timeout)
+        end
+
+        # Records that a request opened a stream at elapsed time *now*.
+        # Wakes the watchdog only on the idle-to-active transition so it
+        # switches from the idle deadline to the PING deadline.
+        def request_starts(now : Time::Span) : IdleMoveResult
+          return IdleMoveResult.new(self, false) if @closed
+          was_idle = @open_stream_count == 0_u32
+          next_watch = IdleWatch.new(@idle_timeout, @open_stream_count + 1_u32, now, false)
+          IdleMoveResult.new(next_watch, was_idle)
+        end
+
+        # Records that a request released its stream at elapsed time *now*.
+        # Wakes the watchdog only when the last open request leaves an open
+        # connection, so the idle deadline takes over from the PING deadline.
+        def request_ends(now : Time::Span) : IdleMoveResult
+          return IdleMoveResult.new(self, false) if @open_stream_count == 0_u32
+          next_count = @open_stream_count - 1_u32
+          next_watch = IdleWatch.new(@idle_timeout, next_count, now, @closed)
+          IdleMoveResult.new(next_watch, !@closed && next_count == 0_u32)
+        end
+
+        # Records that the connection started closing or ended.
+        # Wakes the watchdog when the connection transitions from open to closed.
+        def connection_closes : IdleMoveResult
+          return IdleMoveResult.new(self, false) if @closed
+          IdleMoveResult.new(IdleWatch.new(@idle_timeout, @open_stream_count, @last_active_at, true), true)
+        end
+
+        # Decides what the watchdog does for the idle rule at elapsed time *now*.
+        def decide_at(now : Time::Span) : IdleDecision
+          return IdleDecision.new(IdleAction::Stop, nil) if @closed
+          return IdleDecision.new(IdleAction::WaitForRequests, nil) if @open_stream_count > 0_u32
+          left = @idle_timeout - (now - @last_active_at)
+          if left <= Time::Span.zero
+            return IdleDecision.new(IdleAction::CloseIdle, nil)
+          end
+          IdleDecision.new(IdleAction::WaitIdle, Math.max(left, SHORTEST_WATCHDOG_PAUSE))
+        end
+
+        # Checks the idle rule at elapsed time *now* and returns the updated
+        # watch (closed when `CloseIdle`) together with the decision.
+        def check_at(now : Time::Span) : Tuple(IdleWatch, IdleDecision)
+          decision = decide_at(now)
+          if decision.action.close_idle?
+            {IdleWatch.new(@idle_timeout, @open_stream_count, @last_active_at, true), decision}
+          else
+            {self, decision}
+          end
+        end
+      end
+    end
+
     # :nodoc:
     # A signal no one sends on or closes: what a request without an
     # `abandon:` signal waits on in its place.
@@ -146,9 +344,20 @@ module Amber::HTTP2
     getter deflate_decode_limits : DeflateLimits
     # The limits Brotli responses are decoded under.
     getter brotli_decode_limits : BrotliLimits
-    # How long opening a connection (TCP and TLS) may take. Set before the
+    # How long opening a connection (TCP and TLS) may take. A request with a
+    # `request_timeout` stops waiting for the connection when that runs out
+    # first. A connect that no request waits for any more ends at once in
+    # nearly every case, and within this time in all of them. Set before the
     # first request.
-    property connect_timeout : Time::Span
+    getter connect_timeout : Time::Span = DEFAULT_CONNECT_TIMEOUT
+
+    # Sets how long opening a connection may take. Set it before the first
+    # request. Valid values are one nanosecond through 2,147,483,647
+    # milliseconds; any other raises `ArgumentError`.
+    def connect_timeout=(value : Time::Span) : Nil
+      @connect_timeout = TimeLimits.check(TimeLimits::Setting::ConnectTimeout, value)
+    end
+
     # How long each wait of a request may take: for a free stream or
     # flow-control window, for the response's header block, for each read
     # of its body. `response_head_timeout` and `body_read_timeout`, when
@@ -159,9 +368,7 @@ module Amber::HTTP2
     # Sets the timeout for each read before the first request. Valid values
     # range from one nanosecond through 2,147,483,647 milliseconds.
     def read_timeout=(value : Time::Span) : Nil
-      raise ArgumentError.new("read_timeout must be positive") unless value > Time::Span.zero
-      raise ArgumentError.new("read_timeout must be at most 2147483647 milliseconds") if value > MAX_READ_TIMEOUT
-      @read_timeout = value
+      @read_timeout = TimeLimits.check(TimeLimits::Setting::ReadTimeout, value)
     end
 
     # How long the wait for a response's head may take, counted from when
@@ -171,24 +378,66 @@ module Amber::HTTP2
     # bound. Nil (the default) uses `read_timeout`. A proxy
     # sets it to bound how long an upstream may think before it answers.
     # Set before the first request.
-    property response_head_timeout : Time::Span?
+    getter response_head_timeout : Time::Span? = nil
+
+    # Sets how long the wait for a response's head may take. Set it before
+    # the first request. Valid values are nil and one nanosecond through
+    # 2,147,483,647 milliseconds; any other raises `ArgumentError`.
+    def response_head_timeout=(value : Time::Span?) : Nil
+      @response_head_timeout = TimeLimits.check_optional(TimeLimits::Setting::ResponseHeadTimeout, value)
+    end
+
     # How long each read of a response's body may wait for bytes. Nil (the
     # default) uses `read_timeout`. A proxy sets it to bound how long a
     # streaming upstream may fall silent mid-body. Set before the first
     # request.
-    property body_read_timeout : Time::Span?
+    getter body_read_timeout : Time::Span? = nil
+
+    # Sets how long each read of a body may wait. Set it before the first
+    # request. Valid values are nil and one nanosecond through 2,147,483,647
+    # milliseconds; any other raises `ArgumentError`.
+    def body_read_timeout=(value : Time::Span?) : Nil
+      @body_read_timeout = TimeLimits.check_optional(TimeLimits::Setting::BodyReadTimeout, value)
+    end
+
     # How long a whole request may take, from its start through the last
-    # read of its body; nil (the default) bounds only each wait, by
-    # `read_timeout`. Set before the first request.
-    property request_timeout : Time::Span?
+    # read of its body, the wait for its connection to open included; nil
+    # (the default) bounds only each wait, by `read_timeout`. A request that
+    # runs out while the connection opens raises `TimeoutError`; other
+    # requests that wait for the same connection still get it. Set before
+    # the first request.
+    getter request_timeout : Time::Span? = nil
+
+    # Sets how long a whole request may take. Set it before the first
+    # request. Valid values are nil and one nanosecond through 2,147,483,647
+    # milliseconds; any other raises `ArgumentError`.
+    def request_timeout=(value : Time::Span?) : Nil
+      @request_timeout = TimeLimits.check_optional(TimeLimits::Setting::RequestTimeout, value)
+    end
+
     # How long an HTTP/2 connection with no open request stays open. Set
     # before the first request.
-    property idle_timeout : Time::Span
+    getter idle_timeout : Time::Span = DEFAULT_IDLE_TIMEOUT
+
+    # Sets how long an idle HTTP/2 connection stays open. Set it before the
+    # first request. Valid values are one nanosecond through 2,147,483,647
+    # milliseconds; any other raises `ArgumentError`.
+    def idle_timeout=(value : Time::Span) : Nil
+      @idle_timeout = TimeLimits.check(TimeLimits::Setting::IdleTimeout, value)
+    end
+
     # How long a server may stay silent while requests are open before a
     # PING checks it, and how long the PING's acknowledgment may take
     # before the open requests fail with `TimeoutError`. Set before the
     # first request.
-    property ping_timeout : Time::Span
+    getter ping_timeout : Time::Span = DEFAULT_PING_TIMEOUT
+
+    # Sets how long a server may stay silent. Set it before the first
+    # request. Valid values are one nanosecond through 2,147,483,647
+    # milliseconds; any other raises `ArgumentError`.
+    def ping_timeout=(value : Time::Span) : Nil
+      @ping_timeout = TimeLimits.check(TimeLimits::Setting::PingTimeout, value)
+    end
 
     # How many times a refused request is sent again before
     # `StreamRefusedError` is raised. Set before the first request.
@@ -233,7 +482,15 @@ module Amber::HTTP2
     # idle longer is closed instead of used. Keep it under the server's own
     # keep-alive timeout, so the client lets a connection go before the
     # server does. Set before the first request.
-    property http1_idle_timeout : Time::Span = DEFAULT_HTTP1_IDLE_TIMEOUT
+    getter http1_idle_timeout : Time::Span = DEFAULT_HTTP1_IDLE_TIMEOUT
+
+    # Sets how long an idle HTTP/1.1 connection is kept. Set it before the
+    # first request. Valid values are one nanosecond through 2,147,483,647
+    # milliseconds; any other raises `ArgumentError`.
+    def http1_idle_timeout=(value : Time::Span) : Nil
+      @http1_idle_timeout = TimeLimits.check(TimeLimits::Setting::Http1IdleTimeout, value)
+    end
+
     # Whether a request with a body may be sent again after a reused
     # HTTP/1.1 connection failed before any response byte, when its body is
     # an `IO::Memory` or a `File` the client can rewind. Which requests
@@ -266,13 +523,14 @@ module Amber::HTTP2
     # when *h2c* is true. With *tls* true, the server's certificate is
     # checked against the Mozilla roots; pass a
     # `Beryl::TLS::Context::Client` as *tls* instead to choose the trust
-    # store (both need `require "amber/tls"`).
+    # store (both need `require "amber/tls"`). Raises `ArgumentError` for a
+    # timeout outside one nanosecond through 2,147,483,647 milliseconds.
     def initialize(@host : String, port : Int32? = nil, tls : Bool = false, *, h2c : Bool = false,
                    @limits : H2::ConnectionLimits = H2::ConnectionLimits::CLIENT,
-                   @connect_timeout : Time::Span = DEFAULT_CONNECT_TIMEOUT, read_timeout : Time::Span = DEFAULT_READ_TIMEOUT,
-                   @request_timeout : Time::Span? = nil,
-                   @response_head_timeout : Time::Span? = nil, @body_read_timeout : Time::Span? = nil,
-                   @idle_timeout : Time::Span = DEFAULT_IDLE_TIMEOUT, @ping_timeout : Time::Span = DEFAULT_PING_TIMEOUT,
+                   connect_timeout : Time::Span = DEFAULT_CONNECT_TIMEOUT, read_timeout : Time::Span = DEFAULT_READ_TIMEOUT,
+                   request_timeout : Time::Span? = nil,
+                   response_head_timeout : Time::Span? = nil, body_read_timeout : Time::Span? = nil,
+                   idle_timeout : Time::Span = DEFAULT_IDLE_TIMEOUT, ping_timeout : Time::Span = DEFAULT_PING_TIMEOUT,
                    max_retries : Int32 = DEFAULT_MAX_RETRIES,
                    max_response_body_bytesize : Int64 = DEFAULT_MAX_RESPONSE_BODY_BYTESIZE,
                    @max_http1_connections : Int32 = DEFAULT_MAX_HTTP1_CONNECTIONS,
@@ -281,7 +539,13 @@ module Amber::HTTP2
       @uses_tls = tls
       @uses_h2c = h2c
       @port = port || (tls ? 443 : 80)
+      self.connect_timeout = connect_timeout
       self.read_timeout = read_timeout
+      self.request_timeout = request_timeout
+      self.response_head_timeout = response_head_timeout
+      self.body_read_timeout = body_read_timeout
+      self.idle_timeout = idle_timeout
+      self.ping_timeout = ping_timeout
       self.max_retries = max_retries
       self.max_response_body_bytesize = max_response_body_bytesize
     end
@@ -306,13 +570,15 @@ module Amber::HTTP2
     #
     # *abandon*, when given, lets the caller give the request up from
     # another fiber by closing it. Whatever the request waits on then ends
-    # at once (a free HTTP/1.1 connection, the server's answer, the next
-    # piece of the body), its connection is closed and never kept for
-    # another request, its place under `max_http1_connections` is given
-    # back, an HTTP/2 stream is reset with CANCEL, and `exec` raises
-    # `AbandonedError`. A proxy passes a signal that fires when its visitor
-    # has gone (`Amber::Server::PeerPresence#watch`, which closes it). A
-    # signal after the request finished changes nothing.
+    # at once (a connection being opened, a free HTTP/1.1 connection, the
+    # server's answer, the next piece of the body), its connection is closed
+    # and never kept for another request, its place under
+    # `max_http1_connections` is given back, an HTTP/2 stream is reset with
+    # CANCEL, and `exec` raises `AbandonedError`. A connection being opened
+    # that other requests wait for too goes on for them. A proxy passes a
+    # signal that fires when its visitor has gone
+    # (`Amber::Server::PeerPresence#watch`, which closes it). A signal after
+    # the request finished changes nothing.
     #
     # Close the channel, which never waits, or send on it once only when it
     # is buffered (`Channel(Nil).new(1)`): once the request has finished
@@ -328,7 +594,7 @@ module Amber::HTTP2
       settings = take_settings
       exec_with(request, settings, abandon) do |response|
         body_io = response.body_io?
-        body = body_io ? read_whole_body(body_io, settings.max_response_body_bytesize.to_i64) : nil
+        body = body_io ? read_whole_body(body_io, settings.max_response_body_bytesize) : nil
         Response.new(response.status, body, response.headers, response.status_message, response.version,
           was_retried: response.was_retried?)
       end
@@ -504,7 +770,8 @@ module Amber::HTTP2
           deliver_http1(exchange, settings, clock, decodes_response, abandonment) { |response| yield response }
         end
       rescue error
-        raise error unless abandonment && abandonment.abandoned? && !error.is_a?(AbandonedError)
+        has_abandon_signal_fired = !abandonment.nil? && abandonment.abandoned?
+        raise error unless Stream::BodyReadRule.abandoned_outcome?(has_abandon_signal_fired, carries_tunnel: false) && !error.is_a?(AbandonedError)
         raise AbandonedError.new("#{request.request_line_method} #{request.resource} was abandoned by its caller", cause: error)
       ensure
         abandonment.try &.finish
@@ -566,11 +833,11 @@ module Amber::HTTP2
     end
 
     # Reads *body_io* to its end, up to *max_bytesize* bytes.
-    private def read_whole_body(body_io : IO, max_bytesize : Int64) : String
+    private def read_whole_body(body_io : IO, max_bytesize : UInt64) : String
       buffer = Bytes.new(REQUEST_BODY_CHUNK_BYTESIZE)
       memory = IO::Memory.new
       while (count = body_io.read(buffer)) > 0
-        if memory.bytesize + count > max_bytesize
+        if memory.bytesize.to_u64 + count.to_u64 > max_bytesize
           body_io.close
           raise ResponseTooLargeError.new("The response body is larger than max_response_body_bytesize (#{max_bytesize} bytes)")
         end
@@ -582,7 +849,9 @@ module Amber::HTTP2
     # Returns a connection to send the next request on: the HTTP/2
     # connection while it takes streams, an idle HTTP/1.1 connection, or a
     # new one. A connection being opened is shared while the protocol is
-    # unknown or HTTP/2. Over HTTP/1.1, a request that finds
+    # unknown or HTTP/2, and each request that waits for one stops waiting
+    # when its own *clock* or *abandonment* says so (`#take_from_dial`).
+    # Over HTTP/1.1, a request that finds
     # `max_http1_connections` in use waits in line for one, until one
     # deadline set when it first asks (see `RequestClock#next_wait`). The
     # connection lock is never held while a connection opens.
@@ -635,8 +904,9 @@ module Amber::HTTP2
             grant_free_http1_places unless list_of_sessions_to_close.empty?
           end
           next if reused_session
-          pending = @pending_dial
-          unless pending
+          if pending = @pending_dial
+            pending.add_caller
+          else
             is_http1 = @protocol.try(&.http1_1?) || false
             if is_http1 && (!@list_of_http1_waiters.empty? || http1_connection_count >= settings.max_http1_connections)
               waiter = Channel(HTTP1Session?).new(1)
@@ -660,9 +930,8 @@ module Amber::HTTP2
           return found_session
         end
         if pending
-          pending.wait
-          if failure = pending.failure
-            raise error_for_waiter(failure)
+          if transport = take_from_dial(pending, clock, abandonment, has_started_the_dial: false)
+            return transport
           end
         elsif http1_waiter = waiter
           if session = wait_for_http1_connection(http1_waiter, deadline, clock, settings, abandonment)
@@ -676,9 +945,13 @@ module Amber::HTTP2
             session.close
           end
           # A free place under the cap, already counted for this request.
-          return dial_transport(PendingDial.new(@connection_lock.synchronize { @generation }, is_counted_toward_http1_cap: true), settings)
-        elsif new_dial = dial
-          return dial_transport(new_dial, settings)
+          dial = PendingDial.new(@connection_lock.synchronize { @generation }, is_counted_toward_http1_cap: true)
+        end
+        if new_dial = dial
+          start_dial(new_dial, settings)
+          if transport = take_from_dial(new_dial, clock, abandonment, has_started_the_dial: true)
+            return transport
+          end
         end
       end
     end
@@ -772,43 +1045,126 @@ module Amber::HTTP2
       end
     end
 
-    # Opens a connection for *dial*, outside the connection lock, and
-    # records it: an HTTP/2 connection becomes the shared one, an HTTP/1.1
-    # connection belongs to the request that opened it.
-    private def dial_transport(dial : PendingDial, settings : SettingsSnapshot) : Connection | HTTP1Session
+    # Opens the connection of *dial* in a fiber of its own, so every request
+    # that waits for it, the one that started it included, can stop waiting.
+    private def start_dial(dial : PendingDial, settings : SettingsSnapshot) : Nil
+      spawn(name: "HTTP/2 client dial") { run_dial(dial, settings) }
+    end
+
+    # Opens the connection of *dial*, outside the connection lock, and
+    # records it, or why it failed, for the callers. When they have all left
+    # meanwhile, whatever came of it is dropped: an open connection is
+    # closed, and a failure is the shutdown's. This fiber closes the socket
+    # of every dial that opened no connection.
+    private def run_dial(dial : PendingDial, settings : SettingsSnapshot) : Nil
       transport = begin
-        open_transport(dial.generation, settings)
+        open_transport(dial, settings)
       rescue error
+        dial.close_socket
         @connection_lock.synchronize do
-          @pending_dial = nil if @pending_dial.same?(dial)
-          finish_http1_dial(dial)
-        end
-        dial.finish(error)
-        raise error
-      end
-      is_current = @connection_lock.synchronize do
-        @pending_dial = nil if @pending_dial.same?(dial)
-        is_kept = dial.generation == @generation
-        if is_kept
-          if transport.is_a?(Connection)
-            @connection = transport
-            @protocol = Protocol::HTTP2
-          else
-            @list_of_busy_sessions << transport
-            @protocol = Protocol::HTTP1_1
+          if dial.state.opening?
+            forget_dial(dial)
+            dial.fail(error)
           end
         end
-        finish_http1_dial(dial)
-        is_kept
+        Log.debug { "HTTP/2 client could not connect to #{@host}:#{@port}: #{error.message}" }
+        return
       end
-      unless is_current
-        transport.close
-        error = ConnectionLostError.new("The HTTP/2 client was closed while it connected")
-        dial.finish(error)
-        raise error
+      is_wanted = @connection_lock.synchronize { dial.open(transport) }
+      transport.close unless is_wanted
+    end
+
+    # Waits for *dial* and returns its connection to the first caller that
+    # gets here: an HTTP/2 connection becomes the shared one, an HTTP/1.1
+    # connection belongs to that request. Returns nil to every other caller,
+    # which then looks for a connection again. A dial that failed raises its
+    # own error in the request that started it (*has_started_the_dial*) and
+    # `#error_for_waiter` in the others. Raises as `#wait_for_dial` does.
+    private def take_from_dial(dial : PendingDial, clock : RequestClock, abandonment : RequestAbandonment?, *,
+                               has_started_the_dial : Bool) : Connection | HTTP1Session | Nil
+      wait_for_dial(dial, clock, abandonment)
+      overtaken_transport = nil
+      transport = @connection_lock.synchronize do
+        dial.remove_caller
+        opened_transport = dial.take
+        next nil unless opened_transport
+        if dial.generation == @generation
+          if opened_transport.is_a?(Connection)
+            @connection = opened_transport
+            @protocol = Protocol::HTTP2
+          else
+            @list_of_busy_sessions << opened_transport
+            @protocol = Protocol::HTTP1_1
+          end
+        else
+          overtaken_transport = opened_transport
+          dial.fail(ConnectionLostError.new("The HTTP/2 client was closed while it connected"))
+          opened_transport = nil
+        end
+        forget_dial(dial)
+        opened_transport
       end
-      dial.finish
+      overtaken_transport.try &.close
+      if failure = dial.failure
+        raise has_started_the_dial ? failure : error_for_waiter(failure)
+      end
       transport
+    end
+
+    # Waits until *dial* has finished. Leaves it once *abandonment* fires,
+    # raising `ConnectionLostError`, which `exec` turns into
+    # `AbandonedError`, and at the request timeout, raising `TimeoutError`;
+    # both also when the connection opened at that very moment. The connect
+    # timeout is the dial's own and bounds no caller's wait.
+    private def wait_for_dial(dial : PendingDial, clock : RequestClock, abandonment : RequestAbandonment?) : Nil
+      abandoned_signal = abandonment ? abandonment.abandoned_signal : NEVER_SIGNALED
+      loop do
+        select
+        when dial.finished_signal.receive?
+        when abandoned_signal.receive?
+        when timeout(Math.min(clock.time_left_of_request || MAX_READ_TIMEOUT, MAX_READ_TIMEOUT))
+        end
+        if abandonment && abandonment.abandoned?
+          leave_dial(dial)
+          raise ConnectionLostError.new("The request was abandoned while its connection was being opened")
+        end
+        return if dial.failure
+        if clock.expired?
+          leave_dial(dial)
+          raise clock.timeout_error("Connecting to #{@host}:#{@port}")
+        end
+        return if dial.finished_signal.closed?
+      end
+    end
+
+    # Takes one caller away from *dial*. The last one to leave ends a dial
+    # no caller took anything from: its place under the cap is given back at
+    # once, and the dial is told to stop, or the connection is closed when it
+    # opened at that very moment. The dial's fiber closes the socket, soon
+    # after this returns and within `connect_timeout` at the latest.
+    private def leave_dial(dial : PendingDial) : Nil
+      transport = nil
+      has_ended = @connection_lock.synchronize do
+        dial.remove_caller
+        next false unless dial.count_of_callers == 0 && (dial.state.opening? || dial.state.opened?)
+        forget_dial(dial)
+        transport = dial.end_without_callers
+        true
+      end
+      return unless has_ended
+      if opened_transport = transport
+        opened_transport.close
+      else
+        dial.stop_opening
+      end
+    end
+
+    # Lets later requests open a connection of their own instead of joining
+    # *dial*, and takes it off the HTTP/1.1 count. Runs under the connection
+    # lock.
+    private def forget_dial(dial : PendingDial) : Nil
+      @pending_dial = nil if @pending_dial.same?(dial)
+      finish_http1_dial(dial)
     end
 
     # Takes a finished dial off the HTTP/1.1 count, when it counted toward
@@ -819,9 +1175,9 @@ module Amber::HTTP2
       grant_free_http1_places
     end
 
-    # Opens a connection and picks its protocol.
-    private def open_transport(generation : Int32, settings : SettingsSnapshot) : Connection | HTTP1Session
-      tcp_socket = connect_tcp(settings.connect_timeout)
+    # Opens the connection of *dial* and picks its protocol.
+    private def open_transport(dial : PendingDial, settings : SettingsSnapshot) : Connection | HTTP1Session
+      tcp_socket = connect_tcp(dial, settings.connect_timeout)
       socket, protocol = if uses_tls?
                            open_tls(tcp_socket)
                          else
@@ -833,12 +1189,12 @@ module Amber::HTTP2
         connection.start
         connection
       else
-        HTTP1Session.new(socket, tcp_socket, generation, settings.ping_timeout)
+        HTTP1Session.new(socket, tcp_socket, dial.generation, settings.ping_timeout)
       end
     end
 
-    private def connect_tcp(connect_timeout : Time::Span) : UpstreamSocket
-      tcp_socket = UpstreamSocket.new(dns_host, @port, connect_timeout: connect_timeout)
+    private def connect_tcp(dial : PendingDial, connect_timeout : Time::Span) : UpstreamSocket
+      tcp_socket = UpstreamSocket.new(dns_host, @port, connect_timeout, dial)
       tcp_socket.tcp_nodelay = true
       tcp_socket.sync = false
       tcp_socket

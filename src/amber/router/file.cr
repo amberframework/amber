@@ -134,14 +134,14 @@ module Amber::Router
     # larger upload raises `Amber::Exceptions::ParameterLimitExceeded`; on
     # any failure the tempfile is removed. `size` is the number of bytes
     # copied; the client's declared size is ignored.
-    def initialize(upload, max_bytes : Int64? = nil)
+    def initialize(upload, max_bytes : UInt32? = nil)
       @filename = upload.filename
       # A fixed name plus a short, plain extension: the client's filename is
       # kept only as metadata, so it can never make the tempfile path invalid.
       created = ::File.tempfile("amber-upload", self.class.safe_extension(@filename), dir: self.class.upload_directory)
       created_identity = created.info
       copied, identity = begin
-        bytes_copied = max_bytes ? ::IO.copy(upload.body, created, max_bytes + 1) : ::IO.copy(upload.body, created)
+        bytes_copied = max_bytes ? ::IO.copy(upload.body, created, max_bytes.to_u64 + 1) : ::IO.copy(upload.body, created)
         if max_bytes && bytes_copied > max_bytes
           raise Amber::Exceptions::ParameterLimitExceeded.new("max_file_bytes", max_bytes)
         end

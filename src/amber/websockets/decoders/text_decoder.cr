@@ -22,8 +22,8 @@ module Amber
       # decoded.event              # => "message"
       # decoded.payload_as(String) # => "hello world"
       #
-      # encoded = decoder.encode({"event" => "message", "payload" => "hello"})
-      # # => "{\"event\":\"message\",\"payload\":\"hello\"}"
+      # encoded = decoder.encode(decoded)
+      # # => "{\"event\":\"message\",\"topic\":\"\",\"payload\":\"hello world\"}"
       # ```
       class TextDecoder < Decoder
         # Decodes JSON text as `Message.parse` does, raising `DecoderError`
@@ -32,10 +32,6 @@ module Amber
           return Message.parse(raw) if json_text?(raw)
 
           Message.new("message", "", raw)
-        end
-
-        def encode(payload : Hash) : String
-          payload.to_json
         end
 
         # Writes *message* as JSON text; a null payload is left out.

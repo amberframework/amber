@@ -17,10 +17,6 @@ module Amber
       #     # event or topic
       #   end
       #
-      #   def encode(payload : Hash) : String
-      #     # custom encoding logic
-      #   end
-      #
       #   def encode(message : Amber::WebSockets::Message) : String
       #     # custom encoding logic
       #   end
@@ -36,9 +32,6 @@ module Amber
         # Implementations raise `DecoderError` when *raw* cannot be decoded
         # or carries no string `event` or `topic`.
         abstract def decode(raw : String) : Message
-
-        # Encodes a Hash payload into a string suitable for sending over the socket.
-        abstract def encode(payload : Hash) : String
 
         # Encodes *message* into a string suitable for sending over the socket.
         abstract def encode(message : Message) : String

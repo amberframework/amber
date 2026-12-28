@@ -191,11 +191,12 @@ module Amber::HTTP2
     #
     # A connection whose first bytes differ from the preface, or whose first
     # frame of a known type is not SETTINGS, is closed. A GOAWAY that arrives
-    # carries PROTOCOL_ERROR, or FRAME_SIZE_ERROR when that frame's length is
-    # invalid. One that stops partway is closed with GOAWAY NO_ERROR after
-    # `server.http2.preface_timeout_seconds`, or sooner when a shorter
-    # `server.http2.header_timeout_seconds` ends a preface or frame that has
-    # begun.
+    # carries PROTOCOL_ERROR, or FRAME_SIZE_ERROR for most frames of an invalid
+    # length, such as a PING of 7 bytes. One that stops partway is closed with
+    # GOAWAY NO_ERROR after `server.http2.preface_timeout_seconds`, or sooner
+    # when a shorter `server.http2.header_timeout_seconds` ends a preface or
+    # frame that has begun, or a shorter `server.http2.idle_timeout_seconds`
+    # ends the silence.
     #
     # Each accepted connection gets `TCP_NODELAY` when *tcp_nodelay* is true.
     # Returns the address it listens on.

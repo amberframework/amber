@@ -257,7 +257,7 @@ Mount your socket route in your app, for example `websocket "/chat", UserSocket`
 include Amber::Testing::WebSocketHelpers
 
 class ChatChannel < Amber::WebSockets::Channel
-  def handle_message(client_socket, msg)
+  def handle_message(client_socket, msg) : Nil
     rebroadcast!(msg.payload, topic: msg.topic)
   end
 end

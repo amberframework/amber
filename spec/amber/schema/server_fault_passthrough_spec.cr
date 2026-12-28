@@ -79,14 +79,14 @@ describe Amber::Schema::CBOR do
     context "at the boundary: a document of exactly max_document_body_bytes" do
       it "decodes it" do
         bytes = Amber::Schema::CBOR.encode({"a" => JSON::Any.new(1_i64)})
-        Amber::Schema::CBOR.decode_object(IO::Memory.new(bytes), bytes.size).should eq({"a" => JSON::Any.new(1_i64)})
+        Amber::Schema::CBOR.decode_object(IO::Memory.new(bytes), bytes.size.to_u32).should eq({"a" => JSON::Any.new(1_i64)})
       end
     end
 
     context "just past the boundary: one byte over max_document_body_bytes" do
       it "refuses it with the limit error, not a decode error" do
         bytes = Amber::Schema::CBOR.encode({"a" => JSON::Any.new(1_i64)})
-        limit = bytes.size - 1
+        limit = bytes.size.to_u32 - 1
         expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_document_body_bytes limit of #{limit}.") do
           Amber::Schema::CBOR.decode_object(IO::Memory.new(bytes), limit)
         end

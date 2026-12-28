@@ -59,11 +59,6 @@ module Amber
     end
 
     describe "#encode" do
-      it "encodes a Hash to JSON string" do
-        decoder = WebSockets::Decoders::TextDecoder.new
-        decoder.encode({"event" => "message", "payload" => "hello"}).should eq %|{"event":"message","payload":"hello"}|
-      end
-
       it "encodes a Message to JSON" do
         decoder = WebSockets::Decoders::TextDecoder.new
         decoder.encode(WebSockets::Message.new("message", "", "hello")).should eq %|{"event":"message","topic":"","payload":"hello"}|

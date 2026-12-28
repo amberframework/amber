@@ -35,7 +35,7 @@ module Amber::HTTP2
       def initialize(@read_timeout : Time::Span, @request_timeout : Time::Span?, *,
                      @response_head_timeout : Time::Span? = nil, @body_read_timeout : Time::Span? = nil)
         request_timeout = @request_timeout
-        @deadline = request_timeout ? Time.instant + request_timeout : nil
+        @deadline = request_timeout ? now + request_timeout : nil
       end
 
       # Returns the bound of one wait in *phase*: the phase's own timeout
@@ -51,13 +51,20 @@ module Amber::HTTP2
         bound = timeout_for(phase)
         deadline = @deadline
         return bound unless deadline
-        Math.min(bound, Math.max(deadline - Time.instant, Time::Span.zero))
+        Math.min(bound, Math.max(deadline - now, Time::Span.zero))
       end
 
       # Whether the request timeout has passed.
       def expired? : Bool
         deadline = @deadline
-        !deadline.nil? && Time.instant >= deadline
+        !deadline.nil? && now >= deadline
+      end
+
+      # Returns what is left of the request timeout, zero once it has passed,
+      # or nil when none is set.
+      def time_left_of_request : Time::Span?
+        deadline = @deadline
+        deadline ? Math.max(deadline - now, Time::Span.zero) : nil
       end
 
       # Returns the error for a wait for *what* in *phase* that ran out: it
@@ -70,6 +77,12 @@ module Amber::HTTP2
         else
           TimeoutError.new("#{what} within the #{bound_name(phase)} of #{timeout_for(phase)}")
         end
+      end
+
+      # The time the request timeout is measured in. A spec overrides it to
+      # put a request at an exact instant.
+      private def now : Time::Instant
+        Time.instant
       end
 
       # The phase's own timeout, or nil when the read timeout applies to it.

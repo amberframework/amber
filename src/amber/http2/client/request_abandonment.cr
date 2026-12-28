@@ -8,7 +8,8 @@ module Amber::HTTP2
     # is shut down, which wakes its read or write, so the request closes
     # that connection and gives its place under the cap back; its HTTP/2
     # stream is released, which resets it with CANCEL; a request waiting in
-    # line for an HTTP/1.1 connection leaves the line (`abandoned_signal`).
+    # line for an HTTP/1.1 connection leaves the line, and one waiting for a
+    # connection being opened leaves that dial (`abandoned_signal`).
     #
     # The request attaches what it runs on as it gets it and detaches it
     # before giving it back, both under the same lock the watch takes, so

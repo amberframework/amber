@@ -35,7 +35,7 @@ class ClosedTLSWire < IO
 end
 
 class HeartbeatProbeChannel < Amber::WebSockets::Channel
-  def handle_message(client_socket, msg); end
+  def handle_message(client_socket, msg) : Nil; end
 end
 
 struct HeartbeatProbeSocket < Amber::WebSockets::ClientSocket
