@@ -118,7 +118,8 @@ module Amber::HTTP2
 
     # The client itself ended the stream (`WebSocketSession#abort`, or a
     # request that released it) while a read or a send on it was still
-    # waiting, in this fiber or another.
+    # waiting, in this fiber or another, or before every body byte that had
+    # arrived was read.
     class StreamClosedError < Error
     end
 

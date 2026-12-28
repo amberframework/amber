@@ -59,7 +59,10 @@ jobs:
           echo "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin" >> "$GITHUB_PATH"
 
       - name: Test the checker
-        run: crystal spec spec/scripts/contributing/cited_lines_in_document_spec.cr
+        run: |
+          crystal spec spec/scripts/contributing/cited_lines_in_document_spec.cr spec/scripts/contributing/citations_workflow_spec.cr
+          crystal build scripts/contributing/bin/check_cited_lines.cr -o "$RUNNER_TEMP/check_cited_lines"
+          bash spec/scripts/contributing/check_cited_lines_spec.sh "$RUNNER_TEMP/check_cited_lines"
 
       - name: Check the cites in the RFC map and the guides
-        run: crystal run scripts/contributing/bin/check_cited_lines.cr -- docs/rfc-map.md docs/guides/*.md
+        run: '"$RUNNER_TEMP/check_cited_lines" docs/rfc-map.md docs/guides/*.md'

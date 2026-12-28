@@ -245,6 +245,19 @@ private def h2c_client(port : Int32, initial_window_size : Int32 = 65_535) : HTT
   HTTP2TestClient.new(socket, initial_window_size)
 end
 
+# Opens a stream and gets it reset: by the client's RST_STREAM (Rapid Reset),
+# or by the server's own, which a WINDOW_UPDATE past 2^31-1 forces
+# (MadeYouReset).
+private def reset_a_stream(client : HTTP2TestClient, made_you_reset : Bool) : Nil
+  stream_id = client.send_request("POST", "/echo", sends_body_later: true)
+  if made_you_reset
+    client.write_frame(Mica::HTTP2::WindowUpdateFrame.new(stream_id.to_u32, 0x7fff_ffff_u32))
+    client.response(stream_id).reset_code.should eq Mica::HTTP2::ErrorCode::FlowControlError.value
+  else
+    client.send_reset(stream_id)
+  end
+end
+
 # Opens an h2c connection that raises its windows to the maximum, asks for
 # /huge and then never reads or sends again.
 private def stalled_reader(port : Int32) : TCPSocket
@@ -2096,6 +2109,29 @@ describe "RFC 9113 limits after the initial exchange" do
         client.list_of_goaways.last.error_code.should eq Mica::HTTP2::ErrorCode::EnhanceYourCalm
       ensure
         client.close
+      end
+    end
+  end
+
+  {false, true}.each do |made_you_reset|
+    it "accepts 200 stream resets in a window and ends the connection at the 201st (#{made_you_reset ? "MadeYouReset" : "Rapid Reset"}, §10.5)" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        begin
+          # Enough answered streams that the count alone decides, not the
+          # share of streams that were reset.
+          202.times { client.response(client.send_request("GET", "/hello")).status.should eq 200 }
+          200.times { reset_a_stream(client, made_you_reset) }
+          client.response(client.send_request("GET", "/hello")).status.should eq 200
+          client.list_of_goaways.should be_empty
+          reset_a_stream(client, made_you_reset)
+          client.wait_until_closed(10.seconds).should be_true
+          goaway = client.list_of_goaways.last
+          goaway.error_code.should eq Mica::HTTP2::ErrorCode::EnhanceYourCalm
+          String.new(goaway.debug_data).should eq "More than 200 stream resets in a window"
+        ensure
+          client.close
+        end
       end
     end
   end
