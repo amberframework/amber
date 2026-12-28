@@ -10,6 +10,8 @@
   logs one warning to `beryl.tls`; set that log source's level to change it.
   Beryl no longer supports Intel Macs. An app that calls Beryl itself reads the
   upgrade notes of
+  [0.2.11](https://github.com/amberframework/beryl/releases/tag/v0.2.11),
+  [0.2.12](https://github.com/amberframework/beryl/releases/tag/v0.2.12),
   [0.2.13](https://github.com/amberframework/beryl/releases/tag/v0.2.13) and
   [0.2.14](https://github.com/amberframework/beryl/releases/tag/v0.2.14).
 - A `validates_if` or `validate` block with a second argument no longer compiles.
