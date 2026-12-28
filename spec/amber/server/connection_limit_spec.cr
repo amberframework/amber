@@ -114,15 +114,15 @@ end
 # A request head of about 80 bytes; sent a byte every 50 ms it takes 4 s.
 SLOW_REQUEST_HEAD = "GET / HTTP/1.1\r\nHost: localhost\r\nX-Slow: #{"a" * 40}\r\n\r\n"
 
-# 32 MiB, more than the socket buffers hold.
-LARGE_WEB_SOCKET_MESSAGE = "a" * (32 * 1024 * 1024)
+# 32 MiB, more than the socket buffers hold; built only when a client asks.
+LARGE_WEB_SOCKET_MESSAGE_BYTESIZE = 32 * 1024 * 1024
 
 # Upgrades every request to a WebSocket that echoes each message, and
-# answers "large" with `LARGE_WEB_SOCKET_MESSAGE`.
+# answers "large" with a 32 MiB text message.
 private def echoing_web_socket : HTTP::Handler
   HTTP::WebSocketHandler.new do |socket, _context|
     socket.on_message do |message|
-      socket.send(message == "large" ? LARGE_WEB_SOCKET_MESSAGE : message)
+      socket.send(message == "large" ? ("a" * LARGE_WEB_SOCKET_MESSAGE_BYTESIZE) : message)
     end
   end
 end
@@ -132,16 +132,16 @@ end
 private class AnsweringWithLargeBody
   include HTTP::Handler
 
-  BODY  = Bytes.new(32 * 1024 * 1024, 'a'.ord.to_u8)
-  PIECE = 16 * 1024
+  BODY_BYTESIZE = 32 * 1024 * 1024
+  PIECE         = Bytes.new(16 * 1024, 'a'.ord.to_u8)
 
   def call(context : HTTP::Server::Context) : Nil
     context.response.content_type = "text/plain"
     if context.request.path == "/large"
-      offset = 0
-      while offset < BODY.size
-        context.response.write(BODY[offset, PIECE])
-        offset += PIECE
+      remaining = BODY_BYTESIZE
+      while remaining > 0
+        context.response.write(PIECE)
+        remaining -= PIECE.size
       end
     else
       context.response.print "ok"
@@ -649,7 +649,7 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
         received_size += info.size
         break if info.final
       end
-      received_size.should eq LARGE_WEB_SOCKET_MESSAGE.bytesize
+      received_size.should eq LARGE_WEB_SOCKET_MESSAGE_BYTESIZE
     ensure
       socket.close
       server.close
@@ -769,8 +769,8 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 
-  it "lets a 64 MiB download that keeps moving run past the 30 s write timeout" do
-    timeouts = Amber::Server::ConnectionTimeouts.new(write: 30.seconds)
+  it "lets a 64 MiB download that keeps moving run past the write timeout" do
+    timeouts = Amber::Server::ConnectionTimeouts.new(write: 1.second)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(AnsweringWithDownload.new, http2_settings, Amber::Server::ConnectionLimit.new(2), timeouts)
     port = listen_on_loopback(server)
     socket = TCPSocket.new("127.0.0.1", port)
@@ -781,19 +781,19 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
       started_at = Time.instant
       response = HTTP::Client::Response.from_io(socket, ignore_body: true)
       response.status_code.should eq 200
-      # A steady 64 KiB every 32 ms (about 2 MiB/s): the whole body takes
-      # about 33 s, past the 30 s write timeout.
+      # At most 64 KiB every 2 ms: the whole body takes at least 1,024 reads,
+      # so more than 2 s, twice the 1 s write timeout.
       received_size = 0_i64
       buffer = Bytes.new(64 * 1024)
       loop do
-        sleep 32.milliseconds
+        sleep 2.milliseconds
         count = socket.read(buffer)
         break if count == 0
         received_size += count
       end
       elapsed = Time.instant - started_at
       received_size.should eq AnsweringWithDownload::PIECE.size.to_i64 * AnsweringWithDownload::PIECE_COUNT
-      elapsed.should be > 30.seconds
+      elapsed.should be > 1.second
     ensure
       socket.close
       server.close

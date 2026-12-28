@@ -1,0 +1,120 @@
+name: Compiler data trial
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [v2-dev]
+    paths: [.github/workflows/compiler-trial.yml, scripts/compiler_trial.sh, scripts/compiler_trial_test.sh, scripts/measure_compiler.c, scripts/install_archives.sh, scripts/install_archives_test.sh]
+permissions:
+  contents: read
+concurrency:
+  group: compiler-trial-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  sample:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        sample: [1]
+        mode: [plain, incremental]
+    container:
+      image: crystallang/crystal:1.22.1-build@sha256:037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2
+    env:
+      CRYSTAL_ALPHA_COMMIT: add764b787a6a1af0f31003e0e1c1cf263382b0e # tag v1.22.3-incremental-12
+      AMBER_SLOT_FUZZ_PAIRS: "24"
+      AMBER_SLOT_FUZZ_SEED: "18446744073709551615"
+      MODE: ${{ matrix.mode }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: amber
+          persist-credentials: false
+
+      - name: Check the image runtime and install the verified release pair
+        working-directory: amber
+        run: |
+          getconf GNU_LIBC_VERSION
+          bash scripts/install_archives_test.sh
+          bash scripts/install_archives.sh
+
+      - name: Confirm the installed compiler
+        run: |
+          set -euo pipefail
+          crystal-alpha --version | grep -F 'Crystal 1.22.3 '
+          test "$(command -v crystal)" -ef "$(command -v crystal-alpha)"
+          ln -s "$(dirname "$(command -v crystal-alpha)")/.." crystal-alpha
+          test "$(cat crystal-alpha/SOURCE_COMMIT.txt)" = "$CRYSTAL_ALPHA_COMMIT"
+
+      - name: Identify compiler, flags and locked inputs
+        id: identity
+        run: |
+          set -euo pipefail
+          compiler=$(sha256sum crystal-alpha/libexec/agent-crystal-bin | cut -d' ' -f1)
+          lock=$(sha256sum amber/shard.lock | cut -d' ' -f1)
+          echo "key=$compiler-$MODE-$lock-${{ matrix.sample }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare identical inputs
+        working-directory: amber
+        run: |
+          set -euo pipefail
+          minecart install --frozen --skip-ai-docs
+          test ! -e ../trial-data
+          cc -Wall -Werror -o "$RUNNER_TEMP/measure" scripts/measure_compiler.c
+
+      - name: Test trial boundaries
+        working-directory: amber
+        run: bash scripts/compiler_trial_test.sh
+
+      - name: Cold
+        working-directory: amber
+        run: bash scripts/compiler_trial.sh cold
+
+      # Use a one-day, run-local transfer to measure both directions without
+      # letting a PR publish reusable compiler data.
+      - name: Pack
+        run: |
+          tar -cf - trial-data | gzip -1 > trial.tgz
+          sha256sum trial.tgz > expected
+          rm -rf -- trial-data
+
+      - name: Save
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.identity.outputs.key }}
+          path: trial.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Restore
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.identity.outputs.key }}
+          path: restored
+
+      - name: Unpack
+        run: |
+          rm -- trial.tgz
+          (cd restored && sha256sum -c ../expected)
+          tar -xzf restored/trial.tgz
+          rm -- restored/trial.tgz
+          find amber/src amber/spec amber/lib -name '*.cr' -exec touch {} +
+
+      - name: Warm
+        working-directory: amber
+        run: bash scripts/compiler_trial.sh warm
+
+      - name: Compare
+        working-directory: amber
+        run: |
+          cmp cold.names warm.names
+          echo 'extra example control' >> warm.names
+          if cmp -s cold.names warm.names; then exit 1; fi
+          echo "Identical examples required — extra example caught"

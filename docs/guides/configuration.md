@@ -554,7 +554,11 @@ many milliseconds; 0 keeps whole collections, and a pause target set while
 `gc_incremental` is off does nothing (a warning at start says so). On macOS
 the setting is ignored with a warning: there the collector learns of page
 writes through Mach exceptions, and a program in this mode spun in its
-first collection. On Linux it has been measured on x86-64 only; on arm64
+first collection. The collector also refuses the mode when its heap already
+holds 32,768 memory pages (128 MiB with 4 KiB pages). Amber turns the mode on
+before it grows the heap to `gc_initial_heap_mib`, so only memory the app took
+before the server started counts, and a refusal logs a warning with the heap
+size. On Linux it has been measured on x86-64 only; on arm64
 the collector tracks writes by write-protecting pages instead, a path no
 measurement or CI run has covered. It is off by default; measure before
 turning it on.

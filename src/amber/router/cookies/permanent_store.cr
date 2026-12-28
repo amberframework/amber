@@ -3,9 +3,12 @@ require "./store"
 
 module Amber::Router::Cookies
   class PermanentStore < AbstractStore
-    # Returns the original value or nil when the cookie is missing.
+    # Returns the form-decoded value stored under the cookie's own name
+    # *name*, or `nil` when the cookie is missing.
     def get(name : String) : String?
-      @store.plain_value(name)
+      if value = @store.get(name)
+        URI.decode_www_form(value)
+      end
     end
 
     # Queues a form-encoded value for 400 days regardless of *expires*.

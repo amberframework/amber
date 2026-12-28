@@ -11,7 +11,15 @@ job as two. The
 heaviest file goes to the lightest part, by the per-file seconds recorded in
 `scripts/ci_spec_times.json`. The job's other steps (beta contract, orphaned
 HTTP/2 reads, h2spec, format check) are weighed the same way and run in one
-part each. The planner fails the `changes` job when a spec file would run in
+part each. The slot leak fuzz file is the one exception (#2463). The first two
+parts divide its examples with complementary tag exclusions. One runs
+the several-writer case, the other runs the remaining cases. Both use
+one random seed from the planner per compiler. Each stream keeps its
+original offset. The planner accounts for both shares before distributing
+the other files. The selector checks the list of groups as well as the
+file inventory.
+
+The planner fails the `changes` job when an ordinary spec file would run in
 no part or in two, or when a part would get no file (an empty file list runs
 the whole suite). A file with no recorded time weighs the median recorded
 time.
@@ -20,6 +28,16 @@ Every other event (pushes to `v2-dev`, `release/**` and tags, manual runs)
 runs each job whole, under its old name, with no file list, so `crystal spec`
 reads `spec/**/*_spec.cr` itself. A failed planner on a pull request does the
 same.
+
+Coverage (#2469) keeps the four ordered groups. Each runner builds
+two smaller programs in sequence to limit compiler memory. Each build uses
+a single LLVM module and more frequent collection (divisor 10, one marker).
+The tests inherit the usual collector settings. The half containing the
+slot fuzz runs twice, selecting the heavier tag in its own job and its
+complement in the original job. Both use the same revision seed. Dropping
+`--debug` lost 24 measured lines in the third group (run 52055712356).
+The final job checks the floor once, counting a line as covered when any
+part hit it.
 
 To keep a pull request within the org's shared runners:
 
@@ -98,6 +116,13 @@ request adds a `compare_versions(Crystal::VERSION` branch or touches
 
 ## Evidence
 
+In [coverage run 52036191991](https://github.com/amberframework/amber/actions/runs/52036191991)
+the groups took about 631, 455, 234 and 1,157 seconds. Four parallel
+jobs would still leave the last group alone longer than the whole
+[1,139-second CI run](https://github.com/amberframework/amber/actions/runs/52041225925).
+Run the Coverage workflow with the serial option on the same revision to
+compare JUnit lists, Cobertura lines and runner time.
+
 Before: this pull request's first push (head 67575a1c, the parent's jobs plus
 JUnit output), CI run 49650888111. After: the rebased head 5cc7e5bd, CI run 49662308003, with the crystal-alpha build cache
 warm (saved by the run before it).
@@ -128,7 +153,8 @@ Refresh the times from a run's `spec-timings-*` artifacts:
 `ruby scripts/ci_spec_parts.rb refresh crystal-1.22.1 junit.xml` (and
 `crystal-alpha`), then `ruby scripts/ci_spec_parts.rb show crystal-1.22.1`.
 Run `ruby scripts/ci_spec_parts_test.rb` and `ruby scripts/ci_changes_test.rb`
-for every case.
+for every case. The first command includes `scripts/slot_parts_test.rb`,
+which checks the groups, shared seed and malformed plans.
 
 ## Rejected
 
