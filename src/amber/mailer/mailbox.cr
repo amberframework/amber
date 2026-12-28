@@ -161,8 +161,10 @@ module Amber::Mailer
     end
 
     # :nodoc:
+    # The regex matches ASCII only and raises on text that is not valid
+    # UTF-8, so text outside ASCII is answered before it.
     def self.plain_phrase?(text : String) : Bool
-      PLAIN_PHRASE.matches?(text)
+      text.ascii_only? && PLAIN_PHRASE.matches?(text)
     end
   end
 end
