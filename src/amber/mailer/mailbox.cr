@@ -131,6 +131,7 @@ module Amber::Mailer
       # Asked before unquoting, which would write a replacement character in
       # place of a bad byte.
       raise InvalidEmailError.new("#{described_as} is not one address") unless text.valid_encoding?
+      HeaderField.require_no_direction_character(text, described_as)
 
       if text.size >= 2 && text.starts_with?('"') && text.ends_with?('"')
         inner = text[1..-2]
@@ -153,7 +154,6 @@ module Amber::Mailer
         return unquoted
       end
 
-      HeaderField.require_no_direction_character(text, described_as)
       text.each_char do |char|
         if char == '<' || char == '>' || char == '"' || char == ',' || char == ';' || char == ':' || char == '@' || Support::ControlCharacters.control_character?(char)
           raise InvalidEmailError.new("#{described_as} is not one address; write a display name that holds punctuation in double quotes")

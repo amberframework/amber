@@ -291,9 +291,11 @@ returns a failed `DeliveryResult` ("Email was not sent: ...") when:
   tab is allowed in the subject and in a custom header's value. Characters that
   join others, such as the ones in the family emoji or in Persian words, are
   sent unchanged;
-- the subject, a custom header's value or a display name without quotes holds one
-  of the characters that set the reading direction: U+202A to U+202E, or U+2066
-  to U+2069. They can make a name look like another one;
+- the subject, a custom header's value, a display name or an attachment's file
+  name holds one of the characters that set the reading direction: U+202A to
+  U+202E, or U+2066 to U+2069. With U+202E a mail reader can show the file
+  `invoice<U+202E>fdp.exe` as `invoiceexe.pdf`. Remove the character before you
+  build the email. The error names the field and the character;
 - a custom header's name is not a header name (printable ASCII without `:`,
   at most 64 characters), or is one the mailer writes itself (`From`, `To`,
   `Cc`, `Bcc`, `Reply-To`, `Subject`, `Date`, `Sender`, `MIME-Version`,

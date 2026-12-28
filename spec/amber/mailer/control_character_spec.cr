@@ -149,6 +149,30 @@ describe "Amber::Mailer control characters" do
     number_of_refused_names.should eq(74_u32)
   end
 
+  it "refuses all nine direction characters in every field, first, in the middle and last" do
+    number_of_cases = 0_u32
+    DIRECTION_CHARACTERS.each do |char, written_name|
+      ["#{char}ab", "a#{char}b", "ab#{char}"].each do |text|
+        fields = {
+          "The subject"           => Amber::Mailer::Email.new(to: ["ada@example.com"], from: "app@example.com", subject: text),
+          "The X-Campaign header" => Amber::Mailer::Email.new(to: ["ada@example.com"], from: "app@example.com", subject: "Hello", headers: {"X-Campaign" => text}),
+          "Attachment file name"  => Amber::Mailer::Email.new(to: ["ada@example.com"], from: "app@example.com", subject: "Hello", attachments: [Amber::Mailer::Attachment.new(text, "x".to_slice, "text/plain")]),
+        }
+        {"A To address" => {[%(#{text} <ada@example.com>)], [] of String, [] of String}, "A Cc address" => {[] of String, [%("#{text}" <ada@example.com>)], [] of String}, "A Bcc address" => {[] of String, [] of String, [%("#{text}" <ada@example.com>)]}}.each do |described_as, (to, cc, bcc)|
+          fields[described_as] = Amber::Mailer::Email.new(to: to, cc: cc, bcc: bcc, from: "app@example.com", subject: "Hello")
+        end
+        fields["The From address"] = Amber::Mailer::Email.new(to: ["ada@example.com"], from: %("#{text}" <app@example.com>), subject: "Hello")
+        fields["The Reply-To address"] = Amber::Mailer::Email.new(to: ["ada@example.com"], from: "app@example.com", reply_to: %("#{text}" <app@example.com>), subject: "Hello")
+        fields.each do |described_as, email|
+          message_raised { email.validate! }.should eq("#{described_as} holds #{written_name}, which sets the reading direction")
+          number_of_cases += 1_u32
+        end
+      end
+    end
+    # Nine characters at three places in eight fields.
+    number_of_cases.should eq(216_u32)
+  end
+
   it "refuses a line break first, in the middle and last in every field" do
     ["\r", "\n", "\0", "\r\n"].each do |line_break|
       ["#{line_break}ab", "a#{line_break}b", "ab#{line_break}"].each do |text|

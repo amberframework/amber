@@ -378,6 +378,13 @@ describe Amber::Mailer::HeaderField do
         error.message.should eq("Attachment file name holds a line break or a NUL character")
       end
 
+      it "refuses U+202E, which would show the program invoiceexe.pdf" do
+        error = expect_raises(Amber::Mailer::InvalidEmailError) do
+          Amber::Mailer::HeaderField.file_name_parameter("filename", "invoice\u{202E}fdp.exe")
+        end
+        error.message.should eq("Attachment file name holds U+202E, which sets the reading direction")
+      end
+
       it "refuses one extra byte and leaves the next attachment unchanged" do
         {"a" * 955, "a" * 953 + "\"", "a" * 943 + "é", "a" * 999}.each do |file_name|
           attachment = Amber::Mailer::Attachment.new(file_name, "x".to_slice, "text/plain")
