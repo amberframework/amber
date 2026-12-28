@@ -1018,6 +1018,25 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
 
+    context "just past the boundary: an extended CONNECT without :scheme or :authority" do
+      {":scheme", ":authority"}.each do |left_out|
+        it "resets only the stream when #{left_out} is missing (RFC 8441 section 4)" do
+          serving_h2ws do |_server, port|
+            client = raw_h2c_client(port)
+            begin
+              stream_id = client.send_request("CONNECT", "/h2ws/echo", websocket_connect_fields, sends_body_later: true,
+                sends_scheme: left_out != ":scheme", sends_authority: left_out != ":authority")
+              client.response(stream_id).reset_code.should eq H2::ErrorCode::ProtocolError.value
+              next_stream = client.send_request("GET", "/h2ws/hello/2")
+              client.response(next_stream).body_text.should eq "hello 2"
+            ensure
+              client.close
+            end
+          end
+        end
+      end
+    end
+
     context "just past the boundary: an unsupported or missing version" do
       {"12", "14", "", nil}.each do |version|
         it "answers #{version.inspect} with 426 and the supported version" do

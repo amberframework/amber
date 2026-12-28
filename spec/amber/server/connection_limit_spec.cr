@@ -675,6 +675,34 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 
+  it "upgrades a WebSocket request declaring a body of 0 bytes and refuses one of 1 byte with 400" do
+    limit = Amber::Server::ConnectionLimit.new(2)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(echoing_web_socket, http2_settings, limit, every_timeout(5.seconds))
+    port = listen_on_loopback(server)
+    request = "GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" \
+              "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n"
+    upgraded = TCPSocket.new("127.0.0.1", port)
+    refused = TCPSocket.new("127.0.0.1", port)
+    begin
+      upgraded.read_timeout = 8.seconds
+      upgraded << request << "Content-Length: 0\r\n\r\n"
+      upgraded.flush
+      upgraded.gets.should eq "HTTP/1.1 101 Switching Protocols"
+
+      refused.read_timeout = 8.seconds
+      refused << request << "Content-Length: 1\r\n\r\n"
+      refused.flush
+      response = HTTP::Client::Response.from_io(refused)
+      response.status_code.should eq 400
+      response.headers["Connection"].should eq "close"
+      refused.gets.should be_nil
+    ensure
+      upgraded.close
+      refused.close
+      server.close
+    end
+  end
+
   it "closes an idle client on time next to a pipelining client that never reads" do
     limit = Amber::Server::ConnectionLimit.new(4)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(AnsweringFourKib.new, http2_settings, limit, every_timeout(1.second))

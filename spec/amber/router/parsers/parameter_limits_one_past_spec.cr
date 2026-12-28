@@ -14,6 +14,20 @@ private QUERY_MEDIA_TYPE = "application/x-amber-one-past-query"
 
 Amber::Schema::Parser::ParserRegistry.register(QUERY_MEDIA_TYPE, "query")
 
+# A request body that counts how often it is read.
+private class ReadCountingBody < IO
+  getter read_count = 0_u32
+
+  def read(slice : Bytes) : Int32
+    @read_count += 1
+    0
+  end
+
+  def write(slice : Bytes) : Nil
+    raise IO::Error.new("a request body is not written to")
+  end
+end
+
 private def limits_with(&) : Amber::Configuration::ParamsConfig
   config = Amber::Configuration::ParamsConfig.new
   yield config
@@ -837,6 +851,27 @@ describe "request parameter limits, at the limit and one unit past it" do
       parse_multipart(multipart_request(at_limit, config, content_length: true))["note"]?.should eq "x" * 10
       expect_limit("max_multipart_body_bytes", "Request parameters exceed the max_multipart_body_bytes limit of #{config.max_multipart_body_bytes}.") do
         parse_multipart(multipart_request(one_past, config, content_length: true))
+      end
+    end
+  end
+
+  describe "a declared Content-Length against max_multipart_body_bytes" do
+    config = limits_with(&.max_multipart_body_bytes = 64_i64)
+
+    it "keeps a POST that declares the limit and refuses one byte more, both unread" do
+      {0_u8, 1_u8}.each do |over|
+        body = ReadCountingBody.new
+        headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=a", "Content-Length" => (64 + over).to_s}
+        request = HTTP::Request.new("POST", "/", headers, body)
+        request.param_budget = Amber::Router::Parsers::ParamBudget.new(config)
+        if over == 0
+          request.enforce_form_body_limit
+        else
+          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { request.enforce_form_body_limit }
+          error.limit_name.should eq "max_multipart_body_bytes"
+          error.message.should eq "Request parameters exceed the max_multipart_body_bytes limit of 64."
+        end
+        body.read_count.should eq 0
       end
     end
   end
