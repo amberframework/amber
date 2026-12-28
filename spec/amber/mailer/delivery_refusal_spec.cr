@@ -29,6 +29,8 @@ private def table_of_refused_emails : Hash(String, {Amber::Mailer::Email, String
     "no recipients"                              => {email_with(to: [] of String), "no recipients"},
     "a line break in an attachment file name"    => {email_with(attachments: [Amber::Mailer::Attachment.new("a.txt\r\nX: 1", "x".to_slice, "text/plain")]), "Attachment file name"},
     "an attachment media type with a line break" => {email_with(attachments: [Amber::Mailer::Attachment.new("a.txt", "x".to_slice, "text/plain\r\nX: 1")]), "Attachment media type"},
+    "a subject that is not valid UTF-8"          => {email_with(subject: String.new(Bytes[0xFF])), "The subject is not valid UTF-8"},
+    "a text body that is not valid UTF-8"        => {email_with(text_body: String.new(Bytes[0xFF])), "The text body is not valid UTF-8"},
   }
 end
 
