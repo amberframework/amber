@@ -116,6 +116,10 @@ end
 Closing `abandon` while waiting for an HTTP/2 response raises `AbandonedError` and leaves the connection available to other streams ([spec/amber/http2/client/abandon_spec.cr:346](../../spec/amber/http2/client/abandon_spec.cr#L346 "resets an HTTP/2 stream waiting on its response, leaving the connection to others")).
 On HTTP/1.1 the client frees the pool slot ([spec/amber/http2/client/abandon_spec.cr:176](../../spec/amber/http2/client/abandon_spec.cr#L176 "ends an HTTP/1.1 request waiting on its upstream at once and gives its place back")).
 
+A block that reads `response.body_io` after the signal gets `AbandonedError`, even when the whole HTTP/2 response had already arrived ([spec/amber/http2/client/request_lifecycle_spec.cr:1328](../../spec/amber/http2/client/request_lifecycle_spec.cr#L1328 "raises AbandonedError in the block form")).
+The same read raises `TimeoutError` once `request_timeout` has passed ([spec/amber/http2/client/request_lifecycle_spec.cr:1453](../../spec/amber/http2/client/request_lifecycle_spec.cr#L1453 "raises TimeoutError on the next read once the request timeout has passed")).
+An HTTP/2 body whose bytes were all read before the signal still ends normally ([spec/amber/http2/client/request_lifecycle_spec.cr:1499](../../spec/amber/http2/client/request_lifecycle_spec.cr#L1499 "ends a body cleanly, with its trailers, when the signal fires after its last byte was read")).
+
 | Setting | When to use it |
 |---|---|
 | `read_timeout` | Set the fallback for a stalled head or body ([spec/amber/http2/client/request_lifecycle_spec.cr:988](../../spec/amber/http2/client/request_lifecycle_spec.cr#L988 "lets the read timeout govern head and body when neither is set")). It defaults to 60 seconds ([spec/amber/docs/http2_client_guide_spec.cr:76](../../spec/amber/docs/http2_client_guide_spec.cr#L76 "uses the documented limits on a new client")). |
