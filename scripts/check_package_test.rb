@@ -228,4 +228,16 @@ class CheckPackageTest < Minitest::Test
     assert_includes errors, "cannot read this commit: git ls-tree failed\n"
     assert_equal ['', 1], [output, status.exitstatus]
   end
+
+  def test_only_top_level_names_are_special
+    put('src/spec/nested.cr', '')
+    put('specs/keep.cr', '')
+    commit
+    FileUtils.rm_r(@installed)
+    install(@source)
+    output, errors, status = check(@source, @installed)
+    assert_equal ["7 retained files match Git\n", '', 0], [output, errors, status.exitstatus]
+    File.symlink('..', installed('src/lib'))
+    refused 'runtime file mismatch: src/lib is extra'
+  end
 end
