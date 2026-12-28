@@ -595,13 +595,17 @@ class HeldConnectionStory
   end
 
   # The state as the last request leaves, then once the dial's fiber has
-  # ended, with the fiber that closed its socket when the connection never
-  # opened (*names_the_closing_fiber*); then the door lets late setups
-  # through and a new GET runs.
+  # ended and its socket is closed, with the fiber that closed the socket
+  # when the connection never opened (*names_the_closing_fiber*); then the
+  # door lets late setups through and a new GET runs. A connection that had
+  # opened is closed by its own writer fiber, which may finish after the dial.
   private def finish_after_everyone_left(*, names_the_closing_fiber : Bool = false) : Nil
     @list_of_steps << "everyone left: #{@client.spec_connection_state(shows_open_sockets: false)}"
     HeldConnectionDoor.wait_until("the dial of requests that left never ended") do
       @client.spec_count_of_ended_dials == @client.spec_list_of_dials.size
+    end
+    HeldConnectionDoor.wait_until("a connection its requests left kept its socket open") do
+      @client.spec_list_of_dials.none?(&.spec_has_an_open_socket?)
     end
     note "the dial ended"
     if names_the_closing_fiber
