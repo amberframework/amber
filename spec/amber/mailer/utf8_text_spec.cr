@@ -33,9 +33,10 @@ private LIST_OF_MALFORMED_SEQUENCES = {
 }
 
 # The first and last character of each UTF-8 length, and both neighbors of
-# the surrogates. U+00A0 is the first two-byte character that is not a
-# control character, which a subject may not hold.
-private LIST_OF_EDGE_CHARACTERS = [' ', '~', '\u{A0}', '\u{7FF}', '\u{800}', '\u{D7FF}', '\u{E000}', '\u{FFFF}', '\u{10000}', '\u{10FFFF}']
+# the surrogates. The control characters among them, U+0000, U+007F and
+# U+0080, may stand in a body only, so U+0020, U+007E and U+00A0 stand beside
+# them for the headers.
+private LIST_OF_EDGE_CHARACTERS = ['\0', ' ', '~', '\u{7F}', '\u{80}', '\u{A0}', '\u{7FF}', '\u{800}', '\u{D7FF}', '\u{E000}', '\u{FFFF}', '\u{10000}', '\u{10FFFF}']
 
 private def text_from(*list_of_parts : Bytes) : String
   String.build { |io| list_of_parts.each { |part| io.write(part) } }
@@ -69,6 +70,12 @@ rescue ex : Amber::Mailer::InvalidEmailError
   ex.message
 end
 
+private def refusal_in(result : Amber::Mailer::DeliveryResult?) : String?
+  if result && (message = result.error)
+    message.lchop("Email was not sent: ")
+  end
+end
+
 # What every way to check or send *email* answers: `nil` for accepted. The
 # SMTP adapter is asked only when a refusal is expected, and points at a port
 # nothing listens on, so a connection attempt would give another error.
@@ -76,12 +83,12 @@ private def list_of_answers(email : Amber::Mailer::Email, is_refused : Bool) : A
   list_of_answers = [
     message_raised { email.validate! },
     message_raised { email.to_mime },
-    email.delivery_refusal.try(&.error).try(&.lchop("Email was not sent: ")),
-    Amber::Mailer::MemoryAdapter.new.deliver(email).error.try(&.lchop("Email was not sent: ")),
+    refusal_in(email.delivery_refusal),
+    refusal_in(Amber::Mailer::MemoryAdapter.new.deliver(email)),
   ] of String?
   if is_refused
     adapter = Amber::Mailer::SMTPAdapter.new(host: "127.0.0.1", port: 1, use_tls: false)
-    list_of_answers << adapter.deliver(email).error.try(&.lchop("Email was not sent: "))
+    list_of_answers << refusal_in(adapter.deliver(email))
   end
   list_of_answers
 end
@@ -146,10 +153,10 @@ describe Amber::Mailer::Utf8Text do
     number_of_cases.should eq(864_u32)
   end
 
-  it "sends each edge character unchanged in every field" do
+  it "sends each edge character a header may hold unchanged in every field" do
     # `Char#control?`, which `HeaderField.text_line` asks, counts the private
     # use character U+E000 as a control character, so a header refuses it.
-    LIST_OF_EDGE_CHARACTERS.reject('\u{E000}').each do |char|
+    LIST_OF_EDGE_CHARACTERS.reject(&.control?).each do |char|
       text = "a#{char}b"
       message = email_where(Utf8TextSpecField.values, text).to_mime
       quoted = Amber::Mailer::QuotedPrintable.encode(text)
@@ -159,6 +166,16 @@ describe Amber::Mailer::Utf8Text do
       message.should contain("Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n#{quoted}\r\n")
       message.should contain("Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n#{quoted}\r\n")
       message.should contain(Amber::Mailer::HeaderField.file_name_parameter("filename", text))
+    end
+  end
+
+  it "sends the edge characters that only a body may hold unchanged in both bodies" do
+    {'\0' => "a=00b", '\u{7F}' => "a=7Fb", '\u{80}' => "a=C2=80b", '\u{E000}' => "a=EE=80=80b"}.each do |char, quoted|
+      text = "a#{char}b"
+      email = Amber::Mailer::Email.new(to: ["alice@example.com"], from: "app@example.com", subject: "Hello", text_body: text, html_body: text)
+
+      list_of_answers(email, is_refused: false).uniq.should eq([nil])
+      email.to_mime.scan("quoted-printable\r\n\r\n#{quoted}\r\n").size.should eq(2)
     end
   end
 
@@ -191,9 +208,18 @@ describe Amber::Mailer::Mailbox do
       it "answers that it is plain" do
         Amber::Mailer::Mailbox.plain_phrase?("a").should be_true
       end
+
+      it "answers that the first and last characters a plain word may hold are plain" do
+        Amber::Mailer::Mailbox.plain_phrase?(" ").should be_true
+        Amber::Mailer::Mailbox.plain_phrase?("~").should be_true
+      end
     end
 
     context "just past the boundary: text outside ASCII and malformed text" do
+      it "answers that the empty text, U+001F, U+007F and U+0080 are not plain" do
+        ["", "\u{1F}", "\u{7F}", "\u{80}"].map { |text| Amber::Mailer::Mailbox.plain_phrase?(text) }.should eq([false, false, false, false])
+      end
+
       it "answers that valid text outside ASCII is not plain" do
         Amber::Mailer::Mailbox.plain_phrase?("Zoë").should be_false
       end
