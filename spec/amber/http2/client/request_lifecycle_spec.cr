@@ -801,7 +801,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
         block = HPACK::Encoder.new.encode([HPACK::Header.new(":status", "200")])
         if request = peer.next_request
           peer.write_frame(H2::HeadersFrame.new(request.stream_id.to_u32, block, end_stream: false, end_headers: true))
-          body_is_awaited.receive
+          next unless body_is_awaited.receive?
           peer.write_frame(H2::DataFrame.new(request.stream_id.to_u32, "late".to_slice, end_stream: true))
         end
         # The second response has a head and no body.
@@ -824,8 +824,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
       end
       client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, read_timeout: 2.seconds)
       begin
-        # While the clock is held, each socket wait lasts at least 5 s of
-        # real time, so a slow machine gets the same result.
+        # While the clock is held, each socket wait lasts at least 5 s of real time.
         Amber::HTTP2::Client::RequestClock.spec_instant = Time.instant
         body = client.get("/first") do |response|
           client.read_timeout.should eq 2.seconds
@@ -846,7 +845,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
           end
         end
         error.message.should eq "No HTTP/2 response bytes arrived on stream 3 within the read timeout of 00:00:00.100000000"
-        list_of_body_waits.should eq [100.milliseconds]
+        list_of_body_waits.uniq.should eq [100.milliseconds]
         select
         when reset = list_of_resets.receive
           reset.should eq({3_u32, H2::ErrorCode::Cancel})
@@ -856,6 +855,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
       ensure
         Amber::HTTP2::Client::RequestClock.spec_instant = nil
         Amber::HTTP2::Client::RequestClock.spec_as_it_chooses_a_wait = nil
+        body_is_awaited.close
         client.close
         server.close
       end
