@@ -28,7 +28,8 @@ class RfcMap
   LINK = %r{\[(spec/[\w./-]+_spec\.cr):([1-9]\d*)\]\(\.\./\1#L\2}
   CITE = /\A#{LINK}\)\z/
   BOUNDARY_LINK = /#{LINK}(?: "[^"\\]*")?\)/
-  BLOCK = /\A(\s*)(it|describe|context)\s+(\S.*)/
+  # A block needs `do` or `{`. A symbol before a space is an operator: `context = value`.
+  BLOCK = /\A(\s*)(it|describe|context)\s+(?![^\w\s"(]+\s)(\S.*(?:\sdo\b|\{).*)/
   BLOCK_END = /\A(\s*)end\b/
   # A Crystal string literal, with any strings inside its interpolations.
   STRING = /(?<string>"(?>\\.|\#\{\g<code>*\}|[^"\\])*"){0}(?<code>\g<string>|\{\g<code>*\}|[^{}"]){0}\A\g<string>/
@@ -90,10 +91,24 @@ class RfcMap
     return {} unless File.file?(JSON_MAP)
 
     map = JSON.parse(File.read(JSON_MAP))
-    rows = map.fetch("features").map { |row| [row.fetch("feature"), row.fetch("evidence")] } +
-           map.fetch("boundaries").map { |row| [row.fetch("input"), row.fetch("evidence")] }
+    refuse_recorded_examples unless map.is_a?(Hash)
+    rows = recorded_rows(map["features"], "feature") + recorded_rows(map["boundaries"], "input")
     rows.each_with_object({}) { |(name, evidence), all| all[name] = all.fetch(name, {}).merge(evidence) }
-  rescue JSON::ParserError, KeyError, TypeError
+  rescue JSON::ParserError
+    refuse_recorded_examples
+  end
+
+  # Every row has a name and its examples: "path:line" => example, all of them text.
+  def recorded_rows(rows, name)
+    refuse_recorded_examples unless rows.is_a?(Array) && rows.all?(Hash)
+    rows.map do |row|
+      evidence = row["evidence"]
+      refuse_recorded_examples unless row[name].is_a?(String) && evidence.is_a?(Hash) && evidence.values.all?(String)
+      [row[name], evidence]
+    end
+  end
+
+  def refuse_recorded_examples
     raise ArgumentError, "#{JSON_MAP} does not hold the recorded examples. " \
                          "Restore it from v2-dev, then run ruby scripts/rfc_map.rb"
   end

@@ -390,6 +390,34 @@ class RfcMapTest < Minitest::Test
     end
   end
 
+  def test_an_assignment_is_no_block
+    in_repo do
+      File.write(SPEC, <<~'CRYSTAL')
+        describe "limit" do
+          context = create_context(HTTP::Headers{"Accept" => accept})
+          it = sizes.map do |size|
+          end
+          describe = sizes.map { |size| size }
+          context : Hash(String, Int32) = {} of String => Int32
+          it and that
+          it "accepts 4" do
+          end
+          it description do
+          end
+          context Limit::Size do # closed
+            it %(accepts "5") { }
+          end
+        end
+      CRYSTAL
+      expected = { 8 => "limit > accepts 4", 10 => "limit > description", 13 => 'limit > Limit::Size > %(accepts "5") { }' }
+      map = document(row("yes", "-", expected.keys.map { |line| link(line) }.join("<br>"))).gsub(titled, titled(8))
+      assert_equal expected.transform_keys { |line| "#{SPEC}:#{line}" }, features(@map.render(map).last).first["evidence"]
+      [2, 3, 5, 6, 7].each do |line|
+        refuses(map.sub(link(8), link(line)), "docs/rfc-map.md:6: #{SPEC}:#{line} must cite an it or describe")
+      end
+    end
+  end
+
   # What a run says about the example recorded on line 3.
   def mismatch(now, today, name: "Field", line: 14)
     "docs/rfc-map.md:#{line}: \"#{name}\" cites #{SPEC}:3, recorded as \"limit > accepts 4\". " \
@@ -589,7 +617,16 @@ class RfcMapTest < Minitest::Test
   def test_an_unreadable_json_map_stops_every_run
     in_repo do
       File.write(RfcMap::MAP, document(row))
-      ["", "<<<<<<< HEAD\n{}", "[]", "{}", '{"features":[]}', '{"features":[{}],"boundaries":[]}'].each do |json|
+      good = '{"feature":"Field","input":"Edge","evidence":{}}'
+      no_rows = ["null", "123", "true", '"text"', "{}", "[null]", "[[]]", "[{}]",
+                 *['"feature":"Field","input":"Edge"', '"evidence":{}'].map { |part| "[{#{part}}]" },
+                 *["null", "[]", '"text"', '{"spec/example_spec.cr:3":null}'].map { |other| "[#{good.sub("{}", other)}]" },
+                 "[#{good.gsub(/"Field"|"Edge"/, "null")}]", "[#{good},null]"]
+      sections = no_rows.flat_map do |rows|
+        ["{\"features\":#{rows},\"boundaries\":[]}", "{\"features\":[],\"boundaries\":#{rows}}"]
+      end
+      ["", "<<<<<<< HEAD\n{}", "\"\xFF\"", "null", "123", "true", '"text"', "[]", "{}", '{"features":[]}',
+       '{"boundaries":[]}', *sections].each do |json|
         File.write(RfcMap::JSON_MAP, json)
         [{}, { check: true }, { move_links: true }].each do |options|
           refuses_run("docs/rfc-map.json does not hold the recorded examples. " \
