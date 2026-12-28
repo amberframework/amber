@@ -80,6 +80,15 @@ rm head/docs/moved.md
 ln -s "$work/body.md" head/docs/link.md
 commit_head
 expect_workflow_failure 'docs/link.md: expected a regular Markdown file'
+rm head/docs/link.md
+ln -sf "$work/body.md" head/docs/unchanged.md
+commit_head
+expect_workflow_failure 'docs/unchanged.md: expected a regular Markdown file'
+git -C head checkout -q "$BASE_SHA" -- docs/unchanged.md
+git -C head mv docs/unchanged.md docs/renamed.md
+commit_head
+expect_workflow_failure "$work/head/docs/renamed.md: spec/gone.cr:1: no such file at this commit"
+git -C head mv docs/renamed.md docs/unchanged.md
 
 # The exact predecessor has no --root: it runs inside the head, and only when
 # the head holds no link. The fixture's checker source stands in for it here,
@@ -89,7 +98,6 @@ sed "s/^previous=.*/previous=$predecessor/" check.sh > check.previous.sh
 mv check.previous.sh check.sh
 printf '%s\n' '#!/usr/bin/env bash' 'printf "%s\n" "$PWD" "$@" > "$RUNNER_TEMP/called"' > check_cited_lines
 chmod +x check_cited_lines
-rm head/docs/link.md
 printf 'spec/example.cr:1\n' > head/docs/page.md
 commit_head
 bash check.sh
