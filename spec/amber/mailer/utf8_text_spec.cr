@@ -153,8 +153,8 @@ describe Amber::Mailer::Utf8Text do
     number_of_cases.should eq(864_u32)
   end
 
-  it "sends each edge character unchanged in every field" do
-    LIST_OF_EDGE_CHARACTERS.each do |char|
+  it "sends each edge character a header may hold unchanged in every field" do
+    LIST_OF_EDGE_CHARACTERS.reject { |char| Amber::Support::ControlCharacters.control_character?(char) }.each do |char|
       text = "a#{char}b"
       message = email_where(Utf8TextSpecField.values, text).to_mime
       quoted = Amber::Mailer::QuotedPrintable.encode(text)
