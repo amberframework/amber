@@ -116,18 +116,41 @@ describe Amber::Server::ConnectionDeadline do
       deadline.state.handling_request?.should be_true
       deadline.enforces?(nil).should be_true
     end
-  end
-end
 
-describe Amber::Server::SlotResponse do
-  describe "#write_headers" do
-    it "sets the response's deadline as often for forty fields as for none" do
+    it "is set as often for a head of forty fields as for a head without fields" do
       bare, _ = write_response_with(0)
       full, wire = write_response_with(40)
       full.times_response_deadline_set.should eq bare.times_response_deadline_set
       wire.should start_with("HTTP/1.1 200 OK\r\nX-Field-0: value\r\n")
       wire.should end_with("X-Field-39: value\r\nContent-Length: 5\r\n\r\nhello")
       full.bytes_toward_extension.should eq wire.bytesize
+    end
+
+    context "at the boundary: 65,535 bytes accepted inside a shared write" do
+      it "keeps the deadline of the first write" do
+        deadline = CountedDeadline.new(IO::Memory.new, Amber::Server::ConnectionTimeouts.new(write: 10.seconds), Time.instant)
+        deadline.start_handling_request
+        deadline.writing_response do
+          first_deadline = deadline.response_deadline
+          deadline.writing_response(65_535) { }
+          deadline.response_deadline.should eq first_deadline
+          deadline.enforces?(first_deadline).should be_true
+        end
+      end
+    end
+
+    context "just past the boundary: 65,536 bytes accepted inside a shared write" do
+      it "moves the deadline on, also for the reaper" do
+        deadline = CountedDeadline.new(IO::Memory.new, Amber::Server::ConnectionTimeouts.new(write: 10.seconds), Time.instant)
+        deadline.start_handling_request
+        deadline.writing_response do
+          first_deadline = deadline.response_deadline
+          deadline.writing_response(65_536) { }
+          deadline.response_deadline.should_not eq first_deadline
+          deadline.enforces?(first_deadline).should be_false
+          deadline.enforces?(deadline.response_deadline).should be_true
+        end
+      end
     end
   end
 end
