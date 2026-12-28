@@ -794,7 +794,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
 
   describe "settings" do
     it "keeps the read timeout a request started with, and gives the next request the new one" do
-      body_is_awaited = Channel(Nil).new(8)
+      body_is_awaited = Channel(Bool).new(8)
       list_of_resets = Channel({UInt32, H2::ErrorCode?}).new(1)
       server = HTTP2HostileServer.new do |peer, _index|
         peer.send_settings
@@ -819,7 +819,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
       Amber::HTTP2::Client::RequestClock.spec_as_it_chooses_a_wait = ->(phase : Amber::HTTP2::Client::RequestClock::Phase, wait : Time::Span) do
         if phase.reading_body?
           list_of_body_waits << wait
-          body_is_awaited.send(nil)
+          body_is_awaited.send(true)
         end
       end
       client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, read_timeout: 2.seconds)
