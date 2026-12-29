@@ -58,16 +58,18 @@ upgrade the app's dependencies together.
 
 1. When the pinned Amber release is older than 2.0.0-beta.26.1, replace its `commit:` line with
    `version: 2.0.0-beta.26.1` in its `shard.yml`.
-2. For `grant` and `asset_pipeline`, open the [release notes](https://github.com/amberframework/amber/releases)
+2. Open the [release notes](https://github.com/amberframework/amber/releases/tag/v2.0.0-beta.26.1)
    of the Amber release you move to and find "Apps with Grant or asset_pipeline".
-   Pin each shard with `version:` and the version named there, and remove old
-   `commit:` lines. [CHANGELOG.md](../CHANGELOG.md) has the upgrade notes of each
-   release on the way. A MySQL app coming from before beta.23 also moves its `mysql`
-   driver: follow the [MySQL steps of beta.23](../RELEASE_NOTES_V2_BETA23.md#mysql-apps),
-   or the newer driver pin your release notes name, and include `mysql` in the update.
+   For each of `grant` and `asset_pipeline` that you use, replace the old selector
+   with the exact `version:` shown there.
+   Every MySQL app must also replace its `mysql` selector with the exact
+   `version:` for `crimson-knight/crystal-mysql` in that section.
+   [CHANGELOG.md](../CHANGELOG.md) covers upgrades along the way. The
+   [MySQL steps of beta.23](../RELEASE_NOTES_V2_BETA23.md#mysql-apps)
+   explain the earlier driver change. Use the target release's pin for this upgrade.
    If your app uses Grant's own SQLite engine,
    [check its database files](../RELEASE_NOTES_V2_BETA25.md#apps-with-grant) before it starts again.
-3. Run `minecart update amber grant asset_pipeline`, omitting shards the app
+3. Run `minecart update amber grant asset_pipeline mysql`, omitting shards the app
    does not use. Check that `shard.lock` lists `amber` at `2.0.0-beta.26.1`.
    Verify the versions and checksums against those release notes,
    commit both files and use `minecart install --frozen` for subsequent installs.
@@ -737,8 +739,8 @@ dependencies:
 
 ```
 
-For apps that use Grant or asset_pipeline, open the
-[release notes](https://github.com/amberframework/amber/releases) of the Amber release you move to and pin
+For apps that use Grant, asset_pipeline or crystal-mysql, open the
+[release notes](https://github.com/amberframework/amber/releases/tag/v2.0.0-beta.26.1) of the Amber release you move to and pin
 the versions under "Apps with Grant or asset_pipeline" alongside Amber.
 
 ## Migration Checklist

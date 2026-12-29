@@ -47,8 +47,8 @@ CLI that pins it passes the vision gate.
    `LIB=VERSION@SHA` entries for `grant` or `asset_pipeline`. Use a newer version
    without the leading `v` and a full lowercase commit SHA for each. Include
    a separate `Released next: LIB VERSION` line for each in the matching
-   root file: `RELEASE_NOTES_V2_BETA<N>.md` for `2.0.0-beta.<N>`,
-   `RELEASE_NOTES_V2_RC<N>.md` for `2.0.0-rc.<N>` (use `<N>_<patch>` for a patch)
+   root file: `RELEASE_NOTES_V2_BETA<N>.md` for `beta.<N>`,
+   `RELEASE_NOTES_V2_RC<N>.md` for `rc.<N>` (use `<N>_<patch>` for a patch)
    before pushing the release commit.
    The run always tries the companions you name, also when the published ones
    already work, and stops when a commit carries another version than the one

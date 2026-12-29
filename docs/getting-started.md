@@ -40,15 +40,17 @@ environment configuration into the new project.
 Update the generated `shard.yml` in one step.
 When the pinned Amber release is older than 2.0.0-beta.26.1, replace its `commit:` line with
 `version: 2.0.0-beta.26.1`, as shown under "Manual framework installation".
-For `grant` and `asset_pipeline`, open the [release notes](https://github.com/amberframework/amber/releases)
+Open the [release notes](https://github.com/amberframework/amber/releases/tag/v2.0.0-beta.26.1)
 of the Amber release you move to and find "Apps with Grant or asset_pipeline".
-Replace each old selector with `version:` and the version named there.
-[CHANGELOG.md](../CHANGELOG.md) has the upgrade notes of each release on the way.
-A MySQL app coming from before beta.23 also moves its `mysql` driver: follow the
-[MySQL steps of beta.23](../RELEASE_NOTES_V2_BETA23.md#mysql-apps), or the newer
-driver pin your release notes name.
+For each of `grant` and `asset_pipeline` that you use, replace the old selector
+with the exact `version:` shown there.
+Every MySQL app must also replace its `mysql` selector with the exact
+`version:` for `crimson-knight/crystal-mysql` in that section.
+[CHANGELOG.md](../CHANGELOG.md) covers upgrades along the way. The
+[MySQL steps of beta.23](../RELEASE_NOTES_V2_BETA23.md#mysql-apps)
+explain the earlier driver change. Use the target release's pin for this upgrade.
 
-Run `minecart update amber grant asset_pipeline`, adding `mysql` if you use it.
+Run `minecart update amber grant asset_pipeline mysql`, omitting shards you do not use.
 Compare `shard.lock` with the versions and checksums in those release notes.
 Commit both files once the lock lists
 `amber` at `2.0.0-beta.26.1`; run `minecart install --frozen` on later installs.
@@ -154,7 +156,7 @@ dependencies:
 crystal: ">= 1.22.0, < 2.0"
 ```
 
-If your app uses Grant or asset_pipeline, [update those pins with Amber](#create-the-application).
+If your app uses Grant, asset_pipeline or crystal-mysql, [update those pins with Amber](#create-the-application).
 For a new lockfile, run `minecart install`. Configure the server as described in the
 [routing](guides/routing.md) and [configuration](guides/configuration.md)
 guides.

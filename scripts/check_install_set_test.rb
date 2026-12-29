@@ -36,6 +36,11 @@ class CheckInstallSetTest < Minitest::Test
     STDOUT.puts "Install set OK"
   CRYSTAL
 
+  def test_beta_26_1_names_the_asset_pipeline_follow_up
+    notes = File.read(File.expand_path("../RELEASE_NOTES_V2_BETA26_1.md", __dir__))
+    assert_nil InstallSet.follow_up_error("asset_pipeline", "0.45.0", "0.44.3", notes)
+  end
+
   def teardown
     FileUtils.remove_entry(@home)
   end

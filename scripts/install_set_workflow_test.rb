@@ -38,12 +38,17 @@ class InstallSetWorkflowTest < Minitest::Test
 
   def test_complete_workflow
     shell = <<~'BASH'
-      version=$(ruby -ryaml -e 'puts YAML.safe_load(File.read("shard.yml")).fetch("version")')
-      if [[ ! "$version" =~ ^2\.0\.0-(beta|rc)\.([0-9]+(\.[0-9]+)?)$ ]]; then
-        echo "Unsupported Amber release version: $version" | tee -a "$GITHUB_STEP_SUMMARY" >&2
-        exit 1
-      fi
-      notes="RELEASE_NOTES_V2_$(tr a-z A-Z <<< "${BASH_REMATCH[1]}")${BASH_REMATCH[2]//./_}.md"
+      notes=$(ruby -ryaml -e '
+        version = YAML.safe_load(File.read("shard.yml")).fetch("version")
+        release = /\A2\.0\.0-(beta|rc)\.(\d+(?:\.\d+)?)\z/.match(version) if version.is_a?(String)
+        unless release
+          message = "Unsupported Amber release version: #{version}\n"
+          File.open(ENV.fetch("GITHUB_STEP_SUMMARY"), "a") { |file| file.write(message) }
+          STDERR.write(message)
+          exit 1
+        end
+        puts "RELEASE_NOTES_V2_#{release[1].upcase}#{release[2].tr(".", "_")}.md"
+      ')
       if [[ ! -f "$notes" ]]; then
         echo "Missing release notes: $notes" | tee -a "$GITHUB_STEP_SUMMARY" >&2
         exit 1
@@ -88,7 +93,7 @@ class InstallSetWorkflowTest < Minitest::Test
     shell = workflow.fetch("jobs").fetch("install-set").fetch("steps").last.fetch("run")
     Dir.mktmpdir("install set") do |dir|
       Dir.mkdir("#{dir}/scripts")
-      File.write("#{dir}/shard.yml", "name: amber\nversion: #{version}\n")
+      File.write("#{dir}/shard.yml", "name: amber\nversion: #{version.to_json}\n")
       files.each { |name| File.write("#{dir}/#{name}", "Release notes\n") }
       Dir.mkdir("#{dir}/#{directory}") if directory
       File.write("#{dir}/scripts/check_install_set.rb", <<~'RUBY')
@@ -162,6 +167,14 @@ class InstallSetWorkflowTest < Minitest::Test
     message = "Expected up to two space-separated follows entries\n"
     ["#{GRANT} #{OTHER} extra", "#{GRANT}\n#{OTHER}"].each do |input|
       assert_equal [2, message, "Earlier output\n#{message}", nil], run_step(follows: input)
+    end
+  end
+
+  def test_decoded_version_is_checked_before_shell_substitution
+    ["2.0.0-rc.1\n", " 2.0.0-rc.1", "", nil, 2].each do |version|
+      message = "Unsupported Amber release version: #{version}\n"
+      assert_equal [1, message, "Earlier output\n#{message}", nil],
+                   run_step(version: version, files: ["RELEASE_NOTES_V2_RC1.md"]), version.inspect
     end
   end
 

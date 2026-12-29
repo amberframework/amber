@@ -53,7 +53,10 @@ module AmberKit
 
   # The badge shows the series and channel. The README text gives the full pin.
   def release_badge(version)
-    series, channel = version.match(/\A(\d+\.\d+)\.\d+(?:-([a-z]+)(?:\.\d+)+)?\z/).captures
+    release = /\A(\d+\.\d+)\.\d+(?:-(beta|rc)\.\d+(?:\.\d+)?)?\z/.match(version) if version.is_a?(String)
+    raise ArgumentError, "Unsupported Amber release version: #{version.inspect}" unless release
+
+    series, channel = release.captures
     [series, channel&.upcase].compact.join(' ')
   end
 

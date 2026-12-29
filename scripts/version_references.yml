@@ -18,10 +18,12 @@ references:
   - {path: README.md, text: "github: amberframework/amber\n    version: {version}\n"}
   - {path: docs/beta-installation.md, text: "release contract for Amber `{version}` and"}
   - {path: docs/beta-installation.md, text: "names a release older than `{version}`, move"}
+  - {path: docs/getting-started.md, text: 'https://github.com/amberframework/amber/releases/tag/v{version})'}
   - {path: docs/getting-started.md, text: "release is older than {version}, replace"}
   - {path: docs/getting-started.md, text: "`version: {version}`, as shown"}
   - {path: docs/getting-started.md, text: "`amber` at `{version}`;"}
   - {path: docs/getting-started.md, text: "github: amberframework/amber\n    version: {version}\n"}
+  - {path: docs/migration-guide.md, text: 'https://github.com/amberframework/amber/releases/tag/v{version})', count: 2}
   - {path: docs/migration-guide.md, text: "release is older than {version}, replace"}
   - {path: docs/migration-guide.md, text: "`version: {version}` in its"}
   - {path: docs/migration-guide.md, text: "`amber` at `{version}`."}

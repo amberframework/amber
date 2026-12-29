@@ -93,3 +93,5 @@ one of them.
 | Mica | 0.10.6 |
 
 `shard.lock` holds the checksums of Beryl and Mica.
+
+Released next: asset_pipeline 0.45.0
