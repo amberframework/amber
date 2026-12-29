@@ -44,7 +44,7 @@ scan:
 
 # History stays as written: whole files, and a version right after one of
 # these words.
-history_files: [CHANGELOG.md, "RELEASE_NOTES_V2_{BETA,RC}[0-9]*.md"]
+history_files: [CHANGELOG.md, "RELEASE_NOTES_V2_{BETA,RC}[0-9]*.md", "docs/release-candidate-1/*.md"]
 history_words: [since, before, until, added in, changed in, fixed in, new in]
 
 # Sentences, as {path, text}, whose numbers stay as written: what the Amber

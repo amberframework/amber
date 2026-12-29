@@ -1,16 +1,16 @@
 # Getting Started
 
-This guide creates the supported Amber V2 beta application: a server-rendered
+This guide creates the supported Amber V2 application: a server-rendered
 web app using ECR templates and the standalone Amber CLI.
 
 ## Prerequisites
 
-- A platform and installation method listed in the beta support guide
+- A platform and installation method listed in the [installation guide](beta-installation.md)
 - Crystal 1.22 or newer (but earlier than Crystal 2.0)
 - Git and Minecart
 - Amber CLI 2.0.22 or newer
 
-Follow the [beta installation guide](beta-installation.md) if `amber --version`
+Follow the [installation guide](beta-installation.md) if `amber --version`
 does not work yet.
 
 ## Create the application
@@ -38,9 +38,9 @@ a server database. The generator writes the matching driver, connection, and
 environment configuration into the new project.
 
 Update the generated `shard.yml` in one step.
-When the pinned Amber release is older than 2.0.0-beta.26.1, replace its `commit:` line with
-`version: 2.0.0-beta.26.1`, as shown under "Manual framework installation".
-Open the [release notes](https://github.com/amberframework/amber/releases/tag/v2.0.0-beta.26.1)
+When the pinned Amber release is older than 2.0.0-rc.1, replace its `commit:` line with
+`version: 2.0.0-rc.1`, as shown under "Manual framework installation".
+Open the [release notes](https://github.com/amberframework/amber/releases/tag/v2.0.0-rc.1)
 of the Amber release you move to and find "Apps with Grant or asset_pipeline".
 For each of `grant` and `asset_pipeline` that you use, replace the old selector
 with the exact `version:` shown there.
@@ -53,7 +53,7 @@ explain the earlier driver change. Use the target release's pin for this upgrade
 Run `minecart update amber grant asset_pipeline mysql`, omitting shards you do not use.
 Compare `shard.lock` with the versions and checksums in those release notes.
 Commit both files once the lock lists
-`amber` at `2.0.0-beta.26.1`; run `minecart install --frozen` on later installs.
+`amber` at `2.0.0-rc.1`; run `minecart install --frozen` on later installs.
 
 ## Verify before you edit
 
@@ -144,14 +144,14 @@ override.
 ## Manual framework installation
 
 The CLI is the supported onboarding path. If you need to add Amber to an
-existing Crystal application, pin the beta rather than the moving development
+existing Crystal application, pin the release rather than the moving development
 branch:
 
 ```yaml
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.26.1
+    version: 2.0.0-rc.1
 
 crystal: ">= 1.22.0, < 2.0"
 ```
@@ -161,7 +161,7 @@ For a new lockfile, run `minecart install`. Configure the server as described in
 [routing](guides/routing.md) and [configuration](guides/configuration.md)
 guides.
 
-## Generator support during the beta
+## Generator support
 
 The web application template, Grant models, SQLite migrations, and resource
 scaffolds are release-gated together. Authentication, API-only resource, and
@@ -170,7 +170,7 @@ table before relying on a preview surface in a project.
 
 ## Next steps
 
-- [Beta installation and troubleshooting](beta-installation.md)
+- [Installation and troubleshooting](beta-installation.md)
 - [Routing](guides/routing.md)
 - [Configuration](guides/configuration.md)
 - [Schema API](guides/schema-api.md)

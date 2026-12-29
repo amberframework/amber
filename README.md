@@ -14,7 +14,7 @@
     <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/brand/badges-phone-dark.svg">
     <source media="(max-width: 600px)" srcset="docs/brand/badges-phone-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/badges-dark.svg">
-    <img src="docs/brand/badges-light.svg" alt="2.0 beta, Crystal 1.22 or newer, macOS and Linux, SQLite, Postgres and MySQL, MIT license">
+    <img src="docs/brand/badges-light.svg" alt="2.0 RC, Crystal 1.22 or newer, macOS and Linux, SQLite, Postgres and MySQL, MIT license">
   </picture>
 </p>
 
@@ -42,10 +42,10 @@ The trust line lets Homebrew load the compiler and Minecart formulae that `amber
 Open <http://localhost:3000> for your first page, and `/pets` for the feature you just made.
 
 > [!IMPORTANT]
-> **Amber 2.0.0-beta.26.1 is the newest release.** Use prereleases to try Amber and for new projects that can take breaking changes. Use a stable release in production.
+> **Amber 2.0.0-rc.1 is the newest release.** Use prereleases to try Amber and for new projects that can take breaking changes. Use a stable release in production.
 > A new app can start on an older release. [Update Amber, Grant, asset_pipeline and the MySQL driver together](docs/getting-started.md#create-the-application).
 
-[Installation guide](docs/beta-installation.md) · [First app, step by step](docs/getting-started.md) · [Coming from Amber 1.x](docs/migration-guide.md) · [Help build Amber](#help-build-amber)
+[Install the release candidate](docs/release-candidate-1/install.md) · [First app, step by step](docs/release-candidate-1/first-app.md) · [Known issues](docs/release-candidate-1/known-issues.md) · [All supported platforms](docs/beta-installation.md) · [Coming from Amber 1.x](docs/migration-guide.md) · [Help build Amber](#help-build-amber)
 
 <img src="docs/brand/first-page.svg" width="100%" alt="The first page of a new Amber app in a browser. It says: Your new idea starts here. A card lists the first edits to make.">
 
@@ -177,7 +177,7 @@ Amber 1.x is deprecated and takes no more changes. Its last release is [v1.5.0](
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.26.1
+    version: 2.0.0-rc.1
 ```
 
 Then run `minecart install` and follow [routing](docs/guides/routing.md) and [configuration](docs/guides/configuration.md).

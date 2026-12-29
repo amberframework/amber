@@ -1,6 +1,9 @@
 # Changelog
 
-## 2.0.0-beta.27 (unreleased)
+## 2.0.0-rc.1 (2026-12-30)
+
+The first release candidate. The [release notes](RELEASE_NOTES_V2_RC1.md) say what to
+try first, which versions belong together and which issues are known.
 
 ### Upgrade notes
 

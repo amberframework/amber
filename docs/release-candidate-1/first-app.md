@@ -1,0 +1,167 @@
+# Give a pet a page
+
+Start with the [installed tools](install.md) and a terminal in a folder where you can create `my_app`.
+Use a fresh shell with `DATABASE_URL`, `AMBER_DATABASE_URL` and `AMBER_ENV` unset.
+A database URL from your shell takes priority over the app’s test settings.
+
+## 1. Start a web app
+
+```bash
+amber new my_app --type web -y
+cd my_app
+grep -A3 '^  amber:' shard.lock
+```
+
+The `-y` option accepts the defaults.
+Amber creates an app with SQLite.
+It writes the lock file and installs the dependencies.
+Check that the Amber entry says `2.0.0-rc.1` and matches the [release checksum](../../RELEASE_NOTES_V2_RC1.md#pinned-dependencies).
+If you see a beta, stop and check the CLI version and [upgrade guide](upgrade.md).
+Check Grant and Asset Pipeline against the same table.
+Stop on a missing or different checksum.
+
+With CLI 2.0.35, check for a new Git repository if Git is available.
+Expect Amber to use an enclosing repository if that repository tracks `my_app/shard.yml` or would let you add it.
+Use `--skip-git` at creation time to skip initialization.
+You make the first commit.
+If the generator warns that Git setup failed, fix that warning before step 4.
+
+To check project setup, run `amber doctor` beside `shard.yml`.
+With Claude Code, first open the project there once and accept its trust prompt.
+Until you do, `amber doctor` marks that line `[FAIL]`; the app itself is not affected.
+Review any hook files it identifies before trusting them.
+If you use Claude Code, try `amber setup:permissions` to open the project’s permissions page.
+
+```bash
+amber assets check
+amber watch
+```
+
+Leave the watcher running.
+Open <http://127.0.0.1:3000> when the server starts.
+Look for “Your new idea starts here.”
+View the page source and open the stylesheet link under `/assets/`.
+You should see CSS.
+
+## 2. Change the page
+
+Open `src/views/home/index.ecr`.
+Replace `Your new idea` with `Your pet list` and save.
+Wait for the watcher to rebuild and refresh the browser.
+The heading should read “Your pet list starts here.”
+Press **Ctrl-C** in the terminal.
+
+## 3. Give each pet a name and species
+
+Run these commands beside `shard.yml`.
+A scaffold gives you the pages, a model, a migration, a controller, a schema and tests.
+The two migration commands prepare separate databases.
+Check for `db/my_app_development.db` and `db/my_app_test.db` after they run.
+
+```bash
+amber generate scaffold Pet pet_name:string:required species:string:required is_adopted:bool
+amber database migrate
+AMBER_ENV=test amber database migrate
+AMBER_ENV=test crystal-alpha spec
+```
+
+Look for zero failures and zero errors.
+If a spec fails, [report the first failure](testing.md) with its output.
+
+```bash
+amber watch
+```
+
+Open <http://127.0.0.1:3000/pets/new>.
+Enter Pepper for the pet name and Cat for the species.
+Save the form.
+Open <http://127.0.0.1:3000/pets> and refresh.
+Pepper should still be there.
+Choose **Edit**, check the adoption box and save again.
+Reopen the edit page and check that the box stays checked.
+Stop the watcher with **Ctrl-C**.
+
+## 4. Save your work
+
+If you use Git, check your name and email are configured.
+Run one line at a time.
+Review the files before committing.
+Keep local databases and secrets out of Git.
+Keep `shard.lock`, `.minecart-policy.yml` and the generated project settings with the app.
+
+```bash
+git add -- .
+git status
+git commit -m "New Amber app" -- .
+```
+
+In a fresh clone, use the checked-in versions.
+
+```bash
+minecart install --frozen
+```
+
+If you used `--no-deps`, run that frozen install before step 1’s asset check.
+Then finish setup with this command.
+
+```bash
+minecart assistant init
+```
+
+## Try a live page
+
+Use the same disposable local app with the watcher stopped.
+The generated socket accepts everyone.
+Keep it local and use sample data.
+
+```bash
+amber generate channel Chat
+```
+
+In `config/routes.cr`, add this line inside the existing `routes :web do` block.
+
+```crystal
+websocket "/chat", ChatSocket
+```
+
+Append this code to `app/assets/javascript/app.js`.
+It adds a button and a message to the home page.
+The generated channel sends each message to subscribers in the same room.
+
+```javascript
+if (location.pathname === "/") {
+  const button = document.createElement("button");
+  const status = document.createElement("p");
+  button.textContent = "Call Pepper";
+  button.disabled = true;
+  document.body.prepend(button, status);
+  const socket = new WebSocket("ws://" + location.host + "/chat");
+  const send = (event, payload) => socket.send(JSON.stringify({
+    event, topic: "chat:lobby", payload
+  }));
+  socket.onopen = () => {
+    send("join", {});
+    button.disabled = false;
+  };
+  button.onclick = () => send("message", {message: "Pepper is here!"});
+  socket.onclose = () => {
+    button.disabled = true;
+    status.textContent = "Connection closed";
+  };
+  socket.onmessage = ({data}) => {
+    const reply = JSON.parse(data);
+    if (reply.event === "message") status.textContent = reply.payload.message;
+  };
+}
+```
+
+```bash
+amber watch
+```
+
+Open <http://127.0.0.1:3000> in two tabs.
+Wait for both buttons to become active.
+Click **Call Pepper** in one tab.
+Look for “Pepper is here!” in the other tab without refreshing.
+Press **Ctrl-C** when done.
+See [WebSockets](https://github.com/amberframework/amber/blob/v2-dev/docs/guides/websockets.md) for how to check who may connect.
