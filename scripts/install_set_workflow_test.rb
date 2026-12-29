@@ -23,7 +23,7 @@ class InstallSetWorkflowTest < Minitest::Test
   def test_reviewed_checker
     file = File.join(__dir__, "check_install_set.rb")
     assert File.file?(file), "Missing #{file}"
-    assert_equal "07ca1697ed3487607191cabd7ab795da22f6f3d6b55c606fcc290310d38bc5f4",
+    assert_equal "ab4e3f5f1bf07c5b71726a4fae81dcfcc80054fe680fed444024dfcd55c9828a",
                  Digest::SHA256.file(file).hexdigest
   end
 
@@ -126,6 +126,12 @@ class InstallSetWorkflowTest < Minitest::Test
                  run_step(version: "2.0.0-beta.26.1", files: [NOTES, PATCH_NOTES])
   end
 
+  def test_smallest_beta
+    args = ["--library", "amber", "--commit", SHA, "--notes", "RELEASE_NOTES_V2_BETA0.md"]
+    assert_equal [0, "", "Earlier output\n# Install set report\n", args],
+                 run_step(version: "2.0.0-beta.0", files: ["RELEASE_NOTES_V2_BETA0.md"])
+  end
+
   def test_missing_notes_stops_before_the_checker
     message = "Missing release notes: #{PATCH_NOTES}\n"
     assert_equal [1, message, "Earlier output\n#{message}", nil],
@@ -145,7 +151,7 @@ class InstallSetWorkflowTest < Minitest::Test
   end
 
   def test_version_must_match_the_entire_beta_number
-    %w[x2.0.0-beta.26 2x0.0-beta.26 2.0x0-beta.26 2.0.0-betax26 2.0.0-beta.
+    %w[2.0.0-beta 2.0.0-beta.-1 x2.0.0-beta.26 2x0.0-beta.26 2.0x0-beta.26 2.0.0-betax26 2.0.0-beta.
        2.0.0-beta.26. 2.0.0-beta.26x1 2.0.0-beta.26.1.2 2.0.0-beta.26rc].each do |version|
       message = "Unsupported Amber release version: #{version}\n"
       assert_equal [1, message, "Earlier output\n#{message}", nil], run_step(version: version)

@@ -13,7 +13,7 @@ class CheckInstallSetTest < Minitest::Test
   BASE = ["--library", "amber", "--commit", A, "--notes", "notes"]
   FOLLOW = ["--follows", "asset_pipeline=0.45.0@#{F}"]
   BOTH = FOLLOW + ["--follows", "grant=0.33.0@#{H}"]
-  USAGE = "Usage: ruby install_set/check_install_set.rb --library amber|grant|asset_pipeline --commit SHA --notes FILE [--follows LIB=VERSION@SHA]... > report.md\n"
+  USAGE = "Usage: ruby #{$PROGRAM_NAME} --library amber|grant|asset_pipeline --commit SHA --notes FILE [--follows LIB=VERSION@SHA]... > report.md\n"
   CONFLICT = "Grant 0.32.6 requires Beryl 0.2.14\nasset_pipeline 0.44.3 requires Beryl 0.2.10"
   LOCK_ERROR = "released lock: exit 7\n#{CONFLICT}"
   LOOKUP = [
@@ -61,20 +61,23 @@ class CheckInstallSetTest < Minitest::Test
     JSON.generate("object"=>{"type"=>type, "sha"=>sha})
   end
 
-  def lock(ap = P, grant = G)
+  # The versions that the commits carry in these tests.
+  VERSIONS = {P=>"0.44.2", F=>"0.45.0", G=>"0.32.6", H=>"0.33.0"}.freeze
+
+  def lock(ap = P, grant = G, version = VERSIONS.fetch(ap))
     <<~YAML
       version: 2.0
       shards:
         amber: {version: 2.0.0-beta.26.1+git.commit.#{A}}
-        grant: {version: 0.32.6+git.commit.#{grant}}
-        asset_pipeline: {version: 0.44.2+git.commit.#{ap}}
+        grant: {version: #{VERSIONS.fetch(grant)}+git.commit.#{grant}}
+        asset_pipeline: {version: #{version}+git.commit.#{ap}}
         beryl: {version: 0.2.14}
         mica: {version: 0.10.6}
     YAML
   end
 
-  def success(ap = P, grant = G)
-    [["", 0, lock(ap, grant)], [""], [""], ["Install set OK\n"]]
+  def success(ap = P, grant = G, version = VERSIONS.fetch(ap))
+    [["", 0, lock(ap, grant, version)], [""], [""], ["Install set OK\n"]]
   end
 
   def manifest(ap = P, grant = G)
@@ -97,7 +100,8 @@ class CheckInstallSetTest < Minitest::Test
   def test_decision_table
     # Released rows × proposed columns. Each cell covers absent, incomplete and ready follow-ups.
     table = {
-      pass: Array.new(4, [:released, :released, :released]),
+      pass: [[:released, :retry, :retry], [:released, :stop, :coordinated],
+             [:released, :stop, :stop], [:released, :stop, :stop]],
       stop: Array.new(4, [:stop, :stop, :stop]),
       fail: [[:stop, :retry, :retry], [:stop, :stop, :coordinated],
              [:stop, :stop, :stop], [:stop, :stop, :stop]]
@@ -192,7 +196,7 @@ class CheckInstallSetTest < Minitest::Test
     %w[N.0.0 0.N.0 0.44.N 0.45.0-rc.N 0.45.0-rc.1.N].each do |form|
       low, max, over = %w[2147483646 2147483647 2147483648].map { |n| form.sub("N", n) }
       @notes = "Released next: asset_pipeline #{max}"
-      @replies = lookup + [[CONFLICT, 7]] + success(F)
+      @replies = lookup + [[CONFLICT, 7]] + success(F, G, max)
       @replies[3] = [pages("v#{low}", "v0.0.0")]
       args = BASE + ["--follows", "asset_pipeline=#{max}@#{F}"]
       assert_equal expected("PASS — follows asset_pipeline #{max}", LOCK_ERROR, max, low), invoke(args, 0)
@@ -208,7 +212,7 @@ class CheckInstallSetTest < Minitest::Test
 
   def test_published_prerelease_neighbor
     @replies[3] = [pages("v0.45.0-rc.1", "v0.44.9")]
-    @replies.concat([[CONFLICT, 7]] + success(F))
+    @replies.concat([[CONFLICT, 7]] + success(F, G, "0.45.0-rc.2"))
     @notes = "Released next: asset_pipeline 0.45.0-rc.2"
     args = BASE + ["--follows", "asset_pipeline=0.45.0-rc.2@#{F}"]
     assert_equal "# PASS — follows asset_pipeline 0.45.0-rc.2\n", invoke(args, 0).lines.first
@@ -359,9 +363,10 @@ class CheckInstallSetTest < Minitest::Test
              "- minecart Minecart 14", "- crystal-alpha Crystal 1.22.3", "- uname Darwin 25.1"]
     steps = ["notes", "grant releases", "grant v0.32.6", "grant v0.32.6", "asset_pipeline releases",
              "asset_pipeline v#{latest}", "minecart --version", "crystal-alpha --version", "uname -sr", "released lock"]
-    if proposed
-      lines.concat(["## Proposed", "- amber candidate @ #{A}", "- grant 0.32.6 @ #{G}", "- asset_pipeline #{proposed} @ #{F}"])
-      steps << "proposed lock"
+    complete = lambda do |set, version|
+      lines.concat(["- Locked amber 2.0.0-beta.26.1", "- Locked grant 0.32.6", "- Locked asset_pipeline #{version}",
+                    "- Locked beryl 0.2.14", "- Locked mica 0.10.6"])
+      ["lock evidence", "install", "installed pins", "build", "run"].each { |step| steps << "#{set} #{step}" }
     end
     failed = failure && failure.split(":").first
     if failure && !proposed
@@ -369,9 +374,12 @@ class CheckInstallSetTest < Minitest::Test
       steps = steps.take(steps.index(failed) + 1)
       lines = lines.take(4) if steps.size <= 5
     else
-      lines.concat(["- Locked amber 2.0.0-beta.26.1", "- Locked grant 0.32.6", "- Locked asset_pipeline 0.44.2",
-                    "- Locked beryl 0.2.14", "- Locked mica 0.10.6"])
-      ["lock evidence", "install", "installed pins", "build", "run"].each { |step| steps << "#{proposed ? 'proposed' : 'released'} #{step}" }
+      complete.call("released", "0.44.2") unless failure
+      if proposed
+        lines.concat(["## Proposed", "- amber candidate @ #{A}", "- grant 0.32.6 @ #{G}", "- asset_pipeline #{proposed} @ #{F}"])
+        steps << "proposed lock"
+        complete.call("proposed", proposed)
+      end
     end
     lines.concat(["", "| Step | Result | Seconds |", "| --- | --- | ---: |"])
     steps.each { |s| lines << "| #{s} | #{s == failed ? 'FAIL' : 'OK'} | TIME |" }
@@ -383,9 +391,14 @@ class CheckInstallSetTest < Minitest::Test
     case kind
     when :released
       @replies.concat(success)
-      report = invoke(BASE + FOLLOW, 0, "", real)
-      assert_equal expected("PASS — released set (--follows unneeded)"), report
+      report = invoke(BASE, 0, "", real)
+      assert_equal expected("PASS — released set"), report
       assert_equal LOOKUP + BUILD, @calls
+    when :named
+      @replies.concat(success + success(F))
+      report = invoke(BASE + FOLLOW, 0, "", real)
+      assert_equal expected("PASS — follows asset_pipeline 0.45.0", nil, "0.45.0"), report
+      assert_equal LOOKUP + BUILD + BUILD, @calls
     when :stop
       @replies << [CONFLICT, 7]
       report = invoke(BASE, 1, "STOP — #{LOCK_ERROR}\n", real)
@@ -399,14 +412,16 @@ class CheckInstallSetTest < Minitest::Test
       assert_equal expected("PASS — follows asset_pipeline 0.45.0", LOCK_ERROR, "0.45.0"), report
       assert_equal LOOKUP + BUILD.take(1) + BUILD, @calls
     end
-    assert_equal [[manifest, PROBE]] + (kind == :coordinated ? [[manifest(F), PROBE]] : []), @saved.map { |row| row.drop(1) }
+    assert_equal [[manifest, PROBE]] + (%i[named coordinated].include?(kind) ? [[manifest(F), PROBE]] : []), @saved.map { |row| row.drop(1) }
     assert_equal @saved.size, @saved.map(&:first).uniq.size
     @saved.each { |dir,| refute File.exist?(dir) }
     return if real
-    assert_equal [30]*8 + (kind == :coordinated ? [180] : []) + [180, 300, 600, 10].take(@calls.size - 8), @limits
+    build = [180, 300, 600, 10]
+    limits = {released: build, named: build + build, stop: [180], coordinated: [180] + build}
+    assert_equal [30]*8 + limits.fetch(kind), @limits
   end
 
-  [:released, :stop, :coordinated].each do |kind|
+  [:released, :named, :stop, :coordinated].each do |kind|
     define_method("test_cli_#{kind}") { verify_run(kind, true) }
     define_method("test_transcript_#{kind}") { verify_run(kind, false) }
   end
@@ -424,11 +439,45 @@ class CheckInstallSetTest < Minitest::Test
                            "notes: missing line\nReleased next: grant 0.33.0\n")
     @notes = "Grant 0.33.0"
     stale = ["--follows", "grant=0.32.6@#{H}"]
+    @replies[9][2] = lock(F, H).sub("version: 0.33.0+", "version: 0.32.6+")
     invoke(BASE + FOLLOW + stale, 1, "STOP — #{LOCK_ERROR}\nnotes: missing line\nReleased next: asset_pipeline 0.45.0\nfollows: grant 0.32.6 must be newer than 0.32.6\n")
   end
 
+  # The released set passes in each case, and the named release still decides.
+  def test_named_follow_up_decides_beside_a_working_released_set
+    list = @replies
+    exact = "Released next: asset_pipeline 0.45.0"
+    [["", success(F), "notes: missing line\n#{exact}"],
+     [exact, [[CONFLICT, 7]], "proposed lock: exit 7\n#{CONFLICT}"],
+     [exact, success(F).take(3) + [["late", :timeout]], "proposed run: timeout after 10s\nlate"]].each do |notes, tail, reason|
+      @notes = notes
+      @replies = list + success + tail
+      invoke(BASE + FOLLOW, 1, "STOP — #{reason}\n")
+      assert_equal LOOKUP + BUILD + BUILD.take(tail.size), @calls
+    end
+    @notes = "Released next: asset_pipeline 0.44.3"
+    @replies = list + success + success(F, G, "0.44.3")
+    invoke(BASE + ["--follows", "asset_pipeline=0.44.3@#{F}"], 1,
+           "STOP — follows: asset_pipeline 0.44.3 must be newer than 0.44.3\n")
+  end
+
+  # Both named libraries, each with its own version or another one at the same commit.
+  def test_named_version_at_its_commit
+    list = @replies
+    right = lock(F, H)
+    [["0.45.0", "0.44.3"], ["0.45.0", "0.45.0-rc.1"], ["0.45.0", "0.45.0.1"], ["0.33.0", "0.32.6"]].each do |version, other|
+      lib = version == "0.33.0" ? "grant" : "asset_pipeline"
+      @replies = list + [[CONFLICT, 7], ["", 0, right.sub("version: #{version}+", "version: #{other}+")]]
+      invoke(BASE + BOTH, 1, "STOP — #{LOCK_ERROR}\nproposed lock evidence: wrong #{lib} version #{other}\n")
+      assert_equal LOOKUP + [BUILD.first]*2, @calls
+    end
+    @replies = list + [[CONFLICT, 7]] + success(F, H)
+    assert_equal "# PASS — follows asset_pipeline 0.45.0, grant 0.33.0\n", invoke(BASE + BOTH, 0).lines.first
+  end
+
   def test_cli_refusal
-    assert_equal [2, "", USAGE], external(BASE + %w[--report other.md])
+    usage = USAGE.sub($PROGRAM_NAME, "install_set/check_install_set.rb")
+    assert_equal [2, "", usage], external(BASE + %w[--report other.md])
     refute File.exist?(File.join(@home, "other.md"))
     assert_empty @calls
   end

@@ -11,7 +11,7 @@ class InstallSet
   NUMBER = /0|[1-9]\d*/
   VERSION = /\A(#{NUMBER})\.(#{NUMBER})\.(#{NUMBER})(?:-([a-z]+)\.(#{NUMBER})(?:\.([1-9]\d*))?)?\z/
   LOCK_VERSION = /\A\d+[-.][-.a-zA-Z\d]+\z/
-  USAGE = "Usage: ruby install_set/check_install_set.rb --library amber|grant|asset_pipeline --commit SHA --notes FILE [--follows LIB=VERSION@SHA]... > report.md"
+  USAGE = "Usage: ruby #{$PROGRAM_NAME} --library amber|grant|asset_pipeline --commit SHA --notes FILE [--follows LIB=VERSION@SHA]... > report.md"
   PROBE = <<~CRYSTAL
     require "amber"
     require "grant"
@@ -50,10 +50,10 @@ class InstallSet
     2
   end
 
-  # Only an ordinary failed attempt can justify testing a coordinated release.
+  # A named follow-up is always tried, also when the released set passes.
   def self.decide(released, proposed, errors)
-    return :released if released == :pass
-    return :stop unless released == :fail && !errors.empty?
+    return :stop if released == :stop
+    return released == :pass ? :released : :stop if errors.empty?
     return :retry if proposed == :pending
     proposed == :pass && errors.none? ? :coordinated : :stop
   end
@@ -85,7 +85,7 @@ class InstallSet
   def check(path)
     verdict = evaluate(path)
     message = case verdict
-              when :released then "PASS — released set" + (@follows.empty? ? "" : " (--follows unneeded)")
+              when :released then "PASS — released set"
               when :coordinated then "PASS — follows " + @follows.map { |lib, pin| "#{lib} #{pin.version}" }.join(", ")
               else "STOP — #{@failures.last.lines.first.chomp}"
               end
@@ -224,6 +224,7 @@ class InstallSet
       raise Stop, "missing #{lib} version" unless LOCK_VERSION.match?(version)
       pin = pins[lib]
       raise Stop, "wrong #{lib} commit" if pin && commit != pin.commit
+      raise Stop, "wrong #{lib} version #{version}" if pin && pin.equal?(@follows[lib]) && version != pin.version
       @details << "- Locked #{lib} #{version}"
     end
     text

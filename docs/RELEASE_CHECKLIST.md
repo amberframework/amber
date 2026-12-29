@@ -49,6 +49,9 @@ CLI that pins it passes the vision gate.
    a separate `Released next: LIB VERSION` line for each in the matching
    root file `RELEASE_NOTES_V2_BETA<N>.md` (use `<N>_<patch>` for a patch beta)
    before pushing the release commit.
+   The run always tries the companions you name, also when the published ones
+   already work, and stops when a commit carries another version than the one
+   you named.
 
    ```bash
    branch=$(git branch --show-current)
