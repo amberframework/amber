@@ -55,7 +55,7 @@ struct CBORRequestIOLetterCounts
 end
 
 # Counts how often a decoded value was handed to its type.
-private struct CBORHookedLetter
+struct CBORHookedLetter
   include Amber::Schema::CBOR::Serializable
 
   class_property hook_runs = 0_u8
