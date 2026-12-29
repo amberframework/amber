@@ -129,12 +129,12 @@ module Amber::Schema::CBOR
   class BufferedBody < IO
     # A read this long, made with no bytes in hand, goes to the body itself,
     # which can fill it without going through its own buffer.
-    DIRECT_READ_BYTES = 4_096
+    DIRECT_READ_BYTES = 4_096_u32
 
     # The bytes in hand: peeked and not read yet.
     @unread = Bytes.empty
     # The bytes read since the last peek, which the body still has to skip.
-    @bytes_to_skip = 0
+    @bytes_to_skip = 0_u32
     # Whether the body answers `#peek`; one that does not is read directly.
     @peeks = true
 
@@ -161,23 +161,24 @@ module Amber::Schema::CBOR
     def initialize(@body : IO)
     end
 
+    # `IO#read` fixes the `Int32`.
     # collar: none, :nodoc: the CBOR reader calls it; the walk in cbor_buffered_body_spec.cr covers it
     def read(slice : Bytes) : Int32
       return 0 if slice.empty?
-      return @body.read(slice) unless fill_for?(slice.size)
+      return @body.read(slice) unless fill_for?(slice.size.to_u32)
 
       count = Math.min(slice.size, @unread.size)
       @unread.to_unsafe.copy_to(slice.to_unsafe, count)
-      take(count)
+      take(count.to_u32)
       count
     end
 
     # collar: none, :nodoc: the CBOR reader calls it; the walk in cbor_buffered_body_spec.cr covers it
     def read_byte : UInt8?
-      return @body.read_byte unless fill_for?(1)
+      return @body.read_byte unless fill_for?(1_u32)
 
       byte = @unread.first?
-      take(1) if byte
+      take(1_u32) if byte
       byte
     end
 
@@ -192,7 +193,7 @@ module Amber::Schema::CBOR
       count = @bytes_to_skip
       return if count == 0
 
-      @bytes_to_skip = 0
+      @bytes_to_skip = 0_u32
       @unread = Bytes.empty
       @body.skip(count)
     end
@@ -201,7 +202,7 @@ module Amber::Schema::CBOR
     # are peeked first when there are none. They are empty at the end of the
     # body. False for a long read, and for a body that cannot peek.
     # collar: none, #read and #read_byte call it; cbor_buffered_body_spec.cr covers 4,095 and 4,096 bytes
-    private def fill_for?(size : Int32) : Bool
+    private def fill_for?(size : UInt32) : Bool
       return true unless @unread.empty?
       return false unless @peeks
 
@@ -215,7 +216,7 @@ module Amber::Schema::CBOR
       @peeks
     end
 
-    private def take(count : Int32) : Nil
+    private def take(count : UInt32) : Nil
       @unread += count
       @bytes_to_skip += count
     end
@@ -228,7 +229,7 @@ module Amber::Schema::CBOR
   # buffer. A longer one is written piece by piece, so it needs no buffer of
   # its own size.
   # collar: none, :nodoc: called by respond_with; cbor_buffered_body_spec.cr covers 1,024 and 1,025 bytes and a wrong size
-  def write_sized_json(io : IO, value : JSON::Any, size : Int32) : Nil
+  def write_sized_json(io : IO, value : JSON::Any, size : UInt32) : Nil
     return write_json(io, value) if size > SINGLE_WRITE_BYTES
 
     buffer = uninitialized UInt8[SINGLE_WRITE_BYTES]

@@ -5,8 +5,10 @@ require "../../spec_helper"
 private class WindowedBody < IO
   # The reads that reached the body itself.
   getter reads = 0_u32
+  # The looks at the body's buffer.
+  getter peeks = 0_u32
 
-  def initialize(bytes : Bytes, @window : Int32, @peekable : Bool = true)
+  def initialize(bytes : Bytes, @window : UInt32, @peekable : Bool = true)
     @bytes = bytes
   end
 
@@ -17,14 +19,15 @@ private class WindowedBody < IO
 
   def read(slice : Bytes) : Int32
     @reads += 1_u32
-    count = {slice.size, @bytes.size, @window}.min
+    count = {slice.size, @bytes.size, @window.to_i32}.min
     @bytes[0, count].copy_to(slice)
     @bytes += count
     count
   end
 
   def peek : Bytes?
-    @bytes[0, Math.min(@bytes.size, @window)] if @peekable
+    @peeks += 1_u32
+    @bytes[0, Math.min(@bytes.size, @window.to_i32)] if @peekable
   end
 
   def skip(bytes_count : Int) : Nil
@@ -55,7 +58,7 @@ end
 private class ForgetfulBody < Amber::Schema::CBOR::BufferedBody
   def skip_read_bytes : Nil
     @unread = Bytes.empty
-    @bytes_to_skip = 0
+    @bytes_to_skip = 0_u32
   end
 end
 
@@ -69,13 +72,13 @@ private RULE = "Rule: a document reads the body's bytes once each, in order, and
 # first one that breaks `RULE`.
 private def walk_reads(reader : T.class) : UInt32 | String forall T
   # 0 is `read_byte`; the last size goes past the buffer when none is in hand.
-  read_sizes = {0, 1, 2, T::DIRECT_READ_BYTES}
+  read_sizes = {0_u32, 1_u32, 2_u32, T::DIRECT_READ_BYTES}
   buffer = Bytes.new(T::DIRECT_READ_BYTES)
   cases = 0_u32
   {true, false}.each do |peekable|
     (0..5).each do |body_size|
       whole = Bytes.new(body_size) { |index| (index + 1).to_u8 }
-      (1..3).each do |window|
+      (1_u32..3_u32).each do |window|
         (0..4).each do |read_count|
           (read_sizes.size ** read_count).times do |choice|
             {false, true}.each do |fails|
@@ -116,7 +119,7 @@ private def walk_reads(reader : T.class) : UInt32 | String forall T
 end
 
 # A string value whose encoding, with its three-byte head, is *size* bytes.
-private def text_of_encoded_size(size : Int32) : JSON::Any
+private def text_of_encoded_size(size : UInt16) : JSON::Any
   JSON::Any.new("a" * (size - 3))
 end
 
@@ -128,6 +131,16 @@ describe Amber::Schema::CBOR::BufferedBody do
 
     it "fails the walk when the reader does not move the body" do
       walk_reads(ForgetfulBody).as?(String).to_s.should start_with(RULE)
+    end
+
+    context "at the boundary: an empty read, the shortest" do
+      it "returns 0 and leaves the body alone" do
+        body = WindowedBody.new(Bytes[1, 2], 2_u32)
+        Amber::Schema::CBOR::BufferedBody.read(body, &.read(Bytes.empty)).should eq 0
+        body.peeks.should eq 0_u32
+        body.reads.should eq 0_u32
+        body.rest.should eq Bytes[1, 2]
+      end
     end
 
     context "at the boundary: a body as long as its own limit, 4 bytes" do
@@ -156,7 +169,7 @@ describe Amber::Schema::CBOR::BufferedBody do
 
     context "at the boundary: a read of 4,095 bytes, the longest that is peeked for" do
       it "is served from the body's buffer" do
-        body = WindowedBody.new(Bytes.new(5_000), 5_000)
+        body = WindowedBody.new(Bytes.new(5_000), 5_000_u32)
         count = Amber::Schema::CBOR::BufferedBody.read(body, &.read(Bytes.new(4_095)))
         count.should eq 4_095
         body.reads.should eq 0_u32
@@ -166,7 +179,7 @@ describe Amber::Schema::CBOR::BufferedBody do
 
     context "just past the boundary: a read of 4,096 bytes" do
       it "goes to the body itself" do
-        body = WindowedBody.new(Bytes.new(5_000), 5_000)
+        body = WindowedBody.new(Bytes.new(5_000), 5_000_u32)
         count = Amber::Schema::CBOR::BufferedBody.read(body, &.read(Bytes.new(4_096)))
         count.should eq 4_096
         body.reads.should eq 1_u32
@@ -180,16 +193,25 @@ describe Amber::Schema::CBOR do
   describe "#write_sized_json" do
     it "writes the bytes of the value" do
       output = CountedWrites.new
-      Amber::Schema::CBOR.write_sized_json(output, JSON.parse(%({"a": 1})), 4)
+      Amber::Schema::CBOR.write_sized_json(output, JSON.parse(%({"a": 1})), 4_u32)
       output.written.to_slice.should eq Bytes[0xa1, 0x61, 0x61, 0x01]
+    end
+
+    context "at the boundary: a value of 1 encoded byte, the shortest" do
+      it "reaches the response in one write" do
+        output = CountedWrites.new
+        Amber::Schema::CBOR.write_sized_json(output, JSON::Any.new(1_i64), 1_u32)
+        output.writes.should eq 1_u32
+        output.written.to_slice.should eq Bytes[0x01]
+      end
     end
 
     context "at the boundary: a value of 1,024 encoded bytes" do
       it "reaches the response in one write" do
-        {1_023, 1_024}.each do |size|
+        {1_023_u16, 1_024_u16}.each do |size|
           value = text_of_encoded_size(size)
           output = CountedWrites.new
-          Amber::Schema::CBOR.write_sized_json(output, value, Amber::Schema::CBOR.encoded_size(value))
+          Amber::Schema::CBOR.write_sized_json(output, value, Amber::Schema::CBOR.encoded_size(value).to_u32)
           output.writes.should eq 1_u32
           output.written.size.should eq size
           Amber::Schema::CBOR::Reader.new(output.written.rewind).read_json.should eq value
@@ -199,11 +221,23 @@ describe Amber::Schema::CBOR do
 
     context "just past the boundary: a value of 1,025 encoded bytes" do
       it "is written piece by piece with the same bytes" do
-        value = text_of_encoded_size(1_025)
+        value = text_of_encoded_size(1_025_u16)
         output = CountedWrites.new
-        Amber::Schema::CBOR.write_sized_json(output, value, 1_025)
+        Amber::Schema::CBOR.write_sized_json(output, value, 1_025_u32)
         output.writes.should_not eq 1_u32
         Amber::Schema::CBOR::Reader.new(output.written.rewind).read_json.should eq value
+      end
+    end
+
+    context "just past the boundary: a size one byte shorter than the value" do
+      it "raises and writes nothing" do
+        { {1_i64, 0_u32}, {100_i64, 1_u32} }.each do |number, size|
+          output = CountedWrites.new
+          expect_raises(IO::Error, "CBOR output passed its sized buffer") do
+            Amber::Schema::CBOR.write_sized_json(output, JSON::Any.new(number), size)
+          end
+          output.writes.should eq 0_u32
+        end
       end
     end
 
@@ -211,7 +245,7 @@ describe Amber::Schema::CBOR do
       it "raises and writes nothing" do
         output = CountedWrites.new
         expect_raises(IO::Error, "CBOR output did not fill its sized buffer") do
-          Amber::Schema::CBOR.write_sized_json(output, JSON::Any.new(1_i64), 2)
+          Amber::Schema::CBOR.write_sized_json(output, JSON::Any.new(1_i64), 2_u32)
         end
         output.writes.should eq 0_u32
       end

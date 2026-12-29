@@ -50,12 +50,12 @@ struct CBORRequestIOLetterCounts
   getter b : Int64
   getter c : Int64
 
-  def initialize(@a, @b, @c)
+  def initialize(@a : Int64, @b : Int64, @c : Int64)
   end
 end
 
 private class CBORNoteController < Amber::Controller::Base
-  def show
+  def show : Nil
     respond_with({title: "latest", votes: 3, tags: ["mobile", "priority"]}, format: :cbor)
   end
 end
@@ -95,7 +95,7 @@ describe "CBOR calls to a request's body and a response's output" do
   it "raises the body's own limit before what the byte past that limit means" do
     # A map of one pair whose value, the fourth byte, is a reserved one.
     bytes = Bytes[0xa1, 0x61, 0x61, 0xfc]
-    expect_raises(Amber::Schema::CBOR::DecodeError) do
+    expect_raises(Amber::Schema::CBOR::DecodeError, "Invalid CBOR: unsupported simple or floating-point value") do
       Amber::Schema::CBOR.decode_object(Amber::Router::Parsers::BoundedIO.new(IO::Memory.new(bytes), 4_u64, "max_body"))
     end
     expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_body limit of 3.") do
