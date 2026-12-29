@@ -70,6 +70,7 @@ jobs:
           # spec-part planner's test compares the index with spec/ on disk.
           sparse-checkout: |
             .github/workflows
+            docs/brand/source
             scripts
             spec
       # Checkout trusts the runner-owned mount only in its temporary HOME.
@@ -81,6 +82,8 @@ jobs:
         run: ruby scripts/ci_changes_test.rb
       - name: Test the spec-part planner
         run: ruby scripts/ci_spec_parts_test.rb
+      - name: Test the README version script
+        run: ruby scripts/readme_versions_test.rb
       # Fails when a spec file would run in no part or in two (decision 0042).
       - name: Split the spec runs into parts
         id: parts
