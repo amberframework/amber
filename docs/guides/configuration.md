@@ -179,7 +179,7 @@ beta.17, 0.20.0 on beta.18, 0.21.0 on beta.19 and 0.21.1 on beta.20 through beta
 [The beta.23 MySQL steps](../../RELEASE_NOTES_V2_BETA23.md#mysql-apps) moved apps using Grant 0.32.1
 to crystal-mysql 0.22.0 so both shards used crystal-db 0.15.0.
 For [beta.26.1](../../RELEASE_NOTES_V2_BETA26_1.md#apps-with-grant-or-asset_pipeline),
-every MySQL app pins crystal-mysql 0.22.2 and [updates `mysql` with Amber](../getting-started.md#create-the-application)
+every MySQL app pins crystal-mysql 0.22.2 and [updates `mysql` with Amber](../release-candidate-1/upgrade.md#update-the-dependencies)
 so all shards use Beryl 0.2.14.
 
 #### Running behind a TLS-terminating proxy

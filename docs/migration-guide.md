@@ -25,59 +25,19 @@ Amber V2 is a library shard, while project creation, generators, the
 development watcher, and the LSP ship from the standalone
 [`amber_cli`](https://github.com/amberframework/amber_cli) repository.
 
-**Before (V1):**
+On Mac or Linux, [install the tools](release-candidate-1/install.md) and [build a first app](release-candidate-1/first-app.md) for comparison.
+For Windows, see [Windows support](beta-installation.md#windows-x86-64).
+New web apps use ECR and SQLite. Grant runs migrations compatible with Micrate SQL and history.
 
-```bash
-amber new my_app
-amber generate scaffold Post title:string body:text
-amber db create migrate
-amber watch
-amber routes
-```
+If you already moved to a beta, use the [beta upgrade guide](release-candidate-1/upgrade.md).
+Check `shard.lock` (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`).
+If the release is older than 2.0.0-rc.1, replace Amber’s `version:`, `branch:` or `commit:` line with
+`version: 2.0.0-rc.1` in its `shard.yml` entry.
+Update direct pins together using “Apps with Grant or asset_pipeline” in the [release notes](https://github.com/amberframework/amber/releases/tag/v2.0.0-rc.1).
+Check the versions, commits and checksums in `shard.lock`, including `amber` at `2.0.0-rc.1`.
 
-**After (V2):**
-
-```bash
-brew tap crimson-knight/agent-crystal
-brew tap amberframework/amber_cli
-brew trust --formula crimson-knight/agent-crystal/agent-crystal amberframework/amber_cli/minecart amberframework/amber_cli/amber_cli
-brew install amberframework/amber_cli/amber_cli
-amber new my_app --type web
-cd my_app
-minecart install
-crystal spec
-amber watch
-```
-
-The trust line lets Homebrew load the compiler and Minecart formulae that `amber_cli` depends on.
-
-The generated project uses ECR. The CLI pins Amber with a `commit:` line
-whose comment names the release (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`).
-Use Crystal 1.22 or later in the 1.x series, and
-upgrade the app's dependencies together.
-
-1. When the pinned Amber release is older than 2.0.0-rc.1, replace its `commit:` line with
-   `version: 2.0.0-rc.1` in its `shard.yml`.
-2. Open the [release notes](https://github.com/amberframework/amber/releases/tag/v2.0.0-rc.1)
-   of the Amber release you move to and find "Apps with Grant or asset_pipeline".
-   For each of `grant` and `asset_pipeline` that you use, replace the old selector
-   with the exact `version:` shown there.
-   Every MySQL app must also replace its `mysql` selector with the exact
-   `version:` for `crimson-knight/crystal-mysql` in that section.
-   [CHANGELOG.md](../CHANGELOG.md) covers upgrades along the way. The
-   [MySQL steps of beta.23](../RELEASE_NOTES_V2_BETA23.md#mysql-apps)
-   explain the earlier driver change. Use the target release's pin for this upgrade.
-   If your app uses Grant's own SQLite engine,
-   [check its database files](../RELEASE_NOTES_V2_BETA25.md#apps-with-grant) before it starts again.
-3. Run `minecart update amber grant asset_pipeline mysql`, omitting shards the app
-   does not use. Check that `shard.lock` lists `amber` at `2.0.0-rc.1`.
-   Verify the versions and checksums against those release notes,
-   commit both files and use `minecart install --frozen` for subsequent installs.
-
-See the [installation guide](beta-installation.md) for direct binary installation,
-supported platforms, and the exact verification procedure. New web apps use
-Grant with SQLite and Micrate migrations by default. Authentication generators
-remain preview surfaces.
+For earlier changes, see the [MySQL driver steps](../RELEASE_NOTES_V2_BETA23.md#mysql-apps)
+and [SQLite file checks](../RELEASE_NOTES_V2_BETA25.md#apps-with-grant).
 
 ## 2. Redis No Longer a Direct Dependency
 
@@ -717,7 +677,7 @@ change. Add the type to get the same check. To answer with data, use
 - `redis` -- use adapter pattern instead
 - `slang` -- use ECR templates
 - `kilt` -- use ECR templates
-- `micrate` -- handle migrations separately or add explicitly
+- `micrate` — Grant runs migrations compatible with Micrate SQL and history
 - `pg` / `mysql` / `sqlite3` -- add only what you need at app level
 - `compiled_license` -- removed
 
@@ -745,7 +705,7 @@ the versions under "Apps with Grant or asset_pipeline" alongside Amber.
 
 ## Migration Checklist
 
-- [ ] Install Amber CLI 2.0.22 or newer from `amberframework/amber_cli`
+- [ ] [Install the matching CLI](release-candidate-1/install.md) on Mac or Linux
 - [ ] Update `shard.yml` to point to `amberframework/amber` at `2.0.0-rc.1` and remove bundled dependencies
 - [ ] Update the app's dependency pins together and verify `minecart install --frozen` with the new lockfile
 - [ ] Replace `YAML.mapping` with `YAML::Serializable` in all custom types

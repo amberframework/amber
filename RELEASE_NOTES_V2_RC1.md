@@ -6,6 +6,8 @@ The CLI builds a starter site with HTML, CSS, JavaScript and SQLite.
 You can also choose PostgreSQL or MySQL.
 A scaffold adds a Grant model, a database migration, a controller, a request schema, pages and tests.
 
+**Upgrading from a beta?** [Check breaking changes, return types and installed paths](docs/release-candidate-1/upgrade.md#compatibility-since-beta261) before updating.
+
 ## What to try first
 
 - Open a form, sign in from another tab and try the form again.
@@ -28,7 +30,8 @@ With the `signed_cookie` and `encrypted_cookie` stores and `session.adapter: mem
 It also stays refused when the server’s clock ran ahead and is corrected.
 A shared adapter was not affected.
 
-Beryl moves from 0.2.10 to 0.2.14, which corrects certificate verification and the Compatibility AES modes.
+From beta.26, move Beryl from 0.2.10 to 0.2.14. Beta.26.1 already uses it.
+The certificate verification and Compatibility AES fixes shipped in Beryl before rc.1.
 See [Beryl 0.2.12](https://github.com/amberframework/beryl/releases/tag/v0.2.12) and [0.2.14](https://github.com/amberframework/beryl/releases/tag/v0.2.14).
 
 CORS returns copies of its lists.
@@ -43,7 +46,8 @@ Check [known issues](docs/release-candidate-1/known-issues.md) before migrating 
 
 ### Apps with Grant or asset_pipeline
 
-Update the shards your app uses together.
+Follow the [upgrade steps for your starting version](docs/release-candidate-1/upgrade.md#update-the-dependencies).
+Replace each old `version:`, `branch:` or `commit:` with the exact `version:` below. Update all direct pins together.
 Asset Pipeline 0.44.3 requires Beryl 0.2.10.
 Use Asset Pipeline 0.45.0 with the Grant version listed below.
 
@@ -74,13 +78,30 @@ Only MySQL apps need `mysql`.
 
 | Shard | Version | Commit | Minecart checksum |
 |---|---|---|---|
-| amber | 2.0.0-rc.1 | On the release page | On the release page |
+| amber | 2.0.0-rc.1 | [Amber commit](https://github.com/amberframework/amber/releases/tag/v2.0.0-rc.1) | [Amber Minecart checksum](https://github.com/amberframework/amber/releases/tag/v2.0.0-rc.1) |
 | beryl | 0.2.14 | `af2e750604e45348df12811db25b1655908d11b4` | `sha256-v2:3a8f5e5f371e3b407eb89e41dea8ebdc6aeeae0c48af4a550aa4fcc85e2492e2` |
 | mica | 0.10.6 | `6ca707ab9a78413087b37b6c9863f72c37ccea9c` | `sha256-v2:a4d4122ca665db1ee2a15699b2aba8134ac1e8b1e15720e0940b8bbb81d4e58d` |
 | grant | 0.32.6 | `2d187a4f2e6a9daa7664a34aa90c6786dc3f46b2` | `sha256-v2:c29116f168a3e5a4efda8b04d4a27988ac8d15a54de0cf37b5d622a33e706284` |
 | asset_pipeline | 0.45.0 | `f0e35e24179b3934b948b071be8c93c7e9c2f11d` | `sha256-v2:18a9ea18a37f031076c4f571821b64fdf7e3b273ae1e7157ad227c81ebafa540` |
 | db | 0.15.0 | Version pin | `sha256-v2:e7bed32e11b4d05384a5f2795808ac86682594a390c3c7b5a12d7e961f7b07f8` |
 | mysql | 0.22.2 | `afe68eb535ab65347aaf4ad1b46409a05f6214d5` | `sha256-v2:0e45be4225673089b5674125d4025aed59c69c8394aebcf411ca8b50dca74ab0` |
+
+### Read the lock
+
+A commit pin adds `+git.commit.` and the full commit to the version. A version pin gives the version alone.
+For example, a generated app records these lines under `grant` and `beryl` respectively.
+
+```yaml
+grant:
+  version: 0.32.6+git.commit.2d187a4f2e6a9daa7664a34aa90c6786dc3f46b2
+  checksum: sha256-v2:c29116f168a3e5a4efda8b04d4a27988ac8d15a54de0cf37b5d622a33e706284
+beryl:
+  version: 0.2.14
+  checksum: sha256-v2:3a8f5e5f371e3b407eb89e41dea8ebdc6aeeae0c48af4a550aa4fcc85e2492e2
+```
+
+For Amber, use **Amber commit** and **Amber Minecart checksum** on the [rc.1 release page](https://github.com/amberframework/amber/releases/tag/v2.0.0-rc.1).
+Both lock forms require the full `sha256-v2:` value. Stop if a value is missing or differs.
 
 ## Verify the download
 
@@ -103,7 +124,7 @@ shasum -a 256 amber-2.0.0-rc.1.tar.gz
 sha256sum amber-2.0.0-rc.1.tar.gz
 ```
 
-Compare all 64 digits with the SHA-256 on the release page.
+Compare all 64 digits with **Tarball SHA-256** on the release page.
 Stop if the digest is missing or differs.
 Minecart checks the installed source separately.
 

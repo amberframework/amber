@@ -2,8 +2,10 @@
 
 ## Getting Started
 
-- [Installation and Support](beta-installation.md) -- Supported platforms, install methods, verification, updates, and troubleshooting
-- [Getting Started](getting-started.md) -- Create and run an Amber V2 web application with the standalone CLI
+- Mac and Linux — [Install the tools](release-candidate-1/install.md) and [build a first app](release-candidate-1/first-app.md).
+- [Upgrade a beta app](release-candidate-1/upgrade.md) or [add Amber to an existing Crystal app](getting-started.md#manual-framework-installation).
+- [Windows support and archive layout](beta-installation.md)
+- [Known issues](release-candidate-1/known-issues.md) and [how to report a fault](release-candidate-1/testing.md#report-one-fault)
 
 ## Guides
 

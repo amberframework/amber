@@ -40,9 +40,11 @@ Check the linked example against your locked version on a copy of your data.
 ## Command line
 
 - [Amber #1352](https://github.com/amberframework/amber/issues/1352) — On Linux, specs can fail because the development migration left the test database empty.
-  Prepare a separate test database and run `AMBER_ENV=test amber database migrate`.
+  Clear `DATABASE_URL`, `AMBER_DATABASE_URL` and `AMBER_ENV`. Prepare a separate test database and run `AMBER_ENV=test amber database migrate`.
 - [CLI #167](https://github.com/amberframework/amber_cli/issues/167) — A new SQLite app can use Grant’s engine even when you have the C library installed.
   For a fresh app using C SQLite, replace `grant/adapter/sqlite/grant_engine` with `grant/adapter/sqlite` in `config/database.cr`.
+  This changes the app only. `amber database migrate` still uses the CLI’s own Grant SQLite engine.
+  Grant migrations use Micrate SQL and preserve Micrate history.
 - [CLI #235](https://github.com/amberframework/amber_cli/issues/235) — Concurrent Linux builds of ECR templates can hit a file access error on a shared helper.
   Try one build at a time, even with separate compiler caches.
 

@@ -74,8 +74,21 @@ CLI that pins it passes the vision gate.
    commit admits the tag. Match `headSha` to `$sha` and confirm the run
    concluded with `success`. Paste the report from the job summary into
    the release page.
-4. Publish the framework prerelease with its tag commit and source archive
-   checksum (`scripts/release_checksums.sh`).
+4. Tag the verified commit. Run `scripts/release_checksums.sh` with the tag.
+   Attach the named archive and include its filename and tree in the release body.
+   After tagging, use a fresh consumer app on macOS or Linux with no existing lock.
+   Pin Amber to the full tag commit in `shard.yml`.
+   Run `minecart install`, check the Amber version and commit in `shard.lock` against the tag,
+   then verify the lock with `minecart install --frozen` in a clean copy of the app.
+   Publish these three fields together on the release page.
+
+   - **Amber commit** — the full commit from the script.
+   - **Amber Minecart checksum** — the entire `sha256-v2:` value under `amber` in the verified consumer lock.
+   - **Tarball SHA-256** — the script’s hash of the attached archive.
+
+   Fill the Amber row in the published dependency table with the commit and Minecart checksum.
+   After any source edit, repeat the checks on the new commit and regenerate both hashes.
+   Publish the prerelease only when all three fields match their sources.
 5. Move the Amber CLI's generated-app pin to it and release the CLI
    (amberframework/amber_cli `docs/RELEASE_CHECKLIST.md`).
 6. Publishing that CLI release starts the vision gate on its own
@@ -89,7 +102,7 @@ CLI that pins it passes the vision gate.
      -f sha256_darwin_arm64=<archive sha256> \
      -f sha256_linux_arm64=<archive sha256> \
      -f sha256_linux_x86_64=<archive sha256> \
-     -f compiler_version=<agent-crystal package version, e.g. 1.22.3-incremental-8_2> \
+     -f compiler_version=<agent-crystal package version, e.g. 1.22.3-incremental-12> \
      -f tap_commit=<40-hex crimson-knight/homebrew-agent-crystal commit>
    ```
 

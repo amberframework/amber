@@ -19,6 +19,7 @@ The generated controller specs check deletion.
 Stay in `my_app` with `DATABASE_URL`, `AMBER_DATABASE_URL` and `AMBER_ENV` unset.
 
 ```bash
+unset DATABASE_URL AMBER_DATABASE_URL AMBER_ENV
 amber generate auth
 amber database migrate
 AMBER_ENV=test amber database migrate
@@ -64,17 +65,24 @@ Keep details private.
 - Use **Task** for a guide correction and **Feature or change** for an agreed change.
   Use [Documentation question](https://github.com/amberframework/amber_cli/issues/new?template=question.yml) for a CLI guide gap or [Discussions](https://github.com/amberframework/amber/discussions) for help.
 
-Include five things.
+Describe the symptom and how often it happens. Number the shortest steps to reproduce it, including the installation method.
+Give the expected result and the actual output as text. Remove secrets and personal data.
+In Amber Bug’s **What done looks like**, put the command to reproduce the fault and the result that would prove the fix.
 
-1. The symptom and how often it happens.
-2. The smallest numbered steps, including how you installed Amber.
-3. The expected result and a check that would prove the fix.
-4. The actual result with relevant output as text.
-   Remove secrets and personal data.
-5. Your OS version, CPU and the output of this one command from the app folder.
+Give the OS version and CPU. For an installation failure, include the attempted tag, platform and filename.
+Run each available command separately in any folder. Mark missing tools as unavailable.
 
 ```bash
-amber --version && crystal-alpha --version && minecart --version && grep -A3 '^  amber:' shard.lock
+amber --version
+crystal-alpha --version
+minecart --version
+```
+
+For a language server fault, include `amber-lsp --version` too.
+Only if the app has a `shard.lock`, include this excerpt from the app folder.
+
+```bash
+grep -A3 '^  amber:' shard.lock
 ```
 
 Follow the issue for questions and a linked fix.

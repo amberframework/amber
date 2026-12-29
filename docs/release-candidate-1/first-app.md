@@ -1,12 +1,12 @@
 # Give a pet a page
 
-Start with the [installed tools](install.md) and a terminal in a folder where you can create `my_app`.
-Use a fresh shell with `DATABASE_URL`, `AMBER_DATABASE_URL` and `AMBER_ENV` unset.
+After [installing the tools](install.md), open a fresh shell in a folder where you can create `my_app`.
 A database URL from your shell takes priority over the app’s test settings.
 
 ## 1. Start a web app
 
 ```bash
+unset DATABASE_URL AMBER_DATABASE_URL AMBER_ENV
 amber new my_app --type web -y
 cd my_app
 grep -A3 '^  amber:' shard.lock
@@ -15,10 +15,10 @@ grep -A3 '^  amber:' shard.lock
 The `-y` option accepts the defaults.
 Amber creates an app with SQLite.
 It writes the lock file and installs the dependencies.
-Check that the Amber entry says `2.0.0-rc.1` and matches the [release checksum](../../RELEASE_NOTES_V2_RC1.md#pinned-dependencies).
-If you see a beta, stop and check the CLI version and [upgrade guide](upgrade.md).
-Check Grant and Asset Pipeline against the same table.
-Stop on a missing or different checksum.
+The Amber version must be `2.0.0-rc.1` followed by `+git.commit.` and the full commit.
+Compare that commit and the entire `sha256-v2:` value with **Amber commit** and **Amber Minecart checksum** on the [rc.1 release page](https://github.com/amberframework/amber/releases/tag/v2.0.0-rc.1).
+Open `shard.lock` and check the other entries against the [dependency table and lock examples](../../RELEASE_NOTES_V2_RC1.md#pinned-dependencies).
+Stop if any value is missing or differs. If you see a beta, check the CLI version.
 
 With CLI 2.0.35, check for a new Git repository if Git is available.
 Expect Amber to use an enclosing repository if that repository tracks `my_app/shard.yml` or would let you add it.

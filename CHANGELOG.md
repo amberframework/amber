@@ -7,10 +7,12 @@ try first, which versions belong together and which issues are known.
 
 ### Upgrade notes
 
-- **Beryl 0.2.14 is required** (#2480). An app that names Beryl in its own
+[Check the compatibility table](docs/release-candidate-1/upgrade.md#compatibility-since-beta261) for changed arguments, return types, counters and files under `lib/amber`.
+
+- **Beryl 0.2.14 is required** (#2480). Beta.26.1 already uses it. An app that names Beryl in its own
   `shard.yml` asks for 0.2.14 too, and Grant has to be a release that requires
-  the same version. Each TLS connection without a post-quantum key exchange now
-  logs one warning to `beryl.tls`; set that log source's level to change it.
+  the same version. Each TLS connection without a post-quantum key exchange
+  logs one warning to `beryl.tls`. Set that log source’s level to change it.
   Beryl no longer supports Intel Macs. An app that calls Beryl itself reads the
   upgrade notes of
   [0.2.13](https://github.com/amberframework/beryl/releases/tag/v0.2.13) and
@@ -154,11 +156,10 @@ try first, which versions belong together and which issues are known.
   2,147,483,647 milliseconds, as `read_timeout` already was: `connect_timeout`,
   `idle_timeout`, `ping_timeout`, `response_head_timeout`, `body_read_timeout`,
   `request_timeout` and `http1_idle_timeout`. Zero, a negative span and a longer
-  one raise `ArgumentError`, in the constructor and when set later. An app that
-  set zero to turn a timeout off: `response_head_timeout`, `body_read_timeout`
-  and `request_timeout` take nil for that. For the others give the time you want
-  to wait. An app that set `http1_idle_timeout` to zero, so that no connection
-  is reused, sets `1.nanosecond` (#2451).
+  one raise `ArgumentError`. Set `request_timeout` to `nil` for no overall
+  deadline. For `response_head_timeout` and `body_read_timeout`, `nil` uses
+  `read_timeout`. For the other settings, give the time you want to wait.
+  To minimize reuse, change `http1_idle_timeout` from zero to `1.nanosecond` (#2451).
 - A request of `Amber::HTTP2::Client` over HTTP/2 with a `request_timeout`
   raises `TimeoutError` when a block reads body bytes after that time, also
   when they had all arrived before. It did so over HTTP/1.1 already. An app
@@ -193,8 +194,8 @@ try first, which versions belong together and which issues are known.
 
 ### Security
 
-- Beryl moves from 0.2.10 to 0.2.14, which corrects certificate verification
-  and the Compatibility AES modes; the release notes of
+- From beta.26, move Beryl from 0.2.10 to 0.2.14. Beta.26.1 already includes
+  the fixes for certificate verification and the Compatibility AES modes. The notes for
   [0.2.12](https://github.com/amberframework/beryl/releases/tag/v0.2.12) and
   [0.2.14](https://github.com/amberframework/beryl/releases/tag/v0.2.14) name
   each one (#2480).
@@ -233,7 +234,8 @@ try first, which versions belong together and which issues are known.
   `server.gc_initial_heap_mib` on Linux. The collector refuses incremental mode
   once its heap holds 32,768 memory pages (128 MiB with 4 KiB pages), and Amber
   grew the heap first, so a starting heap of 128 MiB or more left the mode off
-  without a word. Amber now turns the mode on first and grows the heap after.
+  without a word. With `server.gc_incremental` enabled, Amber now requests
+  incremental mode before growing the heap. The default is off.
   When the collector still refuses, the server logs a warning with the heap size
   and leaves the collector's pause target as it was (#2473).
 - `validates_if` without a block stops compilation with a message that says it

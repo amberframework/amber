@@ -1,18 +1,32 @@
 # Install Amber for the web
 
-Use Apple Silicon on macOS or x86-64 or ARM64 on Linux.
-Start with Git and a terminal.
-Stop at the first failed command.
-Choose one way to install the tools.
-The CLI runs on your machine.
-Each app selects its own Amber framework version.
+Check your system before choosing an installer.
+
+On a Mac, use Apple Silicon (`arm64`) with macOS 15.0 or newer.
+
+```bash
+sw_vers -productVersion
+uname -m
+```
+
+On Linux, use x86-64 (`x86_64`) or ARM64 (`aarch64` or `arm64`) with glibc 2.38 or newer.
+
+```bash
+uname -m
+getconf GNU_LIBC_VERSION
+```
+
+Continue only if both the architecture and version match.
+Start with Git and a terminal. Choose one installation method.
+Run one command at a time and stop at the first failure.
 
 This walkthrough targets Amber CLI **2.0.35**, Crystal Alpha **1.22.3-incremental-12** and Minecart **2025.11.25.15**.
-If your installer still offers an earlier CLI, wait for the matching release to try this walkthrough.
+Wait for these exact versions and the [published Amber checksums](https://github.com/amberframework/amber/releases/tag/v2.0.0-rc.1) before starting.
+If installation fails, [report the failed step](testing.md#report-one-fault).
 
 ## Homebrew
 
-Use Homebrew 7 or newer on Apple Silicon macOS or x86-64 Linux.
+Use [Homebrew](https://brew.sh/) 7 or newer on a supported Mac or x86-64 Linux.
 On ARM64 Linux, use the archive instructions below.
 The underscore in `amber_cli` matters.
 Check that the [CLI formula](https://github.com/amberframework/homebrew-amber_cli/blob/main/Formula/amber_cli.rb) names 2.0.35 before installing.
@@ -39,14 +53,17 @@ Continue with [Check the tools](#check-the-tools).
 ## CLI release archives
 
 The CLI archive supplies the two commands and their support files.
-You need Git, curl, tar, native development libraries and a working C linker.
-For the compiler and Minecart archives on Linux, use glibc 2.38 or newer.
+You need Git, curl, tar, a C compiler and a linker.
+On macOS, install the Xcode Command Line Tools.
+On Linux, install the C development tools and headers (`build-essential` on Ubuntu).
+For the native libraries used in CLI tests, install `libyaml` and `gmp` on macOS.
+On Ubuntu, the packages are `libyaml-dev`, `libgmp-dev`, `libssl-dev`, `zlib1g-dev` and `libsqlite3-dev`.
 For PostgreSQL console access, put `psql` on your path.
 
 Start in a new, empty folder.
 Run **one** of the next three lines to select your machine.
 
-**Apple Silicon macOS**
+**Apple Silicon with macOS 15.0 or newer**
 
 ```bash
 platform=darwin-arm64
@@ -109,6 +126,7 @@ Keep the prefix and both export lines in your shell startup file for future term
 ### Amber CLI
 
 Download the CLI archive and its checksum in the same terminal.
+When updating, replace both commands and both support files from the same verified archive.
 
 ```bash
 version=v2.0.35
@@ -156,7 +174,7 @@ minecart --version
 crystal-alpha --version
 ```
 
-Check the CLI version on both Amber lines.
+Check both Amber lines for CLI 2.0.35 and the Minecart line for 2025.11.25.15. Stop on a mismatch.
 The language server also prints its own version.
 Crystal Alpha reports the base Crystal version, 1.22.3.
 With Homebrew, check the full compiler package version too.
