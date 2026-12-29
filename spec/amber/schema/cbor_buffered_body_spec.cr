@@ -159,12 +159,12 @@ end
 private def walk_limits(reader : T.class) : UInt32 | String forall T
   cases = 0_u32
   (0_u8..5_u8).each do |body_size|
-    whole = Bytes.new(body_size) { |index| (index + 1).to_u8 }
+    whole = Bytes.new(body_size.to_i32) { |index| (index + 1).to_u8 }
     (0_u64..5_u64).each do |limit|
       {1_u32, 2_u32, 3_u32, 5_u32}.each do |window|
         (0_u8..5_u8).each do |read_count|
           (3_u8 ** read_count).times do |choice|
-            list_of_sizes = Array(UInt8).new(read_count) { |index| (choice // 3_u8 ** index % 3 + 1).to_u8 }
+            list_of_sizes = Array(UInt8).new(read_count.to_i32) { |index| (choice // 3_u8 ** index % 3 + 1).to_u8 }
             direct_body = WindowedBody.new(whole, window)
             direct = read_with_limit(Amber::Router::Parsers::BoundedIO.new(direct_body, limit, "max_body"), direct_body, list_of_sizes)
             body = WindowedBody.new(whole, window)
