@@ -170,8 +170,8 @@ end
 
 # Compares *reader* with a direct reading of bodies of 0 to 5 bytes under
 # total limits of 0 to 5, without a segment limit and with one of 3, in
-# windows of 1, 2, 3 and 5, with every list of up to five reads of 1 to 3
-# bytes. Returns the cases, or the first one that breaks `LIMIT_RULE`.
+# windows of 1, 2, 3 and 5, with every list of up to five reads of 1 to 4
+# bytes, so a read can be longer than a window. Returns the cases, or the first one that breaks `LIMIT_RULE`.
 private def walk_limits(reader : T.class) : UInt32 | String forall T
   cases = 0_u32
   (0_u8..5_u8).each do |body_size|
@@ -180,8 +180,8 @@ private def walk_limits(reader : T.class) : UInt32 | String forall T
       {nil, 3_u32}.each do |segment_limit|
         {1_u32, 2_u32, 3_u32, 5_u32}.each do |window|
           (0_u8..5_u8).each do |read_count|
-            (3_u8 ** read_count).times do |choice|
-              list_of_sizes = Array(UInt8).new(read_count.to_i32) { |index| (choice // 3_u8 ** index % 3 + 1).to_u8 }
+            (4_u16 ** read_count).times do |choice|
+              list_of_sizes = Array(UInt8).new(read_count.to_i32) { |index| (choice // 4_u16 ** index % 4 + 1).to_u8 }
               direct_body = WindowedBody.new(whole, window)
               direct = read_with_limit(limited(direct_body, limit, segment_limit), list_of_sizes)
               body = WindowedBody.new(whole, window)
@@ -221,7 +221,7 @@ describe Amber::Schema::CBOR::BufferedBody do
     end
 
     it "ends at a body's limit exactly where direct reads end" do
-      walk_limits(Amber::Schema::CBOR::BufferedBody).should eq 104_832_u32
+      walk_limits(Amber::Schema::CBOR::BufferedBody).should eq 393_120_u32
     end
 
     it "fails the walk over limits when the last byte of a peek is taken like the others" do
