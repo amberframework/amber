@@ -10,9 +10,13 @@ private FLAG_OF_SCOTLAND = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E007
 private PERSIAN_WORD = "\u{645}\u{6CC}\u{200C}\u{62E}\u{648}\u{627}\u{647}\u{645}"
 
 private def each_character(& : Char ->) : Nil
-  (0..0xD7FF).each { |code_point| yield code_point.chr }
-  (0xE000..0x10FFFF).each { |code_point| yield code_point.chr }
+  (0_u32..0xD7FF_u32).each { |code_point| yield code_point.chr }
+  (0xE000_u32..0x10FFFF_u32).each { |code_point| yield code_point.chr }
 end
+
+# The seven characters that separate mailboxes. A display name holds them in
+# quotes.
+private PUNCTUATION_FOR_QUOTES = {'<', '>', '"', ',', ';', ':', '@'}
 
 # The limits as the guide states them, written out here on purpose: C0, DEL
 # and U+0080 to U+009F, and the nine characters that set the reading direction.
@@ -103,6 +107,7 @@ describe "Amber::Mailer control characters" do
     number_of_characters = 0_u32
     number_of_refused_subjects = 0_u32
     number_of_refused_names = 0_u32
+    number_of_names_for_quotes = 0_u32
 
     each_character do |char|
       number_of_characters += 1_u32
@@ -124,15 +129,14 @@ describe "Amber::Mailer control characters" do
       end
       number_of_refused_subjects += 1_u32 if error
 
-      # Seven characters separate mailboxes, so a name holds them in quotes.
-      next if char.in?('<', '>', '"', ',', ';', ':', '@')
       mailbox = nil
       error = message_raised { mailbox = Amber::Mailer::Mailbox.parse("#{text} <ada@example.com>", "To address") }
       if ends_a_line
         error.should eq("To address holds a line break or a NUL character")
       elsif written_name = DIRECTION_CHARACTERS[char]?
         error.should eq("To address holds #{written_name}, which sets the reading direction")
-      elsif listed_as_control?(char)
+      elsif listed_as_control?(char) || char.in?(PUNCTUATION_FOR_QUOTES)
+        number_of_names_for_quotes += 1_u32 if char.in?(PUNCTUATION_FOR_QUOTES)
         error.should eq("To address is not one address; write a display name that holds punctuation in double quotes")
       else
         error.should be_nil, "U+#{char.ord.to_s(16)}: #{error}"
@@ -146,7 +150,9 @@ describe "Amber::Mailer control characters" do
     number_of_characters.should eq(NUMBER_OF_CHARACTERS)
     # 32 C0, DEL, 32 C1 and 9 for the direction. HTAB is allowed in a subject.
     number_of_refused_subjects.should eq(73_u32)
-    number_of_refused_names.should eq(74_u32)
+    # HTAB and the seven characters that need quotes are refused in a name.
+    number_of_names_for_quotes.should eq(7_u32)
+    number_of_refused_names.should eq(81_u32)
   end
 
   it "refuses a line break first, in the middle and last in every field" do
@@ -162,6 +168,29 @@ describe "Amber::Mailer control characters" do
         message_raised { Amber::Mailer::Mailbox.parse("#{text} <ada@example.com>", "To address") }.should eq("To address holds a line break or a NUL character")
       end
     end
+  end
+
+  it "refuses a direction character in each field alone and names the field" do
+    text = "a\u{202E}b"
+    address = "#{text} <ada@example.com>"
+    {
+      "The subject"           => Amber::Mailer::Email.new(to: ["ada@example.com"], from: "app@example.com", subject: text),
+      "The X-Campaign header" => Amber::Mailer::Email.new(to: ["ada@example.com"], from: "app@example.com", subject: "Hello", headers: {"X-Campaign" => text}),
+      "The From address"      => Amber::Mailer::Email.new(to: ["ada@example.com"], from: address, subject: "Hello"),
+      "A To address"          => Amber::Mailer::Email.new(to: [address], from: "app@example.com", subject: "Hello"),
+      "A Cc address"          => Amber::Mailer::Email.new(to: ["ada@example.com"], from: "app@example.com", subject: "Hello", cc: [address]),
+      "A Bcc address"         => Amber::Mailer::Email.new(to: ["ada@example.com"], from: "app@example.com", subject: "Hello", bcc: [address]),
+      "The Reply-To address"  => Amber::Mailer::Email.new(to: ["ada@example.com"], from: "app@example.com", subject: "Hello", reply_to: address),
+    }.each do |described_as, email|
+      message_raised { email.validate! }.should eq("#{described_as} holds U+202E, which sets the reading direction")
+    end
+  end
+
+  it "parses an address in a program that requires the mailbox alone" do
+    output = IO::Memory.new
+    status = Process.run(FixtureCompiler.executable, ["run", "--no-color", "spec/fixtures/mailer/mailbox_alone.cr"], output: output, error: output)
+    status.success?.should be_true, output.to_s
+    output.to_s.should eq("Ada <ada@example.com>\n#{FAMILY_EMOJI}\nTo holds U+202E, which sets the reading direction\n")
   end
 
   {"a joined emoji" => FAMILY_EMOJI, "the flag of Scotland" => FLAG_OF_SCOTLAND, "a Persian word with a joiner" => PERSIAN_WORD}.each do |description, text|
