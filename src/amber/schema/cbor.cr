@@ -156,8 +156,8 @@ module Amber::Schema::CBOR
       begin
         result = yield buffered_body
       rescue error
-        # A limit or a deadline that the bytes read have passed comes first,
-        # as it does when each read reaches the body.
+        # The body still has to move past the bytes that were read. A deadline
+        # it has passed by now comes first, as when each read reaches the body.
         buffered_body.skip_read_bytes
         raise error
       end

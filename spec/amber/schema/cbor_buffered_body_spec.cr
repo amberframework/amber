@@ -231,7 +231,7 @@ describe Amber::Schema::CBOR::BufferedBody do
         body = Amber::Router::Parsers::BoundedIO.new(IO::Memory.new("abcd"), 4_u64, "max_body")
         expect_raises(StoppedReading, "stopped") do
           Amber::Schema::CBOR::BufferedBody.read(body) do |document|
-            document.read(Bytes.new(4))
+            document.read_fully(Bytes.new(4))
             raise StoppedReading.new("stopped")
           end
         end
@@ -239,11 +239,11 @@ describe Amber::Schema::CBOR::BufferedBody do
     end
 
     context "just past the boundary: a body one byte longer than its limit" do
-      it "raises the limit, whatever the reader raised" do
+      it "raises the limit at the read of that byte, before the reader goes on" do
         body = Amber::Router::Parsers::BoundedIO.new(IO::Memory.new("abcd"), 3_u64, "max_body")
         expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_body limit of 3.") do
           Amber::Schema::CBOR::BufferedBody.read(body) do |document|
-            document.read(Bytes.new(4))
+            document.read_fully(Bytes.new(4))
             raise StoppedReading.new("stopped")
           end
         end
