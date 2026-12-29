@@ -71,6 +71,14 @@ private class CBORNoteController < Amber::Controller::Base
   def show : Nil
     respond_with({title: "latest", votes: 3, tags: ["mobile", "priority"]}, format: :cbor)
   end
+
+  def no_content : Nil
+    respond_with(nil, format: :cbor)
+  end
+
+  def validated : Nil
+    render_validated({"votes" => JSON::Any.new(3_i64)})
+  end
 end
 
 describe "CBOR calls to a request's body and a response's output" do
@@ -103,6 +111,21 @@ describe "CBOR calls to a request's body and a response's output" do
       "votes" => JSON::Any.new(3_i64),
       "tags"  => JSON::Any.new([JSON::Any.new("mobile"), JSON::Any.new("priority")]),
     })
+  end
+
+  it "hands an answer without data and one of render_validated to the output in one write" do
+    {"no_content" => Bytes[0xa0], "validated" => Bytes[0xa1, 0x65, 0x76, 0x6f, 0x74, 0x65, 0x73, 0x03]}.each do |action, wire|
+      context = create_context(HTTP::Request.new("GET", "/notes/latest", HTTP::Headers{"Accept" => "application/cbor"}))
+      output = CountedOutput.new
+      context.response.output = output
+      controller = CBORNoteController.new(context)
+      action == "validated" ? controller.validated : controller.no_content
+
+      output.writes.should eq 1_u32
+      output.written.to_slice.should eq wire
+      context.response.headers["Content-Type"].should eq "application/cbor"
+      context.response.headers["Content-Length"].should eq wire.size.to_s
+    end
   end
 
   it "raises the body's own limit before what the byte past that limit means" do
