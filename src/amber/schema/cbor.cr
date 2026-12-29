@@ -162,9 +162,9 @@ module Amber::Schema::CBOR
         # block raised goes to the caller, also when the body refuses to move.
         begin
           buffered_body.skip_read_bytes
-        rescue
+        ensure
+          raise error
         end
-        raise error
       end
       buffered_body.skip_read_bytes
       result
