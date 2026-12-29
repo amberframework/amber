@@ -356,6 +356,19 @@ describe Amber::Schema::CBOR::BufferedBody do
       end
     end
 
+    it "asks a body that cannot peek once, and then reads it directly" do
+      body = WindowedBody.new(Bytes[1, 2, 3], 3_u32, peekable: false)
+      Amber::Schema::CBOR::BufferedBody.read(body) { |document| {document.read_byte, document.read_byte} }.should eq({1_u8, 2_u8})
+      body.peeks.should eq 1_u32
+      body.reads.should eq 2_u32
+      body.rest.should eq Bytes[3]
+    end
+
+    it "yields bytes in memory as they are" do
+      bytes = Amber::Schema::CBOR::ByteReader.new(Bytes[1, 2])
+      Amber::Schema::CBOR::BufferedBody.read(bytes, &.same?(bytes)).should be_true
+    end
+
     context "at the boundary: an empty read, the shortest" do
       it "returns 0 and leaves the body alone" do
         body = WindowedBody.new(Bytes[1, 2], 2_u32)
