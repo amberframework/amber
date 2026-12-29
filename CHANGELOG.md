@@ -9,7 +9,8 @@ changed; see [the release notes](RELEASE_NOTES_V2_BETA26_1.md).
 
 - **Beryl 0.2.14 is required** (#2480). An app that names Beryl in its own
   `shard.yml` asks for 0.2.14 too, and Grant has to be a release that requires
-  the same version. Each TLS connection without a post-quantum key exchange now
+  the same version. A MySQL app moves to crystal-mysql 0.22.2 for the same
+  reason. Each TLS connection without a post-quantum key exchange now
   logs one warning to `beryl.tls`; set that log source's level to change it.
   Beryl no longer supports Intel Macs. An app that calls Beryl itself reads the
   upgrade notes of

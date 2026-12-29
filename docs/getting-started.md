@@ -43,7 +43,8 @@ When the pinned Amber release is older than 2.0.0-beta.26.1, replace its `commit
 For `grant`, replace the old selector with `version: "0.32.6"`. For
 `asset_pipeline`, use `version: "0.45.0"`, the release that follows beta.26.1; update once it is out.
 All three require Beryl 0.2.14 and Mica 0.10.6.
-[MySQL apps](../RELEASE_NOTES_V2_BETA23.md#mysql-apps) also need crystal-mysql 0.22.0.
+[MySQL apps](../RELEASE_NOTES_V2_BETA26_1.md#apps-with-grant-or-asset_pipeline) also need crystal-mysql 0.22.2: replace
+the old selector of `mysql` with `version: "0.22.2"`.
 
 Run `minecart update amber grant asset_pipeline`, adding `mysql` if you use it.
 Compare `shard.lock` with the published versions and checksums of [Grant](../RELEASE_NOTES_V2_BETA26_1.md#apps-with-grant-or-asset_pipeline)
