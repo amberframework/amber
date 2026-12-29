@@ -1,4 +1,6 @@
+require "../support/control_characters"
 require "./error"
+require "./header_field"
 
 module Amber::Mailer
   # One mailbox: an address, with an optional display name (RFC 5322,
@@ -152,8 +154,9 @@ module Amber::Mailer
         return unquoted
       end
 
+      HeaderField.require_no_direction_character(text, described_as)
       text.each_char do |char|
-        if char == '<' || char == '>' || char == '"' || char == ',' || char == ';' || char == ':' || char == '@' || char.control?
+        if char == '<' || char == '>' || char == '"' || char == ',' || char == ';' || char == ':' || char == '@' || Support::ControlCharacters.control_character?(char)
           raise InvalidEmailError.new("#{described_as} is not one address; write a display name that holds punctuation in double quotes")
         end
       end

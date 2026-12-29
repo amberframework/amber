@@ -1,5 +1,6 @@
 require "base64"
 require "uri"
+require "../support/control_characters"
 require "./error"
 require "./utf8_text"
 
@@ -111,12 +112,25 @@ module Amber::Mailer
       raise InvalidEmailError.new("HELO domain #{domain.inspect} is not a domain name or an address literal")
     end
 
+    # Raises `InvalidEmailError` when *value* holds one of the nine characters
+    # that set the reading direction of the text around them: U+202A to U+202E
+    # and U+2066 to U+2069. With them a name can look like another one.
+    def self.require_no_direction_character(value : String, described_as : String) : String
+      value.each_char do |char|
+        if ('\u{202A}'..'\u{202E}').includes?(char) || ('\u{2066}'..'\u{2069}').includes?(char)
+          raise InvalidEmailError.new("#{described_as} holds U+#{char.ord.to_s(16, upcase: true)}, which sets the reading direction")
+        end
+      end
+      value
+    end
+
     # One header line, `Name: value`, for a text value (Subject, a custom
     # header), ending in CRLF.
     #
-    # Raises `InvalidEmailError` when the value is not valid UTF-8 or holds a
-    # control character other than HTAB: C0, DEL and the C1 controls U+0080 to
-    # U+009F, since some readers take U+0085 (NEL) as a line break.
+    # Raises `InvalidEmailError` when the value is not valid UTF-8, holds a
+    # character that sets the reading direction, or holds a control character
+    # other than HTAB: C0, DEL and the C1 controls U+0080 to U+009F, since some
+    # readers take U+0085 (NEL) as a line break.
     #
     # An ASCII value is written as it is and folded at spaces so that lines
     # stay within 78 characters where the words allow it. A value outside
@@ -127,8 +141,9 @@ module Amber::Mailer
     def self.text_line(name : String, value : String, described_as : String) : String
       Utf8Text.require(value, described_as)
       require_single_line(value, described_as)
+      require_no_direction_character(value, described_as)
       value.each_char do |char|
-        if char.control? && char != '\t'
+        if char != '\t' && Support::ControlCharacters.control_character?(char)
           raise InvalidEmailError.new("#{described_as} holds a control character")
         end
       end

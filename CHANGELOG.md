@@ -315,6 +315,11 @@
   such as "The text body is not valid UTF-8". `MemoryAdapter` stored such an
   email, and the SMTP adapter sent a malformed subject, custom header value or
   attachment file name (#2482).
+- A subject, a custom header value or a display name without quotes may hold a
+  joined emoji such as the family emoji, a Persian word with a joiner, a soft
+  hyphen or a private use character. Such an email was refused with "The subject
+  holds a control character". Control characters are refused as before, and so
+  are the nine characters that set the reading direction.
 
 ## 2.0.0-beta.26 (2026-12-25)
 
