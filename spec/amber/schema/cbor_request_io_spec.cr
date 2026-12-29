@@ -84,27 +84,27 @@ private class CBORNoteController < Amber::Controller::Base
 end
 
 describe "CBOR calls to a request's body and a response's output" do
-  it "reads a document with a peek, a skip, a read and a look for trailing bytes, however many values it holds" do
+  it "reads a document with a peek, a skip, a read, and a look and a read for trailing bytes, however many values it holds" do
     {3_u8, 26_u8}.each do |count|
       fields = {} of String => JSON::Any
       count.times { |index| fields[('a' + index).to_s] = JSON::Any.new(1_i64) }
       body = CountedBody.new(Amber::Schema::CBOR.encode(fields))
       Amber::Schema::CBOR.decode_object(body).should eq(fields)
-      body.calls.should eq 4_u32
+      body.calls.should eq 5_u32
     end
 
     typed_body = CountedBody.new(CBORRequestIOLetterCounts.new(1, 2, 3).to_cbor)
     CBORRequestIOLetterCounts.from_cbor(typed_body).should eq CBORRequestIOLetterCounts.new(1, 2, 3)
-    typed_body.calls.should eq 4_u32
+    typed_body.calls.should eq 5_u32
   end
 
-  it "reads an empty map, one byte, with a peek, a read and a look for trailing bytes" do
+  it "reads an empty map, one byte, with a peek and a read, and the same for trailing bytes" do
     body = CountedBody.new(Bytes[0xa0])
     Amber::Schema::CBOR.decode_object(body).should eq({} of String => JSON::Any)
-    body.calls.should eq 3_u32
+    body.calls.should eq 4_u32
   end
 
-  it "reads a document spread over two buffers with at most a peek, a skip and a read for each, and one look for trailing bytes" do
+  it "reads a document spread over two buffers with at most a peek, a skip and a read for each, and a look and a read for trailing bytes" do
     fields = {} of String => JSON::Any
     26_u8.times { |index| fields[('a' + index).to_s] = JSON::Any.new(1_i64) }
     encoded = Amber::Schema::CBOR.encode(fields)
@@ -112,7 +112,7 @@ describe "CBOR calls to a request's body and a response's output" do
 
     # Two halves, then a second buffer of two bytes, then one of a single byte,
     # which leaves nothing to skip.
-    { {40_u8, 7_u32}, {78_u8, 7_u32}, {79_u8, 6_u32} }.each do |bytes_per_peek, calls|
+    { {40_u8, 8_u32}, {78_u8, 8_u32}, {79_u8, 7_u32} }.each do |bytes_per_peek, calls|
       body = CountedBody.new(encoded, bytes_per_peek)
       Amber::Schema::CBOR.decode_object(body).should eq(fields)
       body.calls.should eq calls

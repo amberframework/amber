@@ -1,15 +1,17 @@
 require "../../spec_helper"
 
-# A request body of *bytes* that shows at most *window* of them per peek, as
-# a connection's buffer does.
+# A request body of *bytes* that shows at most *window* of them per peek. One
+# that *drains* shows what is left of a window, and the next window only when
+# that is used up. The others always show a full window.
 private class WindowedBody < IO
   # The reads that reached the body itself.
   getter reads = 0_u32
   # The looks at the body's buffer.
   getter peeks = 0_u32
 
-  def initialize(bytes : Bytes, @window : UInt32, @peekable : Bool = true)
+  def initialize(bytes : Bytes, @window : UInt32, @peekable : Bool = true, @drains : Bool = false)
     @bytes = bytes
+    @size = bytes.size.to_u32
   end
 
   # The bytes that nobody has read or skipped.
@@ -19,7 +21,7 @@ private class WindowedBody < IO
 
   def read(slice : Bytes) : Int32
     @reads += 1_u32
-    count = {slice.size, @bytes.size, @window.to_i32}.min
+    count = {slice.size, @bytes.size, left_in_window}.min
     @bytes[0, count].copy_to(slice)
     @bytes += count
     count
@@ -27,7 +29,7 @@ private class WindowedBody < IO
 
   def peek : Bytes?
     @peeks += 1_u32
-    @bytes[0, Math.min(@bytes.size, @window.to_i32)] if @peekable
+    @bytes[0, Math.min(@bytes.size, left_in_window)] if @peekable
   end
 
   def skip(bytes_count : Int) : Nil
@@ -37,6 +39,53 @@ private class WindowedBody < IO
 
   def write(slice : Bytes) : NoReturn
     raise IO::Error.new("read-only")
+  end
+
+  private def left_in_window : Int32
+    window = @window.to_i32
+    @drains ? window - (@size.to_i32 - @bytes.size) % window : window
+  end
+end
+
+# A request body behind Crystal's own buffer, of *buffer_bytes*, as a
+# connection has. A read as long as the buffer goes around it when it is empty.
+private class ConnectionBody < IO
+  include IO::Buffered
+
+  def initialize(bytes : Bytes, buffer_bytes : UInt32)
+    @source = IO::Memory.new(bytes)
+    self.buffer_size = buffer_bytes.to_i32
+  end
+
+  # The bytes that nobody has read or skipped. Reads them all.
+  def rest : Bytes
+    getb_to_end
+  end
+
+  def unbuffered_read(slice : Bytes) : Int32
+    @source.read(slice)
+  end
+
+  def unbuffered_write(slice : Bytes) : NoReturn
+    raise IO::Error.new("read-only")
+  end
+
+  def unbuffered_flush : Nil
+  end
+
+  def unbuffered_close : Nil
+  end
+
+  def unbuffered_rewind : NoReturn
+    raise IO::Error.new("read once")
+  end
+end
+
+# A body that shows its bytes and refuses to move past them, as one whose
+# deadline has passed.
+private class RefusingBody < WindowedBody
+  def skip(bytes_count : Int) : NoReturn
+    raise IO::TimeoutError.new("too late")
   end
 end
 
@@ -81,27 +130,36 @@ private class SplittingBody < Amber::Schema::CBOR::BufferedBody
   end
 end
 
+# Broken on purpose: peeks before a longer read too, which fills a buffer that
+# the read would have gone around.
+private class EagerBody < Amber::Schema::CBOR::BufferedBody
+  private def fill_for?(size : UInt32) : Bool
+    @body.peek if @unread.empty?
+    super
+  end
+end
+
 private class StoppedReading < Exception
 end
 
 private RULE = "Rule: a document reads the body's bytes once each, in order, and the body then stands after the last byte read."
 
-# Reads bodies of 0 to 5 bytes, in windows of 1 to 3, with every list of up to
-# four reads, ending normally and with an error. Returns the cases, or the
+# Reads bodies of 0 to 5 bytes, in windows of 1 to 3 that drain or stay full,
+# with every list of up to four reads, ending normally and with an error. Returns the cases, or the
 # first one that breaks `RULE`.
 private def walk_reads(reader : T.class) : UInt32 | String forall T
-  # 0 is `read_byte`; the last size goes past the buffer when none is in hand.
-  read_sizes = {0_u32, 1_u32, 2_u32, T::DIRECT_READ_BYTES}
-  buffer = Bytes.new(T::DIRECT_READ_BYTES)
+  # 0 is `read_byte`; the last size is longer than every body.
+  read_sizes = {0_u32, 1_u32, 2_u32, 8_u32}
+  buffer = Bytes.new(8)
   cases = 0_u32
-  {true, false}.each do |peekable|
+  { {true, false}, {true, true}, {false, false} }.each do |(peekable, drains)|
     (0..5).each do |body_size|
       whole = Bytes.new(body_size) { |index| (index + 1).to_u8 }
       (1_u32..3_u32).each do |window|
         (0..4).each do |read_count|
           (read_sizes.size ** read_count).times do |choice|
             {false, true}.each do |fails|
-              body = WindowedBody.new(whole, window, peekable)
+              body = WindowedBody.new(whole, window, peekable, drains)
               seen = [] of UInt8
               ended_early = false
               begin
@@ -125,7 +183,7 @@ private def walk_reads(reader : T.class) : UInt32 | String forall T
               rescue StoppedReading
               end
               unless !ended_early && seen == whole[0, seen.size].to_a && body.rest == whole[seen.size..]
-                return "#{RULE} Body #{whole.to_a}, window #{window}, choice #{choice} of #{read_count} reads, fails #{fails}: read #{seen}, left #{body.rest.to_a}"
+                return "#{RULE} Body #{whole.to_a}, window #{window}, peekable #{peekable}, drains #{drains}, choice #{choice} of #{read_count} reads, fails #{fails}: read #{seen}, left #{body.rest.to_a}"
               end
               cases += 1_u32
             end
@@ -168,9 +226,21 @@ private def limited(body : IO, limit : UInt64, segment_limit : UInt32?) : Amber:
   bounded
 end
 
+# How a body of `walk_limits` hands out its bytes.
+private enum Source
+  FullWindows
+  DrainingWindows
+  ConnectionBuffer
+end
+
+private def body_from(source : Source, bytes : Bytes, window : UInt32) : WindowedBody | ConnectionBody
+  return ConnectionBody.new(bytes, window) if source.connection_buffer?
+  WindowedBody.new(bytes, window, drains: source.draining_windows?)
+end
+
 # Compares *reader* with a direct reading of bodies of 0 to 5 bytes under
 # total limits of 0 to 5, without a segment limit and with one of 3, in
-# windows of 1, 2, 3 and 5, with every list of up to five reads of 1, 2 or 4
+# windows of 1, 2, 3 and 5 from each `Source`, with every list of up to five reads of 1, 2 or 4
 # bytes, so a read can be longer than a window. Returns the cases, or the first one that breaks `LIMIT_RULE`.
 private def walk_limits(reader : T.class) : UInt32 | String forall T
   cases = 0_u32
@@ -178,13 +248,13 @@ private def walk_limits(reader : T.class) : UInt32 | String forall T
     whole = Bytes.new(body_size.to_i32) { |index| (index + 1).to_u8 }
     (0_u64..5_u64).each do |limit|
       {nil, 3_u32}.each do |segment_limit|
-        {1_u32, 2_u32, 3_u32, 5_u32}.each do |window|
+        {Source::FullWindows, Source::DrainingWindows, Source::ConnectionBuffer}.each_cartesian({1_u32, 2_u32, 3_u32, 5_u32}) do |(source, window)|
           (0_u8..5_u8).each do |read_count|
             (3_u8 ** read_count).times do |choice|
               list_of_sizes = Array(UInt8).new(read_count.to_i32) { |index| 1_u8 << (choice // 3_u8 ** index % 3) }
-              direct_body = WindowedBody.new(whole, window)
+              direct_body = body_from(source, whole, window)
               direct = read_with_limit(limited(direct_body, limit, segment_limit), list_of_sizes)
-              body = WindowedBody.new(whole, window)
+              body = body_from(source, whole, window)
               reading = nil.as(LimitedReading?)
               late_error = nil.as(String?)
               begin
@@ -192,8 +262,10 @@ private def walk_limits(reader : T.class) : UInt32 | String forall T
               rescue error : Amber::Exceptions::ParameterLimitExceeded
                 late_error = "noticed only at the end: #{error.message}"
               end
-              unless reading == direct && late_error.nil? && body.rest == direct_body.rest
-                return "#{LIMIT_RULE} Body #{whole.to_a}, limit #{limit}, segment limit #{segment_limit.inspect}, window #{window}, reads #{list_of_sizes}: #{reading}, left #{body.rest.to_a}, #{late_error || "no late error"}, instead of #{direct}, left #{direct_body.rest.to_a}"
+              left = body.rest
+              direct_left = direct_body.rest
+              unless reading == direct && late_error.nil? && left == direct_left
+                return "#{LIMIT_RULE} Body #{whole.to_a}, limit #{limit}, segment limit #{segment_limit.inspect}, #{source}, window #{window}, reads #{list_of_sizes}: #{reading}, left #{left.to_a}, #{late_error || "no late error"}, instead of #{direct}, left #{direct_left.to_a}"
               end
               cases += 1_u32
             end
@@ -213,7 +285,7 @@ end
 describe Amber::Schema::CBOR::BufferedBody do
   describe ".read" do
     it "reads every small body once and leaves it after the last byte read" do
-      walk_reads(Amber::Schema::CBOR::BufferedBody).should eq 24_552_u32
+      walk_reads(Amber::Schema::CBOR::BufferedBody).should eq 36_828_u32
     end
 
     it "fails the walk when the reader does not move the body" do
@@ -221,7 +293,7 @@ describe Amber::Schema::CBOR::BufferedBody do
     end
 
     it "ends at a body's limit exactly where direct reads end" do
-      walk_limits(Amber::Schema::CBOR::BufferedBody).should eq 104_832_u32
+      walk_limits(Amber::Schema::CBOR::BufferedBody).should eq 314_496_u32
     end
 
     it "fails the walk over limits when the last byte of a peek is taken like the others" do
@@ -230,6 +302,40 @@ describe Amber::Schema::CBOR::BufferedBody do
 
     it "fails the walk over limits when a read longer than the bytes in hand is split" do
       walk_limits(SplittingBody).as?(String).to_s.should start_with(LIMIT_RULE)
+    end
+
+    it "fails the walk over limits when a longer read is peeked for" do
+      walk_limits(EagerBody).as?(String).to_s.should start_with(LIMIT_RULE)
+    end
+
+    it "names the limit that direct reads name when a key goes around the body's buffer" do
+      # {"abc": 1}, whose key is longer than the buffer of two bytes.
+      body = ConnectionBody.new(Bytes[0xa1, 0x63, 0x61, 0x62, 0x63, 0x01], 2_u32)
+      expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the total limit of 4.") do
+        Amber::Schema::CBOR.decode_object(limited(body, 4_u64, 3_u32))
+      end
+      body.rest.should eq Bytes[0x01]
+    end
+
+    it "moves a delimited body past its end mark" do
+      connection = IO::Memory.new(Bytes[0xa0, 0x7c, 0x4e])
+      Amber::Schema::CBOR.decode_object(IO::Delimited.new(connection, "|")).should eq({} of String => JSON::Any)
+      connection.getb_to_end.should eq Bytes[0x4e]
+    end
+
+    it "raises what the reader raised when the body refuses to move" do
+      expect_raises(StoppedReading, "stopped") do
+        Amber::Schema::CBOR::BufferedBody.read(RefusingBody.new(Bytes[1, 2, 3], 3_u32)) do |document|
+          document.read_byte.should eq 1_u8
+          raise StoppedReading.new("stopped")
+        end
+      end
+    end
+
+    it "raises what the body raised when only the body fails" do
+      expect_raises(IO::TimeoutError, "too late") do
+        Amber::Schema::CBOR::BufferedBody.read(RefusingBody.new(Bytes[1, 2, 3], 3_u32), &.read_byte)
+      end
     end
 
     it "names the limit that direct reads name when a key passes two limits" do
@@ -278,23 +384,23 @@ describe Amber::Schema::CBOR::BufferedBody do
       end
     end
 
-    context "at the boundary: a read of 4,095 bytes, the longest that is peeked for" do
+    context "at the boundary: a first read of 1 byte, the longest that is peeked for" do
       it "is served from the body's buffer" do
-        body = WindowedBody.new(Bytes.new(5_000), 5_000_u32)
-        count = Amber::Schema::CBOR::BufferedBody.read(body, &.read(Bytes.new(4_095)))
-        count.should eq 4_095
+        body = WindowedBody.new(Bytes[1, 2, 3], 3_u32)
+        Amber::Schema::CBOR::BufferedBody.read(body, &.read(Bytes.new(1))).should eq 1
+        body.peeks.should eq 1_u32
         body.reads.should eq 0_u32
-        body.rest.size.should eq 905
+        body.rest.should eq Bytes[2, 3]
       end
     end
 
-    context "just past the boundary: a read of 4,096 bytes" do
+    context "just past the boundary: a first read of 2 bytes" do
       it "goes to the body itself" do
-        body = WindowedBody.new(Bytes.new(5_000), 5_000_u32)
-        count = Amber::Schema::CBOR::BufferedBody.read(body, &.read(Bytes.new(4_096)))
-        count.should eq 4_096
+        body = WindowedBody.new(Bytes[1, 2, 3], 3_u32)
+        Amber::Schema::CBOR::BufferedBody.read(body, &.read(Bytes.new(2))).should eq 2
+        body.peeks.should eq 0_u32
         body.reads.should eq 1_u32
-        body.rest.size.should eq 904
+        body.rest.should eq Bytes[3]
       end
     end
   end

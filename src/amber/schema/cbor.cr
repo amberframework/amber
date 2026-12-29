@@ -120,22 +120,24 @@ module Amber::Schema::CBOR
   #
   # A CBOR document is mostly values of a few bytes, and a call to a request
   # body passes the deadline, the retirement check, the body's framing and
-  # the connection's buffer. This reader makes at most one `IO#peek`, one
-  # `IO#skip` and one read for each buffer of bytes instead of one read for
-  # each value. It copies nothing beyond what a value keeps.
+  # the connection's buffer. This reader takes the values out of the bytes
+  # that one `IO#peek` shows, and moves the body past them with one `IO#skip`.
+  # It copies nothing beyond what a value keeps.
   #
-  # A body with a limit shows at most one byte past it (`BoundedIO#peek`). So
-  # a read that takes the last byte that a peek shows, or asks for more, goes
-  # to the body itself and whole: the same limit then ends the decoding in the
-  # same read, and leaves the body in the same place, as without this reader.
+  # The decoding ends in the same read with the same error, and the body then
+  # stands in the same place, as when every read reaches the body:
+  #
+  # - It peeks only for a read of one byte. That read would fill the body's
+  #   empty buffer in the same way; a longer one may go around the buffer.
+  # - A read that takes the last byte that a peek shows, or asks for more, goes
+  #   to the body itself and whole. A body with a limit shows at most one byte
+  #   past it (`BoundedIO#peek`), so the body still refuses that byte itself.
+  # - The body also answers the read at its end, which can move it past an end
+  #   mark.
   #
   # The body stands where a direct read would have left it whenever the bytes
   # in hand run out and when `.read` ends, whether it returns or raises.
   class BufferedBody < IO
-    # A read this long, made with no bytes in hand, goes to the body itself,
-    # which can fill it without going through its own buffer.
-    DIRECT_READ_BYTES = 4_096_u32
-
     # The bytes in hand: peeked and not read yet.
     @unread = Bytes.empty
     # The bytes read since the last peek, which the body still has to skip.
@@ -147,7 +149,7 @@ module Amber::Schema::CBOR
 
     # Yields a reader of *body* and returns what the block returns. A block
     # that raises leaves *body* past exactly the bytes it read.
-    # collar: none, :nodoc: called by decode_object and decode_typed; cbor_buffered_body_spec.cr covers both sides of the direct read and of a body's limit
+    # collar: none, :nodoc: called by decode_object and decode_typed; cbor_buffered_body_spec.cr covers reads of 1 and 2 bytes and both sides of a body's limit
     def self.read(body : IO, & : IO -> T) : T forall T
       # Bytes in memory have no layers to spare.
       return yield body if body.is_a?(ByteReader)
@@ -156,9 +158,12 @@ module Amber::Schema::CBOR
       begin
         result = yield buffered_body
       rescue error
-        # The body still has to move past the bytes that were read. A deadline
-        # it has passed by now comes first, as when each read reaches the body.
-        buffered_body.skip_read_bytes
+        # The body still has to move past the bytes that were read. What the
+        # block raised goes to the caller, also when the body refuses to move.
+        begin
+          buffered_body.skip_read_bytes
+        rescue
+        end
         raise error
       end
       buffered_body.skip_read_bytes
@@ -183,8 +188,8 @@ module Amber::Schema::CBOR
     def read_byte : UInt8?
       return @body.read_byte unless fill_for?(1_u32)
 
-      byte = @unread.first?
-      take(1_u32) if byte
+      byte = @unread[0]
+      take(1_u32)
       byte
     end
 
@@ -204,25 +209,23 @@ module Amber::Schema::CBOR
     end
 
     # Whether a read of *size* bytes is served whole from the bytes in hand,
-    # which are peeked first when there are none. They are empty at the end of
-    # the body. False for a long read, for one that reaches the last byte of a
-    # peek, and for a body that cannot peek: nothing is in hand then, and the
-    # read belongs to the body.
-    # collar: none, #read and #read_byte call it; cbor_buffered_body_spec.cr covers 4,095 and 4,096 bytes
+    # which are peeked first when there are none and *size* is 1. When false,
+    # nothing is in hand and the read belongs to the body.
+    # collar: none, #read and #read_byte call it; cbor_buffered_body_spec.cr covers 1 and 2 bytes
     private def fill_for?(size : UInt32) : Bool
       return true if size <= @unread.size
       return false unless @peeks
 
       reaches_the_last_byte = @holds_a_peek
       skip_read_bytes
-      return false if reaches_the_last_byte || size >= DIRECT_READ_BYTES
+      return false if reaches_the_last_byte || size > 1
 
       peeked = @body.peek
       unless peeked
         @peeks = false
         return false
       end
-      return peeked.empty? if peeked.size <= size
+      return false if peeked.size < 2
 
       @unread = peeked[0, peeked.size - 1]
       @holds_a_peek = true
