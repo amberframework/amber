@@ -71,16 +71,18 @@ module Amber::Schema::OpenAPI
       end
     end
 
-    success_status = response.try(&.status) || 200
-    success_description = response.try(&.description) || "Successful response"
+    # An action without a declared response can answer any status, and OpenAPI
+    # names that case `default`.
+    success_status = response ? response.status.to_s : "default"
+    success_description = response ? response.description : "The action declares no response"
     success = {"description" => JSON::Any.new(success_description)} of String => JSON::Any
     success["content"] = JSON::Any.new(success_content) unless success_content.empty?
     {
-      success_status.to_s => JSON::Any.new(success),
-      "400"               => JSON::Any.new({"description" => JSON::Any.new("Malformed request body")} of String => JSON::Any),
-      "415"               => JSON::Any.new({"description" => JSON::Any.new("Request media type is not declared by the schema")} of String => JSON::Any),
-      "422"               => JSON::Any.new({"description" => JSON::Any.new("Request schema validation failed")} of String => JSON::Any),
-      "500"               => JSON::Any.new({"description" => JSON::Any.new("Declared response schema was not satisfied")} of String => JSON::Any),
+      success_status => JSON::Any.new(success),
+      "400"          => JSON::Any.new({"description" => JSON::Any.new("Malformed request body")} of String => JSON::Any),
+      "415"          => JSON::Any.new({"description" => JSON::Any.new("Request media type is not declared by the schema")} of String => JSON::Any),
+      "422"          => JSON::Any.new({"description" => JSON::Any.new("Request schema validation failed")} of String => JSON::Any),
+      "500"          => JSON::Any.new({"description" => JSON::Any.new("Declared response schema was not satisfied")} of String => JSON::Any),
     } of String => JSON::Any
   end
 

@@ -28,3 +28,5 @@ jobs:
         run: ruby scripts/version_references_test.rb
       - name: Test the check for private security fixes
         run: ruby scripts/check_private_fixes_test.rb
+      - name: Check which files an installed copy keeps
+        run: ruby scripts/check_package_test.rb

@@ -44,6 +44,10 @@ class OpenAPISchemaController < Amber::Controller::Base
   response_schema :create, OpenAPIResponseSchema, status: 201, description: "User created"
 end
 
+class OpenAPIDefaultStatusController < Amber::Controller::Base
+  response_schema :show, OpenAPIResponseSchema
+end
+
 class OpenAPI1564PetsController < Amber::Controller::Base
   def index
     ""
@@ -118,6 +122,17 @@ class OpenAPI1564EdgeController < Amber::Controller::Base
   def create
     ""
   end
+end
+
+private def responses_by_path(routes : Hash(String, Tuple(String, String))) : Hash(String, JSON::Any)
+  Amber::Schema::RouteRegistry.clear
+  routes.each do |path, (controller, action)|
+    Amber::Schema::RouteRegistry.add_route({controller: controller, action: action, verb: "POST", path: path})
+  end
+  document = JSON.parse(Amber::Schema::OpenAPI.generate(title: "Amber API", version: "2.0.0"))
+  document["paths"].as_h.transform_values(&.["post"]["responses"])
+ensure
+  Amber::Schema::RouteRegistry.clear
 end
 
 describe Amber::Schema::OpenAPI do
@@ -222,6 +237,30 @@ describe Amber::Schema::OpenAPI do
       list_of_operation_ids.uniq.size.should eq(list_of_operation_ids.size)
     ensure
       Amber::Schema::RouteRegistry.clear
+    end
+
+    context "at the boundary: an action with and without a declared response" do
+      it "names the declared status, and `default` where none is declared" do
+        responses = responses_by_path({
+          "/declared"        => {"OpenAPISchemaController", "create"},
+          "/declared-as-200" => {"OpenAPIDefaultStatusController", "show"},
+          "/undeclared"      => {"OpenAPI1564PetsController", "index"},
+        })
+
+        responses["/declared"].as_h.keys.should eq(["201", "400", "415", "422", "500"])
+        responses["/declared-as-200"].as_h.keys.should eq(["200", "400", "415", "422", "500"])
+        responses["/declared-as-200"]["200"]["description"].as_s.should eq("Successful response")
+        responses["/undeclared"].as_h.keys.should eq(["default", "400", "415", "422", "500"])
+        responses["/undeclared"]["default"].as_h.should eq({"description" => "The action declares no response"})
+      end
+    end
+
+    context "just past the boundary: another action of a controller that declares a response" do
+      it "takes no status from its neighbor" do
+        responses = responses_by_path({"/neighbor" => {"OpenAPISchemaController", "index"}})
+        responses["/neighbor"].as_h.keys.should eq(["default", "400", "415", "422", "500"])
+        responses["/neighbor"]["default"]["description"].as_s.should eq("The action declares no response")
+      end
     end
 
     context "at the boundary: same verb, controller, and action mounted on multiple paths" do

@@ -1,5 +1,6 @@
 require "../support/control_characters"
 require "./error"
+require "./header_field"
 
 module Amber::Mailer
   # One mailbox: an address, with an optional display name (RFC 5322,
