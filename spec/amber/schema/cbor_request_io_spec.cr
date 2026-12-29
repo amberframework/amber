@@ -119,7 +119,13 @@ describe "CBOR calls to a request's body and a response's output" do
       output = CountedOutput.new
       context.response.output = output
       controller = CBORNoteController.new(context)
-      action == "validated" ? controller.validated : controller.no_content
+      if action == "validated"
+        controller.run_before_filter(:validated)
+        controller.validated
+      else
+        controller.run_before_filter(:no_content)
+        controller.no_content
+      end
 
       output.writes.should eq 1_u32
       output.written.to_slice.should eq wire
