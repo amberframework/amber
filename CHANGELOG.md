@@ -323,6 +323,11 @@
   hyphen or a private use character. Such an email was refused with "The subject
   holds a control character". Control characters are refused as before, and so
   are the nine characters that set the reading direction.
+- **Upgrade note:** an attachment's file name or a display name in quotes that
+  holds a character that sets the reading direction (U+202A to U+202E, U+2066 to
+  U+2069) is refused, as in a subject: "Attachment file name holds U+202E, which
+  sets the reading direction". Such a character can show `.exe` as `.pdf`. An
+  app that passes on file names of its users removes it first.
 
 ## 2.0.0-beta.26 (2026-12-25)
 

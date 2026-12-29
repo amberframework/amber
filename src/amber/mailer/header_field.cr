@@ -199,12 +199,13 @@ module Amber::Mailer
     private FILE_NAME_TOO_LONG = "Attachment file name exceeds the 998-character Content-Disposition line limit"
 
     # Formats *file_name* as a quoted parameter or an RFC 2231 UTF-8 value.
-    # Raises `InvalidEmailError` for a name that is empty or not valid UTF-8,
-    # and for one that needs parameter continuations to fit the RFC 5322
-    # section 2.1.1 line limit.
+    # Raises `InvalidEmailError` for a name that is empty, not valid UTF-8 or
+    # holds a character that sets the reading direction, and for one that needs
+    # parameter continuations to fit the RFC 5322 section 2.1.1 line limit.
     def self.file_name_parameter(parameter : String, file_name : String) : String
       Utf8Text.require(file_name, "Attachment file name")
       require_single_line(file_name, "Attachment file name")
+      require_no_direction_character(file_name, "Attachment file name")
       raise InvalidEmailError.new("Attachment file name must not be empty") if file_name.empty?
 
       # Bound the input before escaping can expand it. Count the final wire
