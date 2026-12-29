@@ -53,7 +53,7 @@ private class WindowedBody < CheckedBody
 end
 
 # A request body behind Crystal's own buffer, of *buffer_bytes*, as a
-# connection has. A read as long as the buffer goes around it when it is empty.
+# connection has. A read of half the buffer or more goes around it when it is empty.
 private class ConnectionBody < CheckedBody
   include IO::Buffered
 
@@ -123,7 +123,7 @@ private class GreedyBody < Amber::Schema::CBOR::BufferedBody
     return true unless @unread.empty?
     skip_read_bytes
     @unread = @body.peek || Bytes.empty
-    true
+    !@unread.empty?
   end
 end
 
@@ -239,13 +239,14 @@ private enum Source
 end
 
 private def body_from(source : Source, bytes : Bytes, window : UInt32) : CheckedBody
-  return ConnectionBody.new(bytes, window) if source.connection_buffer?
+  return ConnectionBody.new(bytes, window + 3) if source.connection_buffer?
   WindowedBody.new(bytes, window, drains: source.draining_windows?)
 end
 
 # Compares *reader* with a direct reading of bodies of 0 to 5 bytes under
 # total limits of 0 to 5, without a segment limit and with one of 3, in
-# windows of 1, 2, 3 and 5 from each `Source`, with every list of up to five reads of 1, 2 or 4
+# windows of 1, 2, 3 and 5 or connection buffers of 4, 5, 6 and 8 (four is the
+# smallest that a read of one byte fills), with every list of up to five reads of 1, 2 or 4
 # bytes, so a read can be longer than a window. Returns the cases, or the first one that breaks `LIMIT_RULE`.
 private def walk_limits(reader : T.class) : UInt32 | String forall T
   cases = 0_u32
@@ -314,10 +315,10 @@ describe Amber::Schema::CBOR::BufferedBody do
     end
 
     it "names the limit that direct reads name when a key goes around the body's buffer" do
-      # {"abc": 1}, whose key is longer than the buffer of two bytes.
-      body = ConnectionBody.new(Bytes[0xa1, 0x63, 0x61, 0x62, 0x63, 0x01], 2_u32)
-      expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the total limit of 4.") do
-        Amber::Schema::CBOR.decode_object(limited(body, 4_u64, 3_u32))
+      # {"": 1, "abcde": 1}: the buffer of four bytes is used up before the longer key.
+      body = ConnectionBody.new(Bytes[0xa2, 0x60, 0x01, 0x65, 0x61, 0x62, 0x63, 0x64, 0x65, 0x01], 4_u32)
+      expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the total limit of 8.") do
+        Amber::Schema::CBOR.decode_object(limited(body, 8_u64, 7_u32))
       end
       body.rest.should eq Bytes[0x01]
     end

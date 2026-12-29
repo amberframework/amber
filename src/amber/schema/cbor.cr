@@ -128,7 +128,8 @@ module Amber::Schema::CBOR
   # stands in the same place, as when every read reaches the body:
   #
   # - It peeks only for a read of one byte. That read would fill the body's
-  #   empty buffer in the same way; a longer one may go around the buffer.
+  #   empty buffer in the same way when the buffer holds four bytes or more
+  #   (`IO::Buffered#read`); a longer one may go around the buffer.
   # - A read that takes the last byte that a peek shows, or asks for more, goes
   #   to the body itself and whole. A body with a limit shows at most one byte
   #   past it (`BoundedIO#peek`), so the body still refuses that byte itself.
