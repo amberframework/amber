@@ -33,16 +33,51 @@ CLI that pins it passes the vision gate.
    For a run started by the `release/**` push instead, use `-e push` in the
    same command. The run on the commit to tag must show `conclusion` =
    `success`, with `Crystal 1.22.1 on macos-15`, the macOS linkage job and the
-   `macOS` check green. Tag only that commit (step 3); if the branch gains a
+   `macOS` check green. Tag only that commit (step 4). If the branch gains a
    commit, run macOS again on the new one.
    The release notes keep an "Apps with Grant or asset_pipeline" section that
    names the versions to use with this release: the installation guides send
    readers there.
-3. Publish the framework prerelease with its tag commit and source archive
+3. Check the install set immediately before tagging. The push to `release/**`
+   starts a check with the newest published companions. For a manual check,
+   use the pushed release branch at the commit you plan to tag. Choose one
+   of the two dispatch commands below.
+
+   For a coordinated release, set `follows` to one or two space-separated
+   `LIB=VERSION@SHA` entries for `grant` or `asset_pipeline`. Use a newer version
+   without the leading `v` and a full lowercase commit SHA for each. Include
+   a separate `Released next: LIB VERSION` line for each in the matching
+   root file `RELEASE_NOTES_V2_BETA<N>.md` (use `<N>_<patch>` for a patch beta)
+   before pushing the release commit.
+   The run always tries the companions you name, also when the published ones
+   already work, and stops when a commit carries another version than the one
+   you named.
+
+   ```bash
+   branch=$(git branch --show-current)
+   sha=$(git rev-parse HEAD)
+
+   # Published companions
+   gh workflow run install-set.yml -R amberframework/amber --ref "$branch"
+
+   # Coordinated release
+   gh workflow run install-set.yml -R amberframework/amber --ref "$branch" \
+     -f "follows=${follows:?Set follows to the planned companion pins}"
+
+   # Check the run for the full commit SHA
+   gh run list -R amberframework/amber --workflow install-set.yml \
+     --commit "$sha" --json headSha,event,conclusion,url
+   ```
+
+   Only a green **Installs beside the newest releases** run on the exact
+   commit admits the tag. Match `headSha` to `$sha` and confirm the run
+   concluded with `success`. Paste the report from the job summary into
+   the release page.
+4. Publish the framework prerelease with its tag commit and source archive
    checksum (`scripts/release_checksums.sh`).
-4. Move the Amber CLI's generated-app pin to it and release the CLI
+5. Move the Amber CLI's generated-app pin to it and release the CLI
    (amberframework/amber_cli `docs/RELEASE_CHECKLIST.md`).
-5. Publishing that CLI release starts the vision gate on its own
+6. Publishing that CLI release starts the vision gate on its own
    (`release: published`, using the release's own `.sha256` assets). To run it
    again by hand, pass the CLI tag, the three archive sha256 values from the
    release's `.sha256` assets, and the current compiler:
@@ -68,8 +103,8 @@ CLI that pins it passes the vision gate.
    apps must pass `integrity_check`. The gate also checks amber and amber-lsp
    from the release archive and from the Homebrew bottles, minecart, and
    crystal-alpha, and a `-Duse_pcre2` control that must fail.
-6. Confirm the generated apps pin this framework prerelease: each cell's
+7. Confirm the generated apps pin this framework prerelease: each cell's
    `shard.lock` in the gate evidence names it.
-7. Announce the framework release once all three `Vision gate <target>` jobs
+8. Announce the framework release once all three `Vision gate <target>` jobs
    are green, and keep `gate/summary.md` from each platform's
    `vision-gate-<target>` artifact with the release record.

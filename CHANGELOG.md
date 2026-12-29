@@ -164,6 +164,9 @@
 
 ### Changed
 
+- Before tagging, release maintainers check that the exact Amber commit
+  installs, builds and runs with the newest Grant and Asset Pipeline releases.
+  The [release checklist](docs/RELEASE_CHECKLIST.md) covers coordinated releases.
 - A `params` limit outside its range raises
   `Amber::Exceptions::ConfigurationError` while the YAML or the
   `AMBER_PARAMS_*` variables are read, as the `server` limits do. The error
