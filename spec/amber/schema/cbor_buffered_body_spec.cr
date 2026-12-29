@@ -12,7 +12,7 @@ private class WindowedBody < IO
     @bytes = bytes
   end
 
-  # The bytes nobody has read or skipped.
+  # The bytes that nobody has read or skipped.
   def rest : Bytes
     @bytes
   end
@@ -59,6 +59,16 @@ private class ForgetfulBody < Amber::Schema::CBOR::BufferedBody
   def skip_read_bytes : Nil
     @unread = Bytes.empty
     @bytes_to_skip = 0_u32
+  end
+end
+
+# Broken on purpose: takes the last byte of a peek without reading it from the body.
+private class GreedyBody < Amber::Schema::CBOR::BufferedBody
+  private def fill_for?(size : UInt32) : Bool
+    return true unless @unread.empty?
+    skip_read_bytes
+    @unread = @body.peek || Bytes.empty
+    true
   end
 end
 
@@ -118,6 +128,71 @@ private def walk_reads(reader : T.class) : UInt32 | String forall T
   cases
 end
 
+private LIMIT_RULE = "Rule: a body with a limit ends the reading in the same read, with the same bytes read before it, as when every read reaches the body itself; a reader that takes one byte at a time also leaves the body in the same place."
+
+# What the reads of `walk_limits` gave: the bytes, the read that passed the
+# limit, and the bytes that were left.
+private record LimitedReading, seen : Array(UInt8), refused_read : UInt8?, left : UInt8
+
+# Reads *list_of_sizes* from *document*, each one to its end or to the end of the body.
+private def read_with_limit(document : IO, body : WindowedBody, list_of_sizes : Array(UInt8)) : LimitedReading
+  seen = [] of UInt8
+  list_of_sizes.each_with_index do |size, index|
+    piece = Bytes.new(size)
+    filled = 0_u8
+    while filled < size
+      count = size == 1 ? (document.read_byte.try { |byte| piece[0] = byte; 1_u8 } || 0_u8) : document.read(piece[filled..]).to_u8
+      break if count == 0
+      filled += count
+    end
+    seen.concat(piece[0, filled])
+  rescue Amber::Exceptions::ParameterLimitExceeded
+    return LimitedReading.new(seen, index.to_u8, body.rest.size.to_u8)
+  end
+  LimitedReading.new(seen, nil, body.rest.size.to_u8)
+end
+
+# Compares *reader* with a direct reading of bodies of 0 to 5 bytes under
+# limits of 0 to 5, in windows of 1, 2, 3 and 5, with every list of up to five
+# reads of 1 to 3 bytes. Returns the cases, or the first one that breaks
+# `LIMIT_RULE`.
+private def walk_limits(reader : T.class) : UInt32 | String forall T
+  cases = 0_u32
+  (0_u8..5_u8).each do |body_size|
+    whole = Bytes.new(body_size) { |index| (index + 1).to_u8 }
+    (0_u64..5_u64).each do |limit|
+      {1_u32, 2_u32, 3_u32, 5_u32}.each do |window|
+        (0_u8..5_u8).each do |read_count|
+          (3_u8 ** read_count).times do |choice|
+            list_of_sizes = Array(UInt8).new(read_count) { |index| (choice // 3_u8 ** index % 3 + 1).to_u8 }
+            direct_body = WindowedBody.new(whole, window)
+            direct = read_with_limit(Amber::Router::Parsers::BoundedIO.new(direct_body, limit, "max_body"), direct_body, list_of_sizes)
+            body = WindowedBody.new(whole, window)
+            reading = nil.as(LimitedReading?)
+            begin
+              reader.read(Amber::Router::Parsers::BoundedIO.new(body, limit, "max_body")) do |document|
+                reading = read_with_limit(document, body, list_of_sizes)
+              end
+            rescue Amber::Exceptions::ParameterLimitExceeded
+              # The reading ended before the limit was noticed.
+              return "#{LIMIT_RULE} Body #{whole.to_a}, limit #{limit}, window #{window}, reads #{list_of_sizes}: noticed only at the end"
+            end
+            left = body.rest.size.to_u8
+            same = reading && reading.seen == direct.seen && reading.refused_read == direct.refused_read
+            # A longer read may stop at another place inside itself, past the limit.
+            same_place = direct.refused_read && list_of_sizes.any? { |size| size > 1 } ? body_size - left > limit : left == direct.left
+            unless same && same_place
+              return "#{LIMIT_RULE} Body #{whole.to_a}, limit #{limit}, window #{window}, reads #{list_of_sizes}: #{reading}, left #{left}, instead of #{direct}"
+            end
+            cases += 1_u32
+          end
+        end
+      end
+    end
+  end
+  cases
+end
+
 # A string value whose encoding, with its three-byte head, is *size* bytes.
 private def text_of_encoded_size(size : UInt16) : JSON::Any
   JSON::Any.new("a" * (size - 3))
@@ -131,6 +206,14 @@ describe Amber::Schema::CBOR::BufferedBody do
 
     it "fails the walk when the reader does not move the body" do
       walk_reads(ForgetfulBody).as?(String).to_s.should start_with(RULE)
+    end
+
+    it "ends at a body's limit exactly where direct reads end" do
+      walk_limits(Amber::Schema::CBOR::BufferedBody).should eq 52_416_u32
+    end
+
+    it "fails the walk over limits when the last byte of a peek is taken like the others" do
+      walk_limits(GreedyBody).as?(String).to_s.should start_with(LIMIT_RULE)
     end
 
     context "at the boundary: an empty read, the shortest" do
@@ -237,6 +320,32 @@ describe Amber::Schema::CBOR do
             Amber::Schema::CBOR.write_sized_json(output, JSON::Any.new(number), size)
           end
           output.writes.should eq 0_u32
+        end
+      end
+    end
+
+    context "at the boundary: a size of 1,024 bytes, the largest that is compared with the value" do
+      it "raises and writes nothing when the value has 1,023 or 1,025" do
+        { {1_023_u16, "CBOR output did not fill its sized buffer"}, {1_025_u16, "CBOR output passed its sized buffer"} }.each do |value_size, message|
+          output = CountedWrites.new
+          expect_raises(IO::Error, message) do
+            Amber::Schema::CBOR.write_sized_json(output, text_of_encoded_size(value_size), 1_024_u32)
+          end
+          output.writes.should eq 0_u32
+        end
+      end
+    end
+
+    context "just past the boundary: a size of 1,025 bytes" do
+      it "writes the whole value, also one of 1,024 or 1,026" do
+        {1_024_u16, 1_026_u16}.each do |value_size|
+          value = text_of_encoded_size(value_size)
+          output = CountedWrites.new
+          Amber::Schema::CBOR.write_sized_json(output, value, 1_025_u32)
+          plain = IO::Memory.new
+          Amber::Schema::CBOR.write_json(plain, value)
+          plain.size.should eq value_size
+          output.written.to_slice.should eq plain.to_slice
         end
       end
     end

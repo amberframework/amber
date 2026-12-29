@@ -54,6 +54,19 @@ struct CBORRequestIOLetterCounts
   end
 end
 
+# Counts how often a decoded value was handed to its type.
+private struct CBORHookedLetter
+  include Amber::Schema::CBOR::Serializable
+
+  class_property hook_runs = 0_u8
+
+  getter a : Int64
+
+  protected def after_initialize : Nil
+    @@hook_runs += 1_u8
+  end
+end
+
 private class CBORNoteController < Amber::Controller::Base
   def show : Nil
     respond_with({title: "latest", votes: 3, tags: ["mobile", "priority"]}, format: :cbor)
@@ -61,18 +74,18 @@ private class CBORNoteController < Amber::Controller::Base
 end
 
 describe "CBOR calls to a request's body and a response's output" do
-  it "reads a document with a peek, a skip and a look for trailing bytes, however many values it holds" do
+  it "reads a document with a peek, a skip, a read and a look for trailing bytes, however many values it holds" do
     {3_u8, 26_u8}.each do |count|
       fields = {} of String => JSON::Any
       count.times { |index| fields[('a' + index).to_s] = JSON::Any.new(1_i64) }
       body = CountedBody.new(Amber::Schema::CBOR.encode(fields))
       Amber::Schema::CBOR.decode_object(body).should eq(fields)
-      body.calls.should eq 3_u32
+      body.calls.should eq 4_u32
     end
 
     typed_body = CountedBody.new(CBORRequestIOLetterCounts.new(1, 2, 3).to_cbor)
     CBORRequestIOLetterCounts.from_cbor(typed_body).should eq CBORRequestIOLetterCounts.new(1, 2, 3)
-    typed_body.calls.should eq 3_u32
+    typed_body.calls.should eq 4_u32
   end
 
   it "hands a short response to its output in one write" do
@@ -101,6 +114,27 @@ describe "CBOR calls to a request's body and a response's output" do
     expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_body limit of 3.") do
       Amber::Schema::CBOR.decode_object(Amber::Router::Parsers::BoundedIO.new(IO::Memory.new(bytes), 3_u64, "max_body"))
     end
+  end
+
+  it "stops at the body's own limit where the limit stands, before the decoded value is used" do
+    reserved_value = IO::Memory.new(Bytes[0xa1, 0x61, 0x61, 0xfc])
+    expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_body limit of 3.") do
+      Amber::Schema::CBOR.decode_object(Amber::Router::Parsers::BoundedIO.new(reserved_value, 3_u64, "max_body"))
+    end
+    reserved_value.pos.should eq 4
+
+    CBORHookedLetter.hook_runs = 0_u8
+    document = IO::Memory.new(Bytes[0xa1, 0x61, 0x61, 0x01])
+    CBORHookedLetter.from_cbor(Amber::Router::Parsers::BoundedIO.new(document, 4_u64, "max_body")).a.should eq 1_i64
+    document.pos.should eq 4
+    CBORHookedLetter.hook_runs.should eq 1_u8
+
+    document.rewind
+    expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the max_body limit of 3.") do
+      CBORHookedLetter.from_cbor(Amber::Router::Parsers::BoundedIO.new(document, 3_u64, "max_body"))
+    end
+    document.pos.should eq 4
+    CBORHookedLetter.hook_runs.should eq 1_u8
   end
 
   it "reads a document split over the chunks of a chunked body and leaves the next request" do

@@ -120,9 +120,14 @@ module Amber::Schema::CBOR
   #
   # A CBOR document is mostly values of a few bytes, and a call to a request
   # body passes the deadline, the retirement check, the body's framing and
-  # the connection's buffer. This reader makes one `IO#peek` and one
-  # `IO#skip` for each buffer of bytes instead of one read for each value. It
-  # copies nothing beyond what a value keeps.
+  # the connection's buffer. This reader makes one `IO#peek`, one `IO#skip`
+  # and one read for each buffer of bytes instead of one read for each value.
+  # It copies nothing beyond what a value keeps.
+  #
+  # A body with a limit shows at most one byte past it (`BoundedIO#peek`). So
+  # the last byte that a peek shows is always read from the body itself: the
+  # limit then ends the decoding in the same read, and leaves the body in the
+  # same place, as without this reader.
   #
   # The body stands where a direct read would have left it whenever the bytes
   # in hand run out and when `.read` ends, whether it returns or raises.
@@ -137,6 +142,8 @@ module Amber::Schema::CBOR
     @bytes_to_skip = 0_u32
     # Whether the body answers `#peek`; one that does not is read directly.
     @peeks = true
+    # Whether the last byte of the latest peek still waits in the body.
+    @left_the_last_byte = false
 
     # Yields a reader of *body* and returns what the block returns. A block
     # that raises leaves *body* past exactly the bytes it read.
@@ -200,20 +207,27 @@ module Amber::Schema::CBOR
 
     # Whether a read of *size* bytes is served from the bytes in hand, which
     # are peeked first when there are none. They are empty at the end of the
-    # body. False for a long read, and for a body that cannot peek.
+    # body. False for a long read, for the last byte of a peek, and for a body
+    # that cannot peek.
     # collar: none, #read and #read_byte call it; cbor_buffered_body_spec.cr covers 4,095 and 4,096 bytes
     private def fill_for?(size : UInt32) : Bool
       return true unless @unread.empty?
       return false unless @peeks
 
       skip_read_bytes
-      return false if size >= DIRECT_READ_BYTES
-      if peeked = @body.peek
-        @unread = peeked
-      else
-        @peeks = false
+      if @left_the_last_byte || size >= DIRECT_READ_BYTES
+        @left_the_last_byte = false
+        return false
       end
-      @peeks
+      peeked = @body.peek
+      unless peeked
+        @peeks = false
+        return false
+      end
+      return peeked.empty? if peeked.size < 2
+
+      @unread = peeked[0, peeked.size - 1]
+      @left_the_last_byte = true
     end
 
     private def take(count : UInt32) : Nil
@@ -227,7 +241,8 @@ module Amber::Schema::CBOR
   # `SINGLE_WRITE_BYTES` is encoded on the stack first and reaches *io* in one
   # write, since each write to a response takes its lock and counts on its
   # buffer. A longer one is written piece by piece, so it needs no buffer of
-  # its own size.
+  # its own size; its *size* is the caller's to get right and is not compared
+  # with what is written.
   # collar: none, :nodoc: called by respond_with; cbor_buffered_body_spec.cr covers 1,024 and 1,025 bytes and a wrong size
   def write_sized_json(io : IO, value : JSON::Any, size : UInt32) : Nil
     return write_json(io, value) if size > SINGLE_WRITE_BYTES
