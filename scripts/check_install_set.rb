@@ -3,6 +3,7 @@
 require "json"
 require "yaml"
 require "tempfile"
+require "shellwords"
 
 class InstallSet
   REPOS = {"amber" => "amberframework/amber", "grant" => "crimson-knight/grant",
@@ -11,7 +12,7 @@ class InstallSet
   NUMBER = /0|[1-9]\d*/
   VERSION = /\A(#{NUMBER})\.(#{NUMBER})\.(#{NUMBER})(?:-([a-z]+)\.(#{NUMBER})(?:\.([1-9]\d*))?)?\z/
   LOCK_VERSION = /\A\d+[-.][-.a-zA-Z\d]+\z/
-  USAGE = "Usage: ruby #{$PROGRAM_NAME} --library amber|grant|asset_pipeline --commit SHA --notes FILE [--follows LIB=VERSION@SHA]... > report.md"
+  USAGE = "Usage: ruby #{Shellwords.escape($PROGRAM_NAME)} --library amber|grant|asset_pipeline --commit SHA --notes FILE [--follows LIB=VERSION@SHA]... > report.md"
   PROBE = <<~CRYSTAL
     require "amber"
     require "grant"

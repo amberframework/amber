@@ -23,7 +23,7 @@ class InstallSetWorkflowTest < Minitest::Test
   def test_reviewed_checker
     file = File.join(__dir__, "check_install_set.rb")
     assert File.file?(file), "Missing #{file}"
-    assert_equal "ab4e3f5f1bf07c5b71726a4fae81dcfcc80054fe680fed444024dfcd55c9828a",
+    assert_equal "16f36753a99e5a1f77008ca83ef44a3c3af691ae705ac6af08bf826bea54cba2",
                  Digest::SHA256.file(file).hexdigest
   end
 

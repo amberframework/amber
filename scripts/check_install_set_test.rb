@@ -3,6 +3,7 @@
 require "minitest/autorun"
 require "open3"
 require "rbconfig"
+require "shellwords"
 require "tmpdir"
 require_relative "check_install_set"
 
@@ -13,7 +14,7 @@ class CheckInstallSetTest < Minitest::Test
   BASE = ["--library", "amber", "--commit", A, "--notes", "notes"]
   FOLLOW = ["--follows", "asset_pipeline=0.45.0@#{F}"]
   BOTH = FOLLOW + ["--follows", "grant=0.33.0@#{H}"]
-  USAGE = "Usage: ruby #{$PROGRAM_NAME} --library amber|grant|asset_pipeline --commit SHA --notes FILE [--follows LIB=VERSION@SHA]... > report.md\n"
+  USAGE = "Usage: ruby #{Shellwords.escape($PROGRAM_NAME)} --library amber|grant|asset_pipeline --commit SHA --notes FILE [--follows LIB=VERSION@SHA]... > report.md\n"
   CONFLICT = "Grant 0.32.6 requires Beryl 0.2.14\nasset_pipeline 0.44.3 requires Beryl 0.2.10"
   LOCK_ERROR = "released lock: exit 7\n#{CONFLICT}"
   LOOKUP = [
@@ -291,7 +292,7 @@ class CheckInstallSetTest < Minitest::Test
     exit(status || 0)
   RUBY
 
-  def external(args)
+  def external(args, script = "install_set/check_install_set.rb")
     %w[gh minecart crystal-alpha uname-fixture].each do |bin|
       path = File.join(@home, bin)
       File.write(path, "#!#{RbConfig.ruby} --disable-gems\n" + TOOL)
@@ -305,11 +306,11 @@ class CheckInstallSetTest < Minitest::Test
       exec "$HOME/uname-fixture" "$@"
     SH
     File.chmod(0700, uname)
-    Dir.mkdir(File.join(@home, "install_set"))
-    FileUtils.cp(SOURCE, File.join(@home, "install_set/check_install_set.rb"))
+    FileUtils.mkdir_p(File.join(@home, File.dirname(script)))
+    FileUtils.cp(SOURCE, File.join(@home, script))
     File.write(File.join(@home, "replies"), JSON.generate(@replies))
     report, error = %w[report.md stderr].map { |name| File.join(@home, name) }
-    pid = Process.spawn(@env, RbConfig.ruby, "--disable-gems", "install_set/check_install_set.rb", *args,
+    pid = Process.spawn(@env, RbConfig.ruby, "--disable-gems", script, *args,
                         chdir: @home, pgroup: true, out: report, err: error, **@process)
     child = Process.detach(pid)
     begin
@@ -467,7 +468,7 @@ class CheckInstallSetTest < Minitest::Test
     right = lock(F, H)
     [["0.45.0", "0.44.3"], ["0.45.0", "0.45.0-rc.1"], ["0.45.0", "0.45.0.1"], ["0.33.0", "0.32.6"]].each do |version, other|
       lib = version == "0.33.0" ? "grant" : "asset_pipeline"
-      @replies = list + [[CONFLICT, 7], ["", 0, right.sub("version: #{version}+", "version: #{other}+")]]
+      @replies = list + [[CONFLICT, 7], ["", 0, right.sub("version: #{version}+", "version: #{other}+")], *success(F, H).drop(1)]
       invoke(BASE + BOTH, 1, "STOP — #{LOCK_ERROR}\nproposed lock evidence: wrong #{lib} version #{other}\n")
       assert_equal LOOKUP + [BUILD.first]*2, @calls
     end
@@ -476,10 +477,16 @@ class CheckInstallSetTest < Minitest::Test
   end
 
   def test_cli_refusal
-    usage = USAGE.sub($PROGRAM_NAME, "install_set/check_install_set.rb")
-    assert_equal [2, "", usage], external(BASE + %w[--report other.md])
-    refute File.exist?(File.join(@home, "other.md"))
-    assert_empty @calls
+    ["install_set/check_install_set.rb", "Release\\ Tools/check.rb"].each do |printed|
+      command = "ruby #{printed}"
+      usage = "Usage: #{command} --library amber|grant|asset_pipeline --commit SHA --notes FILE [--follows LIB=VERSION@SHA]... > report.md\n"
+      assert_equal [2, "", usage], external(BASE + %w[--report other.md], printed.delete("\\"))
+      refute File.exist?(File.join(@home, "other.md"))
+      assert_empty @calls
+      # The printed words start the same script again.
+      output, status = Open3.capture2e("/bin/sh", "-c", command.sub("ruby") { Shellwords.escape(RbConfig.ruby) }, chdir: @home)
+      assert_equal [usage, 2], [output, status.exitstatus]
+    end
   end
 
   ISSUE_AMBER = "0ebea9c8314bcfc6a166840e43715888d6c68099"
