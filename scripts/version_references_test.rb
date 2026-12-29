@@ -79,6 +79,14 @@ class ThisRepositoryTest < Minitest::Test
     assert_passes
   end
 
+  def test_release_candidate_notes_are_history_but_an_ordinary_page_is_checked
+    version = VersionReferences.new(@root).current_version
+    put('RELEASE_NOTES_V2_RC1.md', "Amber #{version}")
+    assert_passes
+    put('other.md', "Amber #{version}")
+    assert_check_names('other.md:1', "#{version} is typed here by hand")
+  end
+
   def test_check_catches_each_declared_reference_when_it_is_stale
     LIST_OF_REFERENCES.each do |reference|
       path = reference['path']

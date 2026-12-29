@@ -14,6 +14,13 @@ private INSTALL_GUIDES_PAST_STEPS = {
   "RELEASE_NOTES_V2_BETA25.md#apps-with-grant",
 }
 
+private INSTALL_GUIDES_NOTES_LINK = /RELEASE_NOTES_V2_(?:BETA|RC)\d+(?:_\d+)*\.md(?:#[\w-]+)?/
+
+private def install_guides_notes_file(version : String) : String
+  release = version.match!(/\A2\.0\.0-(beta|rc)\.(\d+(?:\.\d+)*)\z/)
+  "RELEASE_NOTES_V2_#{release[1].upcase}#{release[2].tr(".", "_")}.md"
+end
+
 describe "installation, getting started and migration guides" do
   it "name no version of a companion shard" do
     INSTALL_GUIDES.each do |path|
@@ -26,16 +33,24 @@ describe "installation, getting started and migration guides" do
   it "link one release's notes only for the steps that release introduced" do
     INSTALL_GUIDES.each do |path|
       guide = File.read(File.join(INSTALL_GUIDES_REPO_ROOT, path))
-      list_of_links = guide.scan(/RELEASE_NOTES_V2_BETA\d+\.md(?:#[\w-]+)?/).map(&.[0])
+      list_of_links = guide.scan(INSTALL_GUIDES_NOTES_LINK).map(&.[0])
 
       list_of_links.reject { |link| INSTALL_GUIDES_PAST_STEPS.includes?(link) }.should be_empty
     end
   end
 
+  it "recognizes the complete notes filename and anchor for each prerelease" do
+    {"2.0.0-beta.26" => "BETA26", "2.0.0-beta.26.1" => "BETA26_1", "2.0.0-rc.1" => "RC1"}.each do |version, suffix|
+      file = "RELEASE_NOTES_V2_#{suffix}.md"
+      install_guides_notes_file(version).should eq(file)
+      link = "#{file}#apps-with-grant-or-asset_pipeline"
+      link.match!(INSTALL_GUIDES_NOTES_LINK)[0].should eq(link)
+    end
+  end
+
   # The guides send readers to this section of the newest release's notes.
   it "find the companion section in the current release's notes" do
-    number = Amber::VERSION.match!(/-beta\.(\d+)\z/)[1]
-    notes = File.read(File.join(INSTALL_GUIDES_REPO_ROOT, "RELEASE_NOTES_V2_BETA#{number}.md"))
+    notes = File.read(File.join(INSTALL_GUIDES_REPO_ROOT, install_guides_notes_file(Amber::VERSION)))
 
     notes.lines.should contain("### Apps with Grant or asset_pipeline")
   end

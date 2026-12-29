@@ -38,8 +38,8 @@ a server database. The generator writes the matching driver, connection, and
 environment configuration into the new project.
 
 Update the generated `shard.yml` in one step.
-When the pinned Amber release is older than 2.0.0-beta.26, replace its `commit:` line with
-`version: 2.0.0-beta.26`, as shown under "Manual framework installation".
+When the pinned Amber release is older than 2.0.0-beta.26.1, replace its `commit:` line with
+`version: 2.0.0-beta.26.1`, as shown under "Manual framework installation".
 For `grant` and `asset_pipeline`, open the [release notes](https://github.com/amberframework/amber/releases)
 of the Amber release you move to and find "Apps with Grant or asset_pipeline".
 Replace each old selector with `version:` and the version named there.
@@ -51,7 +51,7 @@ driver pin your release notes name.
 Run `minecart update amber grant asset_pipeline`, adding `mysql` if you use it.
 Compare `shard.lock` with the versions and checksums in those release notes.
 Commit both files once the lock lists
-`amber` at `2.0.0-beta.26`; run `minecart install --frozen` on later installs.
+`amber` at `2.0.0-beta.26.1`; run `minecart install --frozen` on later installs.
 
 ## Verify before you edit
 
@@ -149,7 +149,7 @@ branch:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.26
+    version: 2.0.0-beta.26.1
 
 crystal: ">= 1.22.0, < 2.0"
 ```

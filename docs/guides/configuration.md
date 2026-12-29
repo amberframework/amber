@@ -177,7 +177,9 @@ only with `-Duse_openssl`, it moves to Grant 0.30.0 for PostgreSQL
 beta.17, 0.20.0 on beta.18, 0.21.0 on beta.19 and 0.21.1 on beta.20 through beta.22
 (`ssl-cert` and `ssl-key` on Beryl), and builds with no flag.
 Since beta.23, [MySQL apps using Grant 0.32.1 or later](../../RELEASE_NOTES_V2_BETA23.md#mysql-apps)
-move to crystal-mysql 0.22.0 so both shards use crystal-db 0.15.0.
+move to crystal-mysql 0.22.0 so both shards use crystal-db 0.15.0. From
+beta.26.1 on, [MySQL apps](../../RELEASE_NOTES_V2_BETA26_1.md#apps-with-grant-or-asset_pipeline)
+move to crystal-mysql 0.22.2 so all shards use Beryl 0.2.14.
 
 #### Running behind a TLS-terminating proxy
 

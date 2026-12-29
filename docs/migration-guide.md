@@ -56,8 +56,8 @@ whose comment names the release (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21
 Use Crystal 1.22 or later in the 1.x series, and
 upgrade the app's dependencies together.
 
-1. When the pinned Amber release is older than 2.0.0-beta.26, replace its `commit:` line with
-   `version: 2.0.0-beta.26` in its `shard.yml`.
+1. When the pinned Amber release is older than 2.0.0-beta.26.1, replace its `commit:` line with
+   `version: 2.0.0-beta.26.1` in its `shard.yml`.
 2. For `grant` and `asset_pipeline`, open the [release notes](https://github.com/amberframework/amber/releases)
    of the Amber release you move to and find "Apps with Grant or asset_pipeline".
    Pin each shard with `version:` and the version named there, and remove old
@@ -68,7 +68,7 @@ upgrade the app's dependencies together.
    If your app uses Grant's own SQLite engine,
    [check its database files](../RELEASE_NOTES_V2_BETA25.md#apps-with-grant) before it starts again.
 3. Run `minecart update amber grant asset_pipeline`, omitting shards the app
-   does not use. Check that `shard.lock` lists `amber` at `2.0.0-beta.26`.
+   does not use. Check that `shard.lock` lists `amber` at `2.0.0-beta.26.1`.
    Verify the versions and checksums against those release notes,
    commit both files and use `minecart install --frozen` for subsequent installs.
 
@@ -99,7 +99,7 @@ dependencies:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.26
+    version: 2.0.0-beta.26.1
   # No redis dependency needed for default configuration
 ```
 
@@ -450,7 +450,7 @@ dependencies:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.26
+    version: 2.0.0-beta.26.1
   pg:
     github: will/crystal-pg
   granite:
@@ -725,7 +725,7 @@ change. Add the type to get the same check. To answer with data, use
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.26
+    version: 2.0.0-beta.26.1
 ```
 
 ### Add to shard.yml (as needed)
@@ -744,7 +744,7 @@ the versions under "Apps with Grant or asset_pipeline" alongside Amber.
 ## Migration Checklist
 
 - [ ] Install Amber CLI 2.0.22 or newer from `amberframework/amber_cli`
-- [ ] Update `shard.yml` to point to `amberframework/amber` at `2.0.0-beta.26` and remove bundled dependencies
+- [ ] Update `shard.yml` to point to `amberframework/amber` at `2.0.0-beta.26.1` and remove bundled dependencies
 - [ ] Update the app's dependency pins together and verify `minecart install --frozen` with the new lockfile
 - [ ] Replace `YAML.mapping` with `YAML::Serializable` in all custom types
 - [ ] Rename all `.slang` templates to `.ecr` and convert syntax

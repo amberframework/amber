@@ -8,5 +8,5 @@ require 'yaml'
 
 version = YAML.safe_load(File.read('shard.yml')).fetch('version')
 readme = File.read('README.md')
-File.write('README.md', readme.gsub(/\b2\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?\b/, version))
+File.write('README.md', readme.gsub(/\b2\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.\d+)+)?\b/, version))
 puts "README.md names Amber #{version}"

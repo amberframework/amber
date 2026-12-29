@@ -51,6 +51,12 @@ module AmberKit
 
   module_function
 
+  # The badge shows the series and channel. The README text gives the full pin.
+  def release_badge(version)
+    series, channel = version.match(/\A(\d+\.\d+)\.\d+(?:-([a-z]+)(?:\.\d+)+)?\z/).captures
+    [series, channel&.upcase].compact.join(' ')
+  end
+
   def text_shape(face, size, tracking, words)
     file, weight = FACES.fetch(face)
     env = weight ? { 'WGHT' => weight.to_s } : {}
