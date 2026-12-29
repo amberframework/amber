@@ -1,10 +1,11 @@
 require "../../spec_helper"
 
-# A request body that counts the calls that reach it.
+# A request body that counts the calls that reach it. A peek shows at most
+# *bytes_per_peek* bytes, as a connection's buffer does.
 private class CountedBody < IO
   getter calls = 0_u32
 
-  def initialize(bytes : Bytes)
+  def initialize(bytes : Bytes, @bytes_per_peek : UInt8 = UInt8::MAX)
     @bytes = IO::Memory.new(bytes)
   end
 
@@ -15,7 +16,8 @@ private class CountedBody < IO
 
   def peek : Bytes
     @calls += 1_u32
-    @bytes.peek
+    shown = @bytes.peek
+    shown[0, Math.min(shown.size, @bytes_per_peek)]
   end
 
   def skip(bytes_count : Int) : Nil
@@ -94,6 +96,17 @@ describe "CBOR calls to a request's body and a response's output" do
     typed_body = CountedBody.new(CBORRequestIOLetterCounts.new(1, 2, 3).to_cbor)
     CBORRequestIOLetterCounts.from_cbor(typed_body).should eq CBORRequestIOLetterCounts.new(1, 2, 3)
     typed_body.calls.should eq 4_u32
+  end
+
+  it "reads a document spread over two buffers with a peek, a skip and a read for each, and one look for trailing bytes" do
+    fields = {} of String => JSON::Any
+    26_u8.times { |index| fields[('a' + index).to_s] = JSON::Any.new(1_i64) }
+    encoded = Amber::Schema::CBOR.encode(fields)
+    encoded.size.should eq 80
+
+    body = CountedBody.new(encoded, bytes_per_peek: 40_u8)
+    Amber::Schema::CBOR.decode_object(body).should eq(fields)
+    body.calls.should eq 7_u32
   end
 
   it "hands a short response to its output in one write" do
