@@ -274,9 +274,12 @@ counts as successful whatever the server answers to QUIT.
 
 ### What an email may hold
 
-The message is checked before anything is sent. `Email#validate!` and
-`Email#to_mime` raise `Amber::Mailer::InvalidEmailError`, and `deliver`
-returns a failed `DeliveryResult` ("Email was not sent: ...") when:
+The message is checked before anything is sent. `Email#validate!` raises
+`Amber::Mailer::InvalidEmailError`, and `deliver` returns a failed
+`DeliveryResult` ("Email was not sent: ...") in the cases below.
+`Email#to_mime` raises the same errors about the parts it writes. A Bcc
+address is never written into the message, so `to_mime` does not check it, and
+it also builds a message without recipients. The cases are:
 
 - an address is anything other than exactly one mailbox;
 - the email has no recipients;

@@ -156,7 +156,7 @@ describe "Amber::Mailer control characters" do
   end
 
   it "refuses all nine direction characters in every field, first, in the middle and last" do
-    number_of_cases = 0_u32
+    number_of_cases = 0_u8
     DIRECTION_CHARACTERS.each do |char, written_name|
       ["#{char}ab", "a#{char}b", "ab#{char}"].each do |text|
         fields = {
@@ -171,12 +171,12 @@ describe "Amber::Mailer control characters" do
         fields["The Reply-To address"] = Amber::Mailer::Email.new(to: ["ada@example.com"], from: "app@example.com", reply_to: %("#{text}" <app@example.com>), subject: "Hello")
         fields.each do |described_as, email|
           message_raised { email.validate! }.should eq("#{described_as} holds #{written_name}, which sets the reading direction")
-          number_of_cases += 1_u32
+          number_of_cases += 1_u8
         end
       end
     end
     # Nine characters at three places in eight fields.
-    number_of_cases.should eq(216_u32)
+    number_of_cases.should eq(216_u8)
   end
 
   it "sends the four neighbors of the direction characters in a quoted name and in a file name" do
@@ -188,7 +188,7 @@ describe "Amber::Mailer control characters" do
     end
   end
 
-  it "sends an Arabic and a Hebrew name, also with a right-to-left mark, in every field" do
+  it "accepts an Arabic and a Hebrew name, also with a right-to-left mark, in every field and writes it unchanged" do
     {
       "\u{0633}\u{0627}\u{0631}\u{0629}" => "%D8%B3%D8%A7%D8%B1%D8%A9",
       "\u{05D9}\u{05E2}\u{05DC}"         => "%D7%99%D7%A2%D7%9C",
@@ -197,9 +197,27 @@ describe "Amber::Mailer control characters" do
       quoted = %("#{text}" <ada@example.com>)
       email = Amber::Mailer::Email.new(to: [quoted], cc: [quoted], bcc: [quoted], from: quoted, reply_to: quoted, subject: text, headers: {"X-Campaign" => text}, attachments: [Amber::Mailer::Attachment.new(text, "x".to_slice, "text/plain")])
       message_raised { email.validate! }.should be_nil
-      Amber::Mailer::Mailbox.parse(quoted, "To address").display_name.should eq(text)
-      Amber::Mailer::HeaderField.file_name_parameter("filename", text).should eq("filename*=UTF-8''#{percent_encoded}")
+      list_of_lines = email.to_mime.lines
+      encoded_name = "=?UTF-8?B?#{Base64.strict_encode(text)}?="
+      {"From", "To", "Cc", "Reply-To"}.each do |field|
+        list_of_lines.should contain("#{field}: #{encoded_name} <ada@example.com>")
+      end
+      {"Subject", "X-Campaign"}.each { |field| list_of_lines.should contain("#{field}: #{encoded_name}") }
+      list_of_lines.should contain("Content-Disposition: attachment; filename*=UTF-8''#{percent_encoded}")
+      # A Bcc name is accepted, and stands nowhere in the message.
+      email.list_of_bcc_mailboxes.map(&.display_name).should eq([text])
+      list_of_lines.any?(&.starts_with?("Bcc")).should be_false
     end
+  end
+
+  it "checks a Bcc name and the number of recipients before delivery, and builds a message that holds neither" do
+    email = Amber::Mailer::Email.new(to: ["ada@example.com"], bcc: [%("a\u{202E}b" <ada@example.com>)], from: "app@example.com", subject: "Hello")
+    message_raised { email.validate! }.should eq("A Bcc address holds U+202E, which sets the reading direction")
+    email.to_mime.lines.any?(&.starts_with?("Bcc")).should be_false
+
+    email = Amber::Mailer::Email.new(to: [] of String, from: "app@example.com", subject: "Hello")
+    message_raised { email.validate! }.should eq("The email has no recipients")
+    email.to_mime.lines.should contain("Subject: Hello")
   end
 
   it "refuses a line break first, in the middle and last in every field" do
