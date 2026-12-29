@@ -108,12 +108,16 @@ crystal build src/amber_cli.cr -o amber.exe --release
 
 ## Verify the complete web-app path
 
+The app is installed with Minecart. Homebrew installs it with `amber_cli`; otherwise get it from
+[its releases](https://github.com/crimson-knight/shards/releases).
+
 Use a new directory name, then run every command below:
 
 ```bash
+minecart --version
 amber new amber_beta_smoke --type web
 cd amber_beta_smoke
-shards install
+minecart install
 amber assets check
 amber generate scaffold Pet name:string:required species:string:required adopted:bool
 amber database migrate

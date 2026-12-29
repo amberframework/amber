@@ -27,36 +27,47 @@ Beryl 0.2.14 contains the repairs for the three published notices that the
 
 ### Update the version
 
-An app that uses Grant or asset_pipeline follows the
-[next section](#apps-with-grant-or-asset_pipeline), because all of them move together. Any other app on
-beta.26 changes the Amber line in `shard.yml` and updates the lock:
+From a release older than beta.26, read the
+[beta.26 upgrade notes](RELEASE_NOTES_V2_BETA26.md#upgrade-notes) first. Then, in every app:
 
-```yaml
-dependencies:
-  amber:
-    github: amberframework/amber
-    version: 2.0.0-beta.26.1
-```
+1. In `shard.yml`, replace Amber's `commit:` or `version:` line:
 
-```bash
-minecart update amber
-minecart install --frozen
-```
+   ```yaml
+   dependencies:
+     amber:
+       github: amberframework/amber
+       version: 2.0.0-beta.26.1
+   ```
 
-Commit both files. From an older release, follow the
-[beta.26 upgrade notes](RELEASE_NOTES_V2_BETA26.md#upgrade-notes) first.
+2. If the app names Beryl, change that line to `version: 0.2.14`.
+3. If the app uses Grant or asset_pipeline, change their lines too, as the
+   [next section](#apps-with-grant-or-asset_pipeline) shows. All of them move in one update.
+4. Update the lock. Leave out the names that your app does not use:
+
+   ```bash
+   minecart update amber beryl grant asset_pipeline
+   minecart install --frozen
+   ```
+
+5. Commit `shard.yml` and `shard.lock`.
 
 ### Apps with Grant or asset_pipeline
 
-Move Grant to [0.32.6](https://github.com/crimson-knight/grant/releases/tag/v0.32.6) in the same step, and
-asset_pipeline to 0.45.0 once it is out. All of them require Beryl 0.2.14 and Mica 0.10.6.
+These lines go into `shard.yml` in place of the old `commit:` or `version:` lines, for the shards that
+your app uses:
 
-```bash
-minecart update amber grant asset_pipeline
-minecart install --frozen
+```yaml
+dependencies:
+  grant:
+    github: crimson-knight/grant
+    version: 0.32.6
+  asset_pipeline:
+    github: amberframework/asset_pipeline
+    version: 0.45.0
 ```
 
-Leave out the name that your app does not use. Read
+An app with asset_pipeline waits for 0.45.0 before it changes anything. All of them require Beryl 0.2.14
+and Mica 0.10.6. Read
 [Grant's notes](https://github.com/crimson-knight/grant/releases/tag/v0.32.6) first if your app uses
 `Grant::SchemaTenant`.
 
@@ -73,4 +84,4 @@ Leave out the name that your app does not use. Read
 | Beryl | 0.2.14 |
 | Mica | 0.10.6 |
 
-`shard.lock` holds the checksum of each.
+`shard.lock` holds the checksums of Beryl and Mica.

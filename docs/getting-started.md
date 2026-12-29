@@ -41,7 +41,8 @@ Update the generated `shard.yml` in one step.
 When the pinned Amber release is older than 2.0.0-beta.26.1, replace its `commit:` line with
 `version: 2.0.0-beta.26.1`, as shown under "Manual framework installation".
 For `grant`, replace the old selector with `version: "0.32.6"`. For
-`asset_pipeline`, use `version: "0.45.0"`. All three require Beryl 0.2.14 and Mica 0.10.6.
+`asset_pipeline`, use `version: "0.45.0"`, the release that follows beta.26.1; update once it is out.
+All three require Beryl 0.2.14 and Mica 0.10.6.
 [MySQL apps](../RELEASE_NOTES_V2_BETA23.md#mysql-apps) also need crystal-mysql 0.22.0.
 
 Run `minecart update amber grant asset_pipeline`, adding `mysql` if you use it.
@@ -151,7 +152,7 @@ dependencies:
 crystal: ">= 1.22.0, < 2.0"
 ```
 
-If your app uses Grant or asset_pipeline, [update those pins with Amber](../RELEASE_NOTES_V2_BETA23.md#apps-with-grant-or-asset_pipeline).
+If your app uses Grant or asset_pipeline, [update those pins with Amber](../RELEASE_NOTES_V2_BETA26_1.md#apps-with-grant-or-asset_pipeline).
 For a new lockfile, run `minecart install`. Configure the server as described in the
 [routing](guides/routing.md) and [configuration](guides/configuration.md)
 guides.

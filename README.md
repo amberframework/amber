@@ -176,7 +176,7 @@ dependencies:
     version: 2.0.0-beta.26.1
 ```
 
-Then run `shards install` and follow [routing](docs/guides/routing.md) and [configuration](docs/guides/configuration.md).
+Then run `minecart install` and follow [routing](docs/guides/routing.md) and [configuration](docs/guides/configuration.md).
 
 </details>
 
