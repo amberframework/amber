@@ -1,4 +1,5 @@
 require "./mailer/error"
+require "./mailer/utf8_text"
 require "./mailer/mailbox"
 require "./mailer/header_field"
 require "./mailer/email"

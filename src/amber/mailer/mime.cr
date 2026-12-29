@@ -2,6 +2,7 @@ require "base64"
 require "random/secure"
 require "./header_field"
 require "./quoted_printable"
+require "./utf8_text"
 
 module Amber::Mailer
   # Builds RFC 2045-compliant MIME messages from Email structs.
@@ -38,13 +39,15 @@ module Amber::Mailer
     # control character than HTAB, when a custom header's name is not a
     # header name an application may add, or when the email holds a second
     # or blank Message-ID, or a Message-ID that is not one RFC 5322 section
-    # 3.6.4 msg-id on one line.
+    # 3.6.4 msg-id on one line. Raises it too when the subject, a custom
+    # header value, a body or an attachment's file name is not valid UTF-8.
     def self.build(email : Email) : String
       String.build do |io|
         # The Content-Type and Content-Transfer-Encoding headers the body
         # writers add belong to this header block, so each body writer ends
         # the block itself with the blank line.
         write_headers(io, email)
+        require_utf8_bodies(email)
 
         if email.attachments.empty?
           write_body_without_attachments(io, email)
@@ -91,13 +94,26 @@ module Amber::Mailer
       end
     end
 
-    # Raises `InvalidEmailError` unless every header of *email*, and every
-    # attachment's file name and media type, can be written. Writes nothing.
+    # Raises `InvalidEmailError` unless every header of *email*, its bodies,
+    # and every attachment's file name and media type can be written. Writes
+    # nothing. The fields are checked in the order `build` checks them, so
+    # both name the same first field.
     def self.check_headers(email : Email) : Nil
       write_headers(IO::Memory.new, email)
+      require_utf8_bodies(email)
       email.attachments.each do |attachment|
         attachment_content_type(attachment)
         HeaderField.file_name_parameter("filename", attachment.filename)
+      end
+    end
+
+    # Raises `InvalidEmailError` unless each body the email has is valid UTF-8.
+    private def self.require_utf8_bodies(email : Email) : Nil
+      if text_body = email.text_body
+        Utf8Text.require(text_body, "The text body")
+      end
+      if html_body = email.html_body
+        Utf8Text.require(html_body, "The HTML body")
       end
     end
 

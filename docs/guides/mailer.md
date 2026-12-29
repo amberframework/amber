@@ -282,6 +282,10 @@ returns a failed `DeliveryResult` ("Email was not sent: ...") when:
 - the email has no recipients;
 - the subject, a custom header's value or an attachment's file name holds a
   carriage return, a line feed or a NUL character;
+- the subject, a custom header's value, the text body, the HTML body or an
+  attachment's file name is not valid UTF-8. The error names the first such
+  field, for example "The text body is not valid UTF-8". An attachment's
+  content may hold any bytes;
 - a custom header's name is not a header name (printable ASCII without `:`,
   at most 64 characters), or is one the mailer writes itself (`From`, `To`,
   `Cc`, `Bcc`, `Reply-To`, `Subject`, `Date`, `Sender`, `MIME-Version`,
