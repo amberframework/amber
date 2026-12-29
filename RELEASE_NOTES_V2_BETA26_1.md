@@ -39,7 +39,7 @@ dependencies:
 ```
 
 ```bash
-minecart update amber beryl
+minecart update amber
 minecart install --frozen
 ```
 
@@ -52,7 +52,7 @@ Move Grant to [0.32.6](https://github.com/crimson-knight/grant/releases/tag/v0.3
 asset_pipeline to 0.45.0 once it is out. All of them require Beryl 0.2.14 and Mica 0.10.6.
 
 ```bash
-minecart update amber beryl grant asset_pipeline
+minecart update amber grant asset_pipeline
 minecart install --frozen
 ```
 
