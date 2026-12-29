@@ -30,7 +30,7 @@ for Crystal files.
 |---|---|
 | `amber-lsp --check src/controllers/home_controller.cr` | Checks one file. Exits with 1 when a finding is an error. |
 | `amber-lsp check --all` | Runs the library rules on the whole app. Exits with 1 on a warning or an error. |
-| `amber-lsp check --since origin/main` | The same for the lines you changed since a commit or branch. The app needs a Git repository that has it. |
+| `amber-lsp check --since origin/main` | The same for the lines you changed since a commit or branch. Use it when Git can find a common ancestor of `HEAD` and that commit or branch; in a new app or a shallow clone, use `amber-lsp check --all`. |
 | `amber-lsp context` | Prints the rule packs that apply to this app, with their guidance. |
 | `amber-lsp lookup 'String#split'` | Prints a method's signature, return type and location. |
 
