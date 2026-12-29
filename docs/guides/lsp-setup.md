@@ -28,8 +28,9 @@ for Crystal files.
 
 | Command | What it does |
 |---|---|
-| `amber-lsp --check src/controllers/posts_controller.cr` | Checks one file. Exits with 1 when a finding is an error. |
-| `amber-lsp check --since origin/main` | Runs the library rules on the lines you changed. Exits with 1 on a warning or an error. |
+| `amber-lsp --check src/controllers/home_controller.cr` | Checks one file. Exits with 1 when a finding is an error. |
+| `amber-lsp check --all` | Runs the library rules on the whole app. Exits with 1 on a warning or an error. |
+| `amber-lsp check --since origin/main` | The same for the lines you changed since a commit or branch. The app needs a Git repository that has it. |
 | `amber-lsp context` | Prints the rule packs that apply to this app, with their guidance. |
 | `amber-lsp lookup 'String#split'` | Prints a method's signature, return type and location. |
 
@@ -57,7 +58,8 @@ These rules run in projects that depend on `amber`:
 
 Four more rules, with ids that start with `fsdd/`, ask for a doc comment on each
 public class and method, full types on each method, and a clear shape for process
-managers and feature stories. They warn or inform and never fail `--check`.
+managers and feature stories. By default they warn or inform; one that you set to
+`error` makes its findings fail `--check`.
 
 Libraries add rules of their own. `amber-lsp` loads them from
 `lib/<shard>/.amber-lsp/packs/*.yml` with no setup. Amber's pack covers Grant
