@@ -32,12 +32,9 @@ module Amber::Schema::CBOR
   # `HTTP::Server::ClientError` goes through untouched too (see
   # `Amber::Pipe::Error#call`).
   def decode_object(io : IO, max_document_body_bytes : UInt32? = nil) : Hash(String, JSON::Any)
-    value = BufferedBody.read(io) do |body|
-      reader = Reader.new(body, document_limit: max_document_body_bytes)
-      document = reader.read_json
-      reader.finish!
-      document
-    end
+    reader = Reader.new(io, document_limit: max_document_body_bytes)
+    value = reader.read_json
+    reader.finish!
     value.as_h? || raise DecodeError.new("request body must be a map")
   rescue ex
     raise ex unless Amber::Support::RefusedBody.read_failure?(ex, io)
@@ -116,136 +113,13 @@ module Amber::Schema::CBOR
   end
 
   # :nodoc:
-  # Reads a request body out of the bytes its `IO` already has in memory.
-  #
-  # A CBOR document is mostly values of a few bytes, and a call to a request
-  # body passes the deadline, the retirement check, the body's framing and
-  # the connection's buffer. This reader takes the values out of the bytes
-  # that one `IO#peek` shows, and moves the body past them with one `IO#skip`.
-  # It copies nothing beyond what a value keeps.
-  #
-  # The decoding ends in the same read with the same error, and the body then
-  # stands in the same place, as when every read reaches the body:
-  #
-  # - It peeks only for a read of one byte. That read would fill the body's
-  #   empty buffer in the same way when the buffer holds four bytes or more
-  #   (`IO::Buffered#read`); a longer one may go around the buffer.
-  # - A read that takes the last byte that a peek shows, or asks for more, goes
-  #   to the body itself and whole. A body with a limit shows at most one byte
-  #   past it (`BoundedIO#peek`), so the body still refuses that byte itself.
-  # - The body also answers the read at its end, which can move it past an end
-  #   mark.
-  #
-  # The body stands where a direct read would have left it whenever the bytes
-  # in hand run out and when `.read` ends, whether it returns or raises.
-  class BufferedBody < IO
-    # The bytes in hand: peeked and not read yet.
-    @unread = Bytes.empty
-    # The bytes read since the last peek, which the body still has to skip.
-    @bytes_to_skip = 0_u32
-    # Whether the body answers `#peek`; one that does not is read directly.
-    @peeks = true
-    # Whether a peek is in use: its last byte still waits in the body.
-    @holds_a_peek = false
-
-    # Yields a reader of *body* and returns what the block returns. A block
-    # that raises leaves *body* past exactly the bytes it read.
-    # collar: none, :nodoc: called by decode_object and decode_typed; cbor_buffered_body_spec.cr covers reads of 1 and 2 bytes and both sides of a body's limit
-    def self.read(body : IO, & : IO -> T) : T forall T
-      # Bytes in memory have no layers to spare.
-      return yield body if body.is_a?(ByteReader)
-
-      buffered_body = new(body)
-      begin
-        result = yield buffered_body
-      rescue error
-        # The body still has to move past the bytes that were read. What the
-        # block raised goes to the caller, also when the body refuses to move.
-        begin
-          buffered_body.skip_read_bytes
-        ensure
-          raise error
-        end
-      end
-      buffered_body.skip_read_bytes
-      result
-    end
-
-    def initialize(@body : IO)
-    end
-
-    # `IO#read` fixes the `Int32`.
-    # collar: none, :nodoc: the CBOR reader calls it; the walk in cbor_buffered_body_spec.cr covers it
-    def read(slice : Bytes) : Int32
-      return @body.read(slice) unless fill_for?(slice.size.to_u32)
-
-      count = Math.min(slice.size, @unread.size)
-      @unread.to_unsafe.copy_to(slice.to_unsafe, count)
-      take(count.to_u32)
-      count
-    end
-
-    # collar: none, :nodoc: the CBOR reader calls it; the walk in cbor_buffered_body_spec.cr covers it
-    def read_byte : UInt8?
-      return @body.read_byte unless fill_for?(1_u32)
-
-      byte = @unread[0]
-      take(1_u32)
-      byte
-    end
-
-    # collar: none, :nodoc: IO requires it; a decoder never writes
-    def write(slice : Bytes) : NoReturn
-      raise IO::Error.new("Can't write to a request body")
-    end
-
-    # Moves the body past the bytes read from it.
-    # collar: none, :nodoc: .read and #fill_for? call it; the walk in cbor_buffered_body_spec.cr covers it
-    def skip_read_bytes : Nil
-      count = @bytes_to_skip
-      @bytes_to_skip = 0_u32
-      @unread = Bytes.empty
-      @holds_a_peek = false
-      @body.skip(count) if count > 0
-    end
-
-    # Whether a read of *size* bytes is served whole from the bytes in hand,
-    # which are peeked first when there are none and *size* is 1. When false,
-    # nothing is in hand and the read belongs to the body.
-    # collar: none, #read and #read_byte call it; cbor_buffered_body_spec.cr covers 1 and 2 bytes
-    private def fill_for?(size : UInt32) : Bool
-      return true if size <= @unread.size
-      return false unless @peeks
-
-      reaches_the_last_byte = @holds_a_peek
-      skip_read_bytes
-      return false if reaches_the_last_byte || size > 1
-
-      peeked = @body.peek
-      unless peeked
-        @peeks = false
-        return false
-      end
-      return false if peeked.size < 2
-
-      @unread = peeked[0, peeked.size - 1]
-      @holds_a_peek = true
-    end
-
-    private def take(count : UInt32) : Nil
-      @unread += count
-      @bytes_to_skip += count
-    end
-  end
-
-  # :nodoc:
   # Writes *value*, which encodes to *size* bytes, to *io*. A value of up to
   # `SINGLE_WRITE_BYTES` is encoded on the stack first and reaches *io* in one
   # write, since each write to a response takes its lock and counts on its
   # buffer. A longer one is written piece by piece, so it needs no buffer of
   # its own size; its *size* is the caller's to get right and is not compared
   # with what is written.
-  # collar: none, :nodoc: called by respond_with; cbor_buffered_body_spec.cr covers 1,024 and 1,025 bytes and a wrong size
+  # collar: none, :nodoc: called by respond_with; cbor_sized_write_spec.cr covers 1,024 and 1,025 bytes and a wrong size
   def write_sized_json(io : IO, value : JSON::Any, size : UInt32) : Nil
     return write_json(io, value) if size > SINGLE_WRITE_BYTES
 
