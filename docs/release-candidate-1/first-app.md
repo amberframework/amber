@@ -85,14 +85,26 @@ Stop the watcher with **Ctrl-C**.
 
 If you use Git, check your name and email are configured.
 Run one line at a time.
-Review the files before committing.
-Keep local databases and secrets out of Git.
-Keep `shard.lock`, `.minecart-policy.yml` and the generated project settings with the app.
+See which files are new or changed.
 
 ```bash
-git add -- .
-git status
-git commit -m "New Amber app" -- .
+git status --short
+```
+
+Keep local databases and secrets out of Git.
+Keep `shard.lock`, `.minecart-policy.yml` and the generated project settings with the app.
+If the app sits inside a repository with other staged work, commit that work first.
+Add the files and folders you want by name, for example these.
+
+```bash
+git add -- shard.yml shard.lock config db/migrations public spec src
+```
+
+Repeat that line for the rest of the list. Then read exactly what will be committed.
+
+```bash
+git diff --cached --stat
+git commit -m "New Amber app"
 ```
 
 In a fresh clone, use the checked-in versions.

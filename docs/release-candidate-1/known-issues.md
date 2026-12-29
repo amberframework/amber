@@ -47,6 +47,12 @@ Check the linked example against your locked version on a copy of your data.
   Grant migrations use Micrate SQL and preserve Micrate history.
 - [CLI #235](https://github.com/amberframework/amber_cli/issues/235) — Concurrent Linux builds of ECR templates can hit a file access error on a shared helper.
   Try one build at a time, even with separate compiler caches.
+- `amber-lsp check` reads `.cr` files only. A mistake in an `.ecr` view appears when the app is built, for example by `amber watch`.
+
+## Compiler
+
+- With compiler 1.22.3-incremental-12, a program that parses Crystal source code on several workers at once can crash.
+  Use one worker for parsing. Web apps are unaffected unless they parse Crystal code themselves.
 
 ## Rare cases in Grant's own SQLite engine
 

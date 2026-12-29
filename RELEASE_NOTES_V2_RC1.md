@@ -26,9 +26,9 @@ A scaffold adds a Grant model, a database migration, a controller, a request sch
 
 ## Security
 
-With the `signed_cookie` and `encrypted_cookie` stores and `session.adapter: memory`, a session that was signed out or replaced stays refused when the full list of revoked sessions overflows.
+With the `signed_cookie` and `encrypted_cookie` stores and `session.adapter: memory`, a session that was signed out or replaced stays refused in the process that recorded it, even when its full list of revoked sessions overflows.
 It also stays refused when the server’s clock ran ahead and is corrected.
-A shared adapter was not affected.
+With several processes, or to keep sign-outs across a restart, use a shared adapter. It was not affected.
 
 From beta.26, move Beryl from 0.2.10 to 0.2.14. Beta.26.1 already uses it.
 The certificate verification and Compatibility AES fixes shipped in Beryl before rc.1.

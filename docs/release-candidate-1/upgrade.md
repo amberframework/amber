@@ -194,7 +194,7 @@ Check the range before converting a signed value. Keep `nil` for an unknown leng
 | Restarting your own worker could run two polling loops. | Polling resumes after the current job finishes. | Remove extra restart loops. Test with a slow job. |
 | Mail could accept invalid UTF-8 and refuse joined emoji. | Invalid text raises `InvalidEmailError` during validation. Subjects accept joined emoji. | Check delivery results. Remove characters that set the reading direction from attachment names and quoted display names. |
 | A large Linux heap could leave incremental collection off. | With `server.gc_incremental` enabled, Amber requests incremental collection before growing the heap and warns on refusal. The default is off. | Check startup logs and measure pauses again. |
-| Beta.26 used Beryl 0.2.10. Beta.26.1 already uses 0.2.14. | Beryl 0.2.14 drops Intel Mac support and warns on TLS connections without a post-quantum key exchange. | Check your hosts, direct pins and `beryl.tls` logs. |
+| Beta.26 used Beryl 0.2.10. Beta.26.1 already uses 0.2.14. | Since Beryl 0.2.12, TLS connections without a post-quantum key exchange log a warning. Beryl 0.2.13 dropped Intel Mac support. | Check your hosts, direct pins and `beryl.tls` logs. |
 | Custom job times could omit the `T` or the colon in a zone offset. | The queue rejects those timestamps. | Check stored `scheduled_at` and `created_at` values before restarting workers. |
 | A truncated final SMTP reply could count as success. | Delivery reports failure even if the server accepted the mail. | Check acceptance before retrying to avoid duplicates. |
 

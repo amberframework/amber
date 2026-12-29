@@ -26,8 +26,9 @@ If installation fails, [report the failed step](testing.md#report-one-fault).
 
 ## Homebrew
 
-Use [Homebrew](https://brew.sh/) 7 or newer on a supported Mac or x86-64 Linux.
-On ARM64 Linux, use the archive instructions below.
+Use [Homebrew](https://brew.sh/) 7 or newer on macOS 26 or x86-64 Linux.
+Our ready-made Homebrew packages for the Mac are built for macOS 26.
+On macOS 15 and on ARM64 Linux, use the [release archives](#cli-release-archives) below.
 The underscore in `amber_cli` matters.
 Check that the [CLI formula](https://github.com/amberframework/homebrew-amber_cli/blob/main/Formula/amber_cli.rb) names 2.0.35 before installing.
 Trust the three formulas so Homebrew can load them.
