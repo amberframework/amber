@@ -38,17 +38,17 @@ a server database. The generator writes the matching driver, connection, and
 environment configuration into the new project.
 
 Update the generated `shard.yml` in one step.
-When the pinned Amber release is older than 2.0.0-beta.26, replace its `commit:` line with
-`version: 2.0.0-beta.26`, as shown under "Manual framework installation".
-For `grant`, replace the old selector with `version: "0.32.5"`. For
-`asset_pipeline`, use `version: "0.44.3"`. All three require Mica 0.10.6.
+When the pinned Amber release is older than 2.0.0-beta.26.1, replace its `commit:` line with
+`version: 2.0.0-beta.26.1`, as shown under "Manual framework installation".
+For `grant`, replace the old selector with `version: "0.32.6"`. For
+`asset_pipeline`, use `version: "0.45.0"`. All three require Beryl 0.2.14 and Mica 0.10.6.
 [MySQL apps](../RELEASE_NOTES_V2_BETA23.md#mysql-apps) also need crystal-mysql 0.22.0.
 
 Run `minecart update amber grant asset_pipeline`, adding `mysql` if you use it.
-Compare `shard.lock` with the published versions and checksums of [Grant](../RELEASE_NOTES_V2_BETA26.md#apps-with-grant-or-asset_pipeline)
-and [asset_pipeline](../RELEASE_NOTES_V2_BETA26.md#apps-with-grant-or-asset_pipeline).
+Compare `shard.lock` with the published versions and checksums of [Grant](../RELEASE_NOTES_V2_BETA26_1.md#apps-with-grant-or-asset_pipeline)
+and [asset_pipeline](../RELEASE_NOTES_V2_BETA26_1.md#apps-with-grant-or-asset_pipeline).
 Commit both files once the lock lists
-`amber` at `2.0.0-beta.26`; run `minecart install --frozen` on later installs.
+`amber` at `2.0.0-beta.26.1`; run `minecart install --frozen` on later installs.
 
 ## Verify before you edit
 
@@ -146,7 +146,7 @@ branch:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.26
+    version: 2.0.0-beta.26.1
 
 crystal: ">= 1.22.0, < 2.0"
 ```

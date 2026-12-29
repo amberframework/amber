@@ -1,8 +1,9 @@
 # Changelog
 
-## 2.0.0-beta.26.1 (unreleased)
+## 2.0.0-beta.26.1 (2026-12-30)
 
-Beta.26 with Beryl 0.2.14, so an app can use Grant 0.32.6.
+Beta.26 with Beryl 0.2.14, so an app can use Grant 0.32.6. Nothing else in Amber
+changed; see [the release notes](RELEASE_NOTES_V2_BETA26_1.md).
 
 ### Upgrade notes
 
