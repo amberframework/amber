@@ -1,9 +1,15 @@
 require "../../spec_helper"
 
+# A request body whose place a walk can compare.
+private abstract class CheckedBody < IO
+  # The bytes that nobody has read or skipped.
+  abstract def rest : Bytes
+end
+
 # A request body of *bytes* that shows at most *window* of them per peek. One
 # that *drains* shows what is left of a window, and the next window only when
 # that is used up. The others always show a full window.
-private class WindowedBody < IO
+private class WindowedBody < CheckedBody
   # The reads that reached the body itself.
   getter reads = 0_u32
   # The looks at the body's buffer.
@@ -14,7 +20,6 @@ private class WindowedBody < IO
     @size = bytes.size.to_u32
   end
 
-  # The bytes that nobody has read or skipped.
   def rest : Bytes
     @bytes
   end
@@ -49,7 +54,7 @@ end
 
 # A request body behind Crystal's own buffer, of *buffer_bytes*, as a
 # connection has. A read as long as the buffer goes around it when it is empty.
-private class ConnectionBody < IO
+private class ConnectionBody < CheckedBody
   include IO::Buffered
 
   def initialize(bytes : Bytes, buffer_bytes : UInt32)
@@ -57,7 +62,7 @@ private class ConnectionBody < IO
     self.buffer_size = buffer_bytes.to_i32
   end
 
-  # The bytes that nobody has read or skipped. Reads them all.
+  # Reads them all.
   def rest : Bytes
     getb_to_end
   end
@@ -233,7 +238,7 @@ private enum Source
   ConnectionBuffer
 end
 
-private def body_from(source : Source, bytes : Bytes, window : UInt32) : WindowedBody | ConnectionBody
+private def body_from(source : Source, bytes : Bytes, window : UInt32) : CheckedBody
   return ConnectionBody.new(bytes, window) if source.connection_buffer?
   WindowedBody.new(bytes, window, drains: source.draining_windows?)
 end
