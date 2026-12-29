@@ -142,4 +142,17 @@ describe "an endpoint's OpenAPI schema, from the same declaration" do
     title_search["schema"]["minLength"].as_i.should eq(1)
     title_search["schema"]["maxLength"].as_i.should eq(64)
   end
+
+  it "lists the answer of an action without a declared response under `default`" do
+    Amber::Schema::RouteRegistry.clear
+    Amber::Schema::RouteRegistry.add_route({
+      controller: "BoundaryContractPostsController",
+      action:     "index",
+      verb:       "GET",
+      path:       "/posts",
+    })
+
+    document = JSON.parse(Amber::Schema::OpenAPI.generate(title: "Posts", version: "1.0.0"))
+    document["paths"]["/posts"]["get"]["responses"].as_h.keys.should eq(["default", "400", "415", "422", "500"])
+  end
 end
