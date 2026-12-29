@@ -285,8 +285,9 @@ module Amber::Schema
         # Written straight to the response, sized first for its Content-Length.
         cbor_value = JSON::Any.new(response_data)
         response.content_type = "application/cbor"
-        response.content_length = Amber::Schema::CBOR.encoded_size(cbor_value)
-        Amber::Schema::CBOR.write_json(response, cbor_value)
+        cbor_size = Amber::Schema::CBOR.encoded_size(cbor_value)
+        response.content_length = cbor_size
+        Amber::Schema::CBOR.write_sized_json(response, cbor_value, cbor_size.to_u32)
       when :cose
         unless provider = key_provider
           answer_server_fault(500, "COSE response handling is not configured", "cose_not_configured", "no COSE key provider is set")

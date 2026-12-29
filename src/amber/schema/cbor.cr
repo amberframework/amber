@@ -12,6 +12,9 @@ module Amber::Schema::CBOR
   TRUE_BYTE  = 0xf5_u8
   FALSE_BYTE = 0xf4_u8
 
+  # The longest response `write_sized_json` encodes before it writes it.
+  SINGLE_WRITE_BYTES = 1_024
+
   private CANONICAL_ORDER_STACK_KEYS = 32
 
   class DecodeError < RequestParseError
@@ -107,6 +110,26 @@ module Amber::Schema::CBOR
     def write(slice : Bytes) : NoReturn
       raise IO::Error.new("ByteReader is read-only")
     end
+  end
+
+  # :nodoc:
+  # Writes *value*, which encodes to *size* bytes, to *io*. A value of up to
+  # `SINGLE_WRITE_BYTES` is encoded on the stack first and reaches *io* in one
+  # write, since each write to a response takes its lock and counts on its
+  # buffer. A longer one is written piece by piece, so it needs no buffer of
+  # its own size; its *size* is the caller's to get right and is not compared
+  # with what is written.
+  # collar: none, :nodoc: called by respond_with; cbor_sized_write_spec.cr covers 1,024 and 1,025 bytes and a wrong size
+  def write_sized_json(io : IO, value : JSON::Any, size : UInt32) : Nil
+    return write_json(io, value) if size > SINGLE_WRITE_BYTES
+
+    buffer = uninitialized UInt8[SINGLE_WRITE_BYTES]
+    encoded = buffer.to_slice[0, size]
+    writer = ByteWriter.new(encoded)
+    write_json(writer, value)
+    # An unfilled buffer still holds whatever the stack held.
+    raise IO::Error.new("CBOR output did not fill its sized buffer") unless writer.filled?
+    io.write(encoded)
   end
 
   def write_json(io : IO, value : JSON::Any) : Nil
