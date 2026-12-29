@@ -1,0 +1,56 @@
+name: Install set
+
+"on":
+  push:
+    branches: ["release/**"]
+    tags: ["v2.*"]
+  workflow_dispatch:
+    inputs:
+      follows:
+        description: One or two LIB=VERSION@SHA entries separated by a space
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  install-set:
+    name: Installs beside the newest releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install verified crystal-alpha and Minecart
+        run: bash scripts/install_archives.sh
+
+      - name: Check the install set
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FOLLOWS: ${{ inputs.follows }}
+        run: |
+          version=$(ruby -ryaml -e 'puts YAML.safe_load(File.read("shard.yml")).fetch("version")')
+          if [[ ! "$version" =~ ^2\.0\.0-beta\.([0-9]+(\.[0-9]+)?)$ ]]; then
+            echo "Unsupported Amber release version: $version" | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          fi
+          notes="RELEASE_NOTES_V2_BETA${BASH_REMATCH[1]//./_}.md"
+          if [[ ! -f "$notes" ]]; then
+            echo "Missing release notes: $notes" | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          fi
+          IFS=' ' read -r -a entries <<< "$FOLLOWS"
+          if [[ "$FOLLOWS" == *$'\n'* || ${#entries[@]} -gt 2 ]]; then
+            echo "Expected up to two space-separated follows entries" | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 2
+          fi
+          args=(--library amber --commit "$GITHUB_SHA" --notes "$notes")
+          for entry in "${entries[@]}"; do
+            args+=(--follows "$entry")
+          done
+          ruby scripts/check_install_set.rb "${args[@]}" >> "$GITHUB_STEP_SUMMARY" 2>&1

@@ -3,7 +3,7 @@
 require "yaml"
 
 # Match the commands used by these jobs, including the absolute h2spec compiler.
-TOOL = %r{(?:^|\s)(?:"?(?:[^\s"]+/)?(?:crystal|shards|minecart)(?:-alpha)?["']?|"\$CRYSTAL"|make dependencies|(?:bash )?scripts/(?:coverage(?:_test)?|check_beta_contract|compiler_trial(?:_test)?)\.sh)(?:\s|$)}
+TOOL = %r{(?:^|\s)(?:"?(?:[^\s"]+/)?(?:crystal|shards|minecart)(?:-alpha)?["']?|"\$CRYSTAL"|make dependencies|ruby scripts/check_install_set\.rb|(?:bash )?scripts/(?:coverage(?:_test)?|check_beta_contract|compiler_trial(?:_test)?)\.sh)(?:\s|$)}
 
 def verify_install_order(name, steps, install)
   first_use = steps.index do |step|
@@ -38,6 +38,7 @@ verify_archive_jobs([
   'compiler-trial.yml sample',
   'coverage.yml measure',
   'coverage.yml coverage',
+  'install-set.yml install-set',
 ])
 
 # The planner checks that its entry point runs as a separate command.
@@ -67,7 +68,8 @@ end
 install = {"run" => "bash scripts/install_archives.sh"}
 assert_order_refusal([{"run" => "# crystal run"}, install], "no tool use found for fixture")
 ['"$PWD/../crystal-alpha/bin/crystal" build --no-debug spec/fixtures/http2/h2spec_server.cr',
- "crystal run scripts/coverage_report.cr", "minecart install --frozen"].each do |command|
+ "crystal run scripts/coverage_report.cr", "minecart install --frozen",
+ "ruby scripts/check_install_set.rb --library amber"].each do |command|
   use = {"run" => command}
   assert_order_refusal([use, install], "late install for fixture")
   verify_install_order("fixture", [install, use], 0)
