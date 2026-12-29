@@ -39,11 +39,11 @@ class InstallSetWorkflowTest < Minitest::Test
   def test_complete_workflow
     shell = <<~'BASH'
       version=$(ruby -ryaml -e 'puts YAML.safe_load(File.read("shard.yml")).fetch("version")')
-      if [[ ! "$version" =~ ^2\.0\.0-beta\.([0-9]+(\.[0-9]+)?)$ ]]; then
+      if [[ ! "$version" =~ ^2\.0\.0-(beta|rc)\.([0-9]+(\.[0-9]+)?)$ ]]; then
         echo "Unsupported Amber release version: $version" | tee -a "$GITHUB_STEP_SUMMARY" >&2
         exit 1
       fi
-      notes="RELEASE_NOTES_V2_BETA${BASH_REMATCH[1]//./_}.md"
+      notes="RELEASE_NOTES_V2_$(tr a-z A-Z <<< "${BASH_REMATCH[1]}")${BASH_REMATCH[2]//./_}.md"
       if [[ ! -f "$notes" ]]; then
         echo "Missing release notes: $notes" | tee -a "$GITHUB_STEP_SUMMARY" >&2
         exit 1
@@ -132,6 +132,21 @@ class InstallSetWorkflowTest < Minitest::Test
                  run_step(version: "2.0.0-beta.0", files: ["RELEASE_NOTES_V2_BETA0.md"])
   end
 
+  def test_release_candidates
+    {"2.0.0-rc.0" => "RELEASE_NOTES_V2_RC0.md", "2.0.0-rc.1" => "RELEASE_NOTES_V2_RC1.md",
+     "2.0.0-rc.1.1" => "RELEASE_NOTES_V2_RC1_1.md"}.each do |version, notes|
+      args = ["--library", "amber", "--commit", SHA, "--notes", notes]
+      assert_equal [0, "", "Earlier output\n# Install set report\n", args],
+                   run_step(version: version, files: [NOTES, "RELEASE_NOTES_V2_BETA1.md", notes])
+    end
+  end
+
+  def test_release_candidate_needs_its_own_notes
+    message = "Missing release notes: RELEASE_NOTES_V2_RC1.md\n"
+    assert_equal [1, message, "Earlier output\n#{message}", nil],
+                 run_step(version: "2.0.0-rc.1", files: ["RELEASE_NOTES_V2_BETA1.md"])
+  end
+
   def test_missing_notes_stops_before_the_checker
     message = "Missing release notes: #{PATCH_NOTES}\n"
     assert_equal [1, message, "Earlier output\n#{message}", nil],
@@ -150,9 +165,10 @@ class InstallSetWorkflowTest < Minitest::Test
     end
   end
 
-  def test_version_must_match_the_entire_beta_number
+  def test_version_must_match_the_entire_prerelease_number
     %w[2.0.0-beta 2.0.0-beta.-1 x2.0.0-beta.26 2x0.0-beta.26 2.0x0-beta.26 2.0.0-betax26 2.0.0-beta.
-       2.0.0-beta.26. 2.0.0-beta.26x1 2.0.0-beta.26.1.2 2.0.0-beta.26rc].each do |version|
+       2.0.0-beta.26. 2.0.0-beta.26x1 2.0.0-beta.26.1.2 2.0.0-beta.26rc
+       2.0.0-rc 2.0.0-rc.-1 2.0.0-rc.1. 2.0.0-rc.1.1.1 2.0.0-RC.1 2.0.0-alpha.1 2.0.0-betarc.1 2.0.0].each do |version|
       message = "Unsupported Amber release version: #{version}\n"
       assert_equal [1, message, "Earlier output\n#{message}", nil], run_step(version: version)
     end

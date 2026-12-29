@@ -35,11 +35,11 @@ jobs:
           FOLLOWS: ${{ inputs.follows }}
         run: |
           version=$(ruby -ryaml -e 'puts YAML.safe_load(File.read("shard.yml")).fetch("version")')
-          if [[ ! "$version" =~ ^2\.0\.0-beta\.([0-9]+(\.[0-9]+)?)$ ]]; then
+          if [[ ! "$version" =~ ^2\.0\.0-(beta|rc)\.([0-9]+(\.[0-9]+)?)$ ]]; then
             echo "Unsupported Amber release version: $version" | tee -a "$GITHUB_STEP_SUMMARY" >&2
             exit 1
           fi
-          notes="RELEASE_NOTES_V2_BETA${BASH_REMATCH[1]//./_}.md"
+          notes="RELEASE_NOTES_V2_$(tr a-z A-Z <<< "${BASH_REMATCH[1]}")${BASH_REMATCH[2]//./_}.md"
           if [[ ! -f "$notes" ]]; then
             echo "Missing release notes: $notes" | tee -a "$GITHUB_STEP_SUMMARY" >&2
             exit 1
