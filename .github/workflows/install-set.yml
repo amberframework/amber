@@ -34,12 +34,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FOLLOWS: ${{ inputs.follows }}
         run: |
-          version=$(ruby -ryaml -e 'puts YAML.safe_load(File.read("shard.yml")).fetch("version")')
-          if [[ ! "$version" =~ ^2\.0\.0-beta\.([0-9]+(\.[0-9]+)?)$ ]]; then
-            echo "Unsupported Amber release version: $version" | tee -a "$GITHUB_STEP_SUMMARY" >&2
-            exit 1
-          fi
-          notes="RELEASE_NOTES_V2_BETA${BASH_REMATCH[1]//./_}.md"
+          notes=$(ruby -ryaml -e '
+            version = YAML.safe_load(File.read("shard.yml")).fetch("version")
+            release = /\A2\.0\.0-(beta|rc)\.(\d+(?:\.\d+)?)\z/.match(version) if version.is_a?(String)
+            unless release
+              message = "Unsupported Amber release version: #{version}\n"
+              File.open(ENV.fetch("GITHUB_STEP_SUMMARY"), "a") { |file| file.write(message) }
+              STDERR.write(message)
+              exit 1
+            end
+            puts "RELEASE_NOTES_V2_#{release[1].upcase}#{release[2].tr(".", "_")}.md"
+          ')
           if [[ ! -f "$notes" ]]; then
             echo "Missing release notes: $notes" | tee -a "$GITHUB_STEP_SUMMARY" >&2
             exit 1

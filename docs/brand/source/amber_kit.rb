@@ -51,6 +51,15 @@ module AmberKit
 
   module_function
 
+  # The badge shows the series and channel. The README text gives the full pin.
+  def release_badge(version)
+    release = /\A(\d+\.\d+)\.\d+(?:-(beta|rc)\.\d+(?:\.\d+)?)?\z/.match(version) if version.is_a?(String)
+    raise ArgumentError, "Unsupported Amber release version: #{version.inspect}" unless release
+
+    series, channel = release.captures
+    [series, channel&.upcase].compact.join(' ')
+  end
+
   def text_shape(face, size, tracking, words)
     file, weight = FACES.fetch(face)
     env = weight ? { 'WGHT' => weight.to_s } : {}

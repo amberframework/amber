@@ -8,9 +8,10 @@ include AmberKit
 
 ART, OUT, SHARD = ARGV
 abort 'usage: assets.rb <art-dir> <out-dir> <shard.yml>' unless SHARD
-LOWEST_CRYSTAL = YAML.safe_load(File.read(SHARD)).fetch('crystal')[/>=\s*(\d+\.\d+)/, 1]
+manifest = YAML.safe_load(File.read(SHARD))
+LOWEST_CRYSTAL = manifest.fetch('crystal')[/>=\s*(\d+\.\d+)/, 1]
 
-BADGES = ['2.0 BETA', "CRYSTAL #{LOWEST_CRYSTAL}+", 'MACOS + LINUX', 'SQLITE · POSTGRES · MYSQL', 'MIT'].freeze
+BADGES = [release_badge(manifest.fetch('version')), "CRYSTAL #{LOWEST_CRYSTAL}+", 'MACOS + LINUX', 'SQLITE · POSTGRES · MYSQL', 'MIT'].freeze
 
 def badges(palette, rows, size)
   height = size * 2.7
