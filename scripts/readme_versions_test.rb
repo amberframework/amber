@@ -8,6 +8,7 @@ require 'minitest/autorun'
 require 'open3'
 require 'rbconfig'
 require 'tmpdir'
+require 'yaml'
 require_relative '../docs/brand/source/amber_kit'
 
 class ReadmeVersionsTest < Minitest::Test
@@ -32,8 +33,17 @@ class ReadmeVersionsTest < Minitest::Test
     assert_moves '2.0.0-beta.26.1', '2.0.0-beta.27'
   end
 
+  def test_an_alpha_becomes_a_beta
+    assert_moves '2.0.0-alpha.3', '2.0.0-beta.1'
+  end
+
   def test_a_release_candidate_becomes_the_release
     assert_moves '2.0.0-rc.1', '2.0.0'
+  end
+
+  def test_the_first_ci_job_runs_this_file
+    ci = YAML.safe_load(File.read(File.expand_path('../.github/workflows/ci.yml', __dir__)), aliases: true)
+    assert_includes ci.fetch('jobs').fetch('changes').fetch('steps').map { |step| step['run'] }, 'ruby scripts/readme_versions_test.rb'
   end
 
   def test_badge_tracks_the_release_channel
