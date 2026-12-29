@@ -154,6 +154,9 @@ module Amber::Mailer
     # - the subject, custom header values and attachment file names hold no
     #   carriage return, line feed or NUL, and the subject and custom header
     #   values hold no other control character than HTAB;
+    # - display names, the subject, custom header values and attachment file
+    #   names hold no character that sets the reading direction (U+202A to
+    #   U+202E, U+2066 to U+2069);
     # - the subject, custom header values, both bodies and attachment file
     #   names are valid UTF-8;
     # - each custom header name is printable ASCII without ":", at most 64

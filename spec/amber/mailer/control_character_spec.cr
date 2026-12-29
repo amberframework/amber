@@ -179,6 +179,15 @@ describe "Amber::Mailer control characters" do
     number_of_cases.should eq(216_u32)
   end
 
+  it "sends the four neighbors of the direction characters in a quoted name and in a file name" do
+    {'\u{2029}' => "%E2%80%A9", '\u{202F}' => "%E2%80%AF", '\u{2065}' => "%E2%81%A5", '\u{206A}' => "%E2%81%AA"}.each do |char, percent_encoded|
+      ["#{char}ab", "a#{char}b", "ab#{char}"].each do |text|
+        Amber::Mailer::Mailbox.parse(%("#{text}" <ada@example.com>), "To address").display_name.should eq(text)
+        Amber::Mailer::HeaderField.file_name_parameter("filename", text).should eq("filename*=UTF-8''#{text.sub(char, percent_encoded)}")
+      end
+    end
+  end
+
   it "refuses a line break first, in the middle and last in every field" do
     ["\r", "\n", "\0", "\r\n"].each do |line_break|
       ["#{line_break}ab", "a#{line_break}b", "ab#{line_break}"].each do |text|
