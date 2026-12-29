@@ -16,6 +16,7 @@ This guide covers every breaking change between Amber V1 (1.4.x) and Amber V2, w
 | Configuration restructured | YAML config files | Medium |
 | Session security updated | Session configuration | Low |
 | HTTPS decided by trusted proxies | Apps behind a TLS-terminating proxy | Low |
+| Generated actions declare a return type | Controllers written by `amber generate` | None for code you bring along |
 
 ## 1. CLI Extracted from the Framework
 
@@ -677,6 +678,35 @@ the values to `security_headers:` in `config/environments/<env>.yml` and
 removes that code in the same change. The pipe leaves a header that an
 earlier pipe set as it is, but code that runs after it and uses
 `headers.add` sends a second value; `headers["Name"] = value` replaces it.
+
+## 12. Generated Actions Declare a Return Type
+
+Newer versions of `amber generate` write actions that declare what they return.
+An action may end in a page, a redirect, `halt!` or nothing. If it ends in
+another type, such as a `Hash`, the app does not compile.
+
+**Before (V1):**
+
+```crystal
+def index
+  render("index.ecr")
+end
+```
+
+**After (V2):**
+
+```crystal
+def index : String | Int32 | Nil
+  render("index.ecr")
+end
+```
+
+`render` and `respond_with` return a `String`. `redirect_to` and `halt!` return
+an `Int32`. A cached page returns `nil` after it has answered.
+
+Actions without a return type still compile, so controllers from V1 need no
+change. Add the type to get the same check. To answer with data, use
+`respond_with` instead of ending the action in a `Hash`.
 
 ## Dependency Changes Summary
 

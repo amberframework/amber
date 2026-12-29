@@ -290,6 +290,9 @@
   text, and the `urn:uuid:` prefix in any letter case (#2251).
 - `resources "users"`, `"/users"`, `:users` and `"users/"` draw the same routes,
   in the block too (#2252).
+- The language server guide describes Amber CLI as it is now: `amber setup:agent`
+  sets up an app, and `.amber-lsp.yml` has `exclude` for the editor and
+  `exclude_patterns` for `amber-lsp check`.
 - The uploads guide says that a body over `max_multipart_restore_bytes` is
   parsed and left drained, where the other limits in its table refuse the
   request (#2315).
