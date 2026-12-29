@@ -5857,10 +5857,13 @@
         "spec/amber/mailer/quoted_printable_spec.cr:35": "Amber::Mailer::QuotedPrintable > writes every line break as CRLF",
         "spec/amber/mailer/quoted_printable_spec.cr:39": "Amber::Mailer::QuotedPrintable > writes a space or tab at the end of a line as hexadecimal",
         "spec/amber/mailer/quoted_printable_spec.cr:74": "Amber::Mailer::QuotedPrintable > .encode > just past the boundary: a soft break needs the final column > keeps the triggering UTF-8 character intact and resumes at column one",
-        "spec/amber/mailer/header_field_spec.cr:164": "Amber::Mailer message bodies > writes every body, in every message structure, as quoted-printable"
+        "spec/amber/mailer/header_field_spec.cr:164": "Amber::Mailer message bodies > writes every body, in every message structure, as quoted-printable",
+        "spec/amber/mailer/utf8_text_spec.cr:131": "Amber::Mailer::Utf8Text > names the first malformed field the same way on every way to send",
+        "spec/amber/mailer/utf8_text_spec.cr:156": "Amber::Mailer::Utf8Text > sends each edge character a header may hold unchanged in every field",
+        "spec/amber/mailer/utf8_text_spec.cr:182": "Amber::Mailer::Utf8Text > names the body in an email without attachments"
       },
-      "source": "`src/amber/mailer/quoted_printable.cr`",
-      "limits": "`MAX_LINE_LENGTH = 76` (`quoted_printable.cr`), soft break uses one of the 76",
+      "source": "`src/amber/mailer/quoted_printable.cr`<br>`src/amber/mailer/utf8_text.cr`",
+      "limits": "`MAX_LINE_LENGTH = 76` (`quoted_printable.cr`), soft break uses one of the 76. A body that is not valid UTF-8 is refused by name before delivery.",
       "group": "RFC 2045: MIME Part One (Format of Internet Message Bodies)"
     },
     {
@@ -5952,10 +5955,15 @@
         "spec/amber/mailer/header_field_spec.cr:425": "Amber::Mailer::HeaderField > .text_line > just past the boundary: byte 46 > starts a new word before the triggering character and preserves both chunks",
         "spec/amber/mailer/header_field_spec.cr:132": "Amber::Mailer message headers > writes a display name outside ASCII as an encoded word and keeps the address",
         "spec/amber/mailer/header_field_spec.cr:455": "Amber::Mailer::HeaderField > .address_line > at the boundary: the first display word fills column 76 > moves the address to the next physical line",
-        "spec/amber/mailer/header_field_spec.cr:464": "Amber::Mailer::HeaderField > .address_line > just past the boundary: one more display byte > keeps both display words, the address and the next mailbox in order"
+        "spec/amber/mailer/header_field_spec.cr:464": "Amber::Mailer::HeaderField > .address_line > just past the boundary: one more display byte > keeps both display words, the address and the next mailbox in order",
+        "spec/amber/mailer/utf8_text_spec.cr:101": "Amber::Mailer::Utf8Text > .require > returns valid text unchanged",
+        "spec/amber/mailer/utf8_text_spec.cr:106": "Amber::Mailer::Utf8Text > .require > at the boundary: the first and last character of each UTF-8 length > accepts the empty text",
+        "spec/amber/mailer/utf8_text_spec.cr:119": "Amber::Mailer::Utf8Text > .require > just past the boundary: bytes RFC 3629 does not allow > refuses #{description}",
+        "spec/amber/mailer/utf8_text_spec.cr:131": "Amber::Mailer::Utf8Text > names the first malformed field the same way on every way to send",
+        "spec/amber/mailer/utf8_text_spec.cr:156": "Amber::Mailer::Utf8Text > sends each edge character a header may hold unchanged in every field"
       },
-      "source": "`src/amber/mailer/header_field.cr`",
-      "limits": "RFC 2047 §2 limits each encoded word to 75 characters and each line containing one to 76 characters. Amber encodes up to 45 bytes per word (72 characters) and folds before a word that would exceed column 76.",
+      "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/utf8_text.cr`",
+      "limits": "RFC 2047 §2 limits each encoded word to 75 characters and each line containing one to 76 characters. Amber encodes up to 45 bytes per word (72 characters) and folds before a word that would exceed column 76. A subject or custom header value that is not valid UTF-8 is refused by name before delivery.",
       "group": "RFC 2047: MIME Part Three (Message Header Extensions for Non-ASCII Text)"
     },
     {
@@ -5972,10 +5980,12 @@
         "spec/amber/mailer/header_field_spec.cr:367": "Amber::Mailer::HeaderField > .file_name_parameter > just past the boundary: missing, malformed or 999 bytes on the wire > refuses an empty file name",
         "spec/amber/mailer/header_field_spec.cr:381": "Amber::Mailer::HeaderField > .file_name_parameter > just past the boundary: missing, malformed or 999 bytes on the wire > refuses one extra byte and leaves the next attachment unchanged",
         "spec/amber/mailer/header_field_spec.cr:342": "Amber::Mailer::HeaderField > .file_name_parameter > writes the smallest attachment name in both MIME fields",
-        "spec/amber/mailer/header_field_spec.cr:146": "Amber::Mailer message headers > escapes a quote in an attachment file name"
+        "spec/amber/mailer/header_field_spec.cr:146": "Amber::Mailer message headers > escapes a quote in an attachment file name",
+        "spec/amber/mailer/utf8_text_spec.cr:131": "Amber::Mailer::Utf8Text > names the first malformed field the same way on every way to send",
+        "spec/amber/mailer/utf8_text_spec.cr:156": "Amber::Mailer::Utf8Text > sends each edge character a header may hold unchanged in every field"
       },
-      "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mime.cr`",
-      "limits": "A one-byte name appears in both fields. An empty name raises `InvalidEmailError`. Each complete Content-Disposition and Content-Type line must fit 998 bytes after quoting or encoding. Longer lines raise `InvalidEmailError` without RFC 2231 §3 continuations.",
+      "source": "`src/amber/mailer/header_field.cr`<br>`src/amber/mailer/mime.cr`<br>`src/amber/mailer/utf8_text.cr`",
+      "limits": "A one-byte name appears in both fields. An empty name raises `InvalidEmailError`. Each complete Content-Disposition and Content-Type line must fit 998 bytes after quoting or encoding. Longer lines raise `InvalidEmailError` without RFC 2231 §3 continuations. A file name that is not valid UTF-8 is refused before delivery.",
       "group": "RFC 2231: MIME Parameter Value and Encoded Word Extensions"
     },
     {

@@ -1,6 +1,7 @@
 require "base64"
 require "uri"
 require "./error"
+require "./utf8_text"
 
 module Amber::Mailer
   # Checks and encodes the values written into message headers (RFC 5322).
@@ -66,8 +67,8 @@ module Amber::Mailer
     # not valid UTF-8 is refused too.
     def self.require_custom_header_name(name : String) : String
       # The regexes here raise `ArgumentError` on text that is not valid
-      # UTF-8, so each check asks that first.
-      unless name.valid_encoding? && HEADER_NAME.matches?(name) && name.size <= HEADER_NAME_MAX_LENGTH
+      # UTF-8. Each of them matches ASCII only, so each check asks that first.
+      unless name.ascii_only? && HEADER_NAME.matches?(name) && name.size <= HEADER_NAME_MAX_LENGTH
         raise InvalidEmailError.new("Header name #{name.inspect} is not a valid header name")
       end
       if NAMES_THE_BUILDER_WRITES.includes?(name.downcase)
@@ -80,7 +81,7 @@ module Amber::Mailer
     # each part an RFC 2045 section 5.1 token. Text that is not valid UTF-8
     # is refused the same way.
     def self.require_media_type(media_type : String) : String
-      return media_type if media_type.valid_encoding? && MEDIA_TYPE.matches?(media_type)
+      return media_type if media_type.ascii_only? && MEDIA_TYPE.matches?(media_type)
       raise InvalidEmailError.new("Attachment media type #{media_type.inspect} is not a valid media type")
     end
 
@@ -106,16 +107,16 @@ module Amber::Mailer
     # Raises `InvalidEmailError` unless *domain* can follow `EHLO`. Text that
     # is not valid UTF-8 is refused the same way.
     def self.require_helo_domain(domain : String) : String
-      return domain if domain.valid_encoding? && domain.bytesize <= Mailbox::DOMAIN_MAX_BYTES && HELO_DOMAIN.matches?(domain)
+      return domain if domain.ascii_only? && domain.bytesize <= Mailbox::DOMAIN_MAX_BYTES && HELO_DOMAIN.matches?(domain)
       raise InvalidEmailError.new("HELO domain #{domain.inspect} is not a domain name or an address literal")
     end
 
     # One header line, `Name: value`, for a text value (Subject, a custom
     # header), ending in CRLF.
     #
-    # Raises `InvalidEmailError` when the value holds a control character
-    # other than HTAB: C0, DEL and the C1 controls U+0080 to U+009F, since
-    # some readers take U+0085 (NEL) as a line break.
+    # Raises `InvalidEmailError` when the value is not valid UTF-8 or holds a
+    # control character other than HTAB: C0, DEL and the C1 controls U+0080 to
+    # U+009F, since some readers take U+0085 (NEL) as a line break.
     #
     # An ASCII value is written as it is and folded at spaces so that lines
     # stay within 78 characters where the words allow it. A value outside
@@ -124,6 +125,7 @@ module Amber::Mailer
     # one stays within 76 characters, the field name, the colon and the
     # folding space included (RFC 2047, section 2).
     def self.text_line(name : String, value : String, described_as : String) : String
+      Utf8Text.require(value, described_as)
       require_single_line(value, described_as)
       value.each_char do |char|
         if char.control? && char != '\t'
@@ -172,9 +174,7 @@ module Amber::Mailer
     # as encoded words. Raises `InvalidEmailError` when the name is not valid
     # UTF-8.
     def self.phrase(display_name : String) : String
-      unless display_name.valid_encoding?
-        raise InvalidEmailError.new("A display name is not valid UTF-8")
-      end
+      Utf8Text.require(display_name, "A display name")
       return display_name if Mailbox.plain_phrase?(display_name)
       return list_of_encoded_words(display_name).join(' ') unless display_name.ascii_only?
       %("#{display_name.gsub('\\', "\\\\").gsub('"', "\\\"")}")
@@ -184,9 +184,11 @@ module Amber::Mailer
     private FILE_NAME_TOO_LONG = "Attachment file name exceeds the 998-character Content-Disposition line limit"
 
     # Formats *file_name* as a quoted parameter or an RFC 2231 UTF-8 value.
-    # Raises `InvalidEmailError` for an empty name or one that needs parameter
-    # continuations to fit the RFC 5322 section 2.1.1 line limit.
+    # Raises `InvalidEmailError` for a name that is empty or not valid UTF-8,
+    # and for one that needs parameter continuations to fit the RFC 5322
+    # section 2.1.1 line limit.
     def self.file_name_parameter(parameter : String, file_name : String) : String
+      Utf8Text.require(file_name, "Attachment file name")
       require_single_line(file_name, "Attachment file name")
       raise InvalidEmailError.new("Attachment file name must not be empty") if file_name.empty?
 

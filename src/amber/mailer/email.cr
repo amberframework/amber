@@ -143,9 +143,9 @@ module Amber::Mailer
       Envelope.new(sender_mailbox.to_envelope, list_of_recipients)
     end
 
-    # Checks everything that is written into the message's headers and the
-    # SMTP envelope, and raises `InvalidEmailError` naming the first field
-    # that fails:
+    # Checks everything written into the message's headers and the SMTP
+    # envelope, and the encoding of the bodies, and raises
+    # `InvalidEmailError` naming the first field that fails:
     #
     # - every address is exactly one mailbox, and there is at least one
     #   recipient;
@@ -154,6 +154,8 @@ module Amber::Mailer
     # - the subject, custom header values and attachment file names hold no
     #   carriage return, line feed or NUL, and the subject and custom header
     #   values hold no other control character than HTAB;
+    # - the subject, custom header values, both bodies and attachment file
+    #   names are valid UTF-8;
     # - each custom header name is printable ASCII without ":", at most 64
     #   characters, and not a header the mailer writes itself;
     # - attachment media types are RFC 2045 `type/subtype` tokens, and
