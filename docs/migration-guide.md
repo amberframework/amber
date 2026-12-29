@@ -681,7 +681,7 @@ earlier pipe set as it is, but code that runs after it and uses
 
 ## 12. Generated Actions Declare a Return Type
 
-Actions that `amber generate` writes from Amber CLI 2.0.34 on declare what they
+Actions that `amber generate` writes from Amber CLI 2.0.35 on declare what they
 return. An action may end in a page, a redirect, `halt!` or nothing. If it ends
 in another type, such as a `Hash`, the app does not compile.
 
