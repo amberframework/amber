@@ -188,6 +188,20 @@ describe "Amber::Mailer control characters" do
     end
   end
 
+  it "sends an Arabic and a Hebrew name, also with a right-to-left mark, in every field" do
+    {
+      "\u{0633}\u{0627}\u{0631}\u{0629}" => "%D8%B3%D8%A7%D8%B1%D8%A9",
+      "\u{05D9}\u{05E2}\u{05DC}"         => "%D7%99%D7%A2%D7%9C",
+      "\u{05D9}\u{05E2}\u{05DC}\u{200F}" => "%D7%99%D7%A2%D7%9C%E2%80%8F",
+    }.each do |text, percent_encoded|
+      quoted = %("#{text}" <ada@example.com>)
+      email = Amber::Mailer::Email.new(to: [quoted], cc: [quoted], bcc: [quoted], from: quoted, reply_to: quoted, subject: text, headers: {"X-Campaign" => text}, attachments: [Amber::Mailer::Attachment.new(text, "x".to_slice, "text/plain")])
+      message_raised { email.validate! }.should be_nil
+      Amber::Mailer::Mailbox.parse(quoted, "To address").display_name.should eq(text)
+      Amber::Mailer::HeaderField.file_name_parameter("filename", text).should eq("filename*=UTF-8''#{percent_encoded}")
+    end
+  end
+
   it "refuses a line break first, in the middle and last in every field" do
     ["\r", "\n", "\0", "\r\n"].each do |line_break|
       ["#{line_break}ab", "a#{line_break}b", "ab#{line_break}"].each do |text|
