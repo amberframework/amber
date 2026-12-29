@@ -104,9 +104,12 @@ describe "CBOR calls to a request's body and a response's output" do
     encoded = Amber::Schema::CBOR.encode(fields)
     encoded.size.should eq 80
 
-    body = CountedBody.new(encoded, bytes_per_peek: 40_u8)
-    Amber::Schema::CBOR.decode_object(body).should eq(fields)
-    body.calls.should eq 7_u32
+    # Two halves, then a second buffer of the two bytes a peek is worth using for.
+    {40_u8, 78_u8}.each do |bytes_per_peek|
+      body = CountedBody.new(encoded, bytes_per_peek)
+      Amber::Schema::CBOR.decode_object(body).should eq(fields)
+      body.calls.should eq 7_u32
+    end
   end
 
   it "hands a short response to its output in one write" do
