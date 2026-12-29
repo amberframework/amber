@@ -171,7 +171,6 @@ module Amber::Schema::CBOR
     # `IO#read` fixes the `Int32`.
     # collar: none, :nodoc: the CBOR reader calls it; the walk in cbor_buffered_body_spec.cr covers it
     def read(slice : Bytes) : Int32
-      return 0 if slice.empty?
       return @body.read(slice) unless fill_for?(slice.size.to_u32)
 
       count = Math.min(slice.size, @unread.size)
