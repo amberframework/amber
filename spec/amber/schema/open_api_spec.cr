@@ -258,7 +258,7 @@ describe Amber::Schema::OpenAPI do
     context "just past the boundary: another action of a controller that declares a response" do
       it "takes no status from its neighbor" do
         responses = responses_by_path({"/neighbor" => {"OpenAPISchemaController", "index"}})
-        responses["/neighbor"]["201"]?.should be_nil
+        responses["/neighbor"].as_h.keys.should eq(["default", "400", "415", "422", "500"])
         responses["/neighbor"]["default"]["description"].as_s.should eq("The action declares no response")
       end
     end
