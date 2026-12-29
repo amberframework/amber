@@ -59,6 +59,7 @@ private class ForgetfulBody < Amber::Schema::CBOR::BufferedBody
   def skip_read_bytes : Nil
     @unread = Bytes.empty
     @bytes_to_skip = 0_u32
+    @holds_a_peek = false
   end
 end
 
@@ -69,6 +70,14 @@ private class GreedyBody < Amber::Schema::CBOR::BufferedBody
     skip_read_bytes
     @unread = @body.peek || Bytes.empty
     true
+  end
+end
+
+# Broken on purpose: a read longer than the bytes in hand takes those first and
+# leaves the rest of itself to a second read.
+private class SplittingBody < Amber::Schema::CBOR::BufferedBody
+  private def fill_for?(size : UInt32) : Bool
+    @unread.empty? ? super : true
   end
 end
 
@@ -128,14 +137,14 @@ private def walk_reads(reader : T.class) : UInt32 | String forall T
   cases
 end
 
-private LIMIT_RULE = "Rule: a body with a limit ends the reading in the same read, with the same bytes read before it, as when every read reaches the body itself; a reader that takes one byte at a time also leaves the body in the same place."
+private LIMIT_RULE = "Rule: a body with limits ends the reading with the same error, in the same read, with the same bytes read before it, and stands in the same place, as when every read reaches the body itself."
 
-# What the reads of `walk_limits` gave: the bytes, the read that passed the
-# limit, and the bytes that were left.
-private record LimitedReading, seen : Array(UInt8), refused_read : UInt8?, left : UInt8
+# What the reads of `walk_limits` gave: the bytes, and the read that passed a
+# limit with its error.
+private record LimitedReading, seen : Array(UInt8), refused_read : UInt8?, error : String?
 
 # Reads *list_of_sizes* from *document*, each one to its end or to the end of the body.
-private def read_with_limit(document : IO, body : WindowedBody, list_of_sizes : Array(UInt8)) : LimitedReading
+private def read_with_limit(document : IO, list_of_sizes : Array(UInt8)) : LimitedReading
   seen = [] of UInt8
   list_of_sizes.each_with_index do |size, index|
     piece = Bytes.new(size)
@@ -146,45 +155,48 @@ private def read_with_limit(document : IO, body : WindowedBody, list_of_sizes : 
       filled += count
     end
     seen.concat(piece[0, filled])
-  rescue Amber::Exceptions::ParameterLimitExceeded
-    return LimitedReading.new(seen, index.to_u8, body.rest.size.to_u8)
+  rescue error : Amber::Exceptions::ParameterLimitExceeded
+    return LimitedReading.new(seen, index.to_u8, error.message)
   end
-  LimitedReading.new(seen, nil, body.rest.size.to_u8)
+  LimitedReading.new(seen, nil, nil)
+end
+
+# *body* under a total limit, and under a segment limit when there is one.
+private def limited(body : IO, limit : UInt64, segment_limit : UInt32?) : Amber::Router::Parsers::BoundedIO
+  bounded = Amber::Router::Parsers::BoundedIO.new(body, limit, "total")
+  bounded.begin_segment(segment_limit, "segment") if segment_limit
+  bounded
 end
 
 # Compares *reader* with a direct reading of bodies of 0 to 5 bytes under
-# limits of 0 to 5, in windows of 1, 2, 3 and 5, with every list of up to five
-# reads of 1 to 3 bytes. Returns the cases, or the first one that breaks
-# `LIMIT_RULE`.
+# total limits of 0 to 5, without a segment limit and with one of 3, in
+# windows of 1, 2, 3 and 5, with every list of up to five reads of 1 to 3
+# bytes. Returns the cases, or the first one that breaks `LIMIT_RULE`.
 private def walk_limits(reader : T.class) : UInt32 | String forall T
   cases = 0_u32
   (0_u8..5_u8).each do |body_size|
     whole = Bytes.new(body_size.to_i32) { |index| (index + 1).to_u8 }
     (0_u64..5_u64).each do |limit|
-      {1_u32, 2_u32, 3_u32, 5_u32}.each do |window|
-        (0_u8..5_u8).each do |read_count|
-          (3_u8 ** read_count).times do |choice|
-            list_of_sizes = Array(UInt8).new(read_count.to_i32) { |index| (choice // 3_u8 ** index % 3 + 1).to_u8 }
-            direct_body = WindowedBody.new(whole, window)
-            direct = read_with_limit(Amber::Router::Parsers::BoundedIO.new(direct_body, limit, "max_body"), direct_body, list_of_sizes)
-            body = WindowedBody.new(whole, window)
-            reading = nil.as(LimitedReading?)
-            begin
-              reader.read(Amber::Router::Parsers::BoundedIO.new(body, limit, "max_body")) do |document|
-                reading = read_with_limit(document, body, list_of_sizes)
+      {nil, 3_u32}.each do |segment_limit|
+        {1_u32, 2_u32, 3_u32, 5_u32}.each do |window|
+          (0_u8..5_u8).each do |read_count|
+            (3_u8 ** read_count).times do |choice|
+              list_of_sizes = Array(UInt8).new(read_count.to_i32) { |index| (choice // 3_u8 ** index % 3 + 1).to_u8 }
+              direct_body = WindowedBody.new(whole, window)
+              direct = read_with_limit(limited(direct_body, limit, segment_limit), list_of_sizes)
+              body = WindowedBody.new(whole, window)
+              reading = nil.as(LimitedReading?)
+              late_error = nil.as(String?)
+              begin
+                reader.read(limited(body, limit, segment_limit)) { |document| reading = read_with_limit(document, list_of_sizes) }
+              rescue error : Amber::Exceptions::ParameterLimitExceeded
+                late_error = "noticed only at the end: #{error.message}"
               end
-            rescue Amber::Exceptions::ParameterLimitExceeded
-              # The reading ended before the limit was noticed.
-              return "#{LIMIT_RULE} Body #{whole.to_a}, limit #{limit}, window #{window}, reads #{list_of_sizes}: noticed only at the end"
+              unless reading == direct && late_error.nil? && body.rest == direct_body.rest
+                return "#{LIMIT_RULE} Body #{whole.to_a}, limit #{limit}, segment limit #{segment_limit.inspect}, window #{window}, reads #{list_of_sizes}: #{reading}, left #{body.rest.to_a}, #{late_error || "no late error"}, instead of #{direct}, left #{direct_body.rest.to_a}"
+              end
+              cases += 1_u32
             end
-            left = body.rest.size.to_u8
-            same = reading && reading.seen == direct.seen && reading.refused_read == direct.refused_read
-            # A longer read may stop at another place inside itself, past the limit.
-            same_place = direct.refused_read && list_of_sizes.any? { |size| size > 1 } ? body_size - left > limit : left == direct.left
-            unless same && same_place
-              return "#{LIMIT_RULE} Body #{whole.to_a}, limit #{limit}, window #{window}, reads #{list_of_sizes}: #{reading}, left #{left}, instead of #{direct}"
-            end
-            cases += 1_u32
           end
         end
       end
@@ -209,11 +221,27 @@ describe Amber::Schema::CBOR::BufferedBody do
     end
 
     it "ends at a body's limit exactly where direct reads end" do
-      walk_limits(Amber::Schema::CBOR::BufferedBody).should eq 52_416_u32
+      walk_limits(Amber::Schema::CBOR::BufferedBody).should eq 104_832_u32
     end
 
     it "fails the walk over limits when the last byte of a peek is taken like the others" do
       walk_limits(GreedyBody).as?(String).to_s.should start_with(LIMIT_RULE)
+    end
+
+    it "fails the walk over limits when a read longer than the bytes in hand is split" do
+      walk_limits(SplittingBody).as?(String).to_s.should start_with(LIMIT_RULE)
+    end
+
+    it "names the limit that direct reads name when a key passes two limits" do
+      # {"abc": 1}, whose key stands past the two bytes that a peek shows.
+      document = Bytes[0xa1, 0x63, 0x61, 0x62, 0x63, 0x01]
+      {4_u64, 5_u64}.each do |limit|
+        body = WindowedBody.new(document, 2_u32)
+        expect_raises(Amber::Exceptions::ParameterLimitExceeded, "Request parameters exceed the segment limit of 3.") do
+          Amber::Schema::CBOR.decode_object(limited(body, limit, 3_u32))
+        end
+        body.rest.should eq Bytes[0x63, 0x01]
+      end
     end
 
     context "at the boundary: an empty read, the shortest" do

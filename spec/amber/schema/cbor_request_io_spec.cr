@@ -98,17 +98,24 @@ describe "CBOR calls to a request's body and a response's output" do
     typed_body.calls.should eq 4_u32
   end
 
-  it "reads a document spread over two buffers with a peek, a skip and a read for each, and one look for trailing bytes" do
+  it "reads an empty map, one byte, with a peek, a read and a look for trailing bytes" do
+    body = CountedBody.new(Bytes[0xa0])
+    Amber::Schema::CBOR.decode_object(body).should eq({} of String => JSON::Any)
+    body.calls.should eq 3_u32
+  end
+
+  it "reads a document spread over two buffers with at most a peek, a skip and a read for each, and one look for trailing bytes" do
     fields = {} of String => JSON::Any
     26_u8.times { |index| fields[('a' + index).to_s] = JSON::Any.new(1_i64) }
     encoded = Amber::Schema::CBOR.encode(fields)
     encoded.size.should eq 80
 
-    # Two halves, then a second buffer of the two bytes a peek is worth using for.
-    {40_u8, 78_u8}.each do |bytes_per_peek|
+    # Two halves, then a second buffer of two bytes, then one of a single byte,
+    # which leaves nothing to skip.
+    { {40_u8, 7_u32}, {78_u8, 7_u32}, {79_u8, 6_u32} }.each do |bytes_per_peek, calls|
       body = CountedBody.new(encoded, bytes_per_peek)
       Amber::Schema::CBOR.decode_object(body).should eq(fields)
-      body.calls.should eq 7_u32
+      body.calls.should eq calls
     end
   end
 
