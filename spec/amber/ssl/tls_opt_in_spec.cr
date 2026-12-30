@@ -459,15 +459,27 @@ describe "TLS backend and version policy" do
       end
     end
 
-    it "disconnects once when the heartbeat and the close frame fail" do
-      outcome = HTTPSAppProbe.outcome("-Duse_openssl")
-      outcome.value_for("registered_before").should eq "true"
-      outcome.value_for("escaped").should eq "none"
-      outcome.value_for("registered_after").should eq "false"
-      outcome.value_for("wire_closed").should eq "true"
-      outcome.value_for("disconnects").should eq "1"
-      {"fragmented_ping", "invalid_text"}.each do |label|
-        outcome.value_for("#{label}_final").should eq "false,false,1,1"
+    # collar: none, the HTTP server calls it. A silent and a failed handshake drive it.
+    describe "#accept" do
+      it "leaves the listener free while one client is silent and after one fails" do
+        outcome = HTTPSAppProbe.outcome("-Duse_openssl")
+        outcome.value_for("beside_silent").should eq "200"
+        outcome.value_for("after_failed_handshake").should eq "served after a failed handshake"
+      end
+    end
+
+    # collar: none, the socket's owner calls it. A dead wire makes the close fail.
+    describe "#unbuffered_close" do
+      it "disconnects once when the heartbeat and the close frame fail" do
+        outcome = HTTPSAppProbe.outcome("-Duse_openssl")
+        outcome.value_for("registered_before").should eq "true"
+        outcome.value_for("escaped").should eq "none"
+        outcome.value_for("registered_after").should eq "false"
+        outcome.value_for("wire_closed").should eq "true"
+        outcome.value_for("disconnects").should eq "1"
+        {"fragmented_ping", "invalid_text"}.each do |label|
+          outcome.value_for("#{label}_final").should eq "false,false,1,1"
+        end
       end
     end
   end

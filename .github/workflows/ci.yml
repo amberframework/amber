@@ -91,6 +91,8 @@ jobs:
         run: ruby scripts/readme_versions_test.rb
       - name: Verify archive callers and install order
         run: ruby scripts/archive_jobs_test.rb
+      - name: Test the TLS linkage check
+        run: ruby scripts/check_linkage_test.rb
       - name: Test the install set check and its workflow
         run: |
           ruby scripts/check_install_set_test.rb
