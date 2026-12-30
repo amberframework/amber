@@ -275,8 +275,10 @@ Set the four `mailer.smtp` timeouts above in seconds, from 0.001 through
 86400 inclusive. For example, `data_termination_timeout: 2` gives the final
 reply two seconds. Use `Time::Span` values for the same four names in
 `Amber::Mailer::Configuration.configure` or `SMTPAdapter.new`.
-A timeout before acceptance returns a failed delivery. Once the server has accepted the message, the delivery
-counts as successful whatever the server answers to QUIT.
+A timeout or TLS error before Amber receives the final `250` reply to DATA
+returns a failed delivery. Once Amber receives that reply, the delivery
+succeeds even if QUIT or closing the TLS connection fails. Retrying after
+acceptance could send the message twice.
 
 ### What an email may hold
 

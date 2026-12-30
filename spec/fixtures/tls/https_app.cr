@@ -1,5 +1,5 @@
 # Compiled and run by spec/amber/ssl/tls_opt_in_spec.cr, once as built and
-# once with -Duse_openssl. The fallback also runs the WebSocket probe.
+# once with -Duse_openssl. Both builds run the WebSocket probe.
 # Each result is printed as `key=value`.
 require "../../../src/amber/server/ssl"
 require "../../../src/amber/tls"
@@ -19,6 +19,108 @@ require "./recording_mail_server"
 {% end %}
 
 private alias BerylTLS = ::Beryl::TLS
+
+{% if flag?(:use_openssl) %}
+  require "../../../src/amber"
+
+  # Each child starts a private process group. Cluster.fork passes the
+  # environment and output descriptor to the workers, but no arguments.
+  lib LibClusterProbe
+    fun setpgid(pid : LibC::PidT, group : LibC::PidT) : LibC::Int
+  end
+
+  private def probe_cluster(directory : String, count : UInt8, group : String, client : BerylTLS::Context::Client) : Nil
+    port = TCPServer.open("127.0.0.1", 0) { |tcp| tcp.local_address.port }
+    env = {"TLS_TEST_CHAIN" => directory, "TLS_TEST_GROUP" => group, "FORKED" => "0",
+           "TLS_TEST_PORT" => port.to_s, "TLS_TEST_PROCESSES" => count.to_s}
+    log_path = File.join(directory, "cluster-#{count}-#{group}.log")
+    parent = File.open(log_path, "w") do |log|
+      Process.new(PROGRAM_NAME, env: env, output: log, error: log)
+    end
+    finished = Channel(Process::Status).new(1)
+    spawn(name: "wait for HTTPS parent") { finished.send(parent.wait) }
+    waited = false
+    begin
+      if group == "x25519"
+        deadline = Time.instant + 8.seconds
+        peer = loop do
+          raise "cluster did not listen: #{File.read(log_path)}" if Time.instant > deadline
+          if File.read(log_path).lines.count(&.starts_with?("worker=")) == count
+            break TCPSocket.new("127.0.0.1", port)
+          end
+          sleep 10.milliseconds
+        rescue Socket::ConnectError
+          sleep 10.milliseconds
+        end
+        peer.read_timeout = 5.seconds
+        socket = BerylTLS::Socket::Client.new(peer, client, sync_close: true, hostname: "localhost")
+        socket << "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        socket.flush
+        answer = HTTP::Client::Response.from_io(socket)
+        socket.close
+        STDOUT.puts "cluster_answer=#{answer.status_code} #{answer.body}"
+      else
+        select
+        when status = finished.receive
+          waited = true
+          STDOUT.puts "cluster_#{count}_exit=#{status.exit_code}"
+          STDOUT.puts "cluster_#{count}_empty=#{!Process.exists?(-parent.pid)}"
+        when timeout(8.seconds)
+          raise "parent still running: #{File.read(log_path)}"
+        end
+      end
+      lines = File.read(log_path).lines
+      STDOUT.puts "cluster_#{count}_#{group}_workers=#{lines.count(&.starts_with?("worker="))}"
+      lines.each { |line| STDOUT.puts line if line.starts_with?("cluster_#{count}_error=") }
+    ensure
+      if Process.exists?(-parent.pid)
+        Process.signal(Signal::KILL, -parent.pid)
+      elsif !waited && parent.exists?
+        parent.signal(Signal::KILL)
+      end
+      finished.receive unless waited
+    end
+  end
+
+  class ClusterProbe < Amber::Controller::Base
+    # Identifies an HTTPS response from a running worker.
+    def index : String
+      "served by a worker"
+    end
+  end
+
+  if directory = ENV["TLS_TEST_CHAIN"]?
+    if Amber::Cluster.master? && LibClusterProbe.setpgid(0, 0) != 0
+      raise "could not isolate the cluster"
+    end
+    # Give Amber one extra name in this process only. Every OpenSSL version
+    # must now decide for itself whether it can offer this test group.
+    Amber::Configuration::SSLConfig::LIST_OF_SUPPORTED_KEY_EXCHANGE_GROUPS << "amber_test_group"
+    settings = Amber.settings.server
+    settings.host = "127.0.0.1"
+    settings.port = ENV.fetch("TLS_TEST_PORT").to_i
+    settings.process_count = ENV.fetch("TLS_TEST_PROCESSES").to_i
+    settings.ssl.key_file = File.join(directory, "localhost_private_key.pem")
+    settings.ssl.cert_file = File.join(directory, "localhost_chain.pem")
+    settings.ssl.list_of_key_exchange_groups = [ENV.fetch("TLS_TEST_GROUP")]
+    Amber::Server.configure do
+      routes :web do
+        get "/", ClusterProbe, :index
+      end
+    end
+    if Amber::Cluster.worker?
+      STDOUT.puts "worker=#{Process.pid}"
+      STDOUT.flush
+    end
+    begin
+      Amber::Server.start
+    rescue error : Amber::Exceptions::ConfigurationError
+      STDERR.puts "cluster_#{settings.process_count}_error=#{error.class}: #{error.message}"
+      exit 1
+    end
+    exit
+  end
+{% end %}
 
 # The directory make_spec_chain.sh wrote the chain into.
 chain_directory = ARGV[0]
@@ -48,9 +150,10 @@ key_file = File.join(chain_directory, "localhost_private_key.pem")
     end
     exit
   end
-
-  require "../websockets/heartbeat_tls_error_app"
 {% end %}
+
+require "../websockets/heartbeat_tls_error_app"
+require "../../support/tls_delivery_steps"
 
 STDOUT.puts "compiled_in=#{Amber::TLS.compiled_in?}"
 listener_settings = Amber::Configuration::SSLConfig.new
@@ -91,6 +194,158 @@ listener_settings = Amber::Configuration::SSLConfig.new
   end
 {% else %}
   STDOUT.puts "context=#{Amber::SSL.new(key_file, chain_file).generate_tls.class}"
+{% end %}
+
+{-1, 65_536, 0, 65_535}.each do |port|
+  probe = HTTPServerThatRecordsListener.new(&.response.print("unused"))
+  backlog = port == 0 ? 1_u16 : UInt16::MAX
+  begin
+    address = Amber::TLS::Backend.bind_listener(probe, "127.0.0.1", port, key_file, chain_file, true,
+      listen_backlog: backlog, ssl_settings: listener_settings)
+    listener = probe.listener
+    raise "expected TLS over TCP" unless listener && listener.responds_to?(:wrapped)
+    tcp = listener.wrapped
+    raise "expected the TCP listener" unless tcp.is_a?(Amber::Server::TCPListener)
+    STDOUT.puts "port_#{port}=#{address.port},#{tcp.listen_backlog}"
+  rescue error : ArgumentError
+    STDOUT.puts "port_#{port}=#{error.class}: #{error.message}"
+  ensure
+    probe.close
+  end
+end
+
+{% if flag?(:use_openssl) %}
+  # A TCP FIN alone can let another write succeed. Finish a real handshake
+  # and one byte, then let the peer leave a truncated record before it exits.
+  private def report_failed_operation(listener : TCPServer, context : Amber::TLS::OpenSSLBackend::ServerContext,
+                                      client : OpenSSL::SSL::Context::Client, operation : String) : Nil
+    peer = TCPSocket.new("127.0.0.1", listener.local_address.port)
+    peer.read_timeout = 5.seconds
+    transport = listener.accept
+    transport.read_timeout = 5.seconds
+    connection = Amber::TLS::OpenSSLBackend::Connection.new(transport, context, sync_close: true, accept: false)
+    spawn(name: "disconnect after TLS acceptance") do
+      sender = OpenSSL::SSL::Socket::Client.new(peer, client, hostname: "localhost")
+      sender << "x"
+      sender.flush
+      peer.write(Bytes[23, 3, 3, 0, 2, 1])
+      peer.flush
+      peer.close
+    end
+    connection.accept
+    raise "expected the peer's first byte" unless connection.read_byte == 120
+    raise "expected EOF" if connection.read_byte
+    raise "peer stayed open" unless peer.closed?
+    begin
+      if operation == "write"
+        connection.unbuffered_write("reply".to_slice)
+      else
+        connection.close
+      end
+    rescue error : IO::Error | OpenSSL::SSL::Error
+      cause = error.cause
+      STDOUT.puts "#{operation}_error=#{error.class},#{cause.class},#{error.message == cause.try(&.message)}"
+      STDOUT.puts "#{operation}_reason=#{error.message}"
+    ensure
+      begin
+        connection.close if operation == "write"
+      rescue IO::Error | OpenSSL::SSL::Error
+        # Observe the initial operation separately from its cleanup.
+      end
+    end
+    STDOUT.puts "#{operation}_closed=#{connection.closed?},#{transport.closed?}"
+  end
+
+  # Runs one connection at a time. Both endpoints finish before sampling
+  # the process-wide Crystal counter again.
+  private def measure_connection(listener : TCPServer, context : Amber::TLS::OpenSSLBackend::ServerContext,
+                                 client : OpenSSL::SSL::Context::Client, size : UInt16?) : UInt64
+    before = GC.stats.total_bytes
+    peer = TCPSocket.new("127.0.0.1", listener.local_address.port)
+    peer.read_timeout = 5.seconds
+    raw = listener.accept
+    raw.read_timeout = 5.seconds
+    connection = Amber::TLS::OpenSSLBackend::Connection.new(raw, context, sync_close: true, accept: false)
+    if size
+      done = Channel(Exception?).new(1)
+      spawn(name: "TLS allocation client") do
+        sender = OpenSSL::SSL::Socket::Client.new(peer, client, sync_close: true, hostname: "localhost")
+        sender.write(Bytes.new(size, 120_u8))
+        sender.close
+        done.send(nil)
+      rescue error
+        peer.close
+        done.send(error)
+      end
+      connection.accept
+      raise "wrong version" unless connection.tls_version == "TLSv1.3"
+      remaining = size
+      while remaining > 0
+        waiting = Amber::HTTP2::PlaintextWait.wait_for_plaintext(connection)
+        expected = {remaining, 16_384_u16}.min
+        raise "peek returned #{waiting}, expected #{expected}" unless waiting == expected
+        connection.skip(expected - 1_u16)
+        raise "lost last byte" unless Amber::HTTP2::PlaintextWait.wait_for_plaintext(connection) == 1 && connection.read_byte == 120
+        remaining -= expected
+      end
+      raise "expected EOF" unless Amber::HTTP2::PlaintextWait.wait_for_plaintext(connection) == 0
+      select
+      when error = done.receive
+        raise error if error
+      when timeout(5.seconds)
+        raise "TLS allocation client did not finish"
+      end
+      connection.close
+    else
+      peer << "GET / HTTP/1.1\r\n\r\n"
+      peer.flush
+      begin
+        connection.accept
+        raise "accepted plaintext"
+      rescue error : IO::Error
+        raise error unless error.cause.is_a?(OpenSSL::SSL::Error) && error.message.to_s.starts_with?("SSL_accept:")
+      end
+      peer.close
+    end
+    raise "transport stayed open" unless raw.closed? && peer.closed?
+    GC.stats.total_bytes - before
+  end
+
+  # RSS includes the system library, allocator retention and Crystal's heap.
+  private def resident_bytes : UInt64
+    GC.collect
+    {% if flag?(:linux) %}
+      line = File.read("/proc/self/status").lines.find(&.starts_with?("VmRSS:")) || raise "RSS unavailable"
+      line.split[1].to_u64 * 1024_u64
+    {% else %}
+      output = IO::Memory.new
+      status = Process.run("ps", ["-o", "rss=", "-p", Process.pid.to_s], output: output)
+      raise "RSS unavailable" unless status.success?
+      output.to_s.strip.to_u64 * 1024_u64
+    {% end %}
+  end
+
+  allocation_settings = Amber::Configuration::SSLConfig.new
+  allocation_settings.list_of_key_exchange_groups = ["x25519"]
+  allocation_settings.session_ticket_count = 0
+  allocation_context = Amber::TLS::Backend.server_context(key_file, chain_file, ssl_settings: allocation_settings)
+  allocation_client = OpenSSL::SSL::Context::Client.new
+  allocation_client.ca_certificates = ca_file
+  TCPServer.open("127.0.0.1", 0) do |listener|
+    {"write", "close"}.each do |operation|
+      report_failed_operation(listener, allocation_context, allocation_client, operation)
+    end
+    {nil, 0_u16, 1_u16, 16_383_u16, 16_384_u16, 16_385_u16}.each do |size|
+      samples = Array(UInt64).new(5) { measure_connection(listener, allocation_context, allocation_client, size) }
+      STDOUT.puts "allocated_#{size || "refused"}=#{samples.join(',')}"
+    end
+    before = resident_bytes
+    100.times do
+      measure_connection(listener, allocation_context, allocation_client, 16_385_u16)
+      measure_connection(listener, allocation_context, allocation_client, nil)
+    end
+    STDOUT.puts "rss_200=#{before},#{resident_bytes}"
+  end
 {% end %}
 
 # The HTTPS listener, reached by a client that verifies the chain to the spec
@@ -143,6 +398,14 @@ end
 client_context = BerylTLS::Context::Client.new
 client_context.ca_certificates = ca_file
 client_context.alpn_protocols = ["http/1.1"]
+
+{% if flag?(:use_openssl) %}
+  Amber::Server.instance.check_listener_settings!
+  STDOUT.puts "http_only=accepted"
+  probe_cluster(chain_directory, 1_u8, "amber_test_group", client_context)
+  probe_cluster(chain_directory, 2_u8, "amber_test_group", client_context)
+  probe_cluster(chain_directory, 2_u8, "x25519", client_context)
+{% end %}
 
 # A client whose handshake fails first: the listener keeps serving.
 plain_client = TCPSocket.new("127.0.0.1", address.port)
@@ -543,9 +806,9 @@ end
   adapter = Amber::Mailer::SMTPAdapter.new(host: "localhost", port: port, use_tls: !implicit,
     use_implicit_tls: implicit, ca_certificates_file: ca_file, username: username, password: password)
   result = adapter.deliver(email)
-  data = received.receive
-  STDOUT.puts "auth_#{label}=#{result.is_successful ? data.lines.first? : result.error}"
-  STDOUT.puts "auth_#{label}_body=#{data.includes?("sent over TLS 1.3")}"
+  message_data = received.receive
+  STDOUT.puts "auth_#{label}=#{result.is_successful ? message_data.lines.first? : result.error}"
+  STDOUT.puts "auth_#{label}_body=#{message_data.includes?("sent over TLS 1.3")}"
 end
 
 # The certificate names localhost and 127.0.0.1 and chains to the spec root,
@@ -572,6 +835,78 @@ recorded_email = Amber::Mailer::Email.new(to: ["recipient@example.com"], from: "
 
 report_result = ->(name : String, delivery : Amber::Mailer::DeliveryResult) do
   STDOUT.puts "#{name}=#{delivery.is_successful ? "delivered" : delivery.error}"
+end
+
+# Interrupts the real TLS stream at a reply boundary. A plain TCP EOF
+# would exercise SMTP's truncated-reply handling instead of a TLS error.
+private class InterruptedMailSession < IO
+  getter? interrupted = false
+  @last_reply : String?
+
+  def initialize(@session : IO, @after : String, @failure : Amber::TLS::Backend::ProtocolError)
+  end
+
+  def read(slice : Bytes) : Int32
+    @session.read(slice)
+  end
+
+  def write(slice : Bytes) : Nil
+    @session.write(slice)
+  end
+
+  def flush : Nil
+    @session.flush
+  end
+
+  def gets(limit : Int, chomp : Bool = false) : String?
+    interrupt_if_due
+    @last_reply = @session.gets(limit, chomp: chomp)
+  end
+
+  def close : Nil
+    interrupt_if_due
+    @session.close
+  end
+
+  private def interrupt_if_due : Nil
+    return if interrupted? || @last_reply != @after
+    @interrupted = true
+    raise @failure
+  end
+end
+
+private class InterruptedDelivery < Amber::Mailer::SMTPAdapter
+  getter session : InterruptedMailSession?
+  getter transport : TCPSocket?
+
+  def initialize(port : Int32, ca_file : String, @after : String, @failure : Amber::TLS::Backend::ProtocolError)
+    super(host: "localhost", port: port, use_tls: true, ca_certificates_file: ca_file,
+      read_timeout: 5.seconds, data_termination_timeout: 5.seconds)
+  end
+
+  private def start_tls(socket : TCPSocket) : IO
+    @transport = socket
+    @session = InterruptedMailSession.new(super, @after, @failure)
+  end
+end
+
+failure = begin
+  ClosedTLSWire.new.flush
+  raise "expected a TLS failure"
+rescue error : Amber::TLS::Backend::ProtocolError
+  error
+end
+STDOUT.puts "mail_failure=#{failure.class}: #{failure.message}"
+TLS_DELIVERY_STEPS.each do |step|
+  label = "mail_#{step[:step]}"
+  script = RecordingMailServer::Script.new(stop_after: step[:last])
+  peer = RecordingMailServer.new(chain_file, key_file, [script])
+  interrupted = InterruptedDelivery.new(peer.port, ca_file, step[:after], failure)
+  report_result.call(label, interrupted.deliver(recorded_email))
+  session = interrupted.session || raise "missing TLS session"
+  transport = interrupted.transport || raise "missing SMTP transport"
+  STDOUT.puts "#{label}_state=#{session.interrupted?},#{transport.closed?}"
+  STDOUT.puts "#{label}_lines=#{peer.next_transcript.to_json}"
 end
 
 # The standalone HTTPS smoke run can precede the fallback build.

@@ -166,7 +166,11 @@
 
 - Beryl remains the default for HTTPS and SMTP. The supported `-Duse_openssl`
   build option returns for apps that need TLS 1.2 for mail. Both listeners
-  require TLS 1.3. See the [build and group settings](docs/guides/configuration.md#serving-https-from-the-app-require-ambertls).
+  require TLS 1.3. The parent checks HTTPS settings before it starts
+  workers. An unsupported group stops startup and names the setting.
+  Plain HTTP and both HTTPS listeners now report the same `ArgumentError`
+  for a bind port outside 0 through 65535.
+  See the [build and group settings](docs/guides/configuration.md#serving-https-from-the-app-require-ambertls).
 
 - Before tagging, release maintainers check that the exact Amber commit
   installs, builds and runs with the newest Grant and Asset Pipeline releases.

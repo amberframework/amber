@@ -41,16 +41,17 @@ def write_program(folder, name, body)
 end
 
 # Runs the check on the given facts and returns its output and exit status.
-def run_check(default_app: BASE, openssl_app: BASE + [SSL, CRYPTO], symbols: "", conflict: CONFLICT, conflict_status: 1)
+def run_check(default_app: BASE, openssl_app: BASE + [SSL, CRYPTO], symbols: "", nm_status: 0, list_status: 0, conflict: CONFLICT, conflict_status: 1)
   Dir.mktmpdir do |folder|
     compiler = write_program(folder, "fake-crystal", COMPILER)
     write_program(folder, "uname", "#!/bin/sh\necho Linux\n")
-    write_program(folder, "ldd", "#!/bin/sh\ncat \"$1\"\n")
-    write_program(folder, "nm", "#!/bin/sh\necho \"$FAKE_SYMBOLS\"\n")
+    write_program(folder, "ldd", "#!/bin/sh\ncat \"$1\"\nexit \"$LIST_STATUS\"\n")
+    write_program(folder, "nm", "#!/bin/sh\necho \"$FAKE_SYMBOLS\"\nexit \"$NM_STATUS\"\n")
     environment = {
       "PATH" => "#{folder}:#{ENV.fetch("PATH")}", "CRYSTAL" => compiler, "TLS_CRYSTAL" => compiler,
       "FAKE_DEFAULT_APP" => default_app.map { |name| "#{name}\n" }.join,
       "FAKE_OPENSSL_APP" => openssl_app.map { |name| "#{name}\n" }.join,
+      "NM_STATUS" => nm_status.to_s, "LIST_STATUS" => list_status.to_s,
       "FAKE_SYMBOLS" => symbols, "FAKE_CONFLICT" => conflict, "FAKE_CONFLICT_STATUS" => conflict_status.to_s
     }
     Open3.capture2e(environment, "bash", SCRIPT, File.join(folder, "out"), "--tls-only")
@@ -70,6 +71,11 @@ class CheckLinkageTest < Minitest::Test
     assert_refused LEAKED, default_app: BASE + [SSL]
     assert_refused LEAKED, default_app: BASE + [CRYPTO]
     assert_refused LEAKED, symbols: "0000 T SSL_new"
+  end
+
+  def test_an_inspection_failure_refuses_even_plausible_output
+    assert_refused "FAIL: nm could not inspect", nm_status: 2
+    assert_refused "FAIL: could not list libraries", list_status: 2
   end
 
   def test_an_empty_library_list_fails

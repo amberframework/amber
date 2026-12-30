@@ -60,6 +60,8 @@ module Amber
     class ClientSessionFailed < Exception
       getter? is_version_refused : Bool
 
+      # Adds the backend's version requirement only when the peer refused
+      # the version. Other failures report the host and the original reason.
       def initialize(hostname : String, reason : String, @is_version_refused : Bool, requirement : String = TLS_1_3_REQUIREMENT)
         if @is_version_refused
           super("TLS with #{hostname} failed: #{requirement}, and it did not (#{reason})")

@@ -36,40 +36,57 @@ list_libraries() {
     otool -L "$1" | tail -n +2 | awk '{print $1}'
   else
     ldd "$1" | awk '{print $1}'
-  fi
+  fi || {
+    echo "FAIL: could not list libraries for $1" >&2
+    return 1
+  }
+}
+
+list_symbols() {
+  nm "$1" || {
+    echo "FAIL: nm could not inspect $1" >&2
+    return 1
+  }
+}
+
+# A successful inspection with zero matches prints 0. With pipefail, a
+# failed inspection still fails the assignment that receives the count.
+count_matches() {
+  awk -v pattern="$1" '$0 ~ pattern { count++ } END { print count + 0 }'
 }
 
 count_pcre2_libraries() {
-  list_libraries "$1" | grep -c pcre2 || true
+  list_libraries "$1" | count_matches pcre2
 }
 
 count_pcre2_symbols() {
-  nm "$1" 2>/dev/null | grep -c pcre2_ || true
+  list_symbols "$1" | count_matches pcre2_
 }
 
 count_openssl_libraries() {
-  list_libraries "$1" | grep -cE 'libssl|libcrypto' || true
+  list_libraries "$1" | count_matches 'libssl|libcrypto'
 }
 
 count_openssl_symbols() {
-  nm "$1" 2>/dev/null | grep -cE '[ _](EVP|SSL|OPENSSL)_' || true
+  list_symbols "$1" | count_matches '[ _](EVP|SSL|OPENSSL)_'
 }
 
 count_zlib_libraries() {
-  list_libraries "$1" | grep -cE 'libz\.' || true
+  list_libraries "$1" | count_matches 'libz[.]'
 }
 
 count_zlib_symbols() {
-  nm "$1" 2>/dev/null | grep -cE '[[:space:]]_?(inflate|deflate|crc32|adler32)(Init2?_|End|Reset)?(@.*)?$' || true
+  list_symbols "$1" | count_matches '[[:space:]]_?(inflate|deflate|crc32|adler32)(Init2?_|End|Reset)?(@.*)?$'
 }
 
 check_tls_linkage() {
-  local compiler app libraries library
+  local compiler app libraries library symbols
   compiler=${TLS_CRYSTAL:-$crystal_compiler}
   app="$output_directory/https_app"
   "$compiler" build --no-debug spec/fixtures/tls/https_app.cr -o "$app"
   libraries=$(list_libraries "$app")
-  if [ -z "$libraries" ] || grep -Eq 'lib(ssl|crypto)\.' <<< "$libraries" || [ "$(count_openssl_symbols "$app")" -ne 0 ]; then
+  symbols=$(count_openssl_symbols "$app")
+  if [ -z "$libraries" ] || grep -Eq 'lib(ssl|crypto)\.' <<< "$libraries" || [ "$symbols" -ne 0 ]; then
     echo "FAIL: expected the default HTTPS app to link without libssl or libcrypto"
     echo "$libraries"
     return 1

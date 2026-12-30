@@ -117,15 +117,13 @@ module Amber
       {% end %}
 
       loop do
-        begin
-          Log.info { "Server started in #{paint(Amber.env, :yellow)}." }
-          Log.info { paint("Startup Time #{Time.local - time}", :white) }
-          server.listen
-          break
-        rescue e : IO::Error
-          Log.error(exception: e) { "Restarting server..." }
-          sleep 1.second
-        end
+        Log.info { "Server started in #{paint(Amber.env, :yellow)}." }
+        Log.info { paint("Startup Time #{Time.local - time}", :white) }
+        server.listen
+        break
+      rescue e : IO::Error
+        Log.error(exception: e) { "Restarting server..." }
+        sleep 1.second
       end
     end
 
@@ -184,7 +182,7 @@ module Amber
     def self.build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : UInt32) : RequestSlotPool?
       unless request_slots.enabled?
         Log.info { describe_request_slots(request_slots, nil) }
-        return nil
+        return
       end
 
       count = request_slots.count || RequestSlotPool.count_for(max_connections)
@@ -303,13 +301,15 @@ module Amber
       if unix_socket_path
         Amber::Configuration::ServerConfig.check_unix_socket!(settings.server_terminates_tls?, settings.process_count)
       end
-      return if Amber::TLS.compiled_in?
-
-      raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::LISTENER) if ssl_enabled?
-      mailer = settings.mailer
-      if mailer.adapter_symbol == :smtp && (mailer.smtp.use_tls || mailer.smtp.use_implicit_tls)
-        raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::STARTTLS)
-      end
+      {% if Amber::TLS.has_constant?(:Backend) %}
+        Amber::TLS::Backend.check_listener_settings!(settings.server.ssl) if ssl_enabled?
+      {% else %}
+        raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::LISTENER) if ssl_enabled?
+        mailer = settings.mailer
+        if mailer.adapter_symbol == :smtp && (mailer.smtp.use_tls || mailer.smtp.use_implicit_tls)
+          raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::STARTTLS)
+        end
+      {% end %}
     end
 
     # :nodoc:
@@ -357,10 +357,7 @@ module Amber
     # `ArgumentError` before anything binds.
     def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool,
                                listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
-      unless port.in?(0..UInt16::MAX.to_i32)
-        raise ArgumentError.new("server.port must be between 0 and 65535 to bind, got #{port}")
-      end
-      listener = TCPListener.new(host, port.to_u16, backlog: listen_backlog, reuse_port: reuse_port)
+      listener = TCPListener.new(host, port_for_binding(port), backlog: listen_backlog, reuse_port: reuse_port)
       listener.tcp_nodelay = tcp_nodelay
       begin
         server.bind(listener)
@@ -464,17 +461,15 @@ module Amber
     private def self.hold_unix_socket_lock(lock_file : IO::FileDescriptor, lock_path : String, lock_timeout : Time::Span, & : -> Socket::UNIXAddress) : Socket::UNIXAddress
       attempts_left = (lock_timeout / UNIX_SOCKET_LOCK_RETRY_INTERVAL).ceil.to_i
       loop do
-        begin
-          lock_file.flock_exclusive(blocking: false)
-          break
-        rescue error : IO::Error
-          raise error unless error.os_error == Errno::EWOULDBLOCK
-          if attempts_left <= 0
-            raise Socket::BindError.new("server.unix_socket lock file #{lock_path} is held by another process")
-          end
-          attempts_left -= 1
-          sleep UNIX_SOCKET_LOCK_RETRY_INTERVAL
+        lock_file.flock_exclusive(blocking: false)
+        break
+      rescue error : IO::Error
+        raise error unless error.os_error == Errno::EWOULDBLOCK
+        if attempts_left <= 0
+          raise Socket::BindError.new("server.unix_socket lock file #{lock_path} is held by another process")
         end
+        attempts_left -= 1
+        sleep UNIX_SOCKET_LOCK_RETRY_INTERVAL
       end
 
       begin

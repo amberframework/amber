@@ -14,6 +14,7 @@
 require "http/server"
 require "beryl"
 require "./server/ssl"
+require "./server/tcp_listener"
 require "./configuration/server_config"
 require "./server/http_server_with_connection_limits"
 
@@ -44,6 +45,11 @@ module Amber
       alias ProtocolError = ::Beryl::TLS::Error
       POLICY = BERYL_POLICY
 
+      # Checks the configured preferences before the parent starts workers.
+      def self.check_listener_settings!(ssl_settings : Amber::Configuration::SSLConfig) : Nil
+        configured_context(ssl_settings)
+      end
+
       # Returns the server context for the PEM key and certificate chain
       # files, offering *list_of_alpn_protocols*, with the cipher suites, key
       # exchange groups and session ticket count of *ssl_settings*
@@ -53,10 +59,16 @@ module Amber
       def self.server_context(key_file : String, cert_file : String,
                               list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS, *,
                               ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : ::Beryl::TLS::Context::Server
-        context = ::Beryl::TLS::Context::Server.new
+        context = configured_context(ssl_settings)
         context.certificate_chain = cert_file
         context.private_key = key_file
         context.alpn_protocols = list_of_alpn_protocols
+        context
+      end
+
+      private def self.configured_context(ssl_settings : Amber::Configuration::SSLConfig) : ::Beryl::TLS::Context::Server
+        ssl_settings.validate!
+        context = ::Beryl::TLS::Context::Server.new
         context.list_of_cipher_suites = ssl_settings.list_of_cipher_suites.map { |suite_name| ::Beryl::TLS::CipherSuite.parse(suite_name) }
         context.list_of_groups = ssl_settings.list_of_key_exchange_groups.map { |group_name| ::Beryl::TLS::NamedGroup.parse(group_name) }
         context.session_ticket_count = ssl_settings.session_ticket_count
@@ -76,12 +88,17 @@ module Amber
                              list_of_alpn_protocols : Array(String) = Amber::TLS.protocols_for(server), *,
                              listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG,
                              ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : Socket::IPAddress
+        binding_port = Amber::Server.port_for_binding(port)
         context = server_context(key_file, cert_file, list_of_alpn_protocols, ssl_settings: ssl_settings)
-        tcp_server = TCPServer.new(host, port, backlog: listen_backlog.to_i32, reuse_port: reuse_port)
+        tcp_server = Amber::Server::TCPListener.new(host, binding_port, backlog: listen_backlog, reuse_port: reuse_port)
+        tcp_server.tcp_nodelay = false # Beryl applies the option when it wraps the socket.
         tls_server = ::Beryl::TLS::Server.new(tcp_server, context)
         tls_server.tcp_nodelay = tcp_nodelay
         server.bind(tls_server)
         tcp_server.local_address
+      rescue error
+        tcp_server.close if tcp_server
+        raise error
       end
 
       # Starts TLS over *socket*, the connection to the mail server, checking

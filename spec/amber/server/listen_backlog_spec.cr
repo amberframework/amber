@@ -9,6 +9,30 @@ private def expected_observation(effective_limit : UInt16, *, signed : Bool) : U
   effective_limit
 end
 
+describe Amber::Server do
+  describe ".port_for_binding" do
+    it "preserves a configured port" do
+      Amber::Server.port_for_binding(443).should eq 443_u16
+    end
+
+    context "at the boundary: the UInt16 range" do
+      it "keeps both endpoints" do
+        Amber::Server.port_for_binding(0).should eq 0_u16
+        Amber::Server.port_for_binding(65_535).should eq UInt16::MAX
+      end
+    end
+
+    context "just past the boundary: one below and one above" do
+      it "names the port that cannot bind" do
+        {-1, 65_536}.each do |port|
+          error = expect_raises(ArgumentError) { Amber::Server.port_for_binding(port) }
+          error.message.should eq "server.port must be between 0 and 65535 to bind, got #{port}"
+        end
+      end
+    end
+  end
+end
+
 describe "server.listen_backlog" do
   it "is the backlog of the plain-HTTP listener" do
     server = HTTPServerThatRecordsListener.new(&.response.print("ok"))
@@ -40,6 +64,20 @@ describe "server.listen_backlog" do
       backlog = ListenBacklogReader.backlog_of(listener)
       backlog.should_not be_nil, "the kernel's listen backlog for port #{address.port} could not be read"
       backlog.should eq({4_096, somaxconn}.min)
+    ensure
+      server.close
+    end
+  end
+
+  it "binds the largest plain TCP port with the smallest configured backlog" do
+    server = HTTPServerThatRecordsListener.new(&.response.print("ok"))
+    begin
+      address = Amber::Server.bind_tcp_listener(server, "127.0.0.1", 65_535, true, true, listen_backlog: 1_u16)
+      address.port.should eq 65_535
+      listener = server.listener
+      fail "Expected the bound HTTP listener" unless listener.is_a?(Amber::Server::TCPListener)
+      listener.listen_backlog.should eq 1_u16
+      ListenBacklogReader.backlog_of(listener).should eq 1_u16
     ensure
       server.close
     end

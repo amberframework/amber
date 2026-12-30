@@ -89,16 +89,26 @@ module Amber::TLS::OpenSSLBackend
     end
   end
 
+  # Checks the configured preferences before the parent starts workers.
+  def self.check_listener_settings!(ssl_settings : Amber::Configuration::SSLConfig) : Nil
+    configured_context(ssl_settings)
+  end
+
   # Builds the listener context from the same settings as Beryl.
   def self.server_context(key_file : String, cert_file : String,
                           list_of_alpn_protocols : Array(String) = Amber::TLS::LIST_OF_ALPN_PROTOCOLS, *,
                           ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : ServerContext
-    ssl_settings.validate!
-    context = ServerContext.new
-    set_versions(context, POLICY.listener_minimum)
+    context = configured_context(ssl_settings)
     context.certificate_chain = cert_file
     context.private_key = key_file
     context.alpn_protocols = list_of_alpn_protocols
+    context
+  end
+
+  private def self.configured_context(ssl_settings : Amber::Configuration::SSLConfig) : ServerContext
+    ssl_settings.validate!
+    context = ServerContext.new
+    set_versions(context, POLICY.listener_minimum)
     context.add_options(::OpenSSL::SSL::Options::CIPHER_SERVER_PREFERENCE)
     set_suites(context, ssl_settings.list_of_cipher_suites)
     groups = ssl_settings.list_of_key_exchange_groups.join(":") { |group| group == "secp256r1" ? "P-256" : group }
@@ -132,8 +142,9 @@ module Amber::TLS::OpenSSLBackend
                          list_of_alpn_protocols : Array(String) = Amber::TLS.protocols_for(server), *,
                          listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG,
                          ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : Socket::IPAddress
+    binding_port = Amber::Server.port_for_binding(port)
     context = server_context(key_file, cert_file, list_of_alpn_protocols, ssl_settings: ssl_settings)
-    tcp = Amber::Server::TCPListener.new(host, port.to_u16, backlog: listen_backlog, reuse_port: reuse_port)
+    tcp = Amber::Server::TCPListener.new(host, binding_port, backlog: listen_backlog, reuse_port: reuse_port)
     tcp.tcp_nodelay = tcp_nodelay
     server.bind(Listener.new(tcp, context))
     tcp.local_address

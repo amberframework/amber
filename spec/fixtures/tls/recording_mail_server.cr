@@ -18,6 +18,7 @@ class RecordingMailServer
   record Script,
     is_implicit_tls : Bool = false,
     report_version : Bool = false,
+    stop_after : String? = nil,
     starttls_reply : String? = "220 ready\r\n",
     list_of_extensions : Array(String) = [] of String
 
@@ -112,8 +113,10 @@ class RecordingMailServer
       when "DATA"
         say "354 go on\r\n"
         hear_message
+        return false if @script.stop_after == @transcript.last
         say "250 queued\r\n"
       when "QUIT"
+        return false if @script.stop_after == @transcript.last
         say "221 bye\r\n"
         return false
       else

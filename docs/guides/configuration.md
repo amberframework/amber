@@ -184,7 +184,10 @@ crystal-alpha build src/my_app.cr -Duse_openssl
 ```
 
 The fallback applies the same listener settings.
-Startup stops with the setting name if OpenSSL cannot apply a requested value.
+When HTTPS is enabled, Amber checks the cipher suites, key exchange groups
+and ticket count before it starts jobs or binds the listener. With several
+processes, the parent checks them before it starts any workers. If OpenSSL
+cannot apply a value, the process exits with an error naming the setting.
 For example, Ubuntu 24.04 ships OpenSSL 3.0, which cannot offer the default
 `X25519MLKEM768` group.
 To use classical groups on that system, set the list explicitly.
