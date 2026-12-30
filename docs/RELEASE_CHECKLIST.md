@@ -74,6 +74,20 @@ CLI that pins it passes the vision gate.
    commit admits the tag. Match `headSha` to `$sha` and confirm the run
    concluded with `success`. Paste the report from the job summary into
    the release page.
+
+   The same push starts **The known issues match GitHub**. It fails while an
+   open issue of `docs/release-candidate-1/open-issues.txt` has no row in
+   `known-issues.md`, while a row names a closed issue, and while GitHub gives
+   no answer for an issue. Issues close without a push, so run it again right
+   before the tag. A rerun checks the same commit as the push that started it.
+   Tag only after its last attempt is green on the commit you will tag:
+
+   ```bash
+   run=$(gh run list -R amberframework/amber --workflow known-issues.yml \
+     --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId')
+   gh run rerun "$run" -R amberframework/amber
+   gh run watch "$run" -R amberframework/amber --exit-status
+   ```
 4. Tag the verified commit. Run `scripts/release_checksums.sh` with the tag.
    Attach the named archive and include its filename and tree in the release body.
    After tagging, use a fresh consumer app on macOS or Linux with no existing lock.

@@ -8,6 +8,10 @@ Check the linked example against your locked version on a copy of your data.
 
 - [Grant #761](https://github.com/crimson-knight/grant/issues/761) — On either SQLite engine, a sort, a range, or a greater or less comparison on a decimal or money column with a precision of 19 to 38 digits, for example `'price:decimal{38,10}'` from the help of `amber generate` in Amber CLI 2.0.19 to 2.0.34, uses the wrong order or finds the wrong rows without an error.
   Declare the column with a precision of up to 18 digits, for example `'price:decimal{12,2}'`.
+- [Grant #764](https://github.com/crimson-knight/grant/issues/764) — On SQLite, an update by a decimal primary key can change another record whose key has the same digits at another scale: with a scale of 2, 20.00 can reach 0.20.
+  Use an `Int64` primary key, which is unaffected.
+- [Grant #768](https://github.com/crimson-knight/grant/issues/768) — `insert`, `insert_all` and `upsert` on a model with a decimal primary key store the row and then raise, on SQLite, PostgreSQL and MySQL. On MySQL `insert_all` returns. A second try can write the row twice.
+  Call `insert_all` with `returning: [] of Symbol` and read the rows by their key, or use `create!`.
 - [Grant #757](https://github.com/crimson-knight/grant/issues/757) — If a nested form submits a new parent and you call `reset_<parent>` before `save`, the record silently loses the parent it had: its foreign key becomes NULL.
   Call `reload` on the record in place of `reset_<parent>`.
 - [Grant #758](https://github.com/crimson-knight/grant/issues/758) — Inside a transaction, a new parent is saved through a nested form and then edited by its id. If the transaction rolls back and you save the record again, the parent is stored without the edit.
@@ -38,6 +42,10 @@ Check the linked example against your locked version on a copy of your data.
   Fetch the row again by its key before deciding whether to retry.
 - [Grant #709](https://github.com/crimson-knight/grant/issues/709) — A direct update of an `Int8` or `Int16` can write the row and then raise `TypeCastError`.
   Read the stored value before retrying, especially after an increment.
+- [Grant #769](https://github.com/crimson-knight/grant/issues/769) — MySQL keeps every prepared statement until its connection closes, also the ones Grant has dropped. An app whose SQL text keeps changing can reach the server's limit of 16,382, and then each new statement fails with error 1461.
+  Set `max_age: 10.minutes` in `establish_connection` and keep `statement_limit` above 0.
+- [Grant #766](https://github.com/crimson-knight/grant/issues/766) — `accepts_nested_attributes_for` on an association with a foreign key of two columns does not compile. The error names an internal method such as `records_for_ids`.
+  Leave `accepts_nested_attributes_for` off such an association.
 - [Grant #724](https://github.com/crimson-knight/grant/issues/724) — A save with validation turned off can show errors from the previous save.
   Leave validation on when showing form errors.
 - [Grant #578](https://github.com/crimson-knight/grant/issues/578) — A Grant database file entry can use 25 connections even with `max_pool_size=4` in the URL.
@@ -99,6 +107,12 @@ Two rows apply to every database, #596 and #730.
 - When only `amber watch` is stopped, for example by an editor’s stop button or by `kill`, your app keeps running on port 3000 and answers with the old build.
   Stop `amber watch` with Ctrl-C in its terminal. If the app is still running, find it with `lsof -i :3000` and end that process.
 - `amber-lsp check` reads `.cr` files only. A mistake in an `.ecr` view appears when the app is built, for example by `amber watch`.
+
+## Work that leaves your app as it is
+
+- [CLI #237](https://github.com/amberframework/amber_cli/issues/237) — The CLI and the apps it generates are to pin one release set that agrees on Beryl 0.2.14.
+  For an existing app, use the versions in the [upgrade guide](upgrade.md).
+- [Grant #756](https://github.com/crimson-knight/grant/issues/756) — Grant's own test jobs on GitHub take uneven times. The library is unaffected.
 
 ## Compiler
 
