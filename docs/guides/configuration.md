@@ -169,8 +169,8 @@ client's server name (SNI) and offers ALPN `http/1.1`. A client that cannot
 speak TLS 1.3 is refused.
 
 `Amber::TLS.compiled_in?` tells whether the app has it. Beryl is the only TLS
-backend in 2.0.0-rc.1. OpenSSL as a build choice is a known gap; it is planned
-to return in 2.0.0-rc.2 ([#2504](https://github.com/amberframework/amber/issues/2504)).
+backend. OpenSSL as a build choice is a known gap; it is planned to return in
+2.0.0-rc.2 ([#2504](https://github.com/amberframework/amber/issues/2504)).
 An app upgrading from beta.16
 drops `-Duse_openssl` from its build scripts, because the flag no longer does
 anything. If its database uses client certificates, which beta.16 served

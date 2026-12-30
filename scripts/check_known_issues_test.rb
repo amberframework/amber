@@ -11,7 +11,8 @@ class CheckKnownIssuesTest < Minitest::Test
   Subject = KnownIssues
   ROOT = File.expand_path("..", __dir__)
   LISTED = Subject.list(File.read("#{ROOT}/#{Subject::LIST}"))
-  PAGE = File.read("#{ROOT}/#{Subject::PAGE}")
+  PAGE = File.read("#{ROOT}/#{Subject::PAGE}", encoding: "UTF-8")
+  OPEN = [OpenIssueTable::Issue.new("crimson-knight/grant#1", "Title", [])].freeze
   STATES = ["open", "closed", nil].freeze
   A = "crimson-knight/grant#1"
   B = "amberframework/amber#2"
@@ -49,10 +50,10 @@ class CheckKnownIssuesTest < Minitest::Test
 
   def test_rows_start_with_their_link
     link = "[Grant #1](https://github.com/crimson-knight/grant/issues/1)"
-    assert_equal [A], Subject.rows("- #{link} — Text\n")
-    assert_equal [A], Subject.rows("| #{link} | Text |\n")
-    assert_empty Subject.rows("Text about #{link}\n  See #{link}.\n")
-    assert_empty Subject.rows("- [Grant](https://github.com/crimson-knight/grant/issues)\n")
+    assert_equal [A], OpenIssueTable.ids("- #{link} — Text\n")
+    assert_equal [A], OpenIssueTable.ids("| #{link} | Text |\n")
+    assert_empty OpenIssueTable.ids("Text about #{link}\n  See #{link}.\n")
+    assert_empty OpenIssueTable.ids("- [Grant](https://github.com/crimson-knight/grant/issues)\n")
   end
 
   def test_the_list_refuses_what_it_cannot_read
@@ -68,19 +69,22 @@ class CheckKnownIssuesTest < Minitest::Test
   end
 
   # Runs the whole check on this release's own files with chosen answers.
-  def run_check(page: PAGE, states: Hash.new("open"))
+  def run_check(page: PAGE, states: Hash.new("open"), table: OPEN)
+    page = OpenIssueTable.write(page, OPEN, [])
     Dir.mktmpdir do |root|
       FileUtils.mkdir_p(File.join(root, File.dirname(Subject::PAGE)))
       File.write(File.join(root, Subject::LIST), LISTED.join("\n") + "\n")
       File.write(File.join(root, Subject::PAGE), page)
       output = StringIO.new
-      code = Subject.stub(:state, ->(issue, _) { states[issue] }) { Subject.run(root, "", output) }
+      code = OpenIssueTable.stub(:open_issues, table) do
+        Subject.stub(:state, ->(issue, _) { states[issue] }) { Subject.run(root, "", output) }
+      end
       [code, output.string.lines.map(&:chomp)]
     end
   end
 
   def summary(page, faults)
-    "Known issues: #{LISTED.size} listed, #{Subject.rows(page).size} rows, #{faults} faults"
+    "Known issues: #{LISTED.size} listed, #{OpenIssueTable.written(page).size} rows, #{faults} faults"
   end
 
   def test_this_release_passes_with_every_issue_open
@@ -90,22 +94,26 @@ class CheckKnownIssuesTest < Minitest::Test
   def test_each_row_taken_out_is_named
     LISTED.each do |issue|
       repository, number = issue.split("#")
-      page = PAGE.lines.reject { |line| line =~ Subject::ROW && [$1, $2] == [repository, number] }.join
+      page = PAGE.lines.reject { |line| line =~ OpenIssueTable::ROW && [$1, $2] == [repository, number] }.join
       assert_equal [1, ["#{issue}: open and without a row in #{Subject::PAGE}", summary(page, 1)]], run_check(page: page)
     end
   end
 
   def test_each_closed_issue_left_in_is_named
-    Subject.rows(PAGE).each do |issue|
+    OpenIssueTable.written(PAGE).each do |issue|
       states = Hash.new("open").merge(issue => "closed")
       assert_equal [1, ["#{issue}: closed, so its row leaves #{Subject::PAGE}", summary(PAGE, 1)]], run_check(states: states)
     end
   end
 
   def test_silence_names_every_issue
-    issues = LISTED | Subject.rows(PAGE)
+    issues = LISTED | OpenIssueTable.written(PAGE)
     expected = issues.map { |issue| "#{issue}: GitHub gave no answer, so it counts as open" }
     assert_equal [1, expected + [summary(PAGE, issues.size)]], run_check(states: {})
+  end
+
+  def test_a_table_that_differs_from_github_fails
+    assert_equal [1, ["#{A}: closed or outside milestone 2.0.0, so its line leaves the table", summary(PAGE, 1)]], run_check(table: [])
   end
 
   def test_a_missing_file_fails

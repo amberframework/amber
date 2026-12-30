@@ -75,11 +75,22 @@ CLI that pins it passes the vision gate.
    concluded with `success`. Paste the report from the job summary into
    the release page.
 
+   Before this push, write the table of open issues as the last change. Milestones
+   and issue titles of 2.0.0 stay as they are from here to the tag:
+
+   ```bash
+   GH_TOKEN=$(gh auth token) ruby scripts/open_issue_table.rb
+   ```
+
+   The command takes the path of a file outside the repository with issues to
+   leave out, one `OWNER/REPO#N` per line. It counts them and never names them.
+
    The same push starts **The known issues match GitHub**. It fails while an
    open issue of `docs/release-candidate-1/open-issues.txt` has no row in
-   `known-issues.md`, while a row names a closed issue, and while GitHub gives
-   no answer for an issue. Issues close without a push, so run it again right
-   before the tag. A rerun checks the same commit as the push that started it.
+   `known-issues.md`, while a row names a closed issue, while the table differs
+   from GitHub, and while GitHub gives no answer. Issues change without a push,
+   so run it again right before the tag. A rerun checks the same commit as the
+   push that started it.
    Tag only after its last attempt is green on the commit you will tag:
 
    ```bash

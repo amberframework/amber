@@ -100,7 +100,7 @@ jobs:
           ruby scripts/check_install_set_test.rb
           ruby scripts/install_set_workflow_test.rb
       - name: Test the known-issues check
-        run: ruby scripts/check_known_issues_test.rb
+        run: ruby scripts/check_known_issues_test.rb && ruby scripts/open_issue_table_test.rb
       # Verify every ordinary file and each complementary slot group once (decision 0042).
       - name: Split the spec runs into parts
         id: parts
