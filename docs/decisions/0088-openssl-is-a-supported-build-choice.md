@@ -9,6 +9,7 @@ Building with `-Duse_openssl` selects OpenSSL for the listener and SMTP.
 Both listeners require TLS 1.3.
 Only the fallback accepts TLS 1.2 for mail.
 The HTTP/2 client stays on Beryl.
+This replaces the removal of the flag that [the linkage plan](../plans/zero-external-linkage.md) recorded on 2026-11-28.
 
 ## Why
 

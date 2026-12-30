@@ -180,7 +180,7 @@ Install `libssl-dev` on Ubuntu or Homebrew's `openssl@4` on macOS.
 For an app with entry point `src/my_app.cr`, use this build command.
 
 ```sh
-crystal-alpha build src/my_app.cr -Duse_openssl -Dwithout_mt
+crystal-alpha build src/my_app.cr -Duse_openssl
 ```
 
 The fallback applies the same listener settings.
@@ -196,7 +196,7 @@ server:
 ```
 
 Keep Beryl or use an OpenSSL installation that supports the hybrid group if you require it.
-The build flag leaves database TLS settings alone.
+The build flag changes nothing about TLS to your database.
 
 An app that still carries `-Duse_openssl` from beta.16 builds with OpenSSL again.
 Drop the flag to stay on Beryl.

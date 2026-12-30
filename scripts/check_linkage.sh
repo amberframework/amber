@@ -20,8 +20,9 @@
 # 6. The HTTPS app on crystal-alpha links neither TLS library by default.
 #    Its -Duse_openssl build must show each library separately.
 #
-# usage: scripts/check_linkage.sh [OUTPUT_DIR]     (macOS otool, Linux ldd)
-# Set CRYSTAL to choose the compiler; `crystal` is the default.
+# usage: scripts/check_linkage.sh [OUTPUT_DIR [--tls-only]]     (macOS otool, Linux ldd)
+# --tls-only ends after check 6. Set CRYSTAL to choose the compiler; `crystal` is
+# the default. TLS_CRYSTAL chooses another one for check 6.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

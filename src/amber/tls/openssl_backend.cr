@@ -11,7 +11,7 @@ module Amber::TLS::OpenSSLBackend
   private SET_MIN_PROTO_VERSION = 123
   private SET_MAX_PROTO_VERSION = 124
 
-  # Uses Crystal's ALPN selector with the entire length-prefixed list.
+  # Offers a list of protocols, where Crystal's own setter takes only one.
   class ServerContext < ::OpenSSL::SSL::Context::Server
     # Encodes the protocol names in server preference order (RFC 7301).
     def alpn_protocols=(list_of_protocols : Array(String)) : Nil
@@ -148,6 +148,7 @@ module Amber::TLS::OpenSSLBackend
     set_versions(context, POLICY.mail_minimum)
     ::OpenSSL::SSL::Socket::Client.new(socket, context, sync_close: true, hostname: hostname)
   rescue error : ::OpenSSL::Error
+    # OpenSSL names a refused version only in its message text.
     reason = error.message.to_s
     version_refused = {"unsupported protocol", "wrong version number", "protocol version"}.any? { |text| reason.includes?(text) }
     raise Amber::TLS::ClientSessionFailed.new(hostname, reason, version_refused, POLICY.mail_requirement)
