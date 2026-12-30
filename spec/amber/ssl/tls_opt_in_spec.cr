@@ -170,17 +170,17 @@ describe "TLS as an opt-in" do
       end
     end
 
-    it "serves and delivers on Beryl when built with the removed -Duse_openssl" do
+    it "serves HTTP/1.1 and delivers mail on the selected OpenSSL backend" do
       outcome = HTTPSAppProbe.outcome("-Duse_openssl")
-
       outcome.status.success?.should be_true, outcome.output
-      outcome.value_for("context").should eq "Beryl::TLS::Context::Server"
+      outcome.value_for("compiled_in").should eq "true"
+      outcome.value_for("context").should eq "Amber::TLS::OpenSSLBackend::ServerContext"
       outcome.value_for("tls_version").should eq "TLSv1.3"
       outcome.value_for("alpn").should eq "http/1.1"
       outcome.value_for("status").should eq "200"
-      outcome.value_for("starttls").should eq("delivered"), outcome.output
-      outcome.value_for("implicit_tls").should eq("delivered"), outcome.output
-      outcome.value_for("tls_1_2_server_hello").to_s.should contain(Amber::TLS::TLS_1_3_REQUIREMENT)
+      outcome.value_for("body").should eq "served over TLS"
+      outcome.value_for("starttls").should eq "delivered"
+      outcome.value_for("implicit_tls").should eq "delivered"
     end
   end
 end
@@ -237,6 +237,260 @@ describe "Mail over STARTTLS, line by line (RFC 3207 section 4)" do
 
         outcome.value_for("#{name}_then_valid").should eq "delivered"
         outcome.lines_for("#{name}_then_valid").should eq LIST_OF_LINES_OF_A_STARTTLS_DELIVERY
+      end
+    end
+  end
+end
+
+describe "TLS backend and version policy" do
+  {"defaults" => {"", Amber::TLS::BERYL_POLICY}, "fallback" => {"-Duse_openssl", Amber::TLS::FALLBACK_POLICY}}.each do |build, choice|
+    flags, policy = choice
+    context build do
+      it "accepts only TLS 1.3 for HTTPS and also TLS 1.2 for fallback mail" do
+        {0x0302_u16, 0x0303_u16, 0x0304_u16, 0x0305_u16}.each do |version|
+          version.in?(policy.listener_minimum..policy.maximum).should eq(version == 0x0304), "listener #{build} #{version}"
+          allowed = version == 0x0304 || (build == "fallback" && version == 0x0303)
+          version.in?(policy.mail_minimum..policy.maximum).should eq(allowed), "mail #{build} #{version}"
+        end
+      end
+
+      describe ".bind_listener" do
+        it "answers while another handshake is silent" do
+          outcome = HTTPSAppProbe.outcome(flags)
+          outcome.value_for("beside_silent").should eq("200"), outcome.output
+        end
+
+        context "at the boundary: TLS 1.3 with each TCP option on and off" do
+          it "applies the requested options to the listener and accepted socket" do
+            outcome = HTTPSAppProbe.outcome(flags)
+            outcome.value_for("tls_version").should eq "TLSv1.3"
+            outcome.value_for("listen_backlog").should eq "77"
+            {true, false}.each do |enabled|
+              outcome.value_for("reuse_#{enabled}").should eq enabled.to_s
+              outcome.value_for("nodelay_#{enabled}").should eq enabled.to_s
+            end
+          end
+        end
+
+        context "just past the boundary: a TLS 1.1 or 1.2 client" do
+          it "sends a fatal protocol_version alert and frees the connection slot" do
+            outcome = HTTPSAppProbe.outcome(flags)
+            {"1_1", "1_2"}.each do |version|
+              outcome.value_for("tls_#{version}_client").should_not eq "server_hello"
+              outcome.value_for("tls_#{version}_client").should eq("alert"), outcome.output
+              outcome.value_for("tls_#{version}_alert_code").should eq "70"
+            end
+            outcome.value_for("after_failed_handshake").should eq "served after a failed handshake"
+          end
+        end
+      end
+
+      describe "#unbuffered_read" do
+        it "reads a complete request on the next connection" do
+          HTTPSAppProbe.outcome(flags).value_for("after_tls_slow_head").should eq "served after a slow head"
+        end
+
+        context "at the boundary: the head deadline expires mid-record" do
+          it "closes the transport under the TLS socket" do
+            outcome = HTTPSAppProbe.outcome(flags)
+            outcome.value_for("tls_slow_head").should eq "closed"
+            (outcome.value_for("tls_slow_head_seconds") || "99").to_f.should be < 2.5
+          end
+        end
+
+        context "just past the boundary: the declared body is incomplete" do
+          it "reports the client error to the handler" do
+            result = HTTPSAppProbe.outcome(flags).value_for("tls_truncated_body")
+            result.to_s.starts_with?("read ").should be_false
+            result.should eq "raised HTTP::Server::ClientError"
+          end
+        end
+      end
+
+      # collar: none, a peek consumes no input. Check both one byte and end of stream.
+      describe ".wait_for_plaintext" do
+        it "leaves the last byte for the reader and returns zero at EOF" do
+          outcome = HTTPSAppProbe.outcome(flags)
+          {true, false}.each do |enabled|
+            outcome.value_for("waiting_#{enabled}").should eq "1,120"
+            outcome.value_for("eof_#{enabled}").should eq "0"
+          end
+        end
+      end
+
+      describe ".protocols_for" do
+        it "selects HTTP/1.1 on a plain HTTP server" do
+          HTTPSAppProbe.outcome(flags).value_for("alpn").should eq "http/1.1"
+        end
+
+        context "at the boundary: the dual server enables HTTP/2" do
+          it "answers the Beryl client over h2" do
+            HTTPSAppProbe.outcome(flags).value_for("dual_true").should eq "HTTP/2 200 served after a failed handshake"
+          end
+        end
+
+        context "just past the boundary: the dual server disables HTTP/2" do
+          it "declines h2 and answers the same client over HTTP/1.1" do
+            reply = HTTPSAppProbe.outcome(flags).value_for("dual_false")
+            reply.to_s.starts_with?("HTTP/2").should be_false
+            reply.should eq "HTTP/1.1 200 served after a failed handshake"
+          end
+        end
+      end
+
+      describe ".start_client_session" do
+        it "delivers the entire message over TLS 1.3 in either mode" do
+          outcome = HTTPSAppProbe.outcome(flags)
+          {"implicit_tls", "starttls"}.each do |key|
+            outcome.value_for(key).should eq("delivered"), outcome.output
+            outcome.value_for("#{key}_body_seen").should eq "true"
+          end
+        end
+
+        context "at the boundary: the mail server offers the minimum version" do
+          it "delivers the body after STARTTLS and over implicit TLS" do
+            outcome = HTTPSAppProbe.outcome(flags)
+            {"implicit", "starttls"}.each do |mode|
+              if policy.mail_minimum == 0x0303
+                outcome.value_for("#{mode}_771").should eq("delivered"), outcome.output
+                outcome.value_for("#{mode}_771_peer").should eq "TLSv1.2 delivered"
+              else
+                key = mode == "implicit" ? "implicit_tls" : "starttls"
+                outcome.value_for(key).should eq "delivered"
+                outcome.value_for("#{key}_body_seen").should eq "true"
+              end
+            end
+          end
+        end
+
+        context "just past the boundary: servers below the minimum" do
+          it "names the required versions and sends no message" do
+            outcome = HTTPSAppProbe.outcome(flags)
+            (0x0302_u16...policy.mail_minimum).each do |version|
+              {"implicit", "starttls"}.each do |mode|
+                key = "#{mode}_#{version}"
+                outcome.value_for(key).should_not eq "delivered"
+                outcome.value_for(key).to_s.should start_with("SMTP TLS with localhost failed: #{policy.mail_requirement}, and it did not ("), outcome.output
+                outcome.value_for("#{key}_peer").should eq "refused"
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  context "OpenSSL" do
+    describe ".server_context" do
+      it "negotiates the configured cipher and group" do
+        outcome = HTTPSAppProbe.outcome("-Duse_openssl")
+        outcome.value_for("cipher_suite").should eq "TLS_CHACHA20_POLY1305_SHA256"
+        outcome.value_for("group").should eq "Secp256r1"
+      end
+
+      context "at the boundary: zero through sixteen session tickets" do
+        it "applies the minimum, default and maximum" do
+          outcome = HTTPSAppProbe.outcome("-Duse_openssl")
+          {0_u8, 1_u8, 16_u8}.each { |count| outcome.value_for("tickets_#{count}").should eq count.to_s }
+        end
+      end
+
+      context "just past the boundary: ticket counts outside the configured range" do
+        it "names the setting and bad count" do
+          outcome = HTTPSAppProbe.outcome("-Duse_openssl")
+          {-1, 17}.each do |count|
+            outcome.value_for("tickets_#{count}").should_not eq count.to_s
+            outcome.value_for("tickets_#{count}").should eq "Amber::Exceptions::ConfigurationError: server.ssl.session_ticket_count must be between 0 and 16, got #{count}"
+          end
+        end
+      end
+
+      it "applies the whole default group list or names the unsupported setting at startup" do
+        outcome = HTTPSAppProbe.outcome("-Duse_openssl")
+        expected = if outcome.value_for("hybrid_supported") == "true"
+                     "Amber::TLS::OpenSSLBackend::ServerContext"
+                   else
+                     "Amber::Exceptions::ConfigurationError: OpenSSL cannot apply server.ssl.key_exchange_groups: X25519MLKEM768:x25519:P-256. Name groups this OpenSSL supports, such as x25519 and secp256r1, or drop -Duse_openssl."
+                   end
+        outcome.value_for("default_context").should eq expected
+      end
+    end
+
+    describe "#alpn_protocols=" do
+      it "prefers the explicit server order over the client order" do
+        HTTPSAppProbe.outcome("-Duse_openssl").value_for("explicit_true").should eq "http/1.1"
+      end
+
+      context "at the boundary: one or 255 bytes" do
+        it "accepts the protocol name" do
+          outcome = HTTPSAppProbe.outcome("-Duse_openssl")
+          {1, 255}.each { |size| outcome.value_for("alpn_#{size}").should eq "accepted" }
+        end
+      end
+
+      context "just past the boundary: zero or 256 bytes" do
+        it "names the invalid setting" do
+          outcome = HTTPSAppProbe.outcome("-Duse_openssl")
+          {0, 256}.each do |size|
+            outcome.value_for("alpn_#{size}").should_not eq "accepted"
+            outcome.value_for("alpn_#{size}").should eq "Amber::Exceptions::ConfigurationError: list_of_alpn_protocols entries must contain 1 to 255 bytes"
+          end
+        end
+      end
+    end
+
+    context "when the certificate does not verify" do
+      it "refuses an unknown CA and a wrong host before the envelope, then delivers" do
+        outcome = HTTPSAppProbe.outcome("-Duse_openssl")
+        {"starttls_untrusted_root" => "localhost", "starttls_mismatched_host" => "0.0.0.0"}.each do |key, host|
+          reason = outcome.value_for(key).to_s
+          reason.should start_with("SMTP TLS with #{host} failed: SSL_connect:")
+          reason.should contain "certificate verify failed"
+          outcome.lines_for(key).should eq(lines_up_to_starttls("220 ready\r\n") << "TLS handshake failed")
+          outcome.lines_for("#{key}_then_valid").should eq LIST_OF_LINES_OF_A_STARTTLS_DELIVERY
+        end
+      end
+    end
+
+    # collar: none, the HTTP writer supplies the record bytes. Exercise it through a full response.
+    describe "#unbuffered_write" do
+      it "sends a complete response over the negotiated connection" do
+        HTTPSAppProbe.outcome("-Duse_openssl").value_for("body").should eq "served over TLS"
+      end
+    end
+
+    it "disconnects once when the heartbeat and the close frame fail" do
+      outcome = HTTPSAppProbe.outcome("-Duse_openssl")
+      outcome.value_for("registered_before").should eq "true"
+      outcome.value_for("escaped").should eq "none"
+      outcome.value_for("registered_after").should eq "false"
+      outcome.value_for("wire_closed").should eq "true"
+      outcome.value_for("disconnects").should eq "1"
+      {"fragmented_ping", "invalid_text"}.each do |label|
+        outcome.value_for("#{label}_final").should eq "false,false,1,1"
+      end
+    end
+  end
+end
+
+describe Amber::WebSockets::Channel do
+  describe ".broadcast_to" do
+    it "returns to the caller after a failed broadcast" do
+      HTTPSAppProbe.outcome("-Duse_openssl").value_for("after_broadcast").should eq "true"
+    end
+
+    context "at the boundary: the registered subscriber is still present" do
+      it "keeps the subscriber in the room until disconnect" do
+        HTTPSAppProbe.outcome("-Duse_openssl").value_for("present_before").should eq "true"
+      end
+    end
+
+    context "just past the boundary: the subscriber's TLS wire is closed" do
+      it "contains the OpenSSL error and leaves cleanup to the heartbeat" do
+        outcome = HTTPSAppProbe.outcome("-Duse_openssl")
+        outcome.value_for("wire_failure").should eq "OpenSSL::SSL::Error"
+        outcome.value_for("present_after").should eq "false"
+        outcome.value_for("escaped").should_not eq "OpenSSL::SSL::Error"
       end
     end
   end

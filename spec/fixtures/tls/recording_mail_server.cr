@@ -1,14 +1,23 @@
+require "../../../src/amber/tls"
+
 # A mail server for spec/fixtures/tls/https_app.cr that writes down each
 # conversation, line by line and with its line endings, and says which lines
 # crossed inside TLS. One server holds the conversations it is given, in
 # order, on one port, so a delivery after a refused one shows that the same
 # server is reached again.
 class RecordingMailServer
+  {% if flag?(:use_openssl) %}
+    alias ServerContext = Beryl::TLS::Context::Server | OpenSSL::SSL::Context::Server
+  {% else %}
+    alias ServerContext = Beryl::TLS::Context::Server
+  {% end %}
+
   # What the server does in one conversation. *starttls_reply* answers
   # STARTTLS; `nil` ends the server's side in its place and reads on.
   # *list_of_extensions* follows the first EHLO reply line inside TLS.
   record Script,
     is_implicit_tls : Bool = false,
+    report_version : Bool = false,
     starttls_reply : String? = "220 ready\r\n",
     list_of_extensions : Array(String) = [] of String
 
@@ -19,8 +28,7 @@ class RecordingMailServer
 
   @transcripts = Channel(Array(String)).new(1)
 
-  def initialize(chain_file : String, key_file : String, list_of_scripts : Array(Script))
-    @context = Beryl::TLS::Context::Server.new
+  def initialize(chain_file : String, key_file : String, list_of_scripts : Array(Script), @context : ServerContext = Beryl::TLS::Context::Server.new)
     @context.certificate_chain = chain_file
     @context.private_key = key_file
     @server = TCPServer.new("127.0.0.1", 0)
@@ -58,7 +66,7 @@ class RecordingMailServer
     @io : IO
     @layer = "clear"
 
-    def initialize(@connection : TCPSocket, @context : Beryl::TLS::Context::Server, @script : Script)
+    def initialize(@connection : TCPSocket, @context : ServerContext, @script : Script)
       @io = @connection
     end
 
@@ -68,12 +76,12 @@ class RecordingMailServer
       while line = hear
         break unless answer(line)
       end
-    rescue IO::Error | Beryl::Error
+    rescue Amber::TLS::WireError | Beryl::Error
       @transcript << "#{@layer} failed"
     ensure
       begin
         @io.close
-      rescue IO::Error | Beryl::Error
+      rescue Amber::TLS::WireError | Beryl::Error
       end
       @connection.close
     end
@@ -143,12 +151,25 @@ class RecordingMailServer
       @transcript << "#{@layer} client: #{last_line}#{line}"
     end
 
+    private def open_session(context : Beryl::TLS::Context::Server) : String
+      socket = Beryl::TLS::Socket::Server.new(@connection, context, sync_close: true)
+      @io = socket
+      socket.tls_version
+    end
+
+    {% if flag?(:use_openssl) %}
+      private def open_session(context : OpenSSL::SSL::Context::Server) : String
+        socket = OpenSSL::SSL::Socket::Server.new(@connection, context, sync_close: true)
+        @io = socket
+        socket.tls_version
+      end
+    {% end %}
+
     # Finishes the handshake before the next line is written or read.
     private def start_tls : Nil
       @layer = "TLS handshake"
-      tls_socket = Beryl::TLS::Socket::Server.new(@connection, @context, sync_close: true)
-      tls_socket.tls_version
-      @io = tls_socket
+      version = open_session(@context)
+      @transcript << version if @script.report_version
       @layer = "TLS"
     end
   end

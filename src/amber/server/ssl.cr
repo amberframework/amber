@@ -4,7 +4,7 @@ module Amber
   #
   # TLS is opt-in: an app that serves HTTPS itself (`server.ssl.key_file` and
   # `server.ssl.cert_file`) or sends mail over SMTP TLS adds
-  # `require "amber/tls"`, which serves TLS 1.3 on Beryl. Without it, and
+  # `require "amber/tls"`, which serves TLS 1.3. Without that require,
   # `generate_tls` raises `Amber::Exceptions::TLSNotCompiledIn`, which names
   # that require.
   class SSL
@@ -12,7 +12,7 @@ module Amber
     end
 
     # Returns the server context for the key and certificate files when the
-    # app requires `amber/tls`: a `Beryl::TLS::Context::Server`.
+    # app requires "amber/tls". The build selects the implementation.
     def generate_tls
       # Expanded when this method is instantiated, after every file is
       # required, so `require "amber/tls"` may come before or after
@@ -38,15 +38,31 @@ module Amber
     # when a mail server cannot meet it.
     TLS_1_3_REQUIREMENT = "Amber speaks TLS 1.3 only (RFC 8446); the mail server must offer TLS 1.3"
 
+    # Both listeners require TLS 1.3. Only the fallback also accepts TLS 1.2 for mail.
+    # The bounds use the protocol numbers from RFC 8446, section 4.2.1.
+    record VersionPolicy, listener_minimum : UInt16, mail_minimum : UInt16, maximum : UInt16, mail_requirement : String
+
+    BERYL_POLICY    = VersionPolicy.new(0x0304_u16, 0x0304_u16, 0x0304_u16, TLS_1_3_REQUIREMENT)
+    FALLBACK_POLICY = VersionPolicy.new(0x0304_u16, 0x0303_u16, 0x0304_u16, "the mail server must offer TLS 1.2 or TLS 1.3")
+
+    # Resolves after the app's requires, including an optional amber/tls.
+    macro finished
+      {% if @type.has_constant?(:Backend) %}
+        alias WireError = IO::Error | Backend::ProtocolError
+      {% else %}
+        alias WireError = IO::Error
+      {% end %}
+    end
+
     # A TLS session with a mail server could not start. `is_version_refused?`
-    # tells that the server offered no TLS 1.3, and the message then states
+    # tells that the server offered no supported version, and the message then states
     # the requirement.
     class ClientSessionFailed < Exception
       getter? is_version_refused : Bool
 
-      def initialize(hostname : String, reason : String, @is_version_refused : Bool)
+      def initialize(hostname : String, reason : String, @is_version_refused : Bool, requirement : String = TLS_1_3_REQUIREMENT)
         if @is_version_refused
-          super("TLS with #{hostname} failed: #{TLS_1_3_REQUIREMENT}, and it did not (#{reason})")
+          super("TLS with #{hostname} failed: #{requirement}, and it did not (#{reason})")
         else
           super("TLS with #{hostname} failed: #{reason}")
         end

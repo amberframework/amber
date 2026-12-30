@@ -1,12 +1,6 @@
 # Compiled and run by spec/amber/websockets/heartbeat_tls_error_spec.cr.
 #
-# The heartbeat (`ClientSocket#beat`) rescues `Beryl::TLS::Error` only
-# in an app that requires "amber/tls", and the spec suite does not, so this
-# program does. `ClientSocket` reaches the router, the validators and the
-# server context, so it requires the whole framework, as an app does.
-#
-# The socket's wire raises `Beryl::TLS::ConnectionClosed` on every
-# flush, as a TLS socket the peer has closed can: first on the ping, then on
+# The wire fails on every flush, first on the heartbeat ping, then on
 # the close frame `disconnect!` writes. The socket is wrapped as the server
 # wraps a connection (a `BoundedProtocol` that leaves the wire to the
 # server). Each result is printed as `key=value`.
@@ -14,7 +8,7 @@ require "../../../src/amber"
 require "../../../src/amber/tls"
 
 # A TLS wire whose peer is gone: reads see end of stream and every flush
-# raises the Beryl error.
+# raises the selected backend's error.
 class ClosedTLSWire < IO
   getter? closed = false
 
@@ -26,7 +20,18 @@ class ClosedTLSWire < IO
   end
 
   def flush
-    raise ::Beryl::TLS::ConnectionClosed.new("the peer closed the connection")
+    {% if flag?(:use_openssl) %}
+      # Get the library's own exception from a connection at EOF.
+      begin
+        ::OpenSSL::SSL::Socket::Server.new(IO::Memory.new)
+      rescue error : ::OpenSSL::SSL::Error
+        STDOUT.puts "wire_failure=#{error.class}"
+        raise error
+      end
+      raise "expected the closed TLS wire to fail"
+    {% else %}
+      raise ::Beryl::TLS::ConnectionClosed.new("the peer closed the connection")
+    {% end %}
   end
 
   def close
@@ -78,6 +83,9 @@ Amber::WebSockets::ClientSockets.add_client_socket(client_socket)
 client_socket.join("probe_room:lobby")
 STDOUT.puts "registered_before=#{client_socket.registered?}"
 STDOUT.puts "present_before=#{client_socket.present?}"
+
+HeartbeatProbeChannel.broadcast_to("probe_room:lobby", "notice", {"text" => "still here"})
+STDOUT.puts "after_broadcast=#{client_socket.registered?}"
 
 begin
   client_socket.beat_once

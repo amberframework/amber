@@ -136,7 +136,7 @@ module Amber
       # `reason`, so the client knows to leave a channel or try later.
       private def tell_client_join_refused(client_socket, topic : String, reason : String? = nil) : Nil
         client_socket.socket.send(JoinRefusedReply.new(topic, reason).to_json)
-      rescue ex : IO::Error
+      rescue ex : Amber::TLS::WireError
         Log.debug(exception: ex) { "The client refused the join of #{topic} was gone" }
       end
 

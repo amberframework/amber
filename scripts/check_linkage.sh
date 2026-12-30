@@ -17,6 +17,9 @@
 #    gzip-encoded with 415. The build without the flag reaches libz, which
 #    proves this check can fail.
 #
+# 6. The HTTPS app on crystal-alpha links neither TLS library by default.
+#    Its -Duse_openssl build must show each library separately.
+#
 # usage: scripts/check_linkage.sh [OUTPUT_DIR]     (macOS otool, Linux ldd)
 # Set CRYSTAL to choose the compiler; `crystal` is the default.
 set -euo pipefail
@@ -58,6 +61,37 @@ count_zlib_libraries() {
 count_zlib_symbols() {
   nm "$1" 2>/dev/null | grep -cE '[[:space:]]_?(inflate|deflate|crc32|adler32)(Init2?_|End|Reset)?(@.*)?$' || true
 }
+
+check_tls_linkage() {
+  local compiler app libraries library
+  compiler=${TLS_CRYSTAL:-$crystal_compiler}
+  app="$output_directory/https_app"
+  "$compiler" build --no-debug spec/fixtures/tls/https_app.cr -o "$app"
+  libraries=$(list_libraries "$app")
+  if [ -z "$libraries" ] || grep -Eq 'lib(ssl|crypto)\.' <<< "$libraries" || [ "$(count_openssl_symbols "$app")" -ne 0 ]; then
+    echo "FAIL: expected the default HTTPS app to link without libssl or libcrypto"
+    echo "$libraries"
+    return 1
+  fi
+  echo "ok: default HTTPS app links neither libssl nor libcrypto"
+  "$compiler" build --no-debug -Duse_openssl spec/fixtures/tls/https_app.cr -o "$app-openssl"
+  libraries=$(list_libraries "$app-openssl")
+  for library in libssl libcrypto; do
+    if ! grep -F "$library." <<< "$libraries"; then
+      echo "FAIL: -Duse_openssl HTTPS app is missing $library"
+      return 1
+    fi
+  done
+  echo "ok: -Duse_openssl HTTPS app links both libssl and libcrypto"
+  if "$compiler" build --no-codegen -Duse_openssl -Dwithout_openssl src/amber/tls.cr > "$app-conflict.log" 2>&1; then
+    echo "FAIL: contradictory TLS flags compiled"
+    return 1
+  fi
+  grep -F -- '-Duse_openssl and -Dwithout_openssl contradict each other. Drop -Duse_openssl to serve TLS on Beryl, which needs no OpenSSL.' "$app-conflict.log"
+}
+
+check_tls_linkage
+if [ "${2:-}" = "--tls-only" ]; then exit 0; fi
 
 "$crystal_compiler" --version | head -1
 "$crystal_compiler" build scripts/linkage/minimal_json_app.cr -o "$output_directory/minimal_json_app"

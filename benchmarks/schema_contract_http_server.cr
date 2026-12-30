@@ -336,9 +336,9 @@ module Amber::Benchmarks::SchemaContractHTTP
       tcp_server.local_address
     {% elsif flag?(:benchmark_tls_beryl) %}
       if list_of_tls_groups
-        # Amber's listener with the context's group list replaced, as Amber::TLS::Backend.bind_listener
+        # Amber's listener with the context's group list replaced, as Amber::TLS::BerylBackend.bind_listener
         # builds it otherwise (ALPN h2 then http/1.1, TCP_NODELAY, no SO_REUSEPORT).
-        context = Amber::TLS::Backend.server_context(key_file, cert_file)
+        context = Amber::TLS::BerylBackend.server_context(key_file, cert_file)
         context.list_of_groups = list_of_tls_groups.map { |name| beryl_group(name) }
         tcp_server = TCPServer.new(host, port, reuse_port: false)
         tls_server = ::Beryl::TLS::Server.new(tcp_server, context)
@@ -346,7 +346,7 @@ module Amber::Benchmarks::SchemaContractHTTP
         server.bind(tls_server)
         tcp_server.local_address
       else
-        Amber::TLS::Backend.bind_listener(server, host, port, key_file, cert_file, false, true)
+        Amber::TLS::BerylBackend.bind_listener(server, host, port, key_file, cert_file, false, true)
       end
     {% else %}
       raise TLSNotBuiltIn.new

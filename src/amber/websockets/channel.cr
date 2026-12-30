@@ -315,21 +315,15 @@ module Amber
       # Sends *json* to every subscriber of *topic*. A subscriber whose send
       # fails (a closed socket, or an HTTP/2 stream reset after its client
       # took no bytes for the write timeout) is logged and skipped; the others
-      # still receive it. The errors are the ones `ClientSocket#beat` rescues:
-      # a TLS socket raises `Beryl::TLS::Error`, which is not an `IO::Error`.
+      # still receive it.
       #
       # :nodoc:
       def self.send_to_subscribers(topic, json : String) : Nil
-        {% begin %}
-          {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | ::Beryl::TLS::Error".id : "IO::Error".id %}
-          ClientSockets.get_subscribers_for_topic(topic).each_value do |subscriber|
-            begin
-              subscriber.socket.send(json)
-            rescue ex : {{wire_errors}}
-              Log.error(exception: ex) { "Failed to send to socket #{subscriber.id} on #{topic}" }
-            end
-          end
-        {% end %}
+        ClientSockets.get_subscribers_for_topic(topic).each_value do |subscriber|
+          subscriber.socket.send(json)
+        rescue ex : Amber::TLS::WireError
+          Log.error(exception: ex) { "Failed to send to socket #{subscriber.id} on #{topic}" }
+        end
       end
 
       private def send_to_subscribers(topic, json : String) : Nil

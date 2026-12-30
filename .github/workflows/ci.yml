@@ -375,6 +375,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # Stock Crystal brings OpenSSL in through HTTP. Check the unflagged
+      # Amber TLS build with the same pinned compiler as the alpha suite.
+      - name: Install the verified compiler for the two HTTPS builds
+        run: bash scripts/install_archives.sh
+
       - name: Install Crystal ${{ env.CRYSTAL_VERSION }} (sha256-verified)
         run: |
           set -euo pipefail
@@ -397,7 +402,10 @@ jobs:
         # against the runtime dependencies only.
         run: shards install --frozen --without-development
 
-      - name: Check what the minimal JSON app links
+      - name: Check the minimal JSON app and both HTTPS backends
+        env:
+          CRYSTAL: crystal
+          TLS_CRYSTAL: crystal-alpha
         run: scripts/check_linkage.sh "$RUNNER_TEMP/linkage"
 
   linkage-macos:

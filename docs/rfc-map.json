@@ -5634,13 +5634,13 @@
         "spec/amber/ssl/tls_opt_in_spec.cr:235": "Mail over STARTTLS, line by line (RFC 3207 section 4) > at the boundary: the same server with valid settings after #{description} > sends EHLO, STARTTLS, a second EHLO inside TLS and then the envelope"
       },
       "source": "`src/amber/mailer/smtp_adapter.cr`<br>`src/amber/configuration/mailer_config.cr`",
-      "limits": "STARTTLS defaults on. The recorded transcript has the greeting, EHLO, STARTTLS and its 220 in the clear, then a second EHLO and the envelope inside TLS 1.3. A 454 or 250 answer, a closed connection, an untrusted root and a certificate for another host each end the delivery with the reason and no envelope. The same server then takes a delivery with valid settings.",
+      "limits": "STARTTLS defaults on. The recorded transcript has the greeting, EHLO, STARTTLS and its 220 in the clear, then a second EHLO and the envelope inside TLS. Beryl requires TLS 1.3. The fallback also accepts TLS 1.2. A 454 or 250 answer, a closed connection, an untrusted root and a certificate for another host each end the delivery with the reason and no envelope. The same server then takes a delivery with valid settings.",
       "group": "RFC 3207: SMTP Service Extension for Secure SMTP over Transport Layer Security"
     },
     {
       "rfc": "RFC 8314",
       "section": "RFC 8314 3.3 Implicit TLS for SMTP Submission",
-      "feature": "Starts TLS 1.3 before the greeting when use_implicit_tls is set",
+      "feature": "Starts TLS before the greeting when use_implicit_tls is set",
       "status": "yes",
       "spec": "spec/amber/ssl/tls_opt_in_spec.cr:47",
       "issue": null,
@@ -5654,7 +5654,7 @@
         "spec/amber/configuration/mailer_config_spec.cr:188": "mailer.smtp.use_implicit_tls (RFC 8314 section 3.3) > reads the first greeting inside TLS on the same port, with nothing in the clear, when the value is true"
       },
       "source": "`src/amber/mailer/smtp_adapter.cr`<br>`src/amber/configuration/mailer_config.cr`",
-      "limits": "Port 465 is conventional and the port is configured independently: the examples use one ephemeral port for every value. use_implicit_tls is false in new settings and when YAML leaves it out. Omitted and false read the first greeting in the clear, and true reads it inside TLS with nothing sent in the clear.",
+      "limits": "Beryl requires TLS 1.3. The fallback also accepts TLS 1.2. Port 465 is conventional and the port is configured independently: the examples use one ephemeral port for every value. use_implicit_tls is false in new settings and when YAML leaves it out. Omitted and false read the first greeting in the clear, and true reads it inside TLS with nothing sent in the clear.",
       "group": "RFC 8314: Cleartext Considered Obsolete (implicit TLS for submission)"
     },
     {
