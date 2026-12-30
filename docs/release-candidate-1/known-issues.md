@@ -36,6 +36,10 @@ Check the linked example against your locked version on a copy of your data.
 - [Amber #2333](https://github.com/amberframework/amber/issues/2333) — Amber can read a form POST for `_method` before your API handler runs.
   On JSON endpoints, send JSON with `Content-Type: application/json`.
 - [Amber #1496](https://github.com/amberframework/amber/issues/1496) — An earlier build used 17–26% more CPU and allocated about 6 KB more per JSON or CBOR request in tests, so compare your app’s current build with rc.1 before sizing the server.
+- Text from a form sent in another charset, such as `windows-1251` or `shift_jis`, can be saved garbled.
+  Send forms as UTF-8, which browsers do for generated pages.
+- A required field in a generated form must be sent, but it may be empty: a form with an empty `name` saves a record with an empty name.
+  Add a rule to the model, such as `validates_presence_of :name`.
 
 ## Command line
 
@@ -45,8 +49,13 @@ Check the linked example against your locked version on a copy of your data.
   For a fresh app using C SQLite, replace `grant/adapter/sqlite/grant_engine` with `grant/adapter/sqlite` in `config/database.cr`.
   This changes the app only. `amber database migrate` still uses the CLI’s own Grant SQLite engine.
   Grant migrations use Micrate SQL and preserve Micrate history.
-- [CLI #235](https://github.com/amberframework/amber_cli/issues/235) — Concurrent Linux builds of ECR templates can hit a file access error on a shared helper.
-  Try one build at a time, even with separate compiler caches.
+- [CLI #235](https://github.com/amberframework/amber_cli/issues/235) — Several first builds started at the same time can stop with `Permission denied` or `File exists` while the compiler prepares a helper they share.
+  This happens on Linux and, rarely, on a Mac, also with separate compiler caches ([compiler #764](https://github.com/crimson-knight/crystal/issues/764)).
+  Run the build that stopped again; it works once the first build has finished.
+- `amber-lsp check` stops with `InvalidByteSequenceError` and exit code 2 when a source file contains bytes that are not valid UTF-8.
+  Save that file as UTF-8 and run the check again.
+- When only `amber watch` is stopped, for example by an editor’s stop button or by `kill`, your app keeps running on port 3000 and answers with the old build.
+  Stop `amber watch` with Ctrl-C in its terminal. If the app is still running, find it with `lsof -i :3000` and end that process.
 - `amber-lsp check` reads `.cr` files only. A mistake in an `.ecr` view appears when the app is built, for example by `amber watch`.
 
 ## Compiler
