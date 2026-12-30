@@ -72,8 +72,10 @@ jobs:
             .github/workflows
             .github/actions
             docs/brand/source
+            docs/release-candidate-1
             scripts
             spec
+            src/amber
       # Checkout trusts the runner-owned mount only in its temporary HOME.
       - name: Trust the checked-out workspace for Git in this container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
