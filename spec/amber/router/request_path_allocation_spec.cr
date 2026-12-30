@@ -1,8 +1,8 @@
 require "../../spec_helper"
+require "../../support/helpers/fiber_allocation_helper"
 
-# Allocation per request on the paths every request takes. Each spec loads
-# its code path once, then measures 64 requests in one block, so a collector
-# refilling its free lists mid-block cannot decide the result.
+# Measure warmed paths in batches. Strict zero-byte checks count individual
+# requests to the allocator, independently of the collector's refill size.
 describe "Request path allocation" do
   describe "HTTP::Request#query_params" do
     it "scans no buffer for a request without a query string" do
@@ -122,7 +122,7 @@ describe "Request path allocation" do
       registry = Amber::Schema::Parser::ParserRegistry
       registry.get("application/json")
       found = 0
-      allocated = bytes_allocated_by do
+      allocated = bytes_requested_by_current_fiber do
         64.times { found += 1 if registry.get("application/json") }
       end
       found.should eq 64
@@ -133,7 +133,7 @@ describe "Request path allocation" do
   describe "Amber::Router::File.retry_leftover_deletions" do
     it "allocates nothing when no deletion is waiting" do
       Amber::Router::File.retry_leftover_deletions
-      allocated = bytes_allocated_by do
+      allocated = bytes_requested_by_current_fiber do
         64.times { Amber::Router::File.retry_leftover_deletions }
       end
       allocated.should eq 0
@@ -144,11 +144,74 @@ describe "Request path allocation" do
     it "checks an address without allocating" do
       Amber::Support::TextFormats.loose_email?("performance@example.com")
       matches = 0
-      allocated = bytes_allocated_by do
+      allocated = bytes_requested_by_current_fiber do
         64.times { matches += 1 if Amber::Support::TextFormats.loose_email?("performance@example.com") }
       end
       matches.should eq 64
       allocated.should eq 0
+    end
+
+    it "rejects a one-byte allocation on every match" do
+      Amber::Support::TextFormats.loose_email?("performance@example.com")
+      matches = 0_u8
+      allocated = bytes_requested_by_current_fiber do
+        64_u8.times do
+          matches += 1_u8 if Amber::Support::TextFormats.loose_email?("performance@example.com")
+          Bytes.new(1)
+        end
+      end
+      matches.should eq 64_u8
+      expect_raises(Spec::AssertionFailed, /\AExpected: 0\n     got: 64\z/) { allocated.should eq 0 }
+    end
+
+    it "rejects a single one-byte allocation at any of the 64 matches" do
+      Amber::Support::TextFormats.loose_email?("performance@example.com")
+      64_u8.times do |position|
+        matches = 0_u8
+        allocated = bytes_requested_by_current_fiber do
+          64_u8.times do |index|
+            matches += 1_u8 if Amber::Support::TextFormats.loose_email?("performance@example.com")
+            GC.malloc(1_u8) if index == position
+          end
+        end
+        matches.should eq 64_u8
+        expect_raises(Spec::AssertionFailed, /\AExpected: 0\n     got: 1\z/) { allocated.should eq 0 }
+      end
+    end
+  end
+
+  describe "#bytes_requested_by_current_fiber" do
+    it "leaves out an allocation on another fiber between the readings" do
+      start = Channel(Nil).new
+      finished = Channel(Nil).new
+      spawn(name: "allocate on a neighboring fiber") do
+        start.receive
+        Bytes.new(65_536)
+        finished.send(nil)
+      end
+      allocated = bytes_requested_by_current_fiber do
+        start.send(nil)
+        finished.receive
+      end
+      allocated.should eq 0
+    end
+
+    it "counts the requested resize once and leaves out the original buffer" do
+      buffer = GC.malloc(1_u8)
+      bytes_requested_by_current_fiber { GC.realloc(buffer, 2_u8) }.should eq 2_u64
+    end
+
+    context "at the boundary" do
+      it "returns zero for a block that requests nothing" do
+        bytes_requested_by_current_fiber { }.should eq 0_u64
+      end
+    end
+
+    context "just past the boundary" do
+      it "fails a zero-byte check for a block that requests one byte" do
+        allocated = bytes_requested_by_current_fiber { GC.malloc(1_u8) }
+        expect_raises(Spec::AssertionFailed, /\AExpected: 0\n     got: 1\z/) { allocated.should eq 0 }
+      end
     end
   end
 end
