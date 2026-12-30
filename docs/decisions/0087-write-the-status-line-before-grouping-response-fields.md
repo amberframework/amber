@@ -1,6 +1,6 @@
 # 0087. Write the status line before grouping response fields
 
-Date: 2026-12-30. Pull request: pending. Issue: #1496.
+Date: 2026-12-30. Pull request: #2502. Issue: #1496.
 
 ## What was chosen
 
