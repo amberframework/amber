@@ -215,8 +215,9 @@ listener_settings = Amber::Configuration::SSLConfig.new
 end
 
 {% if flag?(:use_openssl) %}
-  # A TCP FIN alone can let another write succeed. Finish a real handshake
-  # and one byte, then let the peer leave a truncated record before it exits.
+  # A closed peer can still let another write succeed. After a real handshake
+  # and one byte, a record that cannot be decrypted ends the TLS session in
+  # every OpenSSL version, so the next write or close has to fail.
   private def report_failed_operation(listener : TCPServer, context : Amber::TLS::OpenSSLBackend::ServerContext,
                                       client : OpenSSL::SSL::Context::Client, operation : String) : Nil
     peer = TCPSocket.new("127.0.0.1", listener.local_address.port)
@@ -224,18 +225,21 @@ end
     transport = listener.accept
     transport.read_timeout = 5.seconds
     connection = Amber::TLS::OpenSSLBackend::Connection.new(transport, context, sync_close: true, accept: false)
-    spawn(name: "disconnect after TLS acceptance") do
+    spawn(name: "send an invalid record after TLS acceptance") do
       sender = OpenSSL::SSL::Socket::Client.new(peer, client, hostname: "localhost")
       sender << "x"
       sender.flush
-      peer.write(Bytes[23, 3, 3, 0, 2, 1])
+      peer.write(Bytes[23, 3, 3, 0, 2, 1, 2])
       peer.flush
-      peer.close
     end
     connection.accept
     raise "expected the peer's first byte" unless connection.read_byte == 120
-    raise "expected EOF" if connection.read_byte
-    raise "peer stayed open" unless peer.closed?
+    begin
+      connection.read_byte
+      raise "read an invalid record"
+    rescue error : IO::Error
+      STDOUT.puts "#{operation}_read_error=#{error.class},#{error.cause.class}"
+    end
     begin
       if operation == "write"
         connection.unbuffered_write("reply".to_slice)
@@ -254,6 +258,8 @@ end
       end
     end
     STDOUT.puts "#{operation}_closed=#{connection.closed?},#{transport.closed?}"
+  ensure
+    peer.try(&.close)
   end
 
   # Runs one connection at a time. Both endpoints finish before sampling
