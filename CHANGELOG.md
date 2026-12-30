@@ -180,6 +180,9 @@
   answer as before (#2487).
 - CBOR: a response of up to 1,024 bytes is written once, instead of once for
   each piece of the document. Its bytes are the same (#1496).
+- A `200 OK` response over HTTP/1.1 sends its header fields with one write when
+  they fit in 1,024 bytes, instead of one write for each piece of each field. Its
+  bytes and its time limits are the same (#1496).
 - **CI checks every `path:line` a pull request cites** (#2028). The new
   `amber-review/citations-match-head` job builds the citation checker from
   `v2-dev`, then reads the description and the changed files under `docs/`
