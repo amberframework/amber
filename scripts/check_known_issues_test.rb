@@ -124,42 +124,14 @@ class CheckKnownIssuesTest < Minitest::Test
     end
   end
 
-  # Answers a request the way Net::HTTP does, or raises.
-  def ask(answers, sign_in = true)
-    key = "placeholder" if sign_in
-    asked = 0
-    start = lambda do |host, port, options, &block|
-      assert_equal ["api.github.com", 443, 10, 10],
-                   [host, port, options[:open_timeout], options[:read_timeout]]
-      answer = answers.fetch(asked)
-      asked += 1
-      raise answer if answer.is_a?(Exception)
-      http = Object.new
-      http.define_singleton_method(:request) do |request|
-        raise "wrong path #{request.path}" unless request.path == "/repos/crimson-knight/grant/issues/1"
-        raise "wrong token" unless request["Authorization"] == (key && "Bearer #{key}")
+  def test_the_state_is_what_github_says
+    {{"state" => "open"} => "open", {"state" => "closed"} => "closed", nil => nil}.each do |answer, state|
+      asked = lambda do |path, _|
+        assert_equal "/repos/crimson-knight/grant/issues/1", path
         answer
       end
-      block.call(http)
+      assert_equal [state], [OpenIssueTable.stub(:answer, asked) { Subject.state(A, "") }]
     end
-    [Net::HTTP.stub(:start, start) { Subject.state(A, key) }, asked]
-  end
-
-  def response(type, body)
-    type.new("1.1", "", "").tap { |answer| answer.define_singleton_method(:body) { body } }
-  end
-
-  def test_github_is_asked_twice_before_it_counts_as_silent
-    open = response(Net::HTTPOK, '{"state":"open"}')
-    closed = response(Net::HTTPOK, '{"state":"closed"}')
-    missing = response(Net::HTTPNotFound, '{"message":"Not Found"}')
-    broken = response(Net::HTTPOK, "<html>")
-    assert_equal ["open", 1], ask([open])
-    assert_equal ["open", 1], ask([open], false)
-    assert_equal ["closed", 2], ask([Errno::ECONNREFUSED.new, closed])
-    assert_equal ["open", 2], ask([broken, open])
-    assert_equal [nil, 2], ask([missing, missing])
-    assert_equal [nil, 2], ask([Net::ReadTimeout.new, SocketError.new])
   end
 
   def test_the_workflow_runs_the_check_for_release_branches_and_tags

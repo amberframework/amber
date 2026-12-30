@@ -187,4 +187,42 @@ class OpenIssueTableTest < Minitest::Test
     assert_equal [1, "Keep the excluded file outside the repository\n", untouched], run_command(excluded: "#{A}\n", inside: true)
     assert_equal [1, "silent\n", untouched], run_command(open: nil)
   end
+
+  # Answers a request the way Net::HTTP does, or raises.
+  def ask(answers, sign_in = true)
+    key = "placeholder" if sign_in
+    asked = 0
+    start = lambda do |host, port, options, &block|
+      assert_equal ["api.github.com", 443, 10, 10],
+                   [host, port, options[:open_timeout], options[:read_timeout]]
+      answer = answers.fetch(asked)
+      asked += 1
+      raise answer if answer.is_a?(Exception)
+      http = Object.new
+      http.define_singleton_method(:request) do |request|
+        raise "wrong path #{request.path}" unless request.path == "/repos/crimson-knight/grant/issues/1"
+        raise "wrong token" unless request["Authorization"] == (key && "Bearer #{key}")
+        answer
+      end
+      block.call(http)
+    end
+    [Net::HTTP.stub(:start, start) { Subject.answer("/repos/crimson-knight/grant/issues/1", key) }, asked]
+  end
+
+  def response(type, body)
+    type.new("1.1", "", "").tap { |answer| answer.define_singleton_method(:body) { body } }
+  end
+
+  def test_github_is_asked_twice_before_it_counts_as_silent
+    open = response(Net::HTTPOK, '{"state":"open"}')
+    closed = response(Net::HTTPOK, '{"state":"closed"}')
+    missing = response(Net::HTTPNotFound, '{"message":"Not Found"}')
+    broken = response(Net::HTTPOK, "<html>")
+    assert_equal [{"state" => "open"}, 1], ask([open])
+    assert_equal [{"state" => "open"}, 1], ask([open], false)
+    assert_equal [{"state" => "closed"}, 2], ask([Errno::ECONNREFUSED.new, closed])
+    assert_equal [{"state" => "open"}, 2], ask([broken, open])
+    assert_equal [nil, 2], ask([missing, missing])
+    assert_equal [nil, 2], ask([Net::ReadTimeout.new, SocketError.new])
+  end
 end
