@@ -41,6 +41,60 @@ class ActionPinsTest < Minitest::Test
     assert_equal ["ci.yml:1: #{REF} expected version # vX.Y.Z"], in_workflow("uses: #{REF}")
   end
 
+  def test_local_errors_skip_all_lookups
+    Dir.mktmpdir do |root|
+      good = File.join(root, "good.yml")
+      bad = File.join(root, "bad.yml")
+      broken = File.join(root, "broken.yml")
+      File.write(good, "uses: #{REF} # #{TAG}\n")
+      File.write(bad, "steps:\n- uses: x/y@main\n- uses: #{REF}\n")
+      File.write(broken, "steps: [")
+      list_of_lookups = []
+      lookup = lambda do |remote, tag|
+        list_of_lookups << [remote, tag]
+        PIN
+      end
+      assert_equal ["#{broken}: cannot read workflow (Psych::SyntaxError)",
+                    "#{bad}:2: x/y@main expected full SHA",
+                    "#{bad}:3: #{REF} expected version # vX.Y.Z"],
+                   ActionPins.check([broken, good, bad], lookup)
+      assert_empty list_of_lookups
+    end
+  end
+
+  def test_each_release_is_checked_once_per_run
+    Dir.mktmpdir do |root|
+      first = File.join(root, "first.yml")
+      second = File.join(root, "second.yml")
+      File.write(first, "steps:\n- uses: #{REF} # #{TAG}\n- uses: x/y@#{PIN} # #{TAG}\n")
+      File.write(second, "steps:\n- uses: #{REF} # v1.0.0\n- uses: actions/cache/save@#{PIN} # #{TAG}\n")
+      cache = "https://github.com/actions/cache.git"
+      list_of_releases = [[cache, TAG], ["https://github.com/x/y.git", TAG], [cache, "v1.0.0"]]
+      list_of_lookups = []
+      commit = PIN
+      lookup = lambda do |remote, tag|
+        list_of_lookups << [remote, tag]
+        commit
+      end
+      assert_empty ActionPins.check([first, second], lookup)
+      assert_equal list_of_releases, list_of_lookups
+
+      list_of_lookups.clear
+      commit = nil
+      assert_equal ["#{first}:2: #{REF} # #{TAG} lookup failed",
+                    "#{second}:3: actions/cache/save@#{PIN} # #{TAG} lookup failed",
+                    "#{first}:3: x/y@#{PIN} # #{TAG} lookup failed",
+                    "#{second}:2: #{REF} # v1.0.0 lookup failed"],
+                   ActionPins.check([first, second], lookup)
+      assert_equal list_of_releases, list_of_lookups
+
+      list_of_lookups.clear
+      File.write(second, "steps:\n- uses: #{REF} # v1.0.0\n- uses: x/y@main\n")
+      assert_equal ["#{second}:3: x/y@main expected full SHA"], ActionPins.check([first, second], lookup)
+      assert_empty list_of_lookups
+    end
+  end
+
   def test_mismatch
     other = "b" + PIN[1..-1]
     actual = in_workflow("steps:\n  - uses: #{REF} # #{TAG}\n", ->(*) { other })
@@ -87,42 +141,53 @@ class ActionPinsTest < Minitest::Test
     Dir.mktmpdir do |root|
       workflows = File.join(root, ".github/workflows")
       FileUtils.mkdir_p(workflows)
-      File.write("#{root}/git", "#!/bin/sh\nprintf '%s\\trefs/tags/v6.1.0\\n' '#{PIN}'\n")
+      File.write("#{root}/git", <<~SH)
+        #!/bin/sh
+        echo "$*" >> "$0.calls"
+        printf '%s\\trefs/tags/v6.1.0\\n' '#{PIN}'
+      SH
       File.chmod(0755, "#{root}/git")
-      run = lambda do |error|
+      run = lambda do |error, expected_calls|
+        File.write("#{root}/git.calls", "")
         out, err, status = Open3.capture3({"PATH" => "#{root}:#{ENV['PATH']}"}, RbConfig.ruby,
                                          File.join(__dir__, "action_pins.rb"), chdir: root)
         assert_equal error ? 1 : 0, status.exitstatus
         assert_equal error ? "" : "All external action pins match their release tags.\n", out
         assert_equal error ? "#{error}\n" : "", err
+        assert_equal expected_calls, File.readlines("#{root}/git.calls").size
       end
-      run.call("no external action pins")
+      run.call("no external action pins", 0)
       File.write("#{workflows}/good.yml", "uses: #{REF} # #{TAG}\n")
-      run.call(nil)
+      run.call(nil, 1)
       folder = File.join(root, ".github/actions/nested/tool")
       FileUtils.mkdir_p(folder)
       %w[action.yml action.yaml].each do |name|
         composite = File.join(folder, name)
         File.write(composite, "runs:\n  steps:\n    - uses: x/y@tag\n")
-        run.call(".github/actions/nested/tool/#{name}:3: x/y@tag expected full SHA")
+        run.call(".github/actions/nested/tool/#{name}:3: x/y@tag expected full SHA", 0)
         File.write(composite, "runs:\n  steps:\n    - uses: #{REF} # #{TAG}\n")
-        run.call(nil)
+        run.call(nil, 1)
       end
       File.delete("#{workflows}/good.yml")
-      run.call("no external action pins")
+      run.call("no external action pins", 0)
       File.write("#{workflows}/good.yml", "uses: #{REF} # #{TAG}\n")
       bad = "#{workflows}/bad.yaml"
-      ["x/y@main", REF, REF.sub(PIN, "b" * 40) + " # #{TAG}", "#{REF} # v1.2.3"].zip(
-        ["expected full SHA", "expected version # vX.Y.Z", "resolves to #{PIN}", "lookup failed"]
-      ).each do |input, message|
+      [
+        ["x/y@main", "expected full SHA", 0],
+        [REF, "expected version # vX.Y.Z", 0],
+        [REF.sub(PIN, "b" * 40) + " # #{TAG}", "resolves to #{PIN}", 1],
+        ["#{REF} # v1.2.3", "lookup failed", 2]
+      ].each do |input, message, expected_calls|
         File.write(bad, "steps:\n- uses: #{input}\n")
-        run.call(".github/workflows/bad.yaml:2: #{input} #{message}")
+        run.call(".github/workflows/bad.yaml:2: #{input} #{message}", expected_calls)
       end
       File.write(bad, "steps: [")
-      run.call(".github/workflows/bad.yaml: cannot read workflow (Psych::SyntaxError)")
-      File.write(bad, "uses: #{REF} # #{TAG}\n")
+      run.call(".github/workflows/bad.yaml: cannot read workflow (Psych::SyntaxError)", 0)
       File.write("#{workflows}/good.yml", "uses: x/y@tag\n")
-      run.call(".github/workflows/good.yml:1: x/y@tag expected full SHA")
+      run.call(".github/workflows/bad.yaml: cannot read workflow (Psych::SyntaxError)\n" \
+               ".github/workflows/good.yml:1: x/y@tag expected full SHA", 0)
+      File.write(bad, "uses: #{REF} # #{TAG}\n")
+      run.call(".github/workflows/good.yml:1: x/y@tag expected full SHA", 0)
     end
   end
 
