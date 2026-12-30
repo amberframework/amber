@@ -21,7 +21,7 @@ expect() {
   fi
 }
 fail_message() {
-  echo "$work/doc.md does not have the Homebrew install lines as one unbroken, ordered run; expected next: $1"
+  echo "$work/doc.md does not have the required lines as one unbroken, ordered run; expected next: $1"
 }
 
 printf 'intro\none &&\n  two &&\n  three &&\n  four\noutro\n' > "$work/doc.md"

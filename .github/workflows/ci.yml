@@ -87,6 +87,8 @@ jobs:
         run: ruby scripts/ci_changes_test.rb
       - name: Test the spec-part planner
         run: ruby scripts/ci_spec_parts_test.rb
+      - name: Test the guide check
+        run: ruby scripts/check_beta_contract_test.rb
       - name: Test the README version script
         run: ruby scripts/readme_versions_test.rb
       - name: Verify archive callers and install order

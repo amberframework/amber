@@ -97,13 +97,14 @@ If the app sits inside a repository with other staged work, commit that work fir
 Add the files and folders you want by name, for example these.
 
 ```bash
-git add -- shard.yml shard.lock config db/migrations public spec src
+git add -- .gitignore .minecart-policy.yml shard.yml shard.lock app config db/migrations public spec src
 ```
 
-Repeat that line for the rest of the list. Then read exactly what will be committed.
+Repeat that line for the rest of the list. Then read exactly what will be committed: first the files, then their lines.
 
 ```bash
 git diff --cached --stat
+git diff --cached
 git commit -m "New Amber app"
 ```
 

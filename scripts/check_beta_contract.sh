@@ -57,11 +57,14 @@ require_text "$install_guide" "amber_cli/releases/tag/v${cli_version})"
 require_text "$install_guide" "for CLI ${cli_version} and"
 require_text docs/release-candidate-1/first-app.md "With CLI ${cli_version},"
 require_ordered_lines "$install_guide" \
+  "version=v${cli_version}" \
   'asset="amber_cli-${platform}.tar.gz"' \
   'curl -fLO "https://github.com/amberframework/amber_cli/releases/download/${version}/${asset}"' \
   'curl -fLO "https://github.com/amberframework/amber_cli/releases/download/${version}/${asset}.sha256"'
-require_text "$install_guide" 'shasum -a 256 -c "${asset}.sha256"'
-require_text "$install_guide" 'sha256sum -c "${asset}.sha256"'
+# Each platform's check is the whole block, so a comment sign in front of the
+# command, or a second command beside it, is a difference.
+require_ordered_lines "$install_guide" '**macOS**' '' '```bash' 'shasum -a 256 -c "${asset}.sha256"' '```'
+require_ordered_lines "$install_guide" '**Linux**' '' '```bash' 'sha256sum -c "${asset}.sha256"' '```'
 if grep -R -F 'Process.fork' src; then
   echo "Amber V2 must compile with Crystal's default multithreaded runtime" >&2
   exit 1
@@ -77,7 +80,8 @@ if grep -Ein 'crimson-knight/(amber|grant|gemma)|amberframework/amber-cli|brew i
   echo "Amber beta docs contain a stale install or dependency instruction" >&2
   exit 1
 fi
-# The candidate's guides name Grant's own repository, which is where it lives.
+# The candidate's guides may name Grant's and Gemma's repositories, which is
+# where the two live.
 if grep -Ein 'crimson-knight/amber|amberframework/amber-cli|brew install amber-cli|brew install amber_cli|branch: v2-dev|docs\.amberframework\.org/amber' "${candidate_files[@]}"; then
   echo "The release candidate's guides contain a stale install or dependency instruction" >&2
   exit 1

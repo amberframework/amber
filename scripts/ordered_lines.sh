@@ -21,7 +21,7 @@ require_ordered_lines() {
     }
     END { if (found < count) print wanted[longest + 1] }' - "$doc")"
   if [ -n "$missing" ]; then
-    echo "$doc does not have the Homebrew install lines as one unbroken, ordered run; expected next: $missing" >&2
+    echo "$doc does not have the required lines as one unbroken, ordered run; expected next: $missing" >&2
     exit 1
   fi
 }
