@@ -364,13 +364,15 @@ module Amber
         # collar: none, :nodoc: called by Crystal's output and #upgrade; the "just past the boundary" cases of response_content_length_spec.cr assert the error and an empty wire at the handler's flush and at the loop's own close
         def write_headers : Bool
           InvalidContentLength.declared_length(@headers)
-          # Early refusals can still have progress from a previous request.
+          # An early refusal is sent before the deadline starts on its request,
+          # so it keeps Crystal's separate writes.
           connection = @io
           return super unless connection.is_a?(ConnectionWithDeadlines) && connection.deadline.state.handling_request?
           return super unless @version == "HTTP/1.1" && @status.ok? && status_message == "OK"
 
-          # Start the deadline before visiting the fields. A CONNECT writer
-          # can suspend after the status line, before the final blank line.
+          # This write starts the response's deadline before the fields are
+          # visited. A CONNECT writer can suspend after the status line, before
+          # the final blank line.
           @io << "HTTP/1.1 200 OK\r\n"
           storage = uninitialized UInt8[1_024]
           buffer = storage.to_slice
@@ -389,7 +391,8 @@ module Amber
 
         # Only the prefix can be joined. On the first piece that will not
         # fit, send the prefix and keep every subsequent write boundary so
-        # the same piece triggers each 64 KiB progress extension.
+        # the same piece triggers each 64 KiB progress extension. Returns the
+        # bytes waiting in the buffer, or nil once pieces go out one by one.
         private def write_head_piece(buffer : Bytes, used : UInt16?, piece : String) : UInt16?
           if used
             if piece.bytesize <= buffer.size - used

@@ -34,6 +34,20 @@ private def prepare_counted_response(version : String = "HTTP/1.1", wire : IO::M
   {response, connection, deadline, wire}
 end
 
+# Sends one X field of each size and compares the bytes, the writes and the credit.
+private def expect_writes_and_progress(list_of_cases : Enumerable({UInt32, UInt8, UInt16})) : Nil
+  list_of_cases.each do |size, writes, progress|
+    response, connection, deadline, wire = prepare_counted_response
+    value = "a" * size
+    response.headers["X"] = value
+    response.headers_written?.should be_false
+    response.write_headers.should be_true
+    wire.to_s.should eq "HTTP/1.1 200 OK\r\nX: #{value}\r\n\r\n"
+    deadline.bytes_since_extension.should eq progress
+    connection.write_count.should eq writes
+  end
+end
+
 describe Amber::Server::SlotResponse do
   describe "#write_headers" do
     it "writes a short response in three steps, including repeated fields and the body" do
@@ -48,33 +62,45 @@ describe Amber::Server::SlotResponse do
       connection.write_count.should eq 3_u32
     end
 
-    it "joins only a fitting prefix and credits progress at the original piece boundaries" do
-      # X, colon, space and two CRLFs take seven bytes in the buffer.
-      # Each row gives the value size, writes and credit after the last
-      # extension. A CRLF crossing 65,536 counts as one accepted piece.
-      list_of_cases = {
-        {0_u32, 2_u8, 24_u16},
-        {1_016_u32, 2_u8, 1_040_u16},
-        {1_017_u32, 2_u8, 1_041_u16},
-        {1_018_u32, 3_u8, 1_042_u16},
-        {1_020_u32, 4_u8, 1_044_u16},
-        {65_511_u32, 5_u8, 65_535_u16},
-        {65_512_u32, 5_u8, 0_u16},
-        {65_513_u32, 5_u8, 0_u16},
-        {65_514_u32, 5_u8, 2_u16},
-        {65_515_u32, 5_u8, 2_u16},
-        {65_516_u32, 5_u8, 4_u16},
-        {65_537_u32, 5_u8, 5_u16},
-      }
-      list_of_cases.each do |size, writes, progress|
-        response, connection, deadline, wire = prepare_counted_response
-        value = "a" * size
-        response.headers["X"] = value
+    # In both contexts X, colon, space and two CRLFs take seven bytes in the
+    # buffer. Each row gives the value size, the writes and the credit after
+    # the last extension.
+    context "at the boundary of 1,024 grouped bytes and 65,536 bytes of progress" do
+      it "joins every field piece that fits, and keeps the credit one byte short of an extension" do
+        expect_writes_and_progress({
+          {0_u32, 2_u8, 24_u16},
+          {1_016_u32, 2_u8, 1_040_u16},
+          {1_017_u32, 2_u8, 1_041_u16},
+          {65_511_u32, 5_u8, 65_535_u16},
+        })
+      end
+    end
+
+    context "just past the boundary of 1,024 grouped bytes, 65,536 bytes of progress and a connection that takes 17 bytes" do
+      # A CRLF that crosses 65,536 counts as one accepted piece.
+      it "sends the fitting prefix, then each later piece, and extends at the original piece" do
+        expect_writes_and_progress({
+          {1_018_u32, 3_u8, 1_042_u16},
+          {1_020_u32, 4_u8, 1_044_u16},
+          {65_512_u32, 5_u8, 0_u16},
+          {65_513_u32, 5_u8, 0_u16},
+          {65_514_u32, 5_u8, 2_u16},
+          {65_515_u32, 5_u8, 2_u16},
+          {65_516_u32, 5_u8, 4_u16},
+          {65_537_u32, 5_u8, 5_u16},
+        })
+      end
+
+      it "credits only the status line when the field write fails" do
+        wire = IO::Memory.new(Bytes.new(17))
+        response, _, deadline, _ = prepare_counted_response(wire: wire)
+        response.headers["X"] = "value"
+        error = expect_raises(IO::Error, "Non-resizeable stream") { response.write_headers }
+        error.class.should eq IO::Error
+        error.message.should eq "Non-resizeable stream"
+        wire.to_s.should eq "HTTP/1.1 200 OK\r\n"
+        deadline.bytes_since_extension.should eq 17
         response.headers_written?.should be_false
-        response.write_headers.should be_true
-        wire.to_s.should eq "HTTP/1.1 200 OK\r\nX: #{value}\r\n\r\n"
-        deadline.bytes_since_extension.should eq progress
-        connection.write_count.should eq writes
       end
     end
 
@@ -111,18 +137,6 @@ describe Amber::Server::SlotResponse do
           end
         end
       end
-    end
-
-    it "credits only the status line when the field write fails" do
-      wire = IO::Memory.new(Bytes.new(17))
-      response, _, deadline, _ = prepare_counted_response(wire: wire)
-      response.headers["X"] = "value"
-      error = expect_raises(IO::Error, "Non-resizeable stream") { response.write_headers }
-      error.class.should eq IO::Error
-      error.message.should eq "Non-resizeable stream"
-      wire.to_s.should eq "HTTP/1.1 200 OK\r\n"
-      deadline.bytes_since_extension.should eq 17
-      response.headers_written?.should be_false
     end
 
     it "keeps the earlier response's progress boundary on an early refusal" do
