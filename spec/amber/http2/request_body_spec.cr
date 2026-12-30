@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/helpers/fiber_allocation_helper"
 
 private class RequestBodySpecHandler
   include HTTP::Handler
@@ -22,15 +23,8 @@ module Amber::HTTP2
       body.append(payload)
       body.mark_ended
       body.holds_later_chunks?.should be_false
-      # Fibers left by earlier specs may allocate meanwhile, so the
-      # smallest of several measurements counts.
-      list_of_bytesizes = Array.new(5) do
-        spare_body = request_body_for_spec
-        before = GC.stats.total_bytes
-        spare_body.append(payload)
-        GC.stats.total_bytes - before
-      end
-      list_of_bytesizes.min.should eq 0
+      spare_body = request_body_for_spec
+      bytes_requested_by_current_fiber { spare_body.append(payload) }.should eq 0
       read = Bytes.new(300)
       count = body.take_into(read).should_not be_nil
       count.should eq 257
@@ -118,18 +112,11 @@ module Amber::HTTP2
       it "copies nothing of a body its handler drained before the next read" do
         read_buffer = Bytes.new(2_508, 7_u8)
         read = Bytes.new(2_508)
-        # Fibers left by earlier specs may allocate meanwhile, so the
-        # smallest of several measurements counts.
-        list_of_bytesizes = Array.new(5) do
-          body = request_body_for_spec
-          body.append(read_buffer)
-          body.take_into(read).should eq 2_508
-          body.holds_lent_bytes?.should be_true
-          before = GC.stats.total_bytes
-          body.keep_lent_bytes
-          GC.stats.total_bytes - before
-        end
-        list_of_bytesizes.min.should eq 0
+        body = request_body_for_spec
+        body.append(read_buffer)
+        body.take_into(read).should eq 2_508
+        body.holds_lent_bytes?.should be_true
+        bytes_requested_by_current_fiber { body.keep_lent_bytes }.should eq 0
       end
     end
   end
