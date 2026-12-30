@@ -66,6 +66,8 @@ module ActionPins
     rescue Psych::SyntaxError, SystemCallError => error
       errors << "#{file}: cannot read workflow (#{error.class})"
     end
+    return errors unless errors.empty?
+
     pins.group_by { |_, repo, _, tag| [repo, tag] }.each do |(repo, tag), sites|
       commit = lookup.call("https://github.com/#{repo}.git", tag)
       sites.each do |where, _, pin, _|
