@@ -59,6 +59,8 @@ On macOS, install the Xcode Command Line Tools.
 On Linux, install the C development tools and headers (`build-essential` on Ubuntu).
 For the native libraries used in CLI tests, install `libyaml` and `gmp` on macOS.
 On Ubuntu, the packages are `libyaml-dev`, `libgmp-dev`, `libssl-dev`, `zlib1g-dev` and `libsqlite3-dev`.
+A new app needs none of these packages, even when it stores uploads on S3.
+If you build it with `-Duse_openssl` to connect to S3 through OpenSSL, install `libssl-dev` on Ubuntu.
 For PostgreSQL console access, put `psql` on your path.
 
 Start in a new, empty folder.
