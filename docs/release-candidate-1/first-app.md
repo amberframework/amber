@@ -14,7 +14,8 @@ grep -A3 '^  amber:' shard.lock
 
 The `-y` option accepts the defaults.
 Amber creates an app with SQLite.
-It writes the lock file and installs the dependencies.
+It runs Minecart, which writes `shard.lock` and installs the dependencies.
+With `--no-deps` it skips that step; [install them yourself](#install-the-dependencies-yourself) first.
 The Amber version must be `2.0.0-rc.1` followed by `+git.commit.` and the full commit.
 Compare that commit and the entire `sha256-v2:` value with **Amber commit** and **Amber Minecart checksum** on the [rc.1 release page](https://github.com/amberframework/amber/releases/tag/v2.0.0-rc.1).
 Open `shard.lock` and check the other entries against the [dependency table and lock examples](../../RELEASE_NOTES_V2_RC1.md#pinned-dependencies).
@@ -30,7 +31,6 @@ To check project setup, run `amber doctor` beside `shard.yml`.
 With Claude Code, first open the project there once and accept its trust prompt.
 Until you do, `amber doctor` marks that line `[FAIL]`; the app itself is not affected.
 Review any hook files it identifies before trusting them.
-If you use Claude Code, try `amber setup:permissions` to open the project’s permissions page.
 
 ```bash
 amber assets check
@@ -114,12 +114,16 @@ In a fresh clone, use the checked-in versions.
 minecart install --frozen
 ```
 
-If you used `--no-deps`, run that frozen install before step 1’s asset check.
-Then finish setup with this command.
+### Install the dependencies yourself
+
+Only an app made with `--no-deps` needs this, once, before you check `shard.lock` in step 1.
 
 ```bash
+minecart install --strict-pinning
 minecart assistant init
 ```
+
+The first command writes `shard.lock` and installs the dependencies. The second sets up the project’s assistant files.
 
 ## Try a live page
 

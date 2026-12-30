@@ -52,7 +52,7 @@ Check the linked example against your locked version on a copy of your data.
 - [CLI #235](https://github.com/amberframework/amber_cli/issues/235) — Several first builds started at the same time can stop with `Permission denied` or `File exists` while the compiler prepares a helper they share.
   This happens on Linux and, rarely, on a Mac, also with separate compiler caches ([compiler #764](https://github.com/crimson-knight/crystal/issues/764)).
   Run the build that stopped again; it works once the first build has finished.
-- `amber-lsp check` stops with `InvalidByteSequenceError` and exit code 2 when a source file contains bytes that are not valid UTF-8.
+- `amber-lsp check` stops with `InvalidByteSequenceError` and exit code 1 when a source file contains bytes that are not valid UTF-8.
   Save that file as UTF-8 and run the check again.
 - When only `amber watch` is stopped, for example by an editor’s stop button or by `kill`, your app keeps running on port 3000 and answers with the old build.
   Stop `amber watch` with Ctrl-C in its terminal. If the app is still running, find it with `lsof -i :3000` and end that process.

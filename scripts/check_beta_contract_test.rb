@@ -19,6 +19,9 @@ class CheckBetaContractTest < Minitest::Test
   MAC = 'shasum -a 256 -c "${asset}.sha256"'
   LINUX = 'sha256sum -c "${asset}.sha256"'
   ASSET = 'asset="amber_cli-${platform}.tar.gz"'
+  STALE_EVERYWHERE = [
+    "amberframework/amber-cli", "brew install amber-cli", "brew install amber_cli", "branch: v2-dev", "docs.amberframework.org/amber"
+  ].freeze
   VERSION = File.read(File.join(ROOT, INSTALL))[/^version=v.*$/]
 
   # Returns whether the check passed, and what it printed, after `change` got
@@ -65,6 +68,22 @@ class CheckBetaContractTest < Minitest::Test
     end
   end
 
+  # The guide also has a heading with a blank line below it in its Homebrew part,
+  # so the archive part is changed on its own, and then both parts together.
+  def test_the_blank_line_below_a_platform_stays
+    {"**macOS**" => MAC, "**Linux**" => LINUX}.each do |platform, command|
+      with_blank = "#{platform}\n\n```bash\n"
+      without_blank = "#{platform}\n```bash\n"
+      check_block = "#{with_blank}#{command}\n"
+      assert_refused(missing(command), INSTALL) { |text| text.sub(check_block, "#{without_blank}#{command}\n") }
+      ["", "# #{command}\n"].each do |rest|
+        assert_refused(missing("<blank line>"), INSTALL) do |text|
+          text.sub(check_block, "#{without_blank}#{rest}").gsub(with_blank, without_blank)
+        end
+      end
+    end
+  end
+
   def test_the_two_checksum_commands_keep_their_platforms
     assert_refused(missing(MAC), INSTALL) do |text|
       text.sub(MAC, "@").sub(LINUX, MAC).sub("@", LINUX)
@@ -106,18 +125,23 @@ class CheckBetaContractTest < Minitest::Test
   # Grant and Gemma.
   def test_repository_names
     stale = "Amber beta docs contain a stale install or dependency instruction"
-    %w[amber grant gemma].each do |library|
-      assert_refused(stale, "docs/README.md") { |text| "#{text}\ncrimson-knight/#{library}\n" }
+    ["crimson-knight/amber", "crimson-knight/grant", "crimson-knight/gemma", *STALE_EVERYWHERE].each do |stale_text|
+      assert_stale(stale, "docs/README.md", stale_text)
     end
     %w[grant gemma].each do |library|
       passed, output = check(FIRST_APP) { |text| "#{text}\ncrimson-knight/#{library}\n" }
       assert passed, output
     end
-    ["crimson-knight/amber", "amberframework/amber-cli", "brew install amber-cli", "brew install amber_cli", "branch: v2-dev",
-     "docs.amberframework.org/amber"].each do |stale_text|
-      assert_refused("The release candidate's guides contain a stale install or dependency instruction", FIRST_APP) do |text|
-        "#{text}\n#{stale_text}\n"
-      end
+    ["crimson-knight/amber", *STALE_EVERYWHERE].each do |stale_text|
+      assert_stale("The release candidate's guides contain a stale install or dependency instruction", FIRST_APP, stale_text)
     end
+  end
+
+  # The check prints the file and the line it refuses, then the reason.
+  def assert_stale(message, path, stale_text)
+    line = File.read(File.join(ROOT, path)).lines.size + 2
+    passed, output = check(path) { |text| "#{text}\n#{stale_text}\n" }
+    refute passed, "accepted: #{stale_text} in #{path}"
+    assert_includes output, "#{path}:#{line}:#{stale_text}\n#{message}\n"
   end
 end
