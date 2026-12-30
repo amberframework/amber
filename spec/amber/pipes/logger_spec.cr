@@ -1,5 +1,6 @@
 require "log/spec"
 require "../../spec_helper"
+require "../../support/helpers/fiber_allocation_helper"
 
 # The escape `Logger.escape_control_characters` writes for *char*.
 private def visible_escape(char : Char) : String
@@ -89,9 +90,10 @@ module Amber::Pipe
         context = create_context(HTTP::Request.new("GET", "/logger_spec?page=2", HTTP::Headers{"Cookie" => "a=b"}))
         Log.capture("*", :info) do |logs|
           pipe.call(context)
-          before = GC.stats.total_bytes
-          100.times { pipe.call(context) }
-          (GC.stats.total_bytes - before).should eq 0
+          allocated = bytes_requested_by_current_fiber do
+            100.times { pipe.call(context) }
+          end
+          allocated.should eq 0
           logs.empty
         end
       end
@@ -131,7 +133,7 @@ module Amber::Pipe
           lines = logged_lines(HTTP::Request.new("GET", "/logger_spec?q=%0d%0aStatus:%20200%20Method:%20GET"))
 
           lines.should contain "q: \\r\\nStatus: 200 Method: GET"
-          lines.each { |line| line.should_not match /[\r\n\e]/ }
+          lines.each(&.should_not(match(/[\r\n\e]/)))
         end
 
         it "escapes a terminal escape sequence in a param value" do
@@ -155,7 +157,7 @@ module Amber::Pipe
           lines = logged_lines(HTTP::Request.new("GET", "/logger_spec", HTTP::Headers{"X-Note" => "a\tb"}))
 
           lines.should contain %(X-Note: ["a\\tb"])
-          lines.each { |line| line.should_not match /\t/ }
+          lines.each(&.should_not(match(/\t/)))
         end
 
         it "escapes control characters in a session value the app stored" do
