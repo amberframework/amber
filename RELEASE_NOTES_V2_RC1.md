@@ -6,7 +6,17 @@ The CLI builds a starter site with HTML, CSS, JavaScript and SQLite.
 You can also choose PostgreSQL or MySQL.
 A scaffold adds a Grant model, a database migration, a controller, a request schema, pages and tests.
 
+> [!IMPORTANT]
+> Grant's own SQLite engine is the default in a new app. It still has known faults that can give wrong data without an error.
+> [The table](docs/release-candidate-1/known-issues.md#rare-cases-in-grants-own-sqlite-engine) lists the ones we have checked, each with its way around; all others are in the [open issues](https://github.com/crimson-knight/grant/issues?q=is%3Aissue+is%3Aopen+sqlite).
+> Choose PostgreSQL for data that matters (`amber new my_app -d pg`): the table names the few rows that apply to every database.
+
 **Upgrading from a beta?** [Check breaking changes, return types and installed paths](docs/release-candidate-1/upgrade.md#compatibility-since-beta261) before updating.
+
+**One fault with prices is open on SQLite.** A `Grant::Decimal128` or `Grant::Money` column with 19 to 38 digits compares amounts as text: `order`, ranges and comparisons such as `where(:price, :gteq, low)` can use the wrong rows without an error, and `delete_all` or `update_all` then deletes or changes them.
+Columns with up to 18 digits are safe, for example `'price:decimal{12,2}'`.
+Check your columns if you generated them from the example `'price:decimal{38,10}'` in the help of `amber generate` (Amber CLI 2.0.19 to 2.0.34).
+See [Grant #761](https://github.com/crimson-knight/grant/issues/761).
 
 ## What to try first
 

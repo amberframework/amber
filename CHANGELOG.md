@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0-rc.1 (2026-12-30)
+## 2.0.0-rc.1 (2026-12-31)
 
 The first release candidate. The [release notes](RELEASE_NOTES_V2_RC1.md) say what to
 try first, which versions belong together and which issues are known.

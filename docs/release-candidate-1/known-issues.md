@@ -1,11 +1,23 @@
 # Known issues for web apps
 
-These reports were open on December 29, 2026.
+These reports were open on December 30, 2026.
 Some describe earlier builds.
 Check the linked example against your locked version on a copy of your data.
 
 ## SQLite and data
 
+- [Grant #761](https://github.com/crimson-knight/grant/issues/761) — On either SQLite engine, a sort, a range, or a greater or less comparison on a decimal or money column with a precision of 19 to 38 digits, for example `'price:decimal{38,10}'` from the help of `amber generate` in Amber CLI 2.0.19 to 2.0.34, uses the wrong order or finds the wrong rows without an error.
+  Declare the column with a precision of up to 18 digits, for example `'price:decimal{12,2}'`.
+- [Grant #757](https://github.com/crimson-knight/grant/issues/757) — If a nested form submits a new parent and you call `reset_<parent>` before `save`, the record silently loses the parent it had: its foreign key becomes NULL.
+  Call `reload` on the record in place of `reset_<parent>`.
+- [Grant #758](https://github.com/crimson-knight/grant/issues/758) — Inside a transaction, a new parent is saved through a nested form and then edited by its id. If the transaction rolls back and you save the record again, the parent is stored without the edit.
+  After the rollback submit the parent again, then save.
+- [Grant #759](https://github.com/crimson-knight/grant/issues/759) — Inside a transaction, a stored owner takes an `update_only: true` child from a nested form. If the transaction that stored the owner rolls back and you save the owner again, it is stored without the child, and its errors hold "Associated record not found for update_only nested attributes".
+  After the rollback build a new owner and submit the child to it before the save.
+- [Grant #760](https://github.com/crimson-knight/grant/issues/760) — If you submit children through a nested form, call `dup` and save the copy first, the children are stored under the copy and the original saves without them.
+  Save the original before you call `dup`.
+- [Grant #485](https://github.com/crimson-knight/grant/issues/485) — On either SQLite engine, a schema dump of a table made with raw SQL leaves out UNIQUE or CHECK written on a column, `WITHOUT ROWID`, a generated column and COLLATE in a key. A database loaded from it takes values the original refuses.
+  Use the SQL structure dump, which keeps the original text.
 - [Grant #384](https://github.com/crimson-knight/grant/issues/384) — Grant’s SQLite engine can report `ok` for a damaged file.
   Run [Grant’s file checks](https://github.com/crimson-knight/grant/blob/v0.32.6/docs/migration/check-and-repair-sqlite-files.md) on a copy with the `sqlite3` program.
 - [Grant #713](https://github.com/crimson-knight/grant/issues/713) — On SQLite, `remove_column` can leave a table without its primary key if the column defines the key inline.
@@ -30,6 +42,36 @@ Check the linked example against your locked version on a copy of your data.
   Leave validation on when showing form errors.
 - [Grant #578](https://github.com/crimson-knight/grant/issues/578) — A Grant database file entry can use 25 connections even with `max_pool_size=4` in the URL.
   Set `pool: 4` on the entry itself for a limit of four.
+
+#757 to #760 were measured on both SQLite engines. PostgreSQL and MySQL were not run.
+
+## Rare cases in Grant's own SQLite engine
+
+Two rows apply to every database, #596 and #730.
+
+| Issue | What you would write | What to do instead |
+|---|---|---|
+| [#596](https://github.com/crimson-knight/grant/issues/596) | Nested `with_connection` on one adapter inside a method with `ensure` | Pass the outer connection through so cleanup runs once. |
+| [#448](https://github.com/crimson-knight/grant/issues/448) | Rename `t1` to `t3` while a view uses `t1` as another table’s alias | Drop the view, rename the table and recreate the view. |
+| [#450](https://github.com/crimson-knight/grant/issues/450) | Handwritten `DROP COLUMN email` with `'email'` in a table check or partial index condition | Test `remove_column` on a copy and compare every check and index before using the result. |
+| [#473](https://github.com/crimson-knight/grant/issues/473) | Handwritten `DROP COLUMN a` when another column’s `CHECK` uses `a` | Revise the check before using `remove_column`, even on an empty table. |
+| [#423](https://github.com/crimson-knight/grant/issues/423) | `k IN ('a' COLLATE NOCASE)` with one value | Use `k = 'a' COLLATE NOCASE` to match the intended rows. |
+| [#396](https://github.com/crimson-knight/grant/issues/396) | Two `UNIQUE` rules on one column with different collations | Declare one in the table and add the other with `CREATE UNIQUE INDEX`. |
+| [#379](https://github.com/crimson-knight/grant/issues/379) | `UPDATE OR REPLACE` that changes a key and replaces another row in the same update | Update one row at a time. |
+| [#380](https://github.com/crimson-knight/grant/issues/380) | `INSERT OR REPLACE … SELECT` reading rows its own delete cascade removes | Copy the source rows to a temporary table and insert from there. |
+| [#408](https://github.com/crimson-knight/grant/issues/408) | An update reading its own table through a subquery with indexed row selection, a view, a join or `WITH` | Compute the new values in a temporary table first. |
+| [#424](https://github.com/crimson-knight/grant/issues/424) | `INDEXED BY` forcing a partial index whose condition the query cannot guarantee | Let the engine choose the index. |
+| [#405](https://github.com/crimson-knight/grant/issues/405) | An `INSERT` naming one column twice | Name each column once. |
+| [#465](https://github.com/crimson-knight/grant/issues/465) | `DROP TABLE` on a parent whose delete cascades or clears keys on children with triggers | Delete the parent rows first so the triggers run. Then drop the table. |
+| [#387](https://github.com/crimson-knight/grant/issues/387) | A text parent key, an untyped child key holding a number and a second `WITHOUT ROWID` child with an integer key | Give the child key the parent’s type. |
+| [#389](https://github.com/crimson-knight/grant/issues/389) | `UPDATE OR REPLACE` with recursive triggers on two tables that write to each other | Use a plain `UPDATE` or leave recursive triggers off. |
+| [#582](https://github.com/crimson-knight/grant/issues/582) | Opening one database under two hard-link names | Use one path everywhere so writers share locks. |
+| [#586](https://github.com/crimson-knight/grant/issues/586) | Restoring over a connection that read the file before another connection changed its page size | Open a fresh connection for the restore. Run `PRAGMA integrity_check` with C SQLite afterward. |
+| [#696](https://github.com/crimson-knight/grant/issues/696) | Continuing after a disk-full error in a statement with an unused expression in `EXISTS (SELECT …)` | Send `ROLLBACK`, free space and retry the whole transaction. |
+| [#490](https://github.com/crimson-knight/grant/issues/490) | A `DELETE` in a transaction that fails in a trigger while `ON DELETE CASCADE` runs, then `COMMIT` | Send `ROLLBACK` after the error and run the whole transaction again. |
+| [#393](https://github.com/crimson-knight/grant/issues/393) | An `INSERT` or `UPDATE` of several rows in a `STRICT` table that fails on a value of the wrong type, then `COMMIT` | Send `ROLLBACK` after the error and run the whole transaction again. |
+| [#386](https://github.com/crimson-knight/grant/issues/386) | An `UPDATE` of a row that refers to itself, with `ON UPDATE SET NULL`, a `TEXT` child column and a parent key without a type | Declare the parent key as `TEXT` too. |
+| [#730](https://github.com/crimson-knight/grant/issues/730) | `update_counters`, `increment_counter` or `decrement_counter` on a composite key | Use `increment!` or `decrement!` on the record. |
 
 ## Web requests
 
@@ -62,30 +104,5 @@ Check the linked example against your locked version on a copy of your data.
 
 - With compiler 1.22.3-incremental-12, a program that parses Crystal source code on several workers at once can crash.
   Use one worker for parsing. Web apps are unaffected unless they parse Crystal code themselves.
-
-## Rare cases in Grant's own SQLite engine
-
-Two rows apply to every database, #596 and #730.
-
-| Issue | What you would write | What to do instead |
-|---|---|---|
-| [#596](https://github.com/crimson-knight/grant/issues/596) | Nested `with_connection` on one adapter inside a method with `ensure` | Pass the outer connection through so cleanup runs once. |
-| [#448](https://github.com/crimson-knight/grant/issues/448) | Rename `t1` to `t3` while a view uses `t1` as another table’s alias | Drop the view, rename the table and recreate the view. |
-| [#450](https://github.com/crimson-knight/grant/issues/450) | Handwritten `DROP COLUMN email` with `'email'` in a table check or partial index condition | Test `remove_column` on a copy and compare every check and index before using the result. |
-| [#473](https://github.com/crimson-knight/grant/issues/473) | Handwritten `DROP COLUMN a` when another column’s `CHECK` uses `a` | Revise the check before using `remove_column`, even on an empty table. |
-| [#423](https://github.com/crimson-knight/grant/issues/423) | `k IN ('a' COLLATE NOCASE)` with one value | Use `k = 'a' COLLATE NOCASE` to match the intended rows. |
-| [#396](https://github.com/crimson-knight/grant/issues/396) | Two `UNIQUE` rules on one column with different collations | Declare one in the table and add the other with `CREATE UNIQUE INDEX`. |
-| [#379](https://github.com/crimson-knight/grant/issues/379) | `UPDATE OR REPLACE` that changes a key and replaces another row in the same update | Update one row at a time. |
-| [#380](https://github.com/crimson-knight/grant/issues/380) | `INSERT OR REPLACE … SELECT` reading rows its own delete cascade removes | Copy the source rows to a temporary table and insert from there. |
-| [#408](https://github.com/crimson-knight/grant/issues/408) | An update reading its own table through a subquery with indexed row selection, a view, a join or `WITH` | Compute the new values in a temporary table first. |
-| [#424](https://github.com/crimson-knight/grant/issues/424) | `INDEXED BY` forcing a partial index whose condition the query cannot guarantee | Let the engine choose the index. |
-| [#405](https://github.com/crimson-knight/grant/issues/405) | An `INSERT` naming one column twice | Name each column once. |
-| [#465](https://github.com/crimson-knight/grant/issues/465) | `DROP TABLE` on a parent whose delete cascades or clears keys on children with triggers | Delete the parent rows first so the triggers run. Then drop the table. |
-| [#387](https://github.com/crimson-knight/grant/issues/387) | A text parent key, an untyped child key holding a number and a second `WITHOUT ROWID` child with an integer key | Give the child key the parent’s type. |
-| [#389](https://github.com/crimson-knight/grant/issues/389) | `UPDATE OR REPLACE` with recursive triggers on two tables that write to each other | Use a plain `UPDATE` or leave recursive triggers off. |
-| [#582](https://github.com/crimson-knight/grant/issues/582) | Opening one database under two hard-link names | Use one path everywhere so writers share locks. |
-| [#586](https://github.com/crimson-knight/grant/issues/586) | Restoring over a connection that read the file before another connection changed its page size | Open a fresh connection for the restore. Run `PRAGMA integrity_check` with C SQLite afterward. |
-| [#696](https://github.com/crimson-knight/grant/issues/696) | Continuing after a disk-full error in a statement with an unused expression in `EXISTS (SELECT …)` | Send `ROLLBACK`, free space and retry the whole transaction. |
-| [#730](https://github.com/crimson-knight/grant/issues/730) | `update_counters`, `increment_counter` or `decrement_counter` on a composite key | Use `increment!` or `decrement!` on the record. |
 
 Open issues · [Amber](https://github.com/amberframework/amber/issues?q=is%3Aissue%20is%3Aopen) · [Amber CLI](https://github.com/amberframework/amber_cli/issues?q=is%3Aissue%20is%3Aopen) · [Grant](https://github.com/crimson-knight/grant/issues?q=is%3Aissue%20is%3Aopen) · [Asset Pipeline](https://github.com/amberframework/asset_pipeline/issues?q=is%3Aissue%20is%3Aopen) · [Beryl](https://github.com/amberframework/beryl/issues?q=is%3Aissue%20is%3Aopen) · [Mica](https://github.com/amberframework/mica/issues?q=is%3Aissue%20is%3Aopen)
