@@ -35,7 +35,7 @@ Check the linked example against your locked version on a copy of your data.
 
 - [Amber #2333](https://github.com/amberframework/amber/issues/2333) — Amber can read a form POST for `_method` before your API handler runs.
   On JSON endpoints, send JSON with `Content-Type: application/json`.
-- [Amber #1496](https://github.com/amberframework/amber/issues/1496) — An earlier build used 17–26% more CPU and allocated about 6 KB more per JSON or CBOR request in tests, so compare your app’s current build with rc.1 before sizing the server.
+- [Amber #1496](https://github.com/amberframework/amber/issues/1496) — On Linux, JSON and CBOR requests used 1.08 to 1.24 times the CPU of an earlier Amber 2 build (`36bbceac`) in our server tests, against a limit of 1.05. Compare your app’s current build with rc.1 before sizing the server.
 - Text from a form sent in another charset, such as `windows-1251` or `shift_jis`, can be saved garbled.
   Send forms as UTF-8, which browsers do for generated pages.
 - A required field in a generated form must be sent, but it may be empty: a form with an empty `name` saves a record with an empty name.
