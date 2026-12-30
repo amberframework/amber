@@ -208,8 +208,9 @@ describe "Request path allocation" do
     end
 
     context "just past the boundary" do
-      it "returns one for a block that requests one byte" do
-        bytes_requested_by_current_fiber { GC.malloc(1_u8) }.should eq 1_u64
+      it "fails a zero-byte check for a block that requests one byte" do
+        allocated = bytes_requested_by_current_fiber { GC.malloc(1_u8) }
+        expect_raises(Spec::AssertionFailed, /\AExpected: 0\n     got: 1\z/) { allocated.should eq 0 }
       end
     end
   end
