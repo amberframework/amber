@@ -57,6 +57,12 @@ Check the linked example against your locked version on a copy of your data.
   Leave `accepts_nested_attributes_for` off such an association.
 - [Grant #789](https://github.com/crimson-knight/grant/issues/789) — A scope on `has_many` that chains three calls, such as `-> { order(id: :asc).limit(1).offset(1) }`, does not compile. The error points into Grant’s generated code and does not name the scope.
   Give the scope an argument: `->(q : Grant::Query::Builder(Bill)) { q.order(id: :asc).limit(1).offset(1) }`, with the associated model in place of `Bill`.
+- [Grant #796](https://github.com/crimson-knight/grant/issues/796) — On `has_many`, also with `through:`, a text condition without a value raises `ArgumentError`, for example `owner.items.where("label IS NOT NULL")`. No row is read or changed.
+  Use a condition by column, or a text with a `?` and its value.
+- [Grant #792](https://github.com/crimson-knight/grant/issues/792) — On Grant's own SQLite engine, a list of values on an indexed text, number or date column reads the whole table. The rows are right; the time grows with the table.
+  A list of ids is not affected.
+- [Grant #797](https://github.com/crimson-knight/grant/issues/797) — A scope or class method whose name starts with two underscores can replace a helper of Grant without a clear message.
+  Names that start with two underscores belong to Grant; choose another name.
 - [Grant #724](https://github.com/crimson-knight/grant/issues/724) — A save with validation turned off can show errors from the previous save.
   Leave validation on when showing form errors.
 - [Grant #578](https://github.com/crimson-knight/grant/issues/578) — A Grant database file entry can use 25 connections even with `max_pool_size=4` in the URL.
