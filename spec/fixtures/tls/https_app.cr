@@ -247,7 +247,10 @@ end
 # A program can also call start itself, without run's check before it.
 start_settings = Amber.settings
 auto_start = start_settings.jobs_v2.auto_start
+default_groups = start_settings.server.ssl.list_of_key_exchange_groups
 start_settings.jobs_v2.auto_start = true
+# OpenSSL 3.0 refuses the default groups before it reads the certificate.
+start_settings.server.ssl.list_of_key_exchange_groups = ["secp256r1"]
 start_settings.server.ssl.key_file = key_file
 start_settings.server.ssl.cert_file = "absent.pem"
 begin
@@ -258,6 +261,7 @@ rescue error
   STDOUT.puts "direct_start_jobs=#{Amber::Jobs.running?}"
 ensure
   start_settings.jobs_v2.auto_start = auto_start
+  start_settings.server.ssl.list_of_key_exchange_groups = default_groups
   start_settings.server.ssl.key_file = nil
   start_settings.server.ssl.cert_file = nil
 end
