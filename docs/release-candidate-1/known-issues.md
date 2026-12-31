@@ -53,6 +53,8 @@ Check the linked example against your locked version on a copy of your data.
   Set `max_age: 10.minutes` in `establish_connection` and keep `statement_limit` above 0.
 - [Grant #766](https://github.com/crimson-knight/grant/issues/766) — `accepts_nested_attributes_for` on an association with a foreign key of two columns does not compile. The error names an internal method such as `records_for_ids`.
   Leave `accepts_nested_attributes_for` off such an association.
+- [Grant #789](https://github.com/crimson-knight/grant/issues/789) — A scope on `has_many` that chains three calls, such as `-> { order(id: :asc).limit(1).offset(1) }`, does not compile. The error points into Grant’s generated code and does not name the scope.
+  Give the scope an argument: `->(q : Grant::Query::Builder(Bill)) { q.order(id: :asc).limit(1).offset(1) }`, with the associated model in place of `Bill`.
 - [Grant #724](https://github.com/crimson-knight/grant/issues/724) — A save with validation turned off can show errors from the previous save.
   Leave validation on when showing form errors.
 - [Grant #578](https://github.com/crimson-knight/grant/issues/578) — A Grant database file entry can use 25 connections even with `max_pool_size=4` in the URL.
