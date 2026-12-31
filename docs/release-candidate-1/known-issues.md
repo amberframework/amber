@@ -101,6 +101,10 @@ Check the linked example against your locked version on a copy of your data.
   Use a condition by column, or a text with a `?` and its value.
 - [Grant #792](https://github.com/crimson-knight/grant/issues/792) — On Grant's own SQLite engine, a list of values on an indexed text, number or date column reads the whole table. The rows are right; the time grows with the table.
   A list of ids is not affected.
+- [Grant #795](https://github.com/crimson-knight/grant/issues/795) — On Grant's own SQLite engine, four more ways to name several values of an indexed column read the whole table: `=` conditions joined by `OR`, `IN` with a subquery, a list of row values, and a list on the key of a `WITHOUT ROWID` table. The rows are right; the time grows with the table.
+  The issue has an example of each.
+- Grant's own SQLite engine leaves out some SQL, such as window functions ([Grant #822](https://github.com/crimson-knight/grant/issues/822)), RIGHT and FULL joins, and virtual tables. Such a statement raises an error that names the construct.
+  For a running total or a row number on a table with an `INTEGER PRIMARY KEY`, #822 shows a subquery for each. Their speed was not measured.
 - [Grant #797](https://github.com/crimson-knight/grant/issues/797) — A scope or class method whose name starts with two underscores can replace a helper of Grant without a clear message.
   Names that start with two underscores belong to Grant; choose another name.
 - [Grant #724](https://github.com/crimson-knight/grant/issues/724) — A save with validation turned off can show errors from the previous save.
