@@ -500,7 +500,7 @@ module Amber::Schema
       end
 
       def can_parse?(value : JSON::Any) : Bool
-        @parsers.any?(&.can_parse?(value))
+        @parsers.any? { |parser| parser.can_parse?(value) }
       end
     end
   end
