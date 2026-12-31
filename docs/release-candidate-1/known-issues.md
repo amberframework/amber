@@ -206,6 +206,10 @@ The database comes from the title or a label, and `all` means that neither names
 | [amberframework/amber_cli#153](https://github.com/amberframework/amber_cli/issues/153) | amber-lsp lookup: index a Crystal checkout in one docs run, against its own standard library | all |
 | [amberframework/amber_cli#159](https://github.com/amberframework/amber_cli/issues/159) | Spec: assert exact content preservation in existing-channel generate boundary spec | all |
 | [amberframework/amber_cli#180](https://github.com/amberframework/amber_cli/issues/180) | amber-lsp: hook specs on stderr, one docs sentence, and the rule-pack warning's stream | all |
+| [amberframework/amber_cli#257](https://github.com/amberframework/amber_cli/issues/257) | &#96;amber new&#96; over an existing app replaces its files and reports success | all |
+| [amberframework/amber_cli#258](https://github.com/amberframework/amber_cli/issues/258) | &#96;amber database&#96; outside an app ends in a stack overflow after 27 seconds | all |
+| [amberframework/amber_cli#259](https://github.com/amberframework/amber_cli/issues/259) | Generators accept an unknown column type, and write files outside an app | all |
+| [amberframework/amber_cli#260](https://github.com/amberframework/amber_cli/issues/260) | &#96;amber routes --check&#96; prints double slashes and warns about a new scaffold's own routes | all |
 | [crimson-knight/grant#37](https://github.com/crimson-knight/grant/issues/37) | Column macro should default to non-nil types with required defaults | all |
 | [crimson-knight/grant#184](https://github.com/crimson-knight/grant/issues/184) | HealthMonitor#start: the timer fiber can land on the main thread under -Dpreview&#95;mt, and CI has no -Dpreview&#95;mt job | all |
 | [crimson-knight/grant#229](https://github.com/crimson-knight/grant/issues/229) | SQLite engine: freelist leaf bytes under cache spills, and statements C journals because another statement reads (#160 leftovers) | SQLite |
