@@ -126,5 +126,21 @@ describe Amber::Schema::ControllerIntegration do
         body_field_reader(%({"extra":"x","second":"b","first":"a"})).bound_keys.should eq(["first", "second", "extra"])
       end
     end
+
+    context "just past the boundary: the matched route has a parameter" do
+      it "binds the value from the address to a field and to an additional property" do
+        {
+          {"first", %({"second":"b"}), %({"first":"address","second":"b"})},
+          {"first", %({"first":"a","second":"b"}), %({"first":"address","second":"b"})},
+          {"record", %({"second":"b"}), %({"second":"b"})},
+          {"record", %({"second":"b","record":"c"}), %({"second":"b","record":"address"})},
+        }.each do |route_parameter, body, expected|
+          request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/json"}, body)
+          request.matched_route[route_parameter] = "address"
+          reader = BodyFieldReader.new(create_context(request))
+          reader.bound_fields(PlainFieldSchema).should eq({JSON.parse(expected).as_h.to_a, [] of String})
+        end
+      end
+    end
   end
 end
