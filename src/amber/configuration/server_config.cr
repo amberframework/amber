@@ -60,12 +60,28 @@ module Amber::Configuration
       !key_file.nil? && !cert_file.nil?
     end
 
+    # The messages that refuse the two files, `key_file` first; none when the
+    # server may start. Without either file the server speaks plain HTTP. As
+    # soon as one of them is set, blank included, both must name a path, so an
+    # app that asks for HTTPS never serves plain HTTP instead.
+    def self.list_of_file_refusals(key_file : String?, cert_file : String?) : Array(String)
+      return [] of String if key_file.nil? && cert_file.nil?
+
+      { {"key_file", key_file}, {"cert_file", cert_file} }.compact_map do |setting, path|
+        next unless path.nil? || path.blank?
+        "server.ssl.#{setting} is #{path ? "empty" : "not set"}; HTTPS needs both server.ssl.key_file and server.ssl.cert_file. " \
+        "Set both, or leave both out to serve plain HTTP"
+      end
+    end
+
     # Raises `Amber::Exceptions::ConfigurationError` listing every setting
-    # Amber's TLS cannot run: an empty cipher suite or group list, a name it
-    # does not know, or a session ticket count outside 0 to 16. A single
-    # refusal keeps its own message.
+    # Amber's TLS cannot run: one of the two files without the other, an empty
+    # cipher suite or group list, a name it does not know, or a session ticket
+    # count outside 0 to 16. A single refusal keeps its own message.
     def validate! : Nil
-      list_of_refusals = [] of Amber::Exceptions::ConfigurationError
+      list_of_refusals = self.class.list_of_file_refusals(key_file, cert_file).map do |message|
+        Amber::Exceptions::ConfigurationError.new(message)
+      end
       add_name_refusal(list_of_refusals, "cipher_suites", list_of_cipher_suites, LIST_OF_SUPPORTED_CIPHER_SUITES)
       add_name_refusal(list_of_refusals, "key_exchange_groups", list_of_key_exchange_groups, LIST_OF_SUPPORTED_KEY_EXCHANGE_GROUPS)
       unless session_ticket_count.in?(0..LARGEST_SESSION_TICKET_COUNT)
@@ -663,17 +679,10 @@ module Amber::Configuration
         end
       end
 
-      if ssl.is_enabled?
-        if ssl.key_file && !File.exists?(ssl.key_file.not_nil!)
-          list_of_refusals << Amber::Exceptions::ConfigurationError.new(
-            "server.ssl.key_file does not exist: #{ssl.key_file}"
-          )
-        end
-        if ssl.cert_file && !File.exists?(ssl.cert_file.not_nil!)
-          list_of_refusals << Amber::Exceptions::ConfigurationError.new(
-            "server.ssl.cert_file does not exist: #{ssl.cert_file}"
-          )
-        end
+      { {"key_file", ssl.key_file}, {"cert_file", ssl.cert_file} }.each do |setting, path|
+        # `ssl.validate!` has already refused a blank path.
+        next if path.nil? || path.blank? || File.exists?(path)
+        list_of_refusals << Amber::Exceptions::ConfigurationError.new("server.ssl.#{setting} does not exist: #{path}")
       end
 
       Amber::Exceptions::ConfigurationError.raise_collected(list_of_refusals)

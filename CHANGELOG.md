@@ -4,6 +4,11 @@
 
 ### Upgrade notes
 
+- **An app with only one of `server.ssl.key_file` and `server.ssl.cert_file`
+  no longer starts** (#2512). Before, it served plain HTTP without a warning.
+  The error names the missing file: set both to serve HTTPS, or remove both to
+  serve plain HTTP. An empty value, such as an environment variable set to
+  nothing, is refused too.
 - In an action with a request schema, `params[:id]` on `PUT /posts/:id` now
   answers the address and no longer an `id` in the body, whether the schema
   leaves `id` out or has a plain `field :id`. An app that relied on the body's
