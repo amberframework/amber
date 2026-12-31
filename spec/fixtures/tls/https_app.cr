@@ -20,107 +20,113 @@ require "./recording_mail_server"
 
 private alias BerylTLS = ::Beryl::TLS
 
-{% if flag?(:use_openssl) %}
-  require "../../../src/amber"
+require "../../../src/amber"
 
-  # Each child starts a private process group. Cluster.fork passes the
-  # environment and output descriptor to the workers, but no arguments.
-  lib LibClusterProbe
-    fun setpgid(pid : LibC::PidT, group : LibC::PidT) : LibC::Int
+# Each child starts a private process group. Cluster.fork passes the
+# environment and output descriptor to the workers, but no arguments.
+lib LibClusterProbe
+  fun setpgid(pid : LibC::PidT, group : LibC::PidT) : LibC::Int
+end
+
+private def probe_cluster(directory : String, count : UInt8, mode : String, client : BerylTLS::Context::Client) : Nil
+  port = TCPServer.open("127.0.0.1", 0) { |tcp| tcp.local_address.port }
+  env = {"TLS_TEST_CHAIN" => directory, "TLS_TEST_MODE" => mode, "FORKED" => "0",
+         "TLS_TEST_PORT" => port.to_s, "TLS_TEST_PROCESSES" => count.to_s}
+  log_path = File.join(directory, "cluster-#{count}-#{mode}.log")
+  parent = File.open(log_path, "w") do |log|
+    Process.new(PROGRAM_NAME, env: env, output: log, error: log)
   end
-
-  private def probe_cluster(directory : String, count : UInt8, group : String, client : BerylTLS::Context::Client) : Nil
-    port = TCPServer.open("127.0.0.1", 0) { |tcp| tcp.local_address.port }
-    env = {"TLS_TEST_CHAIN" => directory, "TLS_TEST_GROUP" => group, "FORKED" => "0",
-           "TLS_TEST_PORT" => port.to_s, "TLS_TEST_PROCESSES" => count.to_s}
-    log_path = File.join(directory, "cluster-#{count}-#{group}.log")
-    parent = File.open(log_path, "w") do |log|
-      Process.new(PROGRAM_NAME, env: env, output: log, error: log)
-    end
-    finished = Channel(Process::Status).new(1)
-    spawn(name: "wait for HTTPS parent") { finished.send(parent.wait) }
-    waited = false
-    begin
-      if group == "x25519"
-        deadline = Time.instant + 8.seconds
-        peer = loop do
-          raise "cluster did not listen: #{File.read(log_path)}" if Time.instant > deadline
-          if File.read(log_path).lines.count(&.starts_with?("worker=")) == count
-            break TCPSocket.new("127.0.0.1", port)
-          end
-          sleep 10.milliseconds
-        rescue Socket::ConnectError
-          sleep 10.milliseconds
+  finished = Channel(Process::Status).new(1)
+  spawn(name: "wait for HTTPS parent") { finished.send(parent.wait) }
+  waited = false
+  begin
+    if mode == "valid"
+      # A single process serves by itself and starts no worker.
+      expected_workers = count == 1 ? 0 : count
+      deadline = Time.instant + 8.seconds
+      peer = loop do
+        raise "cluster did not listen: #{File.read(log_path)}" if Time.instant > deadline
+        if File.read(log_path).lines.count(&.starts_with?("worker=")) == expected_workers
+          break TCPSocket.new("127.0.0.1", port)
         end
-        peer.read_timeout = 5.seconds
-        socket = BerylTLS::Socket::Client.new(peer, client, sync_close: true, hostname: "localhost")
-        socket << "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
-        socket.flush
-        answer = HTTP::Client::Response.from_io(socket)
-        socket.close
-        STDOUT.puts "cluster_answer=#{answer.status_code} #{answer.body}"
-      else
-        select
-        when status = finished.receive
-          waited = true
-          STDOUT.puts "cluster_#{count}_exit=#{status.exit_code}"
-          STDOUT.puts "cluster_#{count}_empty=#{!Process.exists?(-parent.pid)}"
-        when timeout(8.seconds)
-          raise "parent still running: #{File.read(log_path)}"
-        end
+        sleep 10.milliseconds
+      rescue Socket::ConnectError
+        sleep 10.milliseconds
       end
-      lines = File.read(log_path).lines
-      STDOUT.puts "cluster_#{count}_#{group}_workers=#{lines.count(&.starts_with?("worker="))}"
-      lines.each { |line| STDOUT.puts line if line.starts_with?("cluster_#{count}_error=") }
-    ensure
-      if Process.exists?(-parent.pid)
-        Process.signal(Signal::KILL, -parent.pid)
-      elsif !waited && parent.exists?
-        parent.signal(Signal::KILL)
+      peer.read_timeout = 5.seconds
+      socket = BerylTLS::Socket::Client.new(peer, client, sync_close: true, hostname: "localhost")
+      socket << "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+      socket.flush
+      answer = HTTP::Client::Response.from_io(socket)
+      socket.close
+      STDOUT.puts "cluster_#{count}_valid_answer=#{answer.status_code} #{answer.body}"
+    else
+      select
+      when status = finished.receive
+        waited = true
+        STDOUT.puts "cluster_#{count}_#{mode}_exit=#{status.exit_code}"
+        STDOUT.puts "cluster_#{count}_#{mode}_empty=#{!Process.exists?(-parent.pid)}"
+      when timeout(8.seconds)
+        raise "parent still running: #{File.read(log_path)}"
       end
-      finished.receive unless waited
     end
+    lines = File.read(log_path).lines
+    STDOUT.puts "cluster_#{count}_#{mode}_workers=#{lines.count(&.starts_with?("worker="))}"
+    lines.each { |line| STDOUT.puts line if line.starts_with?("cluster_#{count}_#{mode}_error=") }
+  ensure
+    if Process.exists?(-parent.pid)
+      Process.signal(Signal::KILL, -parent.pid)
+    elsif !waited && parent.exists?
+      parent.signal(Signal::KILL)
+    end
+    finished.receive unless waited
   end
+end
 
-  class ClusterProbe < Amber::Controller::Base
-    # Identifies an HTTPS response from a running worker.
-    def index : String
-      "served by a worker"
-    end
+class ClusterProbe < Amber::Controller::Base
+  # Tells which kind of process answered the HTTPS request.
+  def index : String
+    Amber::Cluster.worker? ? "served by a worker" : "served by the parent"
   end
+end
 
-  if directory = ENV["TLS_TEST_CHAIN"]?
-    if Amber::Cluster.master? && LibClusterProbe.setpgid(0, 0) != 0
-      raise "could not isolate the cluster"
-    end
+if directory = ENV["TLS_TEST_CHAIN"]?
+  if Amber::Cluster.master? && LibClusterProbe.setpgid(0, 0) != 0
+    raise "could not isolate the cluster"
+  end
+  mode = ENV.fetch("TLS_TEST_MODE")
+  settings = Amber.settings.server
+  settings.host = "127.0.0.1"
+  settings.port = ENV.fetch("TLS_TEST_PORT").to_i
+  settings.process_count = ENV.fetch("TLS_TEST_PROCESSES").to_i
+  # Each mode has at most one unusable value beside supported settings.
+  unusable_file = File.join(directory, "unusable.pem")
+  settings.ssl.key_file = mode == "key_file" ? unusable_file : File.join(directory, "localhost_private_key.pem")
+  settings.ssl.cert_file = mode == "cert_file" ? unusable_file : File.join(directory, "localhost_chain.pem")
+  settings.ssl.list_of_key_exchange_groups = ["x25519"]
+  if mode == "group"
     # Give Amber one extra name in this process only. Every OpenSSL version
     # must now decide for itself whether it can offer this test group.
     Amber::Configuration::SSLConfig::LIST_OF_SUPPORTED_KEY_EXCHANGE_GROUPS << "amber_test_group"
-    settings = Amber.settings.server
-    settings.host = "127.0.0.1"
-    settings.port = ENV.fetch("TLS_TEST_PORT").to_i
-    settings.process_count = ENV.fetch("TLS_TEST_PROCESSES").to_i
-    settings.ssl.key_file = File.join(directory, "localhost_private_key.pem")
-    settings.ssl.cert_file = File.join(directory, "localhost_chain.pem")
-    settings.ssl.list_of_key_exchange_groups = [ENV.fetch("TLS_TEST_GROUP")]
-    Amber::Server.configure do
-      routes :web do
-        get "/", ClusterProbe, :index
-      end
-    end
-    if Amber::Cluster.worker?
-      STDOUT.puts "worker=#{Process.pid}"
-      STDOUT.flush
-    end
-    begin
-      Amber::Server.start
-    rescue error : Amber::Exceptions::ConfigurationError
-      STDERR.puts "cluster_#{settings.process_count}_error=#{error.class}: #{error.message}"
-      exit 1
-    end
-    exit
+    settings.ssl.list_of_key_exchange_groups = ["amber_test_group"]
   end
-{% end %}
+  Amber::Server.configure do
+    routes :web do
+      get "/", ClusterProbe, :index
+    end
+  end
+  if Amber::Cluster.worker?
+    STDOUT.puts "worker=#{Process.pid}"
+    STDOUT.flush
+  end
+  begin
+    Amber::Server.start
+  rescue error : Amber::Exceptions::ConfigurationError
+    STDERR.puts "cluster_#{settings.process_count}_#{mode}_error=#{error.class}: #{error.message.to_s.sub(directory + "/", "")}"
+    exit 1
+  end
+  exit
+end
 
 # The directory make_spec_chain.sh wrote the chain into.
 chain_directory = ARGV[0]
@@ -196,6 +202,56 @@ listener_settings = Amber::Configuration::SSLConfig.new
   STDOUT.puts "context=#{Amber::SSL.new(key_file, chain_file).generate_tls.class}"
 {% end %}
 
+# The startup check with one value changed at a time, then with none changed.
+{"valid", "tickets", "no_key_file", "no_cert_file", "missing_key_file", "missing_cert_file"}.each do |change|
+  checked_settings = Amber::Configuration::SSLConfig.new
+  checked_settings.list_of_key_exchange_groups = ["secp256r1"]
+  checked_settings.key_file = key_file
+  checked_settings.cert_file = chain_file
+  if change == "tickets"
+    checked_settings.session_ticket_count = 17
+  elsif change == "no_key_file"
+    checked_settings.key_file = nil
+  elsif change == "no_cert_file"
+    checked_settings.cert_file = nil
+  elsif change == "missing_key_file"
+    checked_settings.key_file = "absent.pem"
+  elsif change == "missing_cert_file"
+    checked_settings.cert_file = "absent.pem"
+  end
+  begin
+    Amber::TLS.check_listener_settings!(checked_settings)
+    STDOUT.puts "check_#{change}=accepted"
+  rescue error : Amber::Exceptions::ConfigurationError
+    STDOUT.puts "check_#{change}=#{error.message}"
+  end
+end
+
+# Refuses the listener it is offered, before taking ownership of it.
+private class HTTPServerThatRefusesListener < HTTP::Server
+  class Refusal < Exception
+  end
+
+  getter offered : Socket::Server?
+
+  def bind(socket : Socket::Server) : Nil
+    @offered = socket
+    raise Refusal.new("listener refused")
+  end
+end
+
+refusing_server = HTTPServerThatRefusesListener.new(&.response.print("unused"))
+begin
+  Amber::TLS::Backend.bind_listener(refusing_server, "127.0.0.1", 0, key_file, chain_file, false, ssl_settings: listener_settings)
+  STDOUT.puts "refused_bind=accepted"
+rescue error
+  offered = refusing_server.offered
+  raise "expected TLS over TCP" unless offered && offered.responds_to?(:wrapped)
+  refused_listener = offered.wrapped
+  raise "expected the TCP listener" unless refused_listener.is_a?(Amber::Server::TCPListener)
+  STDOUT.puts "refused_bind=#{error.class}: #{error.message},#{refused_listener.closed?}"
+end
+
 {-1, 65_536, 0, 65_535}.each do |port|
   probe = HTTPServerThatRecordsListener.new(&.response.print("unused"))
   backlog = port == 0 ? 1_u16 : UInt16::MAX
@@ -207,6 +263,7 @@ listener_settings = Amber::Configuration::SSLConfig.new
     tcp = listener.wrapped
     raise "expected the TCP listener" unless tcp.is_a?(Amber::Server::TCPListener)
     STDOUT.puts "port_#{port}=#{address.port},#{tcp.listen_backlog}"
+    STDOUT.puts "port_#{port}_closed=#{tcp.closed?}"
   rescue error : ArgumentError
     STDOUT.puts "port_#{port}=#{error.class}: #{error.message}"
   ensure
@@ -405,13 +462,17 @@ client_context = BerylTLS::Context::Client.new
 client_context.ca_certificates = ca_file
 client_context.alpn_protocols = ["http/1.1"]
 
-{% if flag?(:use_openssl) %}
-  Amber::Server.instance.check_listener_settings!
-  STDOUT.puts "http_only=accepted"
-  probe_cluster(chain_directory, 1_u8, "amber_test_group", client_context)
-  probe_cluster(chain_directory, 2_u8, "amber_test_group", client_context)
-  probe_cluster(chain_directory, 2_u8, "x25519", client_context)
-{% end %}
+Amber::Server.instance.check_listener_settings!
+STDOUT.puts "http_only=accepted"
+File.write(File.join(chain_directory, "unusable.pem"), "not a PEM file\n")
+{1_u8, 2_u8}.each do |count|
+  {% if flag?(:use_openssl) %}
+    probe_cluster(chain_directory, count, "group", client_context)
+  {% end %}
+  {"cert_file", "key_file", "valid"}.each do |mode|
+    probe_cluster(chain_directory, count, mode, client_context)
+  end
+end
 
 # A client whose handshake fails first: the listener keeps serving.
 plain_client = TCPSocket.new("127.0.0.1", address.port)

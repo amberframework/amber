@@ -1,6 +1,6 @@
 # 0088. OpenSSL is a supported build choice for HTTPS and SMTP
 
-Date: 2026-12-30. Pull request: pending. Issue: None.
+Date: 2026-12-30. Pull request: #2503. Issue: #2504.
 
 ## What was chosen
 

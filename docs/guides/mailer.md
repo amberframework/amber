@@ -158,7 +158,7 @@ end
 | `smtp_password` | `nil` | SMTP AUTH LOGIN password |
 | `use_tls` | `true` | STARTTLS (port 587), TLS 1.3 by default. Needs `require "amber/tls"` (see below) |
 | `use_implicit_tls` | `false` | TLS from the first byte (port 465, RFC 8314), TLS 1.3 by default. When set, `use_tls` is not used |
-| `ca_certificates_file` | `nil` | PEM file of the certificates the server's chain is verified against, in place of the Mozilla roots (e.g. a private CA) |
+| `ca_certificates_file` | `nil` | PEM file of the certificates the server's chain is verified against, in place of the build's own roots (e.g. a private CA). Beryl brings the Mozilla roots, OpenSSL uses the system's |
 | `default_from` | `"noreply@example.com"` | Default sender when `from` is not called |
 | `helo_domain` | `"localhost"` | Domain sent in EHLO command |
 

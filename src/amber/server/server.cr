@@ -117,13 +117,15 @@ module Amber
       {% end %}
 
       loop do
-        Log.info { "Server started in #{paint(Amber.env, :yellow)}." }
-        Log.info { paint("Startup Time #{Time.local - time}", :white) }
-        server.listen
-        break
-      rescue e : IO::Error
-        Log.error(exception: e) { "Restarting server..." }
-        sleep 1.second
+        begin
+          Log.info { "Server started in #{paint(Amber.env, :yellow)}." }
+          Log.info { paint("Startup Time #{Time.local - time}", :white) }
+          server.listen
+          break
+        rescue e : IO::Error
+          Log.error(exception: e) { "Restarting server..." }
+          sleep 1.second
+        end
       end
     end
 
@@ -182,7 +184,7 @@ module Amber
     def self.build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : UInt32) : RequestSlotPool?
       unless request_slots.enabled?
         Log.info { describe_request_slots(request_slots, nil) }
-        return
+        return nil
       end
 
       count = request_slots.count || RequestSlotPool.count_for(max_connections)
@@ -302,7 +304,7 @@ module Amber
         Amber::Configuration::ServerConfig.check_unix_socket!(settings.server_terminates_tls?, settings.process_count)
       end
       {% if Amber::TLS.has_constant?(:Backend) %}
-        Amber::TLS::Backend.check_listener_settings!(settings.server.ssl) if ssl_enabled?
+        Amber::TLS.check_listener_settings!(settings.server.ssl) if ssl_enabled?
       {% else %}
         raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::LISTENER) if ssl_enabled?
         mailer = settings.mailer
@@ -461,15 +463,17 @@ module Amber
     private def self.hold_unix_socket_lock(lock_file : IO::FileDescriptor, lock_path : String, lock_timeout : Time::Span, & : -> Socket::UNIXAddress) : Socket::UNIXAddress
       attempts_left = (lock_timeout / UNIX_SOCKET_LOCK_RETRY_INTERVAL).ceil.to_i
       loop do
-        lock_file.flock_exclusive(blocking: false)
-        break
-      rescue error : IO::Error
-        raise error unless error.os_error == Errno::EWOULDBLOCK
-        if attempts_left <= 0
-          raise Socket::BindError.new("server.unix_socket lock file #{lock_path} is held by another process")
+        begin
+          lock_file.flock_exclusive(blocking: false)
+          break
+        rescue error : IO::Error
+          raise error unless error.os_error == Errno::EWOULDBLOCK
+          if attempts_left <= 0
+            raise Socket::BindError.new("server.unix_socket lock file #{lock_path} is held by another process")
+          end
+          attempts_left -= 1
+          sleep UNIX_SOCKET_LOCK_RETRY_INTERVAL
         end
-        attempts_left -= 1
-        sleep UNIX_SOCKET_LOCK_RETRY_INTERVAL
       end
 
       begin

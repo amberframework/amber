@@ -249,6 +249,28 @@ describe "Mail over STARTTLS, line by line (RFC 3207 section 4)" do
   end
 end
 
+# What stops startup in each build. The two files hold the text "not a PEM file".
+private REFUSED_STARTUPS = {
+  "defaults" => {
+    "cert_file" => "server.ssl.cert_file cannot be used: unusable.pem (a certified key needs at least its leaf certificate)",
+    "key_file"  => "server.ssl.key_file cannot be used: unusable.pem (no PRIVATE KEY, EC PRIVATE KEY or RSA PRIVATE KEY block)",
+  },
+  "fallback" => {
+    "cert_file" => "server.ssl.cert_file cannot be used: unusable.pem (SSL_CTX_use_certificate_chain_file: ",
+    "key_file"  => "server.ssl.key_file cannot be used: unusable.pem (SSL_CTX_use_PrivateKey_file: ",
+    "group"     => "OpenSSL cannot apply server.ssl.key_exchange_groups: amber_test_group. Name groups this OpenSSL supports, such as x25519 and secp256r1, or drop -Duse_openssl.",
+  },
+}
+
+# The parent must report an error that starts with *message*, exit with 1 and leave no process behind.
+private def expect_refused_startup(outcome : HTTPSAppProbe::Outcome, count : Int32, mode : String, message : String) : Nil
+  key = "cluster_#{count}_#{mode}"
+  outcome.value_for("#{key}_error").should start_with("Amber::Exceptions::ConfigurationError: #{message}"), outcome.output
+  outcome.value_for("#{key}_exit").should eq "1"
+  outcome.value_for("#{key}_workers").should eq "0"
+  outcome.value_for("#{key}_empty").should eq "true"
+end
+
 describe "TLS backend and version policy" do
   {"defaults" => {"", Amber::TLS::BERYL_POLICY}, "fallback" => {"-Duse_openssl", Amber::TLS::FALLBACK_POLICY}}.each do |build, choice|
     flags, policy = choice
@@ -305,7 +327,86 @@ describe "TLS backend and version policy" do
         end
       end
 
+      describe "#check_listener_settings!" do
+        it "allows plain HTTP without reading any TLS setting" do
+          HTTPSAppProbe.outcome(flags).value_for("http_only").should eq "accepted"
+        end
+
+        context "at the boundary: usable files with one process and with two" do
+          {1 => "0 served by the parent", 2 => "2 served by a worker"}.each do |count, expected|
+            it "serves a verified HTTPS request with process_count #{count}" do
+              outcome = HTTPSAppProbe.outcome(flags)
+              workers, _, answer = expected.partition(' ')
+              outcome.value_for("cluster_#{count}_valid_answer").should eq("200 #{answer}"), outcome.output
+              outcome.value_for("cluster_#{count}_valid_workers").should eq workers
+            end
+          end
+        end
+
+        context "just past the boundary: a certificate, key or group the backend cannot use" do
+          REFUSED_STARTUPS[build].each do |mode, message|
+            {1, 2}.each do |count|
+              it "exits before starting workers for an unusable #{mode} with process_count #{count}" do
+                outcome = HTTPSAppProbe.outcome(flags)
+                outcome.value_for("cluster_#{count}_#{mode}_exit").should_not eq("0"), outcome.output
+                expect_refused_startup(outcome, count, mode, message)
+              end
+            end
+          end
+        end
+      end
+
+      describe ".check_listener_settings!" do
+        it "refuses a preference before the files are read" do
+          HTTPSAppProbe.outcome(flags).value_for("check_tickets").should eq "server.ssl.session_ticket_count must be between 0 and 16, got 17"
+        end
+
+        context "at the boundary: both files set and readable" do
+          it "accepts the settings each refused case starts from" do
+            HTTPSAppProbe.outcome(flags).value_for("check_valid").should eq "accepted"
+          end
+        end
+
+        context "just past the boundary: one file not set" do
+          {"key_file", "cert_file"}.each do |setting|
+            it "asks for both files when #{setting} is not set" do
+              outcome = HTTPSAppProbe.outcome(flags)
+              outcome.value_for("check_no_#{setting}").should_not eq "accepted"
+              outcome.value_for("check_no_#{setting}").should eq "server.ssl needs both key_file and cert_file"
+            end
+          end
+        end
+      end
+
+      describe ".unusable_file" do
+        it "names the setting and the path" do
+          HTTPSAppProbe.outcome(flags).value_for("check_missing_key_file").to_s.should start_with "server.ssl.key_file cannot be used: absent.pem"
+        end
+
+        context "at the boundary: files that exist" do
+          it "reports nothing" do
+            HTTPSAppProbe.outcome(flags).value_for("check_valid").should eq "accepted"
+          end
+        end
+
+        context "just past the boundary: a file that is gone" do
+          {"key_file", "cert_file"}.each do |setting|
+            it "adds the reason to #{setting}" do
+              refusal = HTTPSAppProbe.outcome(flags).value_for("check_missing_#{setting}").to_s
+              refusal.should_not eq "accepted"
+              refusal.should match /\Aserver\.ssl\.#{setting} cannot be used: absent\.pem \(.+\)\z/
+            end
+          end
+        end
+      end
+
       describe ".bind_listener" do
+        it "closes the TCP listener and keeps the original error when the server refuses it" do
+          outcome = HTTPSAppProbe.outcome(flags)
+          outcome.value_for("refused_bind").should eq("HTTPServerThatRefusesListener::Refusal: listener refused,true"), outcome.output
+          outcome.value_for("port_0_closed").should eq "false"
+        end
+
         context "at the boundary: ports 0 and 65535" do
           it "binds an ephemeral port and the largest port with the requested backlog limits" do
             outcome = HTTPSAppProbe.outcome(flags)
@@ -452,33 +553,6 @@ describe "TLS backend and version policy" do
   end
 
   context "OpenSSL" do
-    describe "#check_listener_settings!" do
-      it "allows plain HTTP even when the system cannot offer the default HTTPS groups" do
-        HTTPSAppProbe.outcome("-Duse_openssl").value_for("http_only").should eq "accepted"
-      end
-
-      context "at the boundary: two processes" do
-        it "serves a verified HTTPS request with two workers and a supported group" do
-          outcome = HTTPSAppProbe.outcome("-Duse_openssl")
-          outcome.value_for("cluster_answer").should eq("200 served by a worker"), outcome.output
-          outcome.value_for("cluster_2_x25519_workers").should eq "2"
-        end
-      end
-
-      context "just past the boundary: a group the backend cannot offer" do
-        {1, 2}.each do |count|
-          it "exits before starting workers for an unsupported group with process_count #{count}" do
-            outcome = HTTPSAppProbe.outcome("-Duse_openssl")
-            outcome.value_for("cluster_#{count}_exit").should_not eq "0"
-            outcome.value_for("cluster_#{count}_exit").should eq("1"), outcome.output
-            outcome.value_for("cluster_#{count}_error").should eq "Amber::Exceptions::ConfigurationError: OpenSSL cannot apply server.ssl.key_exchange_groups: amber_test_group. Name groups this OpenSSL supports, such as x25519 and secp256r1, or drop -Duse_openssl."
-            outcome.value_for("cluster_#{count}_amber_test_group_workers").should eq "0"
-            outcome.value_for("cluster_#{count}_empty").should eq "true"
-          end
-        end
-      end
-    end
-
     describe "fallback handshake and reader allocation" do
       it "allows zero growth and exactly the RSS limit, then names the first excess byte" do
         allocation_failure("rss_200", 0_u64, RSS_GROWTH_LIMIT).should be_nil

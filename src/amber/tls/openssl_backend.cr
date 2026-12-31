@@ -89,20 +89,27 @@ module Amber::TLS::OpenSSLBackend
     end
   end
 
-  # Checks the configured preferences before the parent starts workers.
-  def self.check_listener_settings!(ssl_settings : Amber::Configuration::SSLConfig) : Nil
-    configured_context(ssl_settings)
-  end
-
   # Builds the listener context from the same settings as Beryl.
   def self.server_context(key_file : String, cert_file : String,
                           list_of_alpn_protocols : Array(String) = Amber::TLS::LIST_OF_ALPN_PROTOCOLS, *,
                           ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : ServerContext
     context = configured_context(ssl_settings)
-    context.certificate_chain = cert_file
-    context.private_key = key_file
+    load_file("cert_file", cert_file) do
+      context.certificate_chain = cert_file
+    end
+    load_file("key_file", key_file) do
+      context.private_key = key_file
+    end
     context.alpn_protocols = list_of_alpn_protocols
     context
+  end
+
+  # Names the setting whose PEM file OpenSSL could not load. OpenSSL also
+  # refuses a key that does not belong to the certificate loaded before it.
+  private def self.load_file(setting : String, path : String, &) : Nil
+    yield
+  rescue error : ::OpenSSL::Error
+    raise Amber::TLS.unusable_file(setting, path, error)
   end
 
   private def self.configured_context(ssl_settings : Amber::Configuration::SSLConfig) : ServerContext

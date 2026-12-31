@@ -32,7 +32,7 @@ end
 Amber::Server.start
 ```
 
-Point the two PEM paths at your private key and certificate chain, then request `https://localhost:8443/status`. Keep [`require "amber/tls"`](../../spec/amber/ssl/tls_opt_in_spec.cr#L29 "spec/amber/ssl/tls_opt_in_spec.cr:29") when Amber handles TLS. By default the listener uses [TLS 1.3 on Beryl](../../spec/amber/ssl/tls_opt_in_spec.cr#L99 "spec/amber/ssl/tls_opt_in_spec.cr:99") and [refuses a TLS 1.2-only client](../../spec/amber/ssl/tls_opt_in_spec.cr#L126 "spec/amber/ssl/tls_opt_in_spec.cr:126").
+Point the two PEM paths at your private key and certificate chain, then request `https://localhost:8443/status`. Keep [`require "amber/tls"`](../../spec/amber/ssl/tls_opt_in_spec.cr#L36 "spec/amber/ssl/tls_opt_in_spec.cr:36") when Amber handles TLS. By default the listener uses [TLS 1.3 on Beryl](../../spec/amber/ssl/tls_opt_in_spec.cr#L106 "spec/amber/ssl/tls_opt_in_spec.cr:106") and [refuses a TLS 1.2-only client](../../spec/amber/ssl/tls_opt_in_spec.cr#L133 "spec/amber/ssl/tls_opt_in_spec.cr:133").
 
 HTTP/2 is [on by default](../../spec/amber/configuration/http2_config_spec.cr#L15 "spec/amber/configuration/http2_config_spec.cr:15"). During TLS negotiation, ALPN selects the application protocol for each connection.
 

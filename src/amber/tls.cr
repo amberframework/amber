@@ -39,16 +39,27 @@ module Amber
       server.is_a?(Amber::HTTP2::DualProtocolServer) && server.config.enabled? ? LIST_OF_ALPN_PROTOCOLS : LIST_OF_HTTP1_ALPN_PROTOCOLS
     end
 
+    # Builds the selected backend's listener context once and discards it, so
+    # a preference, certificate or key it cannot use stops the parent process
+    # before jobs or workers start. `bind_listener` reports the same errors.
+    def self.check_listener_settings!(ssl_settings : Amber::Configuration::SSLConfig) : Nil
+      key_file = ssl_settings.key_file
+      cert_file = ssl_settings.cert_file
+      raise Amber::Exceptions::ConfigurationError.new("server.ssl needs both key_file and cert_file") unless key_file && cert_file
+
+      Backend.server_context(key_file, cert_file, ssl_settings: ssl_settings)
+    end
+
+    # The refusal both backends give for a `server.ssl` file they cannot use.
+    def self.unusable_file(setting : String, path : String, error : Exception) : Amber::Exceptions::ConfigurationError
+      Amber::Exceptions::ConfigurationError.new("server.ssl.#{setting} cannot be used: #{path} (#{error.message})")
+    end
+
     # Amber's TLS on Beryl: TLS 1.3, certificates verified against the
     # Mozilla roots (or a CA file the app names), no OpenSSL.
     module BerylBackend
       alias ProtocolError = ::Beryl::TLS::Error
       POLICY = BERYL_POLICY
-
-      # Checks the configured preferences before the parent starts workers.
-      def self.check_listener_settings!(ssl_settings : Amber::Configuration::SSLConfig) : Nil
-        configured_context(ssl_settings)
-      end
 
       # Returns the server context for the PEM key and certificate chain
       # files, offering *list_of_alpn_protocols*, with the cipher suites, key
@@ -60,10 +71,26 @@ module Amber
                               list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS, *,
                               ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : ::Beryl::TLS::Context::Server
         context = configured_context(ssl_settings)
-        context.certificate_chain = cert_file
-        context.private_key = key_file
+        load_file("cert_file", cert_file) do
+          context.certificate_chain = cert_file
+        end
+        load_file("key_file", key_file) do
+          context.private_key = key_file
+        end
+        # Beryl reads a file without a certificate as an empty chain. Joining
+        # the chain and the key here reports it now, not at the first handshake.
+        load_file("cert_file", cert_file) do
+          context.certified_key
+        end
         context.alpn_protocols = list_of_alpn_protocols
         context
+      end
+
+      # Names the setting whose PEM file could not be read or decoded.
+      private def self.load_file(setting : String, path : String, &) : Nil
+        yield
+      rescue error : ::Beryl::Error | ::File::Error | ArgumentError
+        raise Amber::TLS.unusable_file(setting, path, error)
       end
 
       private def self.configured_context(ssl_settings : Amber::Configuration::SSLConfig) : ::Beryl::TLS::Context::Server

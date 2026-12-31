@@ -184,10 +184,11 @@ crystal-alpha build src/my_app.cr -Duse_openssl
 ```
 
 The fallback applies the same listener settings.
-When HTTPS is enabled, Amber checks the cipher suites, key exchange groups
-and ticket count before it starts jobs or binds the listener. With several
-processes, the parent checks them before it starts any workers. If OpenSSL
-cannot apply a value, the process exits with an error naming the setting.
+When HTTPS is enabled, Amber checks the cipher suites, key exchange groups,
+ticket count, certificate and key before it starts jobs or binds the listener.
+With several processes, the parent checks them before it starts any workers.
+If the selected build cannot use a value or a file, the process exits with an
+error naming the setting. Both builds do this.
 For example, Ubuntu 24.04 ships OpenSSL 3.0, which cannot offer the default
 `X25519MLKEM768` group.
 To use classical groups on that system, set the list explicitly.
