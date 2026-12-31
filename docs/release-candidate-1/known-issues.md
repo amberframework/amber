@@ -168,7 +168,7 @@ One row applies to every database, #596.
 | Issue | What you would write | What to do instead |
 |---|---|---|
 | [#596](https://github.com/crimson-knight/grant/issues/596) | Nested `with_connection` on one adapter inside a method with `ensure` | Pass the outer connection through so cleanup runs once. |
-| [#448](https://github.com/crimson-knight/grant/issues/448) | Rename `t1` to `t3` while a view uses `t1` as another table’s alias | Drop the view, rename the table and recreate the view. |
+| [#448](https://github.com/crimson-knight/grant/issues/448) | Rename `t1` to `t3` while a view uses `t1` as another table’s alias | First list the views: `SELECT name, sql FROM sqlite_master WHERE type = 'view'`. **If two names differ only in the case of a letter such as é (`é` and `É`), run the change in the `sqlite3` shell:** there, drop the view, rename the table and recreate the view under a name that differs from every other view in more than the case of a letter. Grant's own engine drops both views. If no two names are that close, drop the view, rename the table and recreate the view as before. |
 | [#450](https://github.com/crimson-knight/grant/issues/450) | Handwritten `DROP COLUMN email` with `'email'` in a table check or partial index condition | Test `remove_column` on a copy and compare every check and index before using the result. |
 | [#473](https://github.com/crimson-knight/grant/issues/473) | Handwritten `DROP COLUMN a` when another column’s `CHECK` uses `a` | Revise the check before using `remove_column`, even on an empty table. |
 | [#423](https://github.com/crimson-knight/grant/issues/423) | `k IN ('a' COLLATE NOCASE)` with one value | Use `k = 'a' COLLATE NOCASE` to match the intended rows. |
