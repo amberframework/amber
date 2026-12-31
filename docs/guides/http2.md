@@ -32,12 +32,12 @@ end
 Amber::Server.start
 ```
 
-Point the two PEM paths at your private key and certificate chain, then request `https://localhost:8443/status`. Keep [`require "amber/tls"`](../../spec/amber/ssl/tls_opt_in_spec.cr#L29 "spec/amber/ssl/tls_opt_in_spec.cr:29") when Amber handles TLS. The listener uses [TLS 1.3 on Beryl](../../spec/amber/ssl/tls_opt_in_spec.cr#L99 "spec/amber/ssl/tls_opt_in_spec.cr:99") and [refuses a TLS 1.2-only client](../../spec/amber/ssl/tls_opt_in_spec.cr#L126 "spec/amber/ssl/tls_opt_in_spec.cr:126").
+Point the two PEM paths at your private key and certificate chain, then request `https://localhost:8443/status`. Keep [`require "amber/tls"`](../../spec/amber/ssl/tls_opt_in_spec.cr#L36 "spec/amber/ssl/tls_opt_in_spec.cr:36") when Amber handles TLS. By default the listener uses [TLS 1.3 on Beryl](../../spec/amber/ssl/tls_opt_in_spec.cr#L106 "spec/amber/ssl/tls_opt_in_spec.cr:106") and [refuses a TLS 1.2-only client](../../spec/amber/ssl/tls_opt_in_spec.cr#L133 "spec/amber/ssl/tls_opt_in_spec.cr:133").
 
 HTTP/2 is [on by default](../../spec/amber/configuration/http2_config_spec.cr#L15 "spec/amber/configuration/http2_config_spec.cr:15"). During TLS negotiation, ALPN selects the application protocol for each connection.
 
 - Amber [negotiates `h2`](../../spec/amber/http2/tls_http2_spec.cr#L107 "spec/amber/http2/tls_http2_spec.cr:107") even when the client [lists `http/1.1` first](../../spec/amber/http2/tls_http2_spec.cr#L115 "spec/amber/http2/tls_http2_spec.cr:115").
-- The same port serves HTTP/1.1 when the client [offers only `http/1.1`](../../spec/amber/http2/tls_http2_spec.cr#L244 "spec/amber/http2/tls_http2_spec.cr:244") or [omits ALPN](../../spec/amber/http2/tls_http2_spec.cr#L323 "spec/amber/http2/tls_http2_spec.cr:323"). Offering [only `h3`](../../spec/amber/http2/tls_http2_spec.cr#L122 "spec/amber/http2/tls_http2_spec.cr:122") yields TLS alert 120 (`no_application_protocol`).
+- The same port serves HTTP/1.1 when the client [offers only `http/1.1`](../../spec/amber/http2/tls_http2_spec.cr#L244 "spec/amber/http2/tls_http2_spec.cr:244") or [omits ALPN](../../spec/amber/http2/tls_http2_spec.cr#L323 "spec/amber/http2/tls_http2_spec.cr:323"). On Beryl, offering [only `h3`](../../spec/amber/http2/tls_http2_spec.cr#L122 "spec/amber/http2/tls_http2_spec.cr:122") yields TLS alert 120 (`no_application_protocol`).
 - With `server.http2.enabled = false`, a mixed offer [selects HTTP/1.1](../../spec/amber/http2/tls_http2_spec.cr#L294 "spec/amber/http2/tls_http2_spec.cr:294") and [`h2` alone gets alert 120](../../spec/amber/http2/tls_http2_spec.cr#L273 "spec/amber/http2/tls_http2_spec.cr:273").
 
 ## Use `h2c` behind a reverse proxy
@@ -160,4 +160,4 @@ Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 8443, "config/tls/key.pem
 server.listen
 ```
 
-The [CI fixture](../../spec/fixtures/http2/h2spec_server.cr#L12) uses separate ports for `h2c` and TLS. When selected, the [`crystal-alpha` conformance step](../../.github/workflows/ci.yml#L591-L632) verifies TLS 1.3 with ALPN `h2` and requires `146 tests, 146 passed, 0 skipped, 0 failed` from `h2spec` 2.6.0 on each transport.
+The [CI fixture](../../spec/fixtures/http2/h2spec_server.cr#L12) uses separate ports for `h2c` and TLS. When selected, the [`crystal-alpha` conformance step](../../.github/workflows/ci.yml#L601-L642) verifies TLS 1.3 with ALPN `h2` and requires `146 tests, 146 passed, 0 skipped, 0 failed` from `h2spec` 2.6.0 on each transport.

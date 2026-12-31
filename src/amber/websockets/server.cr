@@ -4,6 +4,8 @@ module Amber
       extend self
       Log = ::Log.for(self)
 
+      # Builds the upgrade handler for a socket route.
+      # collar: none, extend self exposes .create_endpoint. The reconnect cases in authorization_boundaries_spec.cr drive it.
       def create_endpoint(path, app_socket)
         Log.info { "Socket listening at #{path}" }
         Handler.new(path) do |socket, context|
@@ -50,11 +52,9 @@ module Amber
           # If this is a reconnection, flush buffered messages and invoke callback
           if recovered
             recovered.list_of_buffered_messages.each do |buffered_msg|
-              begin
-                socket.send(buffered_msg)
-              rescue ex : IO::Error
-                Log.error(exception: ex) { "Failed to send buffered message during reconnection" }
-              end
+              socket.send(buffered_msg)
+            rescue ex : Amber::TLS::WireError
+              Log.error(exception: ex) { "Failed to send buffered message during reconnection" }
             end
             instance.on_reconnect
           end

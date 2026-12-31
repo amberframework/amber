@@ -1,7 +1,8 @@
 #!/bin/bash
 # Makes a throwaway CA, intermediate CA and localhost leaf (P-256) in $1 for
 # spec/amber/ssl/tls_opt_in_spec.cr: ca.pem, localhost_chain.pem (leaf first)
-# and localhost_private_key.pem. Run at spec time, so no private key is
+# and localhost_private_key.pem. Two keys belong to no certificate:
+# other_ec_key.pem and other_rsa_key.pem. Run at spec time, so no private key is
 # committed. Needs the openssl command-line tool (OpenSSL 3 or LibreSSL).
 set -euo pipefail
 D="$1"; W=$(mktemp -d); trap 'rm -rf "$W"' EXIT; cd "$W"
@@ -38,3 +39,5 @@ openssl x509 -req -sha256 -in leaf.csr -CA int.pem -CAkey int.$K -set_serial 3 -
 cp root.pem "$D/ca.pem"
 cat leaf.pem int.pem > "$D/localhost_chain.pem"
 openssl pkcs8 -topk8 -nocrypt -in leaf.$K -out "$D/localhost_private_key.pem"
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$D/other_ec_key.pem"
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$D/other_rsa_key.pem"

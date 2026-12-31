@@ -2,6 +2,15 @@ require "socket"
 
 module Amber
   class Server
+    # Converts the server port before any HTTP or HTTPS listener binds.
+    # Zero requests a free port. Values outside UInt16 raise ArgumentError.
+    def self.port_for_binding(port : Int32) : UInt16
+      unless port.in?(0..UInt16::MAX.to_i32)
+        raise ArgumentError.new("server.port must be between 0 and 65535 to bind, got #{port}")
+      end
+      port.to_u16
+    end
+
     # The `TCPServer` Amber's plain-HTTP listener accepts connections on. When
     # `tcp_nodelay?` (`server.tcp_nodelay`, on by default), each accepted
     # socket gets `TCP_NODELAY`, so a small write (a WebSocket message, a short

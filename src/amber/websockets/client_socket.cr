@@ -292,30 +292,21 @@ module Amber
       end
 
       # Sends ping opcode to client : https://tools.ietf.org/html/rfc6455#section-5.5.2
+      # collar: none, heartbeat calls this protected hook. The TLS fixture checks the ping and close failures together.
       protected def beat
-        # A failing socket raises `IO::Error`, or `Beryl::TLS::Error`
-        # from a TLS socket in an app that requires `amber/tls`; both disconnect, so
-        # neither escapes and kills the heartbeat fiber. Closing a dead socket
-        # writes a close frame to the same wire, which raises again; by then the
-        # disconnect cleanup has run and the wire is closed, so that error is
-        # logged and dropped too. The macro is expanded when this method is
-        # instantiated, after every file is required.
-        {% begin %}
-          {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | ::Beryl::TLS::Error".id : "IO::Error".id %}
-          begin
-            @socket.ping
-            @pings.push(Time.utc)
-            @pings.delete_at(0) if @pings.size > 3
-            check_alive!
-          rescue ping_error : {{wire_errors}}
-            Log.debug(exception: ping_error) { "Heartbeat ping failed for socket #{@id}; disconnecting it" }
-            begin
-              disconnect!
-            rescue close_error : {{wire_errors}}
-              Log.debug(exception: close_error) { "Close frame to the dead socket #{@id} failed" }
-            end
-          end
-        {% end %}
+        # A failed ping disconnects the peer. The close frame can fail on
+        # the same wire after cleanup has run.
+        @socket.ping
+        @pings.push(Time.utc)
+        @pings.delete_at(0) if @pings.size > 3
+        check_alive!
+      rescue error : Amber::TLS::WireError
+        Log.debug(exception: error) { "Heartbeat ping failed for socket #{@id}; disconnecting it" }
+        begin
+          disconnect!
+        rescue ex : Amber::TLS::WireError
+          Log.debug(exception: ex) { "Close frame to the dead socket #{@id} failed" }
+        end
       end
 
       protected def subscribed_to_topic?(topic)
