@@ -20,6 +20,14 @@ Check the linked example against your locked version on a copy of your data.
   After the rollback build a new owner and submit the child to it before the save.
 - [Grant #760](https://github.com/crimson-knight/grant/issues/760) — If you submit children through a nested form, call `dup` and save the copy first, the children are stored under the copy and the original saves without them.
   Save the original before you call `dup`.
+- [Grant #784](https://github.com/crimson-knight/grant/issues/784) — `has_many` and `has_one` with `as:` do not save their children with the owner. `owner.save` returns true, but a changed child keeps its old values, a child marked for destruction stays, and a new owner is stored without the children built or appended to it, with or without `autosave: true`.
+  Save the owner first, append the children to the stored owner, and save each changed child itself.
+- [Grant #785](https://github.com/crimson-knight/grant/issues/785) — With `belongs_to ..., autosave: true`, a change made through the reader, such as `book.author.name = "new"`, is not stored by `book.save`, which returns true.
+  Keep the parent in a variable, change it there and call `save!` on it.
+- [Grant #786](https://github.com/crimson-knight/grant/issues/786) — With single table inheritance, a subclass record loaded through its base class loses a change to `nil` or to the column's default. `save` and `update` return true and the database keeps the old value. If such a record moves to another owner, the old owner's counter cache stays too high.
+  Call `reload` on the record before you change it, or load it through its own class. `reset_counters` repairs the counts.
+- [Grant #787](https://github.com/crimson-knight/grant/issues/787) — For associations with `primary_key:`, nested attributes store the owner's id in the child's foreign key in place of the column you named, so the child belongs to nobody or to another owner. `where(owner: owner)`, `counter_cache:` and `touch:` look for the owner by its id too.
+  Append the children to the saved owner in place of nested attributes, and filter by the foreign key column. The issue shows how to repair counts and links already stored.
 - [Grant #485](https://github.com/crimson-knight/grant/issues/485) — On either SQLite engine, a schema dump of a table made with raw SQL leaves out UNIQUE or CHECK written on a column, `WITHOUT ROWID`, a generated column and COLLATE in a key. A database loaded from it takes values the original refuses.
   Use the SQL structure dump, which keeps the original text.
 - [Grant #384](https://github.com/crimson-knight/grant/issues/384) — Grant’s SQLite engine can report `ok` for a damaged file.
