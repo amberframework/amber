@@ -397,6 +397,9 @@ end
   allocation_settings.session_ticket_count = 0
   allocation_context = Amber::TLS::Backend.server_context(key_file, chain_file, ssl_settings: allocation_settings)
   allocation_client = OpenSSL::SSL::Context::Client.new
+  # Crystal 1.22.0 turns on kernel TLS here too. Linux would then encrypt the
+  # corrupt record below and deliver it to the server as valid data.
+  allocation_client.remove_options(OpenSSL::SSL::Options.new(0x38F))
   allocation_client.ca_certificates = ca_file
   TCPServer.open("127.0.0.1", 0) do |listener|
     {"write", "close"}.each do |operation|
