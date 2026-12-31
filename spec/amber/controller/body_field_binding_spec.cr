@@ -98,8 +98,8 @@ describe Amber::Schema::ControllerIntegration do
       RequiredFieldSchema.new(null.first.to_h).validate.errors.map(&.code).should eq(["type_mismatch"])
     end
 
-    it "binds empty, false and nested null values unchanged" do
-      {"false", %(""), "[]", "{}", "[null]", %({"inner":null}), %([{"inner":[null]}])}.each do |value|
+    it "binds empty, false, zero and nested null values unchanged" do
+      {"false", "0", %(""), "[]", "{}", "[null]", %({"inner":null}), %([{"inner":[null]}])}.each do |value|
         reader = body_field_reader(%({"second":#{value},"extra":#{value}}))
         reader.bound_fields(PlainFieldSchema).should eq({[{"second", JSON.parse(value)}, {"extra", JSON.parse(value)}], [] of String})
       end
