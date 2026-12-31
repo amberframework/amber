@@ -17,7 +17,7 @@ A scaffold adds a Grant model, a database migration, a controller, a request sch
 **Prices on SQLite need care with Grant 0.32.6.** This concerns `Grant::Decimal128` and `Grant::Money` columns.
 
 - With up to 18 digits and decimal places, several calls use the wrong amount or the wrong row without an error. With two decimals, `Product.where(price: 10).delete_all` deletes the product that costs 0.10.
-  Filter with a value of the column's own type, with two conditions in place of a range, and store prices with `create!` or `update!` on a record whose primary key is not a price.
+  Filter a price on its own table, by its plain column name, with a value of the column's own type and with two conditions in place of a range. For a joined table, find the ids that way first, then join by id. Store prices with `create!` or `update!` on a record whose primary key is not a price.
 - With 19 to 38 digits, amounts compare as text: `order`, ranges and comparisons such as `where(:price, :gteq, low)` can use the wrong rows, and `delete_all` or `update_all` then deletes or changes them. See [Grant #761](https://github.com/crimson-knight/grant/issues/761).
   Check your columns if you generated them from the example `'price:decimal{38,10}'` in the help of `amber generate` (Amber CLI 2.0.19 to 2.0.34).
 
