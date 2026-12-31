@@ -170,6 +170,9 @@ One row applies to every database, #596.
 - [CLI #235](https://github.com/amberframework/amber_cli/issues/235) — Several first builds started at the same time can stop with `Permission denied` or `File exists` while the compiler prepares a helper they share.
   This happens on Linux and, rarely, on a Mac, also with separate compiler caches ([compiler #764](https://github.com/crimson-knight/crystal/issues/764)).
   Run the build that stopped again; it works once the first build has finished.
+- [CLI #262](https://github.com/amberframework/amber_cli/issues/262) — `amber encrypt ENVIRONMENT` writes the older encrypted copy over a settings file you edited. Your edits are lost, and the command reports success.
+  If `config/environments/ENVIRONMENT.yml` exists beside `.ENVIRONMENT.enc`, copy it to another place before you run `amber encrypt`.
+  Run the command without `--noedit`, and put your edits back in when the editor opens.
 - `amber-lsp check` stops with `InvalidByteSequenceError` and exit code 1 when a source file contains bytes that are not valid UTF-8.
   Save that file as UTF-8 and run the check again.
 - When only `amber watch` is stopped, for example by an editor’s stop button or by `kill`, your app keeps running on port 3000 and answers with the old build.
