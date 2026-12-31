@@ -411,6 +411,34 @@ module Amber::Schema
       query_data = {} of String => JSON::Any
       request.query_params.each { |key, value| query_data[key] = JSON::Any.new(value) }
 
+      fields = schema_class.fields
+      # A route parameter may answer a field or an additional property, so a
+      # route with parameters takes the general binding.
+      if query_data.empty? && request.matched_route.params.empty? && fields.all? { |_, field| field.source.body? && !field.options.has_key?("source_name") }
+        return bind_body_fields(fields, body_data)
+      end
+      bind_fields_by_source(schema_class, body_data, query_data)
+    end
+
+    # With no aliases, route parameters or other sources the declaration
+    # itself is the index of consumed names. Keep its order, then append
+    # extra keys.
+    private def bind_body_fields(fields : Hash(String, Amber::Schema::Definition::FieldDef),
+                                 body_data : Hash(String, JSON::Any)) : RequestDataByDeclaredSource
+      map_of_body_fields = {} of String => JSON::Any
+      fields.each_key do |name|
+        if value = body_data[name]?
+          map_of_body_fields[name] = value
+        end
+      end
+      if map_of_body_fields.size < body_data.size
+        body_data.each { |name, value| map_of_body_fields[name] = value unless fields.has_key?(name) }
+      end
+      RequestDataByDeclaredSource.new(map_of_body_fields, [] of String)
+    end
+
+    private def bind_fields_by_source(schema_class : Amber::Schema::Definition.class, body_data : Hash(String, JSON::Any),
+                                      query_data : Hash(String, JSON::Any)) : RequestDataByDeclaredSource
       data = {} of String => JSON::Any
       consumed_body_fields = Set(String).new
       consumed_query_keys = Set(String).new
