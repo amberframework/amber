@@ -71,7 +71,6 @@ Two rows apply to every database, #596 and #730.
 | [#380](https://github.com/crimson-knight/grant/issues/380) | `INSERT OR REPLACE … SELECT` reading rows its own delete cascade removes | Copy the source rows to a temporary table and insert from there. |
 | [#408](https://github.com/crimson-knight/grant/issues/408) | An update reading its own table through a subquery with indexed row selection, a view, a join or `WITH` | Compute the new values in a temporary table first. |
 | [#424](https://github.com/crimson-knight/grant/issues/424) | `INDEXED BY` forcing a partial index whose condition the query cannot guarantee | Let the engine choose the index. |
-| [#405](https://github.com/crimson-knight/grant/issues/405) | An `INSERT` naming one column twice | Name each column once. |
 | [#465](https://github.com/crimson-knight/grant/issues/465) | `DROP TABLE` on a parent whose delete cascades or clears keys on children with triggers | Delete the parent rows first so the triggers run. Then drop the table. |
 | [#387](https://github.com/crimson-knight/grant/issues/387) | A text parent key, an untyped child key holding a number and a second `WITHOUT ROWID` child with an integer key | Give the child key the parent’s type. |
 | [#389](https://github.com/crimson-knight/grant/issues/389) | `UPDATE OR REPLACE` with recursive triggers on two tables that write to each other | Use a plain `UPDATE` or leave recursive triggers off. |
