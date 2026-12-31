@@ -96,7 +96,7 @@ serves plain HTTP ([#2515](https://github.com/amberframework/amber/issues/2515))
 ## 4. Start and check
 
 Build and start the app from its own folder. `ls src/*.cr` shows the app's main file. If it is not
-`src/my_app.cr`, use its name in place of `my_app` in every command on this page. If the app has no `lib/`
+`src/my_app.cr`, use that file's name, without `.cr`, in place of `my_app` in every command on this page. If the app has no `lib/`
 folder yet, run `minecart install` first.
 
 ```bash
