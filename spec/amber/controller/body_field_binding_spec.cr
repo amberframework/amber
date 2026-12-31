@@ -26,6 +26,10 @@ private class HeaderFieldSchema < Amber::Schema::Definition
   field :second, String
 end
 
+private class RequiredFieldSchema < Amber::Schema::Definition
+  field :second, String, required: true
+end
+
 private class BodyFieldReader < Amber::Controller::Base
   # Reports keys that a closed schema would reject.
   def shadowing_keys : Array(String)
@@ -64,20 +68,41 @@ describe Amber::Schema::ControllerIntegration do
     end
 
     it "binds plain, aliased and header fields the same with and without an unrelated query key" do
-      members = [%("first":"a"), %("primary":"b"), %("second":"c"), %("extra":"d")]
-      checked = 0_u8
+      keys = %w(first primary second extra)
+      checked = 0_u16
       {PlainFieldSchema, AliasedFieldSchema, HeaderFieldSchema}.each do |schema|
         0_u8.upto(4_u8) do |size|
-          members.each_permutation(size.to_i) do |chosen|
-            body = "{#{chosen.join(',')}}"
-            # The query key sends every schema through general source binding.
-            reference = body_field_reader(body, "/?other=1").bound_fields(schema)
-            body_field_reader(body).bound_fields(schema).should eq(reference)
-            checked += 1
+          keys.each_permutation(size.to_i) do |chosen|
+            # Each bit says whether the key at that place carries an explicit null.
+            (0_u8...(1_u8 << size)).each do |nulls|
+              members = chosen.map_with_index { |key, place| nulls.bit(place) == 1 ? %("#{key}":null) : %("#{key}":"from #{key}") }
+              body = "{#{members.join(',')}}"
+              # The query key sends every schema through general source binding.
+              reference = body_field_reader(body, "/?other=1").bound_fields(schema)
+              body_field_reader(body).bound_fields(schema).should eq(reference)
+              checked += 1
+            end
           end
         end
       end
-      checked.should eq(195)
+      checked.should eq(1_899)
+    end
+
+    it "keeps an explicit null apart from a missing field" do
+      missing = body_field_reader("{}").bound_fields(RequiredFieldSchema)
+      missing.should eq({[] of {String, JSON::Any}, [] of String})
+      RequiredFieldSchema.new(missing.first.to_h).validate.errors.map(&.code).should eq(["required_field_missing"])
+
+      null = body_field_reader(%({"second":null})).bound_fields(RequiredFieldSchema)
+      null.should eq({[{"second", JSON::Any.new(nil)}], [] of String})
+      RequiredFieldSchema.new(null.first.to_h).validate.errors.map(&.code).should eq(["type_mismatch"])
+    end
+
+    it "binds empty, false and nested null values unchanged" do
+      {"false", %(""), "[]", "{}", "[null]", %({"inner":null}), %([{"inner":[null]}])}.each do |value|
+        reader = body_field_reader(%({"second":#{value},"extra":#{value}}))
+        reader.bound_fields(PlainFieldSchema).should eq({[{"second", JSON.parse(value)}, {"extra", JSON.parse(value)}], [] of String})
+      end
     end
 
     it "reads an aliased field from its source name and reports its own name as a shadowing key" do
