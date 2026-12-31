@@ -622,6 +622,7 @@ describe "TLS backend and version policy" do
       end
     end
 
+    # collar: none, the bits are fixed. Both contexts and all seven bits are read.
     describe ".mail_context" do
       # Crystal 1.22.0 sets them by default. The Crystal 1.22.0 job fails without the repair.
       {"listener", "mail"}.each do |name|
