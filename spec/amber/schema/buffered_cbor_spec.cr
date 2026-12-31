@@ -136,13 +136,16 @@ describe Amber::Schema::Parser::ParserRegistry do
 
     context "just past the boundary: incomplete, absent or over the limit" do
       it "streams at every split before the end and takes a complete view only at the end" do
-        {nil, 0_u32, 1_u32, 2_u32, 3_u32, 4_u32}.each do |visible|
-          transport = CBORTransport.new(Bytes[0xa1, 0x61, 0x61, 0xf6], visible)
-          request = cbor_post(timed_cbor_body(transport))
-          Amber::Schema::Parser::ParserRegistry.parse_request(request).should eq({"a" => JSON::Any.new(nil)})
-          transport.wire.pos.should eq(4)
-          transport.skips.should eq(visible == 4 ? 1_u8 : 0_u8)
-          (transport.reads > 0).should eq(visible != 4)
+        # The last byte of the map holds null, false or zero.
+        {0xf6_u8 => JSON::Any.new(nil), 0xf4_u8 => JSON::Any.new(false), 0x00_u8 => JSON::Any.new(0_i64)}.each do |last_byte, value|
+          {nil, 0_u32, 1_u32, 2_u32, 3_u32, 4_u32}.each do |visible|
+            transport = CBORTransport.new(Bytes[0xa1, 0x61, 0x61, last_byte], visible)
+            request = cbor_post(timed_cbor_body(transport))
+            Amber::Schema::Parser::ParserRegistry.parse_request(request).should eq({"a" => value})
+            transport.wire.pos.should eq(4)
+            transport.skips.should eq(visible == 4 ? 1_u8 : 0_u8)
+            (transport.reads > 0).should eq(visible != 4)
+          end
         end
       end
 
