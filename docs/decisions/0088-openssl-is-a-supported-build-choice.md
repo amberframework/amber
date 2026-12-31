@@ -17,6 +17,9 @@ An operator may need to reach an SMTP service that offers only TLS 1.2.
 That choice has no bearing on the protocols a web client can use.
 Both backends take the app's existing settings.
 An unsupported setting stops startup so the operator can decide what to offer.
+Crystal 1.22.0 switches on option bits that OpenSSL 3 uses for other features.
+With kernel TLS among them, a corrupt record read as the end of the connection.
+The fallback turns those bits off, as Crystal 1.22.1 does.
 
 ## Evidence
 

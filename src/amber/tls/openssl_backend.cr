@@ -11,6 +11,13 @@ module Amber::TLS::OpenSSLBackend
   private SET_MIN_PROTO_VERSION = 123
   private SET_MAX_PROTO_VERSION = 124
 
+  # Crystal 1.22.0 turns on 0x80000BFF as "harmless workarounds". OpenSSL 3
+  # reuses seven of those bits (0-3 and 7-9 in ssl.h). Two hide failures:
+  # kernel TLS (bit 3), where Crystal reads a corrupt record as the end of the
+  # connection, and bit 7, which accepts a connection cut without a close
+  # notification. Crystal 1.22.1 leaves them all off, and so does Amber.
+  private REUSED_OPTION_BITS = ::OpenSSL::SSL::Options.new(0x38F)
+
   # Offers a list of protocols, where Crystal's own setter takes only one.
   class ServerContext < ::OpenSSL::SSL::Context::Server
     # Encodes the protocol names in server preference order (RFC 7301).
@@ -115,6 +122,7 @@ module Amber::TLS::OpenSSLBackend
   private def self.configured_context(ssl_settings : Amber::Configuration::SSLConfig) : ServerContext
     ssl_settings.validate!
     context = ServerContext.new
+    context.remove_options(REUSED_OPTION_BITS)
     set_versions(context, POLICY.listener_minimum)
     context.add_options(::OpenSSL::SSL::Options::CIPHER_SERVER_PREFERENCE)
     set_suites(context, ssl_settings.list_of_cipher_suites)
@@ -160,11 +168,18 @@ module Amber::TLS::OpenSSLBackend
     raise error
   end
 
+  # Builds the mail client's context, trusting *ca_certificates_file* or the
+  # system roots.
+  def self.mail_context(ca_certificates_file : String? = nil) : ::OpenSSL::SSL::Context::Client
+    context = MailContext.new(ca_certificates_file)
+    context.remove_options(REUSED_OPTION_BITS)
+    set_versions(context, POLICY.mail_minimum)
+    context
+  end
+
   # Checks the mail server's certificate chain and DNS name or IP address.
   def self.start_client_session(socket : IO, hostname : String, ca_certificates_file : String? = nil) : IO
-    context = MailContext.new(ca_certificates_file)
-    set_versions(context, POLICY.mail_minimum)
-    ::OpenSSL::SSL::Socket::Client.new(socket, context, sync_close: true, hostname: hostname)
+    ::OpenSSL::SSL::Socket::Client.new(socket, mail_context(ca_certificates_file), sync_close: true, hostname: hostname)
   rescue error : ::OpenSSL::Error
     # OpenSSL names a refused version only in its message text.
     reason = error.message.to_s

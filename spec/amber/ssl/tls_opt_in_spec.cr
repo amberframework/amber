@@ -622,6 +622,24 @@ describe "TLS backend and version policy" do
       end
     end
 
+    describe ".mail_context" do
+      # Crystal 1.22.0 sets them by default. The Crystal 1.22.0 job fails without the repair.
+      {"listener", "mail"}.each do |name|
+        it "leaves the option bits that OpenSSL 3 reused off for #{name}" do
+          HTTPSAppProbe.outcome("-Duse_openssl").value_for("#{name}_reused_options").should eq "0"
+        end
+      end
+    end
+
+    # collar: none, the reader behind every HTTP loop. A corrupt record on a real connection drives it.
+    describe "#unbuffered_read" do
+      {"write", "close"}.each do |operation|
+        it "reports a corrupt record as an error, never as the end of the connection, before a #{operation}" do
+          HTTPSAppProbe.outcome("-Duse_openssl").value_for("#{operation}_read_error").should eq "IO::Error,OpenSSL::SSL::Error"
+        end
+      end
+    end
+
     describe "#alpn_protocols=" do
       it "prefers the explicit server order over the client order" do
         HTTPSAppProbe.outcome("-Duse_openssl").value_for("explicit_true").should eq "http/1.1"

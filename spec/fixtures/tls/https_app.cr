@@ -170,6 +170,10 @@ listener_settings = Amber::Configuration::SSLConfig.new
   listener_settings.list_of_cipher_suites = ["TLS_CHACHA20_POLY1305_SHA256"]
   context = Amber::TLS::Backend.server_context(key_file, chain_file, ssl_settings: listener_settings)
   STDOUT.puts "context=#{context.class}"
+  # Bits 0-3 and 7-9 of SSL_OP_* in OpenSSL 3's ssl.h.
+  {"listener" => context, "mail" => Amber::TLS::Backend.mail_context(ca_file)}.each do |name, built|
+    STDOUT.puts "#{name}_reused_options=#{built.options.value & 0x38F}"
+  end
   {0_u8, 1_u8, 16_u8}.each do |count|
     listener_settings.session_ticket_count = count.to_i32
     configured = Amber::TLS::Backend.server_context(key_file, chain_file, ssl_settings: listener_settings)
