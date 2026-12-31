@@ -1,11 +1,39 @@
 # Known issues for web apps
 
-These reports were open on December 30, 2026, except those in the part about repaired faults.
+These reports were open on December 31, 2026, except those in the part about repaired faults.
 Some describe earlier builds.
 Check the linked example against your locked version on a copy of your data.
 
 ## SQLite and data
 
+- [Grant #800](https://github.com/crimson-knight/grant/issues/800) — An "or" next to another condition can read, change or delete another owner's rows (SQLite, PostgreSQL, MySQL).
+  Put the whole "or" into one `and(...)`.
+- [Grant #801](https://github.com/crimson-knight/grant/issues/801) — An association with `as:` ignores its scope, so destroying a record can delete rows the scope leaves out (SQLite, PostgreSQL, MySQL).
+  Leave the scope and `dependent:` off the association and write both as methods, as the issue shows.
+- [Grant #802](https://github.com/crimson-knight/grant/issues/802) — A comment or clause at the end of SQL text in `where` can cancel the condition after it, also in deletions (SQLite, PostgreSQL, MySQL).
+  Keep the text of a `where` to the condition itself; every clause has a method of its own.
+- [Grant #803](https://github.com/crimson-knight/grant/issues/803) — A note such as `-- why` at the end of a join's `on:` text removes the conditions after it: reads return, and `destroy_all` deletes, the rows of every owner.
+  Write the note as a Crystal comment beside the call.
+- [Grant #804](https://github.com/crimson-knight/grant/issues/804) — `all` with SQL text on an association can return rows that its scope excludes (SQLite, PostgreSQL, MySQL).
+  Start from `.scope` and write the text as query methods.
+- [Grant #805](https://github.com/crimson-knight/grant/issues/805) — SQL text inside a subquery can change the query around it (SQLite, PostgreSQL, MySQL).
+  Give every value as an argument, and let SQL text come only from your program.
+- [Grant #806](https://github.com/crimson-knight/grant/issues/806) — On SQLite, a `where` text with `#id`, `@a`, `:x`, `$q$` or a numbered `?2` in front of the owner condition can read, change or delete another owner's rows.
+  Write `?` and pass its value.
+- [Grant #807](https://github.com/crimson-knight/grant/issues/807) — On SQLite, `insert_all` and the other bulk writes in a tenant block can store rows under another tenant, who then reads them, when the tenant column is a `Grant::Decimal128` with decimal places.
+  Save the records one by one with `create!` or `save` in the tenant block. The issue shows how to look for rows already stored.
+- [Grant #808](https://github.com/crimson-knight/grant/issues/808) — On MySQL, a `BigDecimal` column without `precision:` and `scale:` stores whole numbers: 19.99 becomes 20, without an error.
+  Declare both options, for example `precision: 12, scale: 2`, and change an existing column with the `ALTER TABLE` in the issue. Decimals already lost do not come back.
+- [Grant #809](https://github.com/crimson-knight/grant/issues/809) — On every database, a model with a column named `initialize` stores the text `after_initialize` in that column on `create`, `new` with `save` and `find_or_create_by`. On a loaded record, `save` and `update` return `true` and store nothing, for every column of the record.
+  Rename the column in the database and in the model, set the rows that hold `after_initialize` again from a source you trust, and repeat the updates that were lost.
+- [Grant #810](https://github.com/crimson-knight/grant/issues/810) — On MySQL and PostgreSQL, `find`, `where`, `order`, `pluck`, `update_all` and the `save` of a loaded record end in a syntax error when a column is named with a word the database reserves, such as `decimal` or `groups` on MySQL and `array` or `only` on PostgreSQL. `create` and `insert_all` work.
+  Rename the column in the database and in the model.
+- [Grant #811](https://github.com/crimson-knight/grant/issues/811) — On SQLite, raw SQL and `Item.all(text, values)` with fewer values than parameters can use the values of an earlier call, also of another request.
+  Pass one value for each parameter, `nil` where you mean NULL.
+- [Grant #812](https://github.com/crimson-knight/grant/issues/812) — On Grant's SQLite engine, an index key or a generated column that holds "rowid", "oid" or "_rowid_" in double quotes, with no column of that name, gets the row number where SQLite reads a text. A UNIQUE index with it lets duplicates in, SQLite reports rows missing from such an index, and a generated column gives a wrong value.
+  Seen with 0.32.6; until the repair, write the word in single quotes and make the index or the table again.
+- [Grant #813](https://github.com/crimson-knight/grant/issues/813) — SQLite can round a decimal primary key above 9,007,199,254,740,992.
+  Rebuild the table with a TEXT key, as the issue shows.
 - [Grant #761](https://github.com/crimson-knight/grant/issues/761) — On either SQLite engine, a sort, a range, or a greater or less comparison on a decimal or money column with a precision of 19 to 38 digits, for example `'price:decimal{38,10}'` from the help of `amber generate` in Amber CLI 2.0.19 to 2.0.34, uses the wrong order or finds the wrong rows without an error.
   Declare the column with a precision of up to 18 digits, for example `'price:decimal{12,2}'`.
 - [Grant #764](https://github.com/crimson-knight/grant/issues/764) — On SQLite, an update or a delete by a decimal primary key can hit another record whose key has the same digits at another scale: with a scale of 2, 20.00 can reach 0.20.
@@ -85,6 +113,7 @@ Use the way around until your app has a Grant release with the repair.
   Add in Crystal and save the record: `item.price += BigDecimal.new("0.2")`, then `item.save!`.
 - [Grant #762](https://github.com/crimson-knight/grant/issues/762) — `insert`, `insert_all` and their `!` forms store a `Grant::Money` value without its currency. `update_all`, `upsert`, `upsert_all`, `update_column`, `update_columns` and `import` with `update_on_duplicate` write the amount and keep the old currency. `update_counters` adds an amount in another currency.
   Set the value on the record and call `save`.
+  [Find and correct wrong prices](https://github.com/crimson-knight/grant/issues/762#issuecomment-8261635570).
 - [Grant #681](https://github.com/crimson-knight/grant/issues/681) — On PostgreSQL, `min`, `max`, `pluck`, `pick` and `group` on a decimal column raise `DB::ColumnTypeMismatchError`.
   Read the records, for example `Product.all.map(&.price)`, or use `sum`, `avg` and `order`, which work.
 - [Grant #702](https://github.com/crimson-knight/grant/issues/702) — `increment` or `decrement` on an empty `Int64` or `Float64` column raises, although the documentation says it counts from 0.
@@ -454,6 +483,8 @@ The database comes from the title or a label, and `all` means that neither names
 | [crimson-knight/grant#780](https://github.com/crimson-knight/grant/issues/780) | PRAGMA table&#95;info raises IndexError for a type of four emoji (Grant's SQLite engine) | SQLite |
 | [crimson-knight/grant#782](https://github.com/crimson-knight/grant/issues/782) | An app's model named Contribution, Type or Handle is hidden by a constant of Grant | all |
 | [crimson-knight/grant#794](https://github.com/crimson-knight/grant/issues/794) | Grant's SQLite engine reads the whole table for a range on an indexed column | SQLite |
+| [crimson-knight/grant#798](https://github.com/crimson-knight/grant/issues/798) | SQLite: find an amount of more than 18 digits with one search instead of up to three | SQLite |
+| [crimson-knight/grant#799](https://github.com/crimson-knight/grant/issues/799) | update&#95;all and delete&#95;all on a joined query raise when both tables have an id column | all |
 <!-- open-issues:end -->
 
 Open issues of milestone 2.0.0 without a line on this page: 0
