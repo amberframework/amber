@@ -10,6 +10,8 @@ Check the linked example against your locked version on a copy of your data.
   Declare the column with a precision of up to 18 digits, for example `'price:decimal{12,2}'`.
 - [Grant #764](https://github.com/crimson-knight/grant/issues/764) — On SQLite, an update by a decimal primary key can change another record whose key has the same digits at another scale: with a scale of 2, 20.00 can reach 0.20.
   Use an `Int64` primary key, which is unaffected.
+- [Grant #779](https://github.com/crimson-knight/grant/issues/779) — On Grant’s SQLite engine, `remove_timestamps`, or a handwritten `DROP COLUMN` of the last column, can cut off the end of the column before it without an error. It happens when the table’s `CREATE TABLE` text holds a character that is not ASCII, such as `DEFAULT 'José'`. A `TEXT` column can then turn `'01234'` into 1234.
+  Use `remove_columns :people, :created_at, :updated_at` or `remove_column`. If you ran one of the two statements, follow the steps in the issue to find and mend the damage.
 - [Grant #768](https://github.com/crimson-knight/grant/issues/768) — `insert`, `insert_all` and `upsert` on a model with a decimal primary key store the row and then raise, on SQLite, PostgreSQL and MySQL. On MySQL `insert_all` returns. A second try can write the row twice.
   Call `insert_all` with `returning: [] of Symbol` and read the rows by their key, or use `create!`.
 - [Grant #757](https://github.com/crimson-knight/grant/issues/757) — If a nested form submits a new parent and you call `reset_<parent>` before `save`, the record silently loses the parent it had: its foreign key becomes NULL.
