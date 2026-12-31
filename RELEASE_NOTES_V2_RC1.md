@@ -36,6 +36,10 @@ See [Grant #761](https://github.com/crimson-knight/grant/issues/761).
 
 ## Security
 
+**A form field named `id` could replace the id in the address.** In beta.5 to beta.26.1, `PUT /posts/1` with `id=2` in the form changed post 2 in a generated scaffold.
+The address now wins. See [the notice](https://github.com/amberframework/amber/issues/2510) if you cannot update yet.
+In an action with a request schema, a schema field named like a route parameter now reads the address, not the request body. If your app needs the body's value, give the field `source: Amber::Schema::ParamSource::Body` or another name.
+
 With the `signed_cookie` and `encrypted_cookie` stores and `session.adapter: memory`, a session that was signed out or replaced stays refused in the process that recorded it, even when its full list of revoked sessions overflows.
 It also stays refused when the server’s clock ran ahead and is corrected.
 With several processes, or to keep sign-outs across a restart, use a shared adapter. It was not affected.

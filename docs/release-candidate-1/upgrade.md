@@ -172,6 +172,7 @@ Check the range before converting a signed value. Keep `nil` for an unknown leng
 | Deleting a cookie with a space or percent sign could leave it in place. | `plain_value`, `delete` and `deleted?` prefer the encoded name. | Check both names if clients send both. Use `get` for a literal name. |
 | Some paths with extra slashes matched. | Requests with empty or dot segments get 404. | Fix client links and route expectations. A single trailing slash still works. |
 | A semicolon separated form and query pairs. | Only `&` separates pairs. | Update links and form encoders. |
+| In an action with a request schema, an `id` in the body replaced the `id` in the address. | The address wins for every route parameter. A `nested` field named like one gives 422 until it names its source. | To read the body's `id`, use `field :id, String, source: Amber::Schema::ParamSource::Body` or `field :record_id, String, source_name: "id"`. See [#2510](https://github.com/amberframework/amber/issues/2510). |
 | Child schemas could skip parent rules. | They inherit fields and validations. | Check optional fields and remove duplicate rules. |
 | UUID format checks could reject compact or URN values. | They accept both, like typed UUID fields. | Add a pattern if you require hyphens. |
 | A halt or redirect in `respond_with` could send the status number as text. | The response carries the intended body. | Check status, content type and body together. |
