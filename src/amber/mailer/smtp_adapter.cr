@@ -10,10 +10,8 @@ module Amber::Mailer
   # Supports STARTTLS (`use_tls`, port 587) and implicit TLS
   # (`use_implicit_tls`, port 465), which need `require "amber/tls"` in the
   # app. Authentication uses PLAIN or LOGIN only when advertised over TLS.
-  # TLS is TLS 1.3 only: the server's
-  # certificate chain and name are verified, against the Mozilla roots or the
-  # certificates in `ca_certificates_file`, and a server that offers no TLS
-  # 1.3 fails delivery with an error that names the requirement.
+  # Both backends verify the certificate chain and host name. The default
+  # requires TLS 1.3. The fallback also accepts TLS 1.2.
   #
   # ## Usage
   #
@@ -204,14 +202,14 @@ module Amber::Mailer
         DeliveryResult.new(is_successful: false, error: ex.message)
       rescue ex : Amber::TLS::ClientSessionFailed
         DeliveryResult.new(is_successful: false, error: "SMTP #{ex.message}")
-      rescue ex : IO::Error
+      rescue ex : Amber::TLS::WireError
         DeliveryResult.new(is_successful: false, error: "SMTP connection error: #{ex.message}")
       rescue ex : Socket::Error
         DeliveryResult.new(is_successful: false, error: "SMTP socket error: #{ex.message}")
       ensure
         begin
           io.close unless io.same?(socket)
-        rescue IO::Error
+        rescue Amber::TLS::WireError
         end
         socket.close rescue nil
       end
@@ -236,7 +234,7 @@ module Amber::Mailer
     # connection first, has still accepted the message.
     private def quit(io : IO) : Nil
       send_command(io, "QUIT", expected_code: 221)
-    rescue ex : SMTPError | IO::Error
+    rescue ex : SMTPError | Amber::TLS::WireError
       Log.debug { "SMTP QUIT after an accepted message did not complete: #{ex.message}" }
     end
 
@@ -246,7 +244,7 @@ module Amber::Mailer
       message.gsub(/\r\n|\r|\n/, "\r\n")
     end
 
-    # Starts TLS 1.3 over *socket*, verifying the server's certificate
+    # Starts TLS over *socket*, verifying the server's certificate
     # against `host`.
     private def start_tls(socket : TCPSocket) : IO
       # Expanded when this method is instantiated, after every file is

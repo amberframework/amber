@@ -33,6 +33,8 @@ def verify_archive_jobs(expected)
   puts "Archive job roster passed for #{actual.size} jobs"
 end
 verify_archive_jobs([
+  'ci.yml linkage',
+  'ci.yml linkage-macos',
   'ci.yml lock-checksums',
   'ci.yml crystal-alpha',
   'compiler-trial.yml sample',

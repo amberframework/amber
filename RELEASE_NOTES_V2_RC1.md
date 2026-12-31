@@ -43,6 +43,11 @@ In an action with a request schema, a schema field named like a route parameter 
 **An app with only one of its two TLS files no longer starts.** Before rc.1 it served plain HTTP without a warning.
 Set both `server.ssl.key_file` and `server.ssl.cert_file` to serve HTTPS, or remove both to serve plain HTTP. An environment variable set to nothing is refused too, so unset it.
 See [Amber #2512](https://github.com/amberframework/amber/issues/2512).
+[HTTPS from your app](docs/guides/https.md) has every step for macOS and Linux.
+
+**OpenSSL is a build choice again.** Beryl stays the default for HTTPS and mail. Build with `-Duse_openssl` if your mail server offers only TLS 1.2.
+With that build and HTTPS on, the app does not start on Ubuntu 24.04 until you set `server.ssl.key_exchange_groups: [x25519, secp256r1]`. Its OpenSSL 3.0 lacks the first group in Amber's default list, and the error names the setting.
+See [the configuration guide](docs/guides/configuration.md#serving-https-from-the-app-require-ambertls).
 
 With the `signed_cookie` and `encrypted_cookie` stores and `session.adapter: memory`, a session that was signed out or replaced stays refused in the process that recorded it, even when its full list of revoked sessions overflows.
 It also stays refused when the server’s clock ran ahead and is corrected.

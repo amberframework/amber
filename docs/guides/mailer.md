@@ -156,9 +156,9 @@ end
 | `smtp_port` | `587` | SMTP server port |
 | `smtp_username` | `nil` | SMTP AUTH LOGIN username |
 | `smtp_password` | `nil` | SMTP AUTH LOGIN password |
-| `use_tls` | `true` | STARTTLS (port 587), TLS 1.3 only; needs `require "amber/tls"` (see below) |
-| `use_implicit_tls` | `false` | TLS from the first byte (port 465, RFC 8314), TLS 1.3 only; when set, `use_tls` is not used |
-| `ca_certificates_file` | `nil` | PEM file of the certificates the server's chain is verified against, in place of the Mozilla roots (e.g. a private CA) |
+| `use_tls` | `true` | STARTTLS (port 587), TLS 1.3 by default. Needs `require "amber/tls"` (see below) |
+| `use_implicit_tls` | `false` | TLS from the first byte (port 465, RFC 8314), TLS 1.3 by default. When set, `use_tls` is not used |
+| `ca_certificates_file` | `nil` | PEM file of the certificates the server's chain is verified against, in place of the build's own roots (e.g. a private CA). Beryl brings the Mozilla roots, OpenSSL uses the system's |
 | `default_from` | `"noreply@example.com"` | Default sender when `from` is not called |
 | `helo_domain` | `"localhost"` | Domain sent in EHLO command |
 
@@ -230,11 +230,17 @@ Amber::Mailer::MemoryAdapter.last        # => Email?
 
 Delivers emails via the SMTP protocol. Supports STARTTLS, implicit TLS and AUTH LOGIN authentication.
 
-**TLS 1.3 is required.** The mailer's TLS is Beryl, Amber's own TLS 1.3 in
-Crystal; it links no OpenSSL. The server's certificate chain is verified to
-the Mozilla roots (or to `ca_certificates_file`) and must name `smtp_host`.
-A mail server that offers only TLS 1.2 or older is refused, and the delivery
-fails with an error that says so:
+**Beryl requires TLS 1.3 by default.** The default build refuses a mail server
+that offers only TLS 1.2.
+For that server, [build with `-Duse_openssl`](configuration.md#serving-https-from-the-app-require-ambertls).
+The fallback accepts TLS 1.2 and TLS 1.3 for both STARTTLS and implicit TLS.
+For an older peer, the delivery error names those versions.
+Both builds check the server's certificate chain and host name.
+Beryl trusts the Mozilla roots.
+OpenSSL uses its system trust store.
+Set `ca_certificates_file` to use your own PEM roots in either build.
+
+The default build reports a version refusal like this.
 
 ```text
 SMTP TLS with smtp.example.com failed: Amber speaks TLS 1.3 only (RFC 8446); the mail server must offer TLS 1.3, and it did not (...)
@@ -249,10 +255,10 @@ when an adapter configured in code asks for TLS.
 
 The SMTP protocol flow is:
 
-1. Connect to SMTP server (with `use_implicit_tls`, start TLS 1.3 at once)
+1. Connect to SMTP server (with `use_implicit_tls`, start TLS at once)
 2. Read server greeting (220)
 3. Send EHLO
-4. Optionally upgrade to TLS 1.3 via STARTTLS
+4. Optionally upgrade to TLS via STARTTLS
 5. Re-send EHLO after TLS upgrade
 6. Authenticate via AUTH LOGIN if credentials are provided
 7. Send MAIL FROM, RCPT TO, DATA commands
@@ -269,8 +275,10 @@ Set the four `mailer.smtp` timeouts above in seconds, from 0.001 through
 86400 inclusive. For example, `data_termination_timeout: 2` gives the final
 reply two seconds. Use `Time::Span` values for the same four names in
 `Amber::Mailer::Configuration.configure` or `SMTPAdapter.new`.
-A timeout before acceptance returns a failed delivery. Once the server has accepted the message, the delivery
-counts as successful whatever the server answers to QUIT.
+A timeout or TLS error before Amber receives the final `250` reply to DATA
+returns a failed delivery. Once Amber receives that reply, the delivery
+succeeds even if QUIT or closing the TLS connection fails. Retrying after
+acceptance could send the message twice.
 
 ### What an email may hold
 

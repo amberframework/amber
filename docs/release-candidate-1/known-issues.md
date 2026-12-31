@@ -156,8 +156,6 @@ One row applies to every database, #596.
 - [Amber #2333](https://github.com/amberframework/amber/issues/2333) — Amber can read a form POST for `_method` before your API handler runs.
   On JSON endpoints, send JSON with `Content-Type: application/json`.
 - [Amber #1496](https://github.com/amberframework/amber/issues/1496) — On Linux, JSON and CBOR requests used 1.08 to 1.24 times the CPU of an earlier Amber 2 build (`36bbceac`) in our server tests, against a limit of 1.05. rc.1 also has four later changes that reduce this work, not yet measured on a server. Compare your app’s current build with rc.1 before sizing the server.
-- [Amber #2504](https://github.com/amberframework/amber/issues/2504) — HTTPS and mail have no OpenSSL build option in 2.0.0-rc.1, so mail to a server that offers only TLS 1.2 is refused. The option is planned to return in 2.0.0-rc.2.
-  Use a mail server that offers TLS 1.3. For HTTPS clients that need TLS 1.2, let a proxy such as Caddy or nginx terminate TLS.
 - Text from a form sent in another charset, such as `windows-1251` or `shift_jis`, can be saved garbled.
   Send forms as UTF-8, which browsers do for generated pages.
 - A required field in a generated form must be sent, but it may be empty: a form with an empty `name` saves a record with an empty name.

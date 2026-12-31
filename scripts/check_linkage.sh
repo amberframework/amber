@@ -17,8 +17,12 @@
 #    gzip-encoded with 415. The build without the flag reaches libz, which
 #    proves this check can fail.
 #
-# usage: scripts/check_linkage.sh [OUTPUT_DIR]     (macOS otool, Linux ldd)
-# Set CRYSTAL to choose the compiler; `crystal` is the default.
+# 6. The HTTPS app on crystal-alpha links neither TLS library by default.
+#    Its -Duse_openssl build must show each library separately.
+#
+# usage: scripts/check_linkage.sh [OUTPUT_DIR [--tls-only]]     (macOS otool, Linux ldd)
+# --tls-only ends after check 6. Set CRYSTAL to choose the compiler; `crystal` is
+# the default. TLS_CRYSTAL chooses another one for check 6.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -32,32 +36,80 @@ list_libraries() {
     otool -L "$1" | tail -n +2 | awk '{print $1}'
   else
     ldd "$1" | awk '{print $1}'
-  fi
+  fi || {
+    echo "FAIL: could not list libraries for $1" >&2
+    return 1
+  }
+}
+
+list_symbols() {
+  nm "$1" || {
+    echo "FAIL: nm could not inspect $1" >&2
+    return 1
+  }
+}
+
+# A successful inspection with zero matches prints 0. With pipefail, a
+# failed inspection still fails the assignment that receives the count.
+count_matches() {
+  awk -v pattern="$1" '$0 ~ pattern { count++ } END { print count + 0 }'
 }
 
 count_pcre2_libraries() {
-  list_libraries "$1" | grep -c pcre2 || true
+  list_libraries "$1" | count_matches pcre2
 }
 
 count_pcre2_symbols() {
-  nm "$1" 2>/dev/null | grep -c pcre2_ || true
+  list_symbols "$1" | count_matches pcre2_
 }
 
 count_openssl_libraries() {
-  list_libraries "$1" | grep -cE 'libssl|libcrypto' || true
+  list_libraries "$1" | count_matches 'libssl|libcrypto'
 }
 
 count_openssl_symbols() {
-  nm "$1" 2>/dev/null | grep -cE '[ _](EVP|SSL|OPENSSL)_' || true
+  list_symbols "$1" | count_matches '[ _](EVP|SSL|OPENSSL)_'
 }
 
 count_zlib_libraries() {
-  list_libraries "$1" | grep -cE 'libz\.' || true
+  list_libraries "$1" | count_matches 'libz[.]'
 }
 
 count_zlib_symbols() {
-  nm "$1" 2>/dev/null | grep -cE '[[:space:]]_?(inflate|deflate|crc32|adler32)(Init2?_|End|Reset)?(@.*)?$' || true
+  list_symbols "$1" | count_matches '[[:space:]]_?(inflate|deflate|crc32|adler32)(Init2?_|End|Reset)?(@.*)?$'
 }
+
+check_tls_linkage() {
+  local compiler app libraries library symbols
+  compiler=${TLS_CRYSTAL:-$crystal_compiler}
+  app="$output_directory/https_app"
+  "$compiler" build --no-debug spec/fixtures/tls/https_app.cr -o "$app"
+  libraries=$(list_libraries "$app")
+  symbols=$(count_openssl_symbols "$app")
+  if [ -z "$libraries" ] || grep -Eq 'lib(ssl|crypto)\.' <<< "$libraries" || [ "$symbols" -ne 0 ]; then
+    echo "FAIL: expected the default HTTPS app to link without libssl or libcrypto"
+    echo "$libraries"
+    return 1
+  fi
+  echo "ok: default HTTPS app links neither libssl nor libcrypto"
+  "$compiler" build --no-debug -Duse_openssl spec/fixtures/tls/https_app.cr -o "$app-openssl"
+  libraries=$(list_libraries "$app-openssl")
+  for library in libssl libcrypto; do
+    if ! grep -F "$library." <<< "$libraries"; then
+      echo "FAIL: -Duse_openssl HTTPS app is missing $library"
+      return 1
+    fi
+  done
+  echo "ok: -Duse_openssl HTTPS app links both libssl and libcrypto"
+  if "$compiler" build --no-codegen -Duse_openssl -Dwithout_openssl src/amber/tls.cr > "$app-conflict.log" 2>&1; then
+    echo "FAIL: contradictory TLS flags compiled"
+    return 1
+  fi
+  grep -F -- '-Duse_openssl and -Dwithout_openssl contradict each other. Drop -Duse_openssl to serve TLS on Beryl, which needs no OpenSSL.' "$app-conflict.log"
+}
+
+check_tls_linkage
+if [ "${2:-}" = "--tls-only" ]; then exit 0; fi
 
 "$crystal_compiler" --version | head -1
 "$crystal_compiler" build scripts/linkage/minimal_json_app.cr -o "$output_directory/minimal_json_app"

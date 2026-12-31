@@ -142,7 +142,7 @@ server:
 
 #### Serving HTTPS from the app: `require "amber/tls"`
 
-TLS is opt-in, and it is TLS 1.3 only. An app made by `amber new` has no
+TLS is opt-in. An app made by `amber new` has no
 TLS, which suits an app whose TLS ends at a proxy or load balancer. An app
 that serves HTTPS itself (`server.ssl`) or sends mail over SMTP TLS adds one
 line to
@@ -161,23 +161,54 @@ forks or binds, with `Amber::Exceptions::TLSNotCompiledIn`:
 The HTTPS listener (server.ssl.key_file and server.ssl.cert_file) needs TLS, and this app does not require "amber/tls". Add `require "amber/tls"` to config/application.cr to use TLS.
 ```
 
-`require "amber/tls"` serves TLS 1.3 on Beryl, Amber's own TLS written in
-Crystal, so the app links no libssl or libcrypto. `server.ssl.cert_file` is
-the PEM certificate chain, leaf first; `server.ssl.key_file` the PEM private
-key (P-256, RSA of 2,048 to 4,096 bits, or Ed25519). The listener reads the
-client's server name (SNI) and offers ALPN `http/1.1`. A client that cannot
-speak TLS 1.3 is refused.
+`Amber::TLS.compiled_in?` tells you whether the app includes TLS.
+With crystal-alpha, the default build uses Beryl for HTTPS and SMTP.
+It links neither libssl nor libcrypto.
+On stock Crystal, add `-Dwithout_openssl` to keep the standard library from linking them.
 
-`Amber::TLS.compiled_in?` tells whether the app has it. Beryl is the only TLS
-backend. OpenSSL as a build choice is a known gap; it is planned to return in
-2.0.0-rc.2 ([#2504](https://github.com/amberframework/amber/issues/2504)).
-An app upgrading from beta.16
-drops `-Duse_openssl` from its build scripts, because the flag no longer does
-anything. If its database uses client certificates, which beta.16 served
+Both HTTPS backends require TLS 1.3.
+Set `server.ssl.cert_file` to the PEM chain with the leaf certificate first.
+Set `server.ssl.key_file` to the PEM private key.
+Beryl takes P-256, RSA of 2,048 to 4,096 bits, or Ed25519 keys.
+The listener offers `h2` and `http/1.1` when HTTP/2 is enabled.
+Otherwise it offers only `http/1.1`.
+
+Choose the supported OpenSSL fallback if your [mail server](mailer.md#smtpadapter) requires TLS 1.2.
+It switches both the HTTPS listener and SMTP.
+The HTTP/2 client keeps using Beryl.
+Install `libssl-dev` on Ubuntu or Homebrew's `openssl@4` on macOS.
+For an app with entry point `src/my_app.cr`, use this build command.
+
+```sh
+crystal-alpha build src/my_app.cr -Duse_openssl
+```
+
+The fallback applies the same listener settings.
+When HTTPS is enabled, Amber checks the cipher suites, key exchange groups,
+ticket count, certificate and key before it starts jobs or binds the listener.
+With several processes, the parent checks them before it starts any workers.
+If the selected build refuses a value or cannot load a file, the process exits
+with an error naming the setting.
+For example, Ubuntu 24.04 ships OpenSSL 3.0, which cannot offer the default
+`X25519MLKEM768` group.
+To use classical groups on that system, set the list explicitly.
+
+```yaml
+server:
+  ssl:
+    key_exchange_groups: [x25519, secp256r1]
+```
+
+Keep Beryl or use an OpenSSL installation that supports the hybrid group if you require it.
+The build flag changes nothing about TLS to your database.
+
+An app that still carries `-Duse_openssl` from beta.16 builds with OpenSSL again.
+Drop the flag to stay on Beryl.
+If its database uses client certificates, which beta.16 served
 only with `-Duse_openssl`, it moves to Grant 0.30.0 for PostgreSQL
 (`sslcert` and `sslkey` on Beryl) or, for MySQL, to crystal-mysql 0.19.0 on
 beta.17, 0.20.0 on beta.18, 0.21.0 on beta.19 and 0.21.1 on beta.20 through beta.22
-(`ssl-cert` and `ssl-key` on Beryl), and builds with no flag.
+(`ssl-cert` and `ssl-key` on Beryl).
 [The beta.23 MySQL steps](../../RELEASE_NOTES_V2_BETA23.md#mysql-apps) moved apps using Grant 0.32.1
 to crystal-mysql 0.22.0 so both shards used crystal-db 0.15.0.
 For [beta.26.1](../../RELEASE_NOTES_V2_BETA26_1.md#apps-with-grant-or-asset_pipeline),
@@ -919,9 +950,9 @@ mailer:
     port: 587
     username: "user@example.com"
     password: "secret"
-    use_tls: true               # STARTTLS, TLS 1.3 only
+    use_tls: true               # STARTTLS, TLS 1.3 by default
     use_implicit_tls: false     # TLS from the first byte (port 465)
-    ca_certificates_file: null  # PEM roots in place of the Mozilla roots
+    ca_certificates_file: null  # PEM roots in place of the build's own roots
     helo_domain: "example.com"
     connect_timeout: 30
     read_timeout: 300
