@@ -259,7 +259,10 @@ private REFUSED_STARTUPS = {
   "fallback" => {
     "cert_file" => /\Aserver\.ssl\.cert_file cannot be used: unusable\.pem \(SSL_CTX_use_certificate_chain_file: [^\s)][^)]*\)\z/,
     "key_file"  => /\Aserver\.ssl\.key_file cannot be used: unusable\.pem \(SSL_CTX_use_PrivateKey_file: [^\s)][^)]*\)\z/,
-    "group"     => "OpenSSL cannot apply server.ssl.key_exchange_groups: amber_test_group. Name groups this OpenSSL supports, such as x25519 and secp256r1, or drop -Duse_openssl.",
+    # The certificate holds a P-256 key. OpenSSL refuses the first key while loading it, the second only when asked.
+    "other_ec_key"  => /\Aserver\.ssl\.key_file cannot be used: other_ec_key\.pem \(SSL_CTX_use_PrivateKey_file: [^\s)][^)]*\)\z/,
+    "other_rsa_key" => /\Aserver\.ssl\.key_file cannot be used: other_rsa_key\.pem \(SSL_CTX_check_private_key: [^\s)][^)]*\)\z/,
+    "group"         => "OpenSSL cannot apply server.ssl.key_exchange_groups: amber_test_group. Name groups this OpenSSL supports, such as x25519 and secp256r1, or drop -Duse_openssl.",
   },
 }
 

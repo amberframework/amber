@@ -167,8 +167,8 @@
 - Beryl remains the default for HTTPS and SMTP. The supported `-Duse_openssl`
   build option returns for apps that need TLS 1.2 for mail. Both listeners
   require TLS 1.3. In both builds the parent checks the HTTPS
-  settings, certificate and key before it starts workers. A value or file the
-  build cannot use stops startup and names the setting.
+  settings, certificate and key before it starts workers. A value the build
+  refuses or a file it cannot load stops startup and names the setting.
   Plain HTTP and both HTTPS listeners now report the same `ArgumentError`
   for a bind port outside 0 through 65535.
   See the [build and group settings](docs/guides/configuration.md#serving-https-from-the-app-require-ambertls).

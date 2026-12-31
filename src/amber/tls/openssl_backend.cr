@@ -1,6 +1,10 @@
 require "openssl"
 require "../server/tcp_listener"
 
+lib LibSSL
+  fun ssl_ctx_check_private_key = SSL_CTX_check_private_key(ctx : SSLContext) : Int
+end
+
 # Provides HTTPS and SMTP on the system TLS library.
 module Amber::TLS::OpenSSLBackend
   alias ProtocolError = ::OpenSSL::SSL::Error | ::Beryl::TLS::Error
@@ -106,13 +110,15 @@ module Amber::TLS::OpenSSLBackend
     end
     load_file("key_file", key_file) do
       context.private_key = key_file
+      # Loading refuses another certificate's key only when both keys have the
+      # same type. This also refuses an RSA key beside an EC certificate.
+      raise ::OpenSSL::Error.new("SSL_CTX_check_private_key") unless LibSSL.ssl_ctx_check_private_key(context) == 1
     end
     context.alpn_protocols = list_of_alpn_protocols
     context
   end
 
-  # Names the setting whose PEM file OpenSSL could not load. OpenSSL also
-  # refuses a key that does not belong to the certificate loaded before it.
+  # Names the setting whose PEM file OpenSSL refused.
   private def self.load_file(setting : String, path : String, &) : Nil
     yield
   rescue error : ::OpenSSL::Error

@@ -104,7 +104,11 @@ if directory = ENV["TLS_TEST_CHAIN"]?
   Amber.settings.jobs_v2.auto_start = true
   # Each mode has at most one unusable value beside supported settings.
   unusable_file = File.join(directory, "unusable.pem")
-  settings.ssl.key_file = mode == "key_file" ? unusable_file : File.join(directory, "localhost_private_key.pem")
+  settings.ssl.key_file = case mode
+                          when "key_file"                      then unusable_file
+                          when "other_ec_key", "other_rsa_key" then File.join(directory, "#{mode}.pem")
+                          else                                      File.join(directory, "localhost_private_key.pem")
+                          end
   settings.ssl.cert_file = mode == "cert_file" ? unusable_file : File.join(directory, "localhost_chain.pem")
   settings.ssl.list_of_key_exchange_groups = ["x25519"]
   if mode == "group"
@@ -483,7 +487,9 @@ STDOUT.puts "http_only=accepted"
 File.write(File.join(chain_directory, "unusable.pem"), "not a PEM file\n")
 {1_u8, 2_u8}.each do |count|
   {% if flag?(:use_openssl) %}
-    probe_cluster(chain_directory, count, "group", client_context)
+    {"group", "other_ec_key", "other_rsa_key"}.each do |mode|
+      probe_cluster(chain_directory, count, mode, client_context)
+    end
   {% end %}
   {"cert_file", "key_file", "valid"}.each do |mode|
     probe_cluster(chain_directory, count, mode, client_context)
