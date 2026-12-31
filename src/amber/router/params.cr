@@ -369,10 +369,12 @@ module Amber::Router
 
     # The one rule for a name that arrives from several places: the value the
     # matched route holds for it stands, whatever the query string or the body
-    # sent under that name. Neither hash is changed.
+    # sent under that name. It writes into *sent*, so a caller passes a hash it
+    # built itself. The block turns a route value into the hash's value type.
     # :nodoc:
-    def self.route_values_over(sent : Hash(String, T), route_values : Hash(String, T)) : Hash(String, T) forall T
-      route_values.empty? ? sent : sent.merge(route_values)
+    def self.put_route_values_over(sent : Hash(String, T), route_values : Hash(String, String), & : String -> T) : Hash(String, T) forall T
+      route_values.each { |name, value| sent[name] = yield value }
+      sent
     end
 
     # Every value of the request by name. When the query and the body carry the
@@ -383,7 +385,7 @@ module Amber::Router
       form.each { |key, _| params_hash[key] = form[key] }
       json.each_key { |key| params_hash[key] = json[key].to_s }
       multipart.each_key { |key| params_hash[key] = multipart[key].to_s }
-      self.class.route_values_over(params_hash, route)
+      self.class.put_route_values_over(params_hash, route, &.itself)
     end
 
     private def query

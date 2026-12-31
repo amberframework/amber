@@ -374,7 +374,7 @@ module Amber::Schema
 
     # Request data with no schema bound: path, query and body values in one
     # hash. The body wins over the query, and the matched route over both
-    # (`Amber::Router::Params.route_values_over`).
+    # (`Amber::Router::Params.put_route_values_over`).
     private def merge_request_data : Hash(String, JSON::Any)
       merge_unscoped_request_data(parse_request_body(nil))
     end
@@ -408,9 +408,6 @@ module Amber::Schema
     private def read_request_data_by_declared_source(schema_class : Amber::Schema::Definition.class) : RequestDataByDeclaredSource
       body_data = parse_request_body(schema_class)
 
-      route_data = route_params_of_this_request
-      route_and_body_data = Amber::Router::Params.route_values_over(body_data, route_data)
-
       query_data = {} of String => JSON::Any
       request.query_params.each { |key, value| query_data[key] = JSON::Any.new(value) }
 
@@ -421,7 +418,7 @@ module Amber::Schema
         source_name = field.options["source_name"]?.try(&.as_s?) || name
         value = case field.source
                 when Amber::Schema::ParamSource::Path
-                  route_data[source_name]?
+                  route_value(source_name)
                 when Amber::Schema::ParamSource::Query
                   consumed_query_keys << source_name
                   query_data[source_name]?
@@ -431,18 +428,18 @@ module Amber::Schema
                   Amber::Router::Cookies::Store.from_headers(request.headers)[source_name]?.try { |cookie| JSON::Any.new(cookie.value) }
                 else
                   consumed_body_fields << source_name
-                  route_value = route_data[name]? unless field.has_a_declared_source?
-                  route_value || body_data[source_name]?
+                  value_in_address = route_value(name) unless field.has_a_declared_source?
+                  value_in_address || body_data[source_name]?
                 end
         data[name] = value if value
       end
       list_of_shadowing_keys = [] of String
-      body_data.each_key do |name|
+      body_data.each do |name, value|
         next if consumed_body_fields.includes?(name)
         if schema_class.fields.has_key?(name)
           list_of_shadowing_keys << name
         else
-          data[name] = route_and_body_data[name]
+          data[name] = route_value(name) || value
         end
       end
       query_data.each_key do |name|
@@ -452,18 +449,16 @@ module Amber::Schema
       RequestDataByDeclaredSource.new(data, list_of_shadowing_keys)
     end
 
-    # The path parameters of the matched route, or none when the request
-    # matched no route.
-    private def route_params_of_this_request : Hash(String, JSON::Any)
-      return {} of String => JSON::Any unless request.matched_route.payload?
-      request.matched_route.params.transform_values { |value| JSON::Any.new(value) }
+    # The matched route's value for one path parameter.
+    private def route_value(name : String) : JSON::Any?
+      request.matched_route[name]?.try { |value| JSON::Any.new(value) }
     end
 
     private def merge_unscoped_request_data(body_data : Hash(String, JSON::Any)) : Hash(String, JSON::Any)
       data = {} of String => JSON::Any
       request.query_params.each { |key, value| data[key] = JSON::Any.new(value) }
       data.merge!(body_data)
-      Amber::Router::Params.route_values_over(data, route_params_of_this_request)
+      Amber::Router::Params.put_route_values_over(data, request.matched_route.params) { |value| JSON::Any.new(value) }
     end
 
     # Parse request body based on content type

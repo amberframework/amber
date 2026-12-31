@@ -44,13 +44,12 @@ module Amber::Controller
         schema_entry = Amber::Schema::Registry.request_schema(self.class.name, action)
         return list_of_names unless schema_entry
 
-        route_params = route_params_of_this_request
         schema_entry.schema_class.fields.each do |name, field|
           list_of_names << name
           source_name = field.options["source_name"]?
           next unless source_name
           source_name_text = source_name.as_s?
-          list_of_names << source_name_text if source_name_text && !route_params.has_key?(source_name_text)
+          list_of_names << source_name_text if source_name_text && !request.matched_route[source_name_text]?
         end
         list_of_names
       end

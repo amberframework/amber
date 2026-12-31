@@ -11,7 +11,7 @@ and shares its name with a route parameter reads the route too. Only a field
 that names its source (`source:` or a `from_...` block) reads that source.
 The field's own name decides: `field :record, source_name: "id"` still reads the
 body's `id`, and `params[:id]` answers the route's value in the same request.
-`Amber::Router::Params.route_values_over` holds the rule.
+`Amber::Router::Params.put_route_values_over` holds the rule for whole hashes.
 
 ## Why
 
@@ -22,8 +22,9 @@ answer has to be the one a developer gets without reading the guide.
 ## Evidence
 
 `spec/amber/controller/route_value_wins_spec.cr` walks every combination of
-route, query and body, five body formats, eleven ways to declare the action and
-every way to read the value: 3,960 cases in memory.
+route, query and body, one and two route parameters, five body formats, twelve
+ways to declare the action and every way to read the values: 12,780 cases in
+memory.
 
 ## Rejected
 

@@ -4,14 +4,16 @@
 
 ### Upgrade notes
 
-- A schema field without a source that has the name of a route parameter, such
-  as `field :id` in `PUT /posts/:id`, now reads the address; an app that relied
-  on the body's value declares the field in a `from_body` block. A `nested`
-  field on such a route (`nested :post` on `/posts/:post`) answers 422 until it
-  passes `source: Amber::Schema::ParamSource::Body`.
-  The field's own name decides: `field :record, String, source_name: "id"`
-  still reads the body, and `params[:id]`, which raised `KeyError` beside such
-  a field, answers the address.
+- In an action with a request schema, `params[:id]` on `PUT /posts/:id` now
+  answers the address and no longer an `id` in the body, whether the schema
+  leaves `id` out or has a plain `field :id`. An app that relied on the body's
+  value declares `id` under its own name in a `from_body` block, which reads
+  only the body, as before. A `nested` field on such a route
+  (`nested :post` on `/posts/:post`) answers 422 until it passes
+  `source: Amber::Schema::ParamSource::Body`. The field's own name decides:
+  `field :record, String, source_name: "id"` still reads the body, and
+  `params[:id]`, which raised `KeyError` beside such a field, answers the
+  address.
 - **Beryl 0.2.14 is required** (#2480). An app that names Beryl in its own
   `shard.yml` asks for 0.2.14 too, and Grant has to be a release that requires
   the same version. Each TLS connection without a post-quantum key exchange now

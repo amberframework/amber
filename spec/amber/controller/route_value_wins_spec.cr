@@ -12,7 +12,13 @@ private CBOR_BODY = "application/cbor"
 private COSE_BODY = "application/cose"
 
 private BODY_FORMATS = {FORM, MULTIPART, JSON_BODY, CBOR_BODY, COSE_BODY}
-private VALUE_FROM   = {route: "1", query: "2", body: "3", record_id: "4"}
+
+# What each source sends under each name. A route has `:id` alone, or `:post_id`
+# before it; `recordId` is a body key only.
+private VALUES = {
+  "id"      => {route: "1", query: "2", body: "3", record_id: "4"},
+  "post_id" => {route: "5", query: "6", body: "7", record_id: "4"},
+}
 
 # Whether a field's name, its `source_name`, both or neither is the route
 # parameter `id`, and the field to read.
@@ -22,6 +28,8 @@ private NAME_CLASHES = {name_is_id: "id", source_name_is_id: "record", both_are_
                               "Open"           => "field :title, String",
                               "Closed"         => "field :title, String\nadditional_properties false",
                               "PlainField"     => "field :id, String",
+                              "TwoFields"      => "field :post_id, String\nfield :id, String",
+                              "ClosedField"    => "field :id, String\nadditional_properties false",
                               "BodyField"      => "from_body do\nfield :id, String\nend",
                               "Renamed"        => "additional_properties false\nfield :id, String, source_name: \"recordId\"\nfield :record, String, source_name: \"id\"",
                               "PathField"      => "from_path do\nfield :id, String\nend",
@@ -49,6 +57,8 @@ class RouteWinsController < Amber::Controller::Base
   schema :open, RouteWinsOpenSchema
   schema :closed, RouteWinsClosedSchema
   schema :plain_field, RouteWinsPlainFieldSchema
+  schema :two_fields, RouteWinsTwoFieldsSchema
+  schema :closed_field, RouteWinsClosedFieldSchema
   schema :body_field, RouteWinsBodyFieldSchema
   schema :path_field, RouteWinsPathFieldSchema
   schema :query_field, RouteWinsQueryFieldSchema
@@ -65,6 +75,10 @@ class RouteWinsController < Amber::Controller::Base
 
   def open
     "#{params[:id]} #{params["title"]?}"
+  end
+
+  def closed_field
+    params[:id]
   end
 
   def nested : {String, String?}
@@ -85,31 +99,35 @@ class RouteWinsController < Amber::Controller::Base
     validated_params.try(&.[name]?).try(&.as_s)
   end
 
-  # The value of `id` on every road an action can read it.
-  def id_by_road(has_schema : Bool) : Hash(String, String?)
+  def body_as_sent : HTTP::Params
+    raw_params.form_params
+  end
+
+  # The value of *name* on every road an action can read it.
+  def value_by_road(name : String, has_schema : Bool) : Hash(String, String?)
     by_road = {
-      "params[]"      => (params["id"] rescue nil),
-      "params[]?"     => params["id"]?,
-      "has_key?"      => params.has_key?("id") ? params["id"]? : nil,
-      "fetch_all"     => params.fetch_all("id").first?.try(&.to_s),
-      "raw to_h"      => raw_params.to_h["id"]?,
-      "to_unsafe_h"   => params.to_unsafe_h["id"]?,
-      "validated"     => validated_text("id"),
+      "params[]"      => (params[name] rescue nil),
+      "params[]?"     => params[name]?,
+      "has_key?"      => params.has_key?(name) ? params[name]? : nil,
+      "fetch_all"     => params.fetch_all(name).first?.try(&.to_s),
+      "raw to_h"      => raw_params.to_h[name]?,
+      "to_unsafe_h"   => params.to_unsafe_h[name]?,
+      "validated"     => validated_text(name),
       "params.to_h"   => nil,
       "without_scope" => nil,
     } of String => String?
     if has_schema
-      by_road["params.to_h"] = params.to_h["id"]?.try(&.to_s)
+      by_road["params.to_h"] = params.to_h[name]?.try(&.to_s)
     else
-      by_road["without_scope"] = validate_request("no_schema").data.try(&.["id"]?).try(&.as_s)
+      by_road["without_scope"] = validate_request("no_schema").data.try(&.[name]?).try(&.as_s)
     end
     by_road
   end
 end
 
 # The rule: for each way an action is declared and each road, the sources that
-# may answer `id`, first one present wins.
-private def sources_in_order(action : Symbol, road : String, format : String, sent : Set(Symbol)) : Array(Symbol)
+# may answer *name*, first one present wins.
+private def sources_in_order(action : Symbol, name : String, road : String, format : String, sent : Set(Symbol)) : Array(Symbol)
   raw_reads_body = {FORM, MULTIPART, JSON_BODY}.includes?(format)
   if road.in?("raw to_h", "to_unsafe_h")
     return raw_reads_body ? [:route, :body, :query] : [:route, :query]
@@ -118,6 +136,9 @@ private def sources_in_order(action : Symbol, road : String, format : String, se
   if road == "field"
     return {name_is_id: [:route, :record_id], source_name_is_id: [:body], both_are_id: [:route, :body], neither_is_id: [:record_id]}[action]
   end
+
+  # Only one schema declares `post_id`; for the others it is an undeclared name.
+  action = :open if name == "post_id" && !action.in?(:no_schema, :two_fields)
 
   case action
   when :no_schema
@@ -136,7 +157,7 @@ private def sources_in_order(action : Symbol, road : String, format : String, se
       [:route, :body, :query]
     end
   else
-    declared = {plain_field: [:route, :body], body_field: [:body], path_field: [:route], query_field: [:query], name_is_id: [:route, :record_id], both_are_id: [:route, :body]}[action]
+    declared = {plain_field: [:route, :body], two_fields: [:route, :body], body_field: [:body], path_field: [:route], query_field: [:query], name_is_id: [:route, :record_id], both_are_id: [:route, :body]}[action]
     road == "without_scope" ? [] of Symbol : declared
   end
 end
@@ -167,11 +188,13 @@ private def request_bytes(method : String, target : String, format : String, bod
   raw.rewind
 end
 
-private def controller_for(action : Symbol, format : String, sent : Set(Symbol)) : RouteWinsController
-  target = "/route-wins/#{action}#{"/1" if sent.includes?(:route)}#{"?id=2" if sent.includes?(:query)}"
+private def controller_for(action : Symbol, names : Array(String), format : String, sent : Set(Symbol)) : RouteWinsController
+  target = "/route-wins/#{action}"
+  names.each { |name| target += "/#{VALUES[name][:route]}" } if sent.includes?(:route)
+  target += "?" + names.join('&') { |name| "#{name}=#{VALUES[name][:query]}" } if sent.includes?(:query)
   fields = {"title" => "t"}
-  fields["id"] = VALUE_FROM[:body] if sent.includes?(:body)
-  fields["recordId"] = VALUE_FROM[:record_id] if sent.includes?(:record_id)
+  names.each { |name| fields[name] = VALUES[name][:body] } if sent.includes?(:body)
+  fields["recordId"] = VALUES["id"][:record_id] if sent.includes?(:record_id)
   request = HTTP::Request.from_io(request_bytes("PUT", target, format, body_bytes(format, fields)))
   raise "expected a request, got #{request.inspect}" unless request.is_a?(HTTP::Request)
   RouteWinsController.new(HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new)))
@@ -185,11 +208,13 @@ describe "A name the matched route declares" do
     Amber::Schema::COSE.configure(cose_provider)
     pipeline = Amber::Pipe::Pipeline.new
     Amber::Server.router.draw :web do
-      {% for action in %w(no_schema open closed plain_field body_field path_field query_field name_is_id source_name_is_id both_are_id neither_is_id) %}
+      {% for action in %w(no_schema open closed plain_field two_fields body_field path_field query_field name_is_id source_name_is_id both_are_id neither_is_id) %}
         put "/route-wins/{{action.id}}", RouteWinsController, :open
         put "/route-wins/{{action.id}}/:id", RouteWinsController, :open
+        put "/route-wins/{{action.id}}/:post_id/:id", RouteWinsController, :open
       {% end %}
       put "/route-wins-posts/:id", RouteWinsController, :open
+      put "/route-wins-closed/:id", RouteWinsController, :closed_field
       put "/route-wins-merged/:id", RouteWinsController, :merged_without_schema
     end
     pipeline.build :web do
@@ -199,9 +224,9 @@ describe "A name the matched route declares" do
 
   after_each { Amber::Schema::COSE::Configuration.key_provider = saved_provider }
 
-  answer = ->(target : String, format : String, fields : Hash(String, String)) do
+  answer = ->(method : String, target : String, format : String, fields : Hash(String, String)) do
     output = IO::Memory.new
-    input = request_bytes("PUT", target, format, body_bytes(format, fields))
+    input = request_bytes(method, target, format, body_bytes(format, fields))
     Amber::Server::RequestLoop.new(pipeline).process(input, output)
     HTTP::Client::Response.from_io(output.rewind).body
   end
@@ -209,52 +234,54 @@ describe "A name the matched route declares" do
   it "follows one order of sources for every state, format, schema and road" do
     cases = 0
     list_of_differences = [] of String
-    {:no_schema, :open, :closed, :plain_field, :body_field, :path_field, :query_field, :name_is_id, :source_name_is_id, :both_are_id, :neither_is_id}.each do |action|
-      BODY_FORMATS.each do |format|
-        8.times do |bits|
-          sent = Set(Symbol).new
-          {:route, :query, :body}.each_with_index { |source, bit| sent << source if bits.bit(bit) == 1 }
-          clashing_field = NAME_CLASHES[action]?
-          sent << :record_id if clashing_field && sent.includes?(:body)
-          controller = controller_for(action, format, sent)
-          controller.run_before_filter(action)
+    list_of_actions = {:no_schema, :open, :closed, :plain_field, :two_fields, :body_field, :path_field, :query_field, :name_is_id, :source_name_is_id, :both_are_id, :neither_is_id}
+    list_of_actions.each do |action|
+      BODY_FORMATS.to_a.cartesian_product([["id"], ["post_id", "id"]], (0...8).to_a).each do |format, names, bits|
+        sent = Set(Symbol).new
+        {:route, :query, :body}.each_with_index { |source, bit| sent << source if bits.bit(bit) == 1 }
+        clashing_field = NAME_CLASHES[action]?
+        sent << :record_id if clashing_field && sent.includes?(:body)
+        controller = controller_for(action, names, format, sent)
+        controller.run_before_filter(action)
 
-          if action == :closed && sent.includes?(:body)
-            cases += 1
-            codes = controller.validation_result.try(&.errors.map { |error| {error.field, error.code} })
-            list_of_differences << "closed #{format} #{sent}: #{codes}" unless codes == [{"id", "unexpected_field"}]
-            next
-          end
+        if action == :closed && sent.includes?(:body)
+          cases += 1
+          codes = controller.validation_result.try(&.errors.map { |error| {error.field, error.code} })
+          list_of_differences << "closed #{names} #{format} #{sent}: #{codes}" unless codes.try(&.sort) == names.sort.map { |name| {name, "unexpected_field"} }
+          next
+        end
 
-          by_road = controller.id_by_road(has_schema: action != :no_schema)
-          by_road["field"] = controller.validated_text(clashing_field) if clashing_field
+        names.each do |name|
+          by_road = controller.value_by_road(name, has_schema: action != :no_schema)
+          by_road["field"] = controller.validated_text(clashing_field) if clashing_field && name == "id"
           by_road.each do |road, value|
             cases += 1
-            source = sources_in_order(action, road, format, sent).find { |candidate| sent.includes?(candidate) }
-            wanted = source.try { |present| VALUE_FROM[present] }
-            list_of_differences << "#{action} #{format} #{sent.to_a} #{road}: #{value.inspect}, not #{wanted.inspect}" if value != wanted
+            source = sources_in_order(action, name, road, format, sent).find { |candidate| sent.includes?(candidate) }
+            wanted = source.try { |present| VALUES[name][present] }
+            list_of_differences << "#{action} #{names} #{format} #{sent.to_a} #{name} #{road}: #{value.inspect}, not #{wanted.inspect}" if value != wanted
           end
         end
       end
     end
     list_of_differences.first(12).should be_empty, "#{list_of_differences.size} of #{cases} cases differ:\n#{list_of_differences.first(12).join('\n')}"
-    # 11 actions * 5 formats * 8 states * 9 roads, and the field's own value for the 4
-    # name clashes; a closed refusal is one case, not nine.
-    cases.should eq 3960 + 160 - 20 * 8
+    # 12 actions * 5 formats * 8 states = 480 requests for each number of route names.
+    # One name is read on 9 roads, two names on 18; the 4 name clashes add the field's
+    # own value. The 20 closed refusals are one case each.
+    cases.should eq (460 * 9 + 160 + 20) + (460 * 18 + 160 + 20)
   end
 
-  it "changes the record in the address for PUT /posts/1 with id=2 in the form" do
-    answer.call("/route-wins-posts/1", FORM, {"_method" => "PUT", "id" => "2", "title" => "New"}).should eq "1 New"
+  it "changes the record in the address for a browser's PUT /posts/1 with id=2 in the form" do
+    answer.call("POST", "/route-wins-posts/1", FORM, {"_method" => "PUT", "id" => "2", "title" => "New"}).should eq "1 New"
   end
 
   it "reaches the action through the server in every body format" do
-    BODY_FORMATS.each { |format| answer.call("/route-wins-posts/1?id=2", format, {"id" => "3", "title" => "t"}).should eq "1 t" }
+    BODY_FORMATS.each { |format| answer.call("PUT", "/route-wins-posts/1?id=2", format, {"id" => "3", "title" => "t"}).should eq "1 t" }
   end
 
   it "wins in validate_request without a schema, through the server" do
     BODY_FORMATS.each do |format|
-      answer.call("/route-wins-merged/1?id=2", format, {"title" => "t"}).should eq "1"
-      answer.call("/route-wins-merged/1", format, {"id" => "3"}).should eq "1"
+      answer.call("PUT", "/route-wins-merged/1?id=2", format, {"title" => "t"}).should eq "1"
+      answer.call("PUT", "/route-wins-merged/1", format, {"id" => "3"}).should eq "1"
     end
   end
 
@@ -264,6 +291,25 @@ describe "A name the matched route declares" do
     controller = RouteWinsController.new(HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new)))
     controller.run_before_filter(:renamed)
     controller.renamed.should eq({"1", "3"})
+  end
+
+  it "accepts and ignores the body's id in a closed schema whose field reads the route" do
+    BODY_FORMATS.each { |format| answer.call("PUT", "/route-wins-closed/1", format, {"id" => "3"}).should eq "1" }
+  end
+
+  it "answers a second read the same and leaves the parsed body as it was sent" do
+    sent = Set{:route, :query, :body}
+    BODY_FORMATS.each do |format|
+      {:no_schema, :open}.each do |action|
+        controller = controller_for(action, ["post_id", "id"], format, sent)
+        controller.run_before_filter(action)
+        first_read = controller.value_by_road("id", has_schema: action == :open)
+        controller.value_by_road("id", has_schema: action == :open).should eq first_read
+      end
+    end
+    controller = controller_for(:no_schema, ["post_id", "id"], FORM, sent)
+    controller.value_by_road("id", has_schema: false)
+    controller.body_as_sent["id"].should eq "3"
   end
 
   it "leaves the same name inside a nested schema to the body" do
