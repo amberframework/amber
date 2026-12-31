@@ -4,6 +4,16 @@
 
 ### Upgrade notes
 
+- In an action with a request schema, `params[:id]` on `PUT /posts/:id` now
+  answers the address and no longer an `id` in the body, whether the schema
+  leaves `id` out or has a plain `field :id`. An app that relied on the body's
+  value declares `id` under its own name in a `from_body` block, which reads
+  only the body, as before. A `nested` field on such a route
+  (`nested :post` on `/posts/:post`) answers 422 until it passes
+  `source: Amber::Schema::ParamSource::Body`. The field's own name decides:
+  `field :record, String, source_name: "id"` still reads the body, and
+  `params[:id]`, which raised `KeyError` beside such a field, answers the
+  address.
 - **Beryl 0.2.14 is required** (#2480). An app that names Beryl in its own
   `shard.yml` asks for 0.2.14 too, and Grant has to be a release that requires
   the same version. Each TLS connection without a post-quantum key exchange now
@@ -193,6 +203,13 @@
 
 ### Security
 
+- The value in the matched route wins over the query string and the body. In an
+  action with a request schema, `params[:id]` answered an `id` sent in the body,
+  so `PUT /posts/1` with `id=2` in the form changed post 2 in a generated
+  scaffold. `validate_request` in an action without a schema let the query and
+  the body win, and `params.to_h` let a JSON or multipart body win. A schema
+  field that names no source and shares its name with a route parameter now
+  reads the address. Decision record 0088.
 - Beryl moves from 0.2.10 to 0.2.14, which corrects certificate verification
   and the Compatibility AES modes; the release notes of
   [0.2.12](https://github.com/amberframework/beryl/releases/tag/v0.2.12) and
