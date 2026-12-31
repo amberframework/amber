@@ -149,7 +149,7 @@ One row applies to every database, #596.
 
 ## File uploads with Gemma
 
-- [Gemma #25](https://github.com/crimson-knight/gemma/issues/25) — Gemma signs its storage requests with OpenSSL. Every app that includes Gemma 0.8.1 therefore links OpenSSL and needs it installed.
+- [Gemma #25](https://github.com/crimson-knight/gemma/issues/25) — Gemma signs its storage requests with OpenSSL. An app with Gemma 0.8.1 or older therefore links OpenSSL and needs `libssl-dev` on Ubuntu or `openssl@4` on macOS.
   No way around is known yet.
 - [Gemma #23](https://github.com/crimson-knight/gemma/issues/23) — On MySQL, a schema change inside a save's callback, followed by a deadlock in the same transaction, can delete a file whose record is stored. We found this by reading the code and have not run it.
   Run schema changes in a migration of their own.
