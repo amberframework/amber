@@ -12,9 +12,9 @@ module Amber::TLS::OpenSSLBackend
   private SET_MAX_PROTO_VERSION = 124
 
   # Crystal 1.22.0 turns on 0x80000BFF as "harmless workarounds". OpenSSL 3
-  # reuses seven of those bits (0-3 and 7-9 in ssl.h). Two hide failures:
-  # kernel TLS (bit 3), where Crystal reads a corrupt record as the end of the
-  # connection, and bit 7, which accepts a connection cut without a close
+  # reuses seven of those bits (0-3 and 7-9 in ssl.h). Two change how a
+  # connection ends: with kernel TLS (bit 3), closing raises an error when the
+  # client closed first, and bit 7 accepts a connection cut without a close
   # notification. Crystal 1.22.1 leaves them all off, and so does Amber.
   private REUSED_OPTION_BITS = ::OpenSSL::SSL::Options.new(0x38F)
 

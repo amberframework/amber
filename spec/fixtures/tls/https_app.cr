@@ -545,6 +545,7 @@ server.close
   end
   STDOUT.puts "eof_#{enabled}=#{Amber::HTTP2::PlaintextWait.wait_for_plaintext(accepted)}"
   accepted.close
+  STDOUT.puts "closed_after_client_#{enabled}=#{accepted.closed?},#{transport.closed?}"
   stream.close
   probe.close
 end

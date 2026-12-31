@@ -632,6 +632,16 @@ describe "TLS backend and version policy" do
       end
     end
 
+    # collar: none, one close per TCP_NODELAY setting on a real connection that the client closed first.
+    describe "#close" do
+      {true, false}.each do |enabled|
+        it "succeeds after the client closed first, with TCP_NODELAY #{enabled}" do
+          outcome = HTTPSAppProbe.outcome("-Duse_openssl")
+          outcome.value_for("closed_after_client_#{enabled}").should eq("true,true"), outcome.output
+        end
+      end
+    end
+
     # collar: none, the reader behind every HTTP loop. A corrupt record on a real connection drives it.
     describe "#unbuffered_read" do
       {"write", "close"}.each do |operation|
