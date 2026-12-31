@@ -8,6 +8,8 @@ Check the linked example against your locked version on a copy of your data.
 
 - [Grant #800](https://github.com/crimson-knight/grant/issues/800) — An "or" next to another condition can read, change or delete another owner's rows (SQLite, PostgreSQL, MySQL).
   Put the whole "or" into one `and(...)`.
+- [Grant #814](https://github.com/crimson-knight/grant/issues/814) — SQL text in place of the column name inside an `or { }` or `not { }` block, such as `where("state = 'late' OR total", :gt, 5)`, sets the conditions beside it aside. Rows of other owners come back, and `delete_all` deletes them, without an error (SQLite, PostgreSQL, MySQL).
+  Write the whole condition as text in its own parentheses: `where("(state = 'late' OR total > ?)", 5)`.
 - [Grant #801](https://github.com/crimson-knight/grant/issues/801) — An association with `as:` ignores its scope, so destroying a record can delete rows the scope leaves out (SQLite, PostgreSQL, MySQL).
   Leave the scope and `dependent:` off the association and write both as methods, as the issue shows.
 - [Grant #802](https://github.com/crimson-knight/grant/issues/802) — A comment or clause at the end of SQL text in `where` can cancel the condition after it, also in deletions (SQLite, PostgreSQL, MySQL).
