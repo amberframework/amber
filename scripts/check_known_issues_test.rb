@@ -12,6 +12,7 @@ class CheckKnownIssuesTest < Minitest::Test
   ROOT = File.expand_path("..", __dir__)
   LISTED = Subject.list(File.read("#{ROOT}/#{Subject::LIST}"))
   PAGE = File.read("#{ROOT}/#{Subject::PAGE}", encoding: "UTF-8")
+  REPAIRED = Subject.repaired(PAGE)
   OPEN = [OpenIssueTable::Issue.new("crimson-knight/grant#1", "Title", [])].freeze
   STATES = ["open", "closed", nil].freeze
   A = "crimson-knight/grant#1"
@@ -20,32 +21,36 @@ class CheckKnownIssuesTest < Minitest::Test
   # The rule in the words of the release: what one issue may look like.
   def allowed?(listed, row, state)
     return false if state.nil?
-    state == "open" ? row || !listed : !row
+    state == "open" ? row == :open || (row.nil? && !listed) : row != :open
   end
 
-  # Every pair of issues in every situation: listed or not, row or not, each answer.
+  # Every pair of issues in every situation: listed or not, each place of its row, each answer.
   def test_every_pair_of_issues
-    situations = [true, false].product([true, false], STATES).select { |listed, row, _| listed || row }
+    situations = [true, false].product([nil, :open, :repaired], STATES).select { |listed, row, _| listed || row }
     pairs = situations.product(situations)
     pairs.each do |first, second|
       both = {A => first, B => second}
       listed = both.select { |_, (is_listed, _, _)| is_listed }.keys
       rows = both.select { |_, (_, has_row, _)| has_row }.keys
+      repaired = both.select { |_, (_, row, _)| row == :repaired }.keys
       states = both.map { |issue, (_, _, state)| [issue, state] }.to_h
-      named = Subject.check(listed, rows, states).map { |fault| fault[/\A[^:]+/] }.uniq
+      named = Subject.check(listed, rows, repaired, states).map { |fault| fault[/\A[^:]+/] }.uniq
       expected = both.reject { |_, situation| allowed?(*situation) }.keys
       assert_equal expected.sort, named.sort, both.inspect
     end
-    assert_equal 81, pairs.size
+    assert_equal 225, pairs.size
   end
 
   def test_the_words_of_each_fault
     silent = "#{A}: GitHub gave no answer, so it counts as open"
     missing = "#{A}: open and without a row in #{Subject::PAGE}"
-    assert_equal ["#{A}: closed, so its row leaves #{Subject::PAGE}"], Subject.faults(A, true, "closed")
-    assert_equal [missing], Subject.faults(A, false, "open")
-    assert_equal [silent, missing], Subject.faults(A, false, nil)
-    assert_equal [silent], Subject.faults(A, true, "locked")
+    leaves = "#{A}: closed, so its row leaves #{Subject::PAGE} or moves to the repaired part"
+    assert_equal [leaves], Subject.faults(A, :open, "closed")
+    assert_equal ["#{A}: open, so its row leaves the repaired part of #{Subject::PAGE}"], Subject.faults(A, :repaired, "open")
+    assert_equal [missing], Subject.faults(A, nil, "open")
+    assert_equal [silent, missing], Subject.faults(A, nil, nil)
+    assert_equal [silent], Subject.faults(A, :open, "locked")
+    assert_equal [silent], Subject.faults(A, :repaired, nil)
   end
 
   def test_rows_start_with_their_link
@@ -68,8 +73,26 @@ class CheckKnownIssuesTest < Minitest::Test
     end
   end
 
+  def test_the_repaired_part_holds_the_rows_between_its_marks
+    first, last = Subject::REPAIRED_FIRST, Subject::REPAIRED_LAST
+    row, other = [1, 2].map { |number| "- [Grant ##{number}](https://github.com/crimson-knight/grant/issues/#{number}) — Text\n" }
+    assert_equal [A], Subject.repaired("#{first}#{row}#{last}#{other}")
+    assert_empty Subject.repaired("#{row}#{first}#{last}#{other}")
+    marks = "needs one #{first.strip} before one #{last.strip}"
+    {"" => marks, first => marks, last + first => marks, first + first + last => marks, first + last + last => marks,
+     "#{row}#{first}#{row}#{last}" => "has #{A} in its repaired part and outside it"}.each do |page, message|
+      error = assert_raises(Subject::Invalid) { Subject.repaired(page) }
+      assert_equal "#{Subject::PAGE} #{message}", error.message
+    end
+  end
+
+  # What GitHub says about this release's issues when the page is right.
+  def right_states
+    Hash.new("open").merge(REPAIRED.map { |issue| [issue, "closed"] }.to_h)
+  end
+
   # Runs the whole check on this release's own files with chosen answers.
-  def run_check(page: PAGE, states: Hash.new("open"), table: OPEN)
+  def run_check(page: PAGE, states: right_states, table: OPEN)
     page = OpenIssueTable.write(page, OPEN, [])
     Dir.mktmpdir do |root|
       FileUtils.mkdir_p(File.join(root, File.dirname(Subject::PAGE)))
@@ -87,7 +110,7 @@ class CheckKnownIssuesTest < Minitest::Test
     "Known issues: #{LISTED.size} listed, #{OpenIssueTable.written(page).size} rows, #{faults} faults"
   end
 
-  def test_this_release_passes_with_every_issue_open
+  def test_this_release_passes_with_only_the_repaired_issues_closed
     assert_equal [0, [summary(PAGE, 0)]], run_check
   end
 
@@ -99,10 +122,14 @@ class CheckKnownIssuesTest < Minitest::Test
     end
   end
 
-  def test_each_closed_issue_left_in_is_named
+  def test_each_issue_with_the_other_state_is_named
     OpenIssueTable.written(PAGE).each do |issue|
-      states = Hash.new("open").merge(issue => "closed")
-      assert_equal [1, ["#{issue}: closed, so its row leaves #{Subject::PAGE}", summary(PAGE, 1)]], run_check(states: states)
+      state, words = if REPAIRED.include?(issue)
+                       ["open", "open, so its row leaves the repaired part of #{Subject::PAGE}"]
+                     else
+                       ["closed", "closed, so its row leaves #{Subject::PAGE} or moves to the repaired part"]
+                     end
+      assert_equal [1, ["#{issue}: #{words}", summary(PAGE, 1)]], run_check(states: right_states.merge(issue => state))
     end
   end
 

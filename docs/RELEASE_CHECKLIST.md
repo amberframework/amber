@@ -88,7 +88,9 @@ CLI that pins it passes the vision gate.
    The same push starts **The known issues match GitHub**. It fails while an
    open issue of `docs/release-candidate-1/open-issues.txt` has no row in
    `known-issues.md`, while a row names a closed issue, while the table differs
-   from GitHub, and while GitHub gives no answer. Issues change without a push,
+   from GitHub, and while GitHub gives no answer. Rows between the `repaired`
+   marks are the other way around: each names a closed issue whose repair the
+   pinned Grant version does not hold yet. Issues change without a push,
    so run it again right before the tag. A rerun checks the same commit as the
    push that started it.
    Tag only after its last attempt is green on the commit you will tag:

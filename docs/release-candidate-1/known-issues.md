@@ -1,6 +1,6 @@
 # Known issues for web apps
 
-These reports were open on December 30, 2026.
+These reports were open on December 30, 2026, except those in the part about repaired faults.
 Some describe earlier builds.
 Check the linked example against your locked version on a copy of your data.
 
@@ -31,9 +31,6 @@ Check the linked example against your locked version on a copy of your data.
 - [Grant #510](https://github.com/crimson-knight/grant/issues/510) — Removing an index and its column in one SQLite `change_table` can fail after both are gone.
   Use `if_exists: true` on `remove_index`.
   Inspect the schema before retrying.
-- [Grant #707](https://github.com/crimson-knight/grant/issues/707) — On either SQLite engine, `avg` can give 4,333 instead of 43.33 for scaled `Decimal128` amounts stored as integers.
-  Divide `sum` by the number of non-null amounts.
-  Handle an empty set separately.
 - [Grant #723](https://github.com/crimson-knight/grant/issues/723) — After a rollback, saving the same parent again can silently omit the children from a nested form.
   Rebuild the parent and children from the submitted values.
   Check the saved rows.
@@ -42,8 +39,8 @@ Check the linked example against your locked version on a copy of your data.
   Then assign it to the child.
 - [Grant #628](https://github.com/crimson-knight/grant/issues/628) — If a dependent destroy rolls back after an exception, the object can say it was destroyed while the row remains.
   Fetch the row again by its key before deciding whether to retry.
-- [Grant #709](https://github.com/crimson-knight/grant/issues/709) — A direct update of an `Int8` or `Int16` can write the row and then raise `TypeCastError`.
-  Read the stored value before retrying, especially after an increment.
+- [Grant #712](https://github.com/crimson-knight/grant/issues/712) — A rolled back transaction can still be stored when a log backend raises at Grant’s `ROLLBACK` line, or when two fibers share one connection from `with_connection`.
+  Rescue errors inside your log backend, and let each fiber take its own connection.
 - [Grant #769](https://github.com/crimson-knight/grant/issues/769) — MySQL keeps every prepared statement until its connection closes, also the ones Grant has dropped. An app whose SQL text keeps changing can reach the server's limit of 16,382, and then each new statement fails with error 1461.
   Set `max_age: 10.minutes` in `establish_connection` and keep `statement_limit` above 0.
 - [Grant #766](https://github.com/crimson-knight/grant/issues/766) — `accepts_nested_attributes_for` on an association with a foreign key of two columns does not compile. The error names an internal method such as `records_for_ids`.
@@ -55,9 +52,67 @@ Check the linked example against your locked version on a copy of your data.
 
 #757 to #760 were measured on both SQLite engines. PostgreSQL and MySQL were not run.
 
+<!-- repaired:start -->
+## Repaired after Grant 0.32.6
+
+These faults are repaired in Grant's repository, and Grant 0.32.6, which rc.1 pins, still has them.
+Use the way around until your app has a Grant release with the repair.
+
+- [Grant #707](https://github.com/crimson-knight/grant/issues/707) — On either SQLite engine, `avg` can give 4,333 instead of 43.33 for scaled `Decimal128` amounts stored as integers.
+  Divide `sum` by the number of non-null amounts.
+  Handle an empty set separately.
+- [Grant #709](https://github.com/crimson-knight/grant/issues/709) — A direct update of an `Int8` or `Int16` can write the row and then raise `TypeCastError`.
+  Read the stored value before retrying, especially after an increment.
+- [Grant #685](https://github.com/crimson-knight/grant/issues/685) — On SQLite, `update_counters`, or `update_all` with a sum in SQL, on a decimal column can store 10.299999999999999 for 10.30, which `where(price: 10.30)` misses. `increment!` and `decrement!` raise `TypeCastError`.
+  Add in Crystal and save the record: `item.price += BigDecimal.new("0.2")`, then `item.save!`.
+- [Grant #762](https://github.com/crimson-knight/grant/issues/762) — `insert`, `insert_all` and their `!` forms store a `Grant::Money` value without its currency. `update_all`, `upsert`, `upsert_all`, `update_column`, `update_columns` and `import` with `update_on_duplicate` write the amount and keep the old currency. `update_counters` adds an amount in another currency.
+  Set the value on the record and call `save`.
+- [Grant #681](https://github.com/crimson-knight/grant/issues/681) — On PostgreSQL, `min`, `max`, `pluck`, `pick` and `group` on a decimal column raise `DB::ColumnTypeMismatchError`.
+  Read the records, for example `Product.all.map(&.price)`, or use `sum`, `avg` and `order`, which work.
+- [Grant #702](https://github.com/crimson-knight/grant/issues/702) — `increment` or `decrement` on an empty `Int64` or `Float64` column raises, although the documentation says it counts from 0.
+  Give the column the value 0 first.
+- [Grant #700](https://github.com/crimson-knight/grant/issues/700) — A record takes nested attributes for two associations, and one of them reports an error. Each later save stores the new records of the other association again.
+  Load the record again from the database before the next save.
+- [Grant #649](https://github.com/crimson-knight/grant/issues/649) — A model that takes nested attributes for a `belongs_to` parent and calls `enable_nested_saves` stores a new parent twice.
+  Leave `enable_nested_saves` out of that model. The parent is then stored once.
+- [Grant #698](https://github.com/crimson-knight/grant/issues/698) — A new parent and a new child that hold each other end the program with a stack overflow on save, when the child’s `belongs_to` has `autosave: true` or takes nested attributes.
+  Save the parent before you add the child, or set `validate: false` on the parent’s `has_many`.
+- [Grant #591](https://github.com/crimson-knight/grant/issues/591) — On PostgreSQL and MySQL, a save inside the raw connection’s own `transaction` stays stored although the block fails.
+  Open transactions with the model, as in `User.transaction do`, and leave `raw.transaction` out of `with_connection` blocks.
+- [Grant #431](https://github.com/crimson-knight/grant/issues/431) — On PostgreSQL, a bound `Array(Time)` is stored without the fractions of its seconds.
+  Bind each time as a parameter of its own, which keeps them.
+- [Grant #432](https://github.com/crimson-knight/grant/issues/432) — On PostgreSQL, a `NUMERIC` with more than 32,767 groups of four digits reads as empty, and `to_f64` of one with many digits can give `NaN`.
+  Select such a number as text, for example `amount::text`.
+- [Grant #501](https://github.com/crimson-knight/grant/issues/501) — In a SQLite migration without a transaction, `drop_table` deletes the rows of other tables that refer to the table with `ON DELETE CASCADE`, and clears references with `ON DELETE SET NULL`.
+  Run `PRAGMA foreign_keys = OFF` before the change and `PRAGMA foreign_keys = ON` after it, or leave `disable_ddl_transaction!` out.
+- [Grant #475](https://github.com/crimson-knight/grant/issues/475) — On SQLite, `remove_column :t, :email` also removes each check and index that holds the word `email` only as a text, such as `CHECK(channel IN ('email', 'sms'))`.
+  Compare the table’s checks and indexes before and after the migration, and add the missing ones again.
+- [Grant #457](https://github.com/crimson-knight/grant/issues/457) — On SQLite, `rename_index` and the schema dump leave `COLLATE NOCASE` out of an index. A unique index then takes values that differ only in case.
+  Drop and create the index with its full SQL text inside a transaction, and use the SQL structure dump.
+- [Grant #477](https://github.com/crimson-knight/grant/issues/477) — On SQLite, the schema dump leaves out a column’s `COLLATE NOCASE`, so a unique index on it in a loaded database takes values that differ only in case.
+  Use the SQL structure dump, which keeps the original text.
+- [Grant #476](https://github.com/crimson-knight/grant/issues/476) — On SQLite, `rename_index`, `rename_table` and `rename_column` make an index again without its `DESC`. When a column’s name needs quotes, the index can be gone after an error.
+  Drop and create such an index with its full SQL text inside a transaction.
+- [Grant #519](https://github.com/crimson-knight/grant/issues/519) — On SQLite, `rename_column` reads a text in double quotes in an index’s condition as the column when it equals the new name. The index then covers other rows.
+  Write texts in single quotes: `WHERE kind <> 'mail'`.
+- [Grant #526](https://github.com/crimson-knight/grant/issues/526) — On SQLite, a change that rebuilds a table loses the data of one of two columns whose names differ only in the case of a letter outside A to Z, such as `é` and `É`.
+  Rename one of the two columns with `ALTER TABLE … RENAME COLUMN` first.
+- [Grant #405](https://github.com/crimson-knight/grant/issues/405) — On Grant’s SQLite engine, an `INSERT` that names one column twice stores the last value.
+  Name each column once.
+- [Grant #387](https://github.com/crimson-knight/grant/issues/387) — On Grant’s SQLite engine, `ON DELETE SET NULL` and `CASCADE` skip a child row whose untyped key holds a number under a text parent key, when a second child table `WITHOUT ROWID` has an integer key.
+  Give the child key the parent’s type.
+- [Grant #389](https://github.com/crimson-knight/grant/issues/389) — On Grant’s SQLite engine, `UPDATE OR REPLACE` with recursive triggers on two tables that write to each other can store rows that a `UNIQUE` rule forbids.
+  Use a plain `UPDATE` or leave recursive triggers off.
+- [Grant #586](https://github.com/crimson-knight/grant/issues/586) — On Grant’s SQLite engine, a restore can write a damaged file over a connection that read the database before another connection changed its page size. The backup stays whole.
+  Open a fresh connection for the restore. Run `PRAGMA integrity_check` with C SQLite afterward.
+- [Grant #730](https://github.com/crimson-knight/grant/issues/730) — `update_counters`, `increment_counter` and `decrement_counter` refuse a model with a composite key.
+  Use `increment!` or `decrement!` on the record.
+
+<!-- repaired:end -->
+
 ## Rare cases in Grant's own SQLite engine
 
-Two rows apply to every database, #596 and #730.
+One row applies to every database, #596.
 
 | Issue | What you would write | What to do instead |
 |---|---|---|
@@ -72,15 +127,11 @@ Two rows apply to every database, #596 and #730.
 | [#408](https://github.com/crimson-knight/grant/issues/408) | An update reading its own table through a subquery with indexed row selection, a view, a join or `WITH` | Compute the new values in a temporary table first. |
 | [#424](https://github.com/crimson-knight/grant/issues/424) | `INDEXED BY` forcing a partial index whose condition the query cannot guarantee | Let the engine choose the index. |
 | [#465](https://github.com/crimson-knight/grant/issues/465) | `DROP TABLE` on a parent whose delete cascades or clears keys on children with triggers | Delete the parent rows first so the triggers run. Then drop the table. |
-| [#387](https://github.com/crimson-knight/grant/issues/387) | A text parent key, an untyped child key holding a number and a second `WITHOUT ROWID` child with an integer key | Give the child key the parent’s type. |
-| [#389](https://github.com/crimson-knight/grant/issues/389) | `UPDATE OR REPLACE` with recursive triggers on two tables that write to each other | Use a plain `UPDATE` or leave recursive triggers off. |
 | [#582](https://github.com/crimson-knight/grant/issues/582) | Opening one database under two hard-link names | Use one path everywhere so writers share locks. |
-| [#586](https://github.com/crimson-knight/grant/issues/586) | Restoring over a connection that read the file before another connection changed its page size | Open a fresh connection for the restore. Run `PRAGMA integrity_check` with C SQLite afterward. |
 | [#696](https://github.com/crimson-knight/grant/issues/696) | Continuing after a disk-full error in a statement with an unused expression in `EXISTS (SELECT …)` | Send `ROLLBACK`, free space and retry the whole transaction. |
 | [#490](https://github.com/crimson-knight/grant/issues/490) | A `DELETE` in a transaction that fails in a trigger while `ON DELETE CASCADE` runs, then `COMMIT` | Send `ROLLBACK` after the error and run the whole transaction again. |
 | [#393](https://github.com/crimson-knight/grant/issues/393) | An `INSERT` or `UPDATE` of several rows in a `STRICT` table that fails on a value of the wrong type, then `COMMIT` | Send `ROLLBACK` after the error and run the whole transaction again. |
 | [#386](https://github.com/crimson-knight/grant/issues/386) | An `UPDATE` of a row that refers to itself, with `ON UPDATE SET NULL`, a `TEXT` child column and a parent key without a type | Declare the parent key as `TEXT` too. |
-| [#730](https://github.com/crimson-knight/grant/issues/730) | `update_counters`, `increment_counter` or `decrement_counter` on a composite key | Use `increment!` or `decrement!` on the record. |
 
 ## Web requests
 
@@ -336,7 +387,6 @@ The database comes from the title or a label, and `all` means that neither names
 | [crimson-knight/grant#704](https://github.com/crimson-knight/grant/issues/704) | sum of an integer column gives a BigDecimal when the query is read in chunks | all |
 | [crimson-knight/grant#708](https://github.com/crimson-knight/grant/issues/708) | Two pluck calls do not compile, and a sharded pluck with an order leaves NULL out | all |
 | [crimson-knight/grant#710](https://github.com/crimson-knight/grant/issues/710) | Grant 0.32.6 and Amber 2.0.0-beta.26 cannot be installed together: they pin different versions of Beryl | all |
-| [crimson-knight/grant#712](https://github.com/crimson-knight/grant/issues/712) | A rolled back transaction's rows can still be stored: a log error before ROLLBACK, or one connection used by two fibers | all |
 | [crimson-knight/grant#714](https://github.com/crimson-knight/grant/issues/714) | SQLite: a change that rebuilds a table does not find it by a name in another case | SQLite |
 | [crimson-knight/grant#715](https://github.com/crimson-knight/grant/issues/715) | SQLite engine: seven statements of SQLite 3.55.0 are refused (ALTER COLUMN, ADD and DROP CONSTRAINT, REINDEX EXPRESSIONS, a TEMP trigger that writes another file) | SQLite |
 | [crimson-knight/grant#716](https://github.com/crimson-knight/grant/issues/716) | SQLite engine: a text or record over 1,000,000,000 bytes gives another error than C | SQLite |
@@ -354,6 +404,12 @@ The database comes from the title or a label, and `all` means that neither names
 | [crimson-knight/grant#740](https://github.com/crimson-knight/grant/issues/740) | A write that is undone loses the typed-in value of a column (attribute&#95;before&#95;type&#95;cast) | all |
 | [crimson-knight/grant#741](https://github.com/crimson-knight/grant/issues/741) | A primary key column with limit: 2 cannot be read on PostgreSQL and MySQL | PostgreSQL, MySQL |
 | [crimson-knight/grant#742](https://github.com/crimson-knight/grant/issues/742) | One rule for transactions left open at the end of a schema tenant block | all |
+| [crimson-knight/grant#772](https://github.com/crimson-knight/grant/issues/772) | SQLite engine: INDEXED BY a partial index still runs for conditions whose answer the rules leave open | SQLite |
+| [crimson-knight/grant#774](https://github.com/crimson-knight/grant/issues/774) | validates&#95;uniqueness&#95;of misses a duplicate on a model with a composite key | all |
+| [crimson-knight/grant#775](https://github.com/crimson-knight/grant/issues/775) | &#96;:neq&#96; and &#96;:ltgt&#96; with an empty list select no row, while &#96;:nin&#96; selects every row | all |
+| [crimson-knight/grant#776](https://github.com/crimson-knight/grant/issues/776) | SQLite engine: "database or disk is full" keeps the transaction open for three more kinds of unused expressions and some VALUES | SQLite |
+| [crimson-knight/grant#778](https://github.com/crimson-knight/grant/issues/778) | SQLite: with statement&#95;limit: 0 a dropped statement stays open, and the connection cannot close | SQLite |
+| [crimson-knight/grant#780](https://github.com/crimson-knight/grant/issues/780) | PRAGMA table&#95;info raises IndexError for a type of four emoji (Grant's SQLite engine) | SQLite |
 <!-- open-issues:end -->
 
 Open issues of milestone 2.0.0 without a line on this page: 0
