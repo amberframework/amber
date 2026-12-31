@@ -9,6 +9,9 @@
   on the body's value declares the field in a `from_body` block. A `nested`
   field on such a route (`nested :post` on `/posts/:post`) answers 422 until it
   passes `source: Amber::Schema::ParamSource::Body`.
+  The field's own name decides: `field :record, String, source_name: "id"`
+  still reads the body, and `params[:id]`, which raised `KeyError` beside such
+  a field, answers the address.
 - **Beryl 0.2.14 is required** (#2480). An app that names Beryl in its own
   `shard.yml` asks for 0.2.14 too, and Grant has to be a release that requires
   the same version. Each TLS connection without a post-quantum key exchange now

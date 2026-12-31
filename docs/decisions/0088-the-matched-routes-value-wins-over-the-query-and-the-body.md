@@ -9,6 +9,8 @@ A name the matched route declares is answered with the route's value in
 query string or the body sends under it. A schema field that names no source
 and shares its name with a route parameter reads the route too. Only a field
 that names its source (`source:` or a `from_...` block) reads that source.
+The field's own name decides: `field :record, source_name: "id"` still reads the
+body's `id`, and `params[:id]` answers the route's value in the same request.
 `Amber::Router::Params.route_values_over` holds the rule.
 
 ## Why
@@ -20,8 +22,8 @@ answer has to be the one a developer gets without reading the guide.
 ## Evidence
 
 `spec/amber/controller/route_value_wins_spec.cr` walks every combination of
-route, query and body, five body formats, seven ways to declare the action and
-nine ways to read the value: 2,360 cases in memory.
+route, query and body, five body formats, eleven ways to declare the action and
+every way to read the value: 3,960 cases in memory.
 
 ## Rejected
 

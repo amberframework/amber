@@ -2,7 +2,8 @@ require "../../spec_helper"
 
 # A name that the matched route declares is answered with the route's value,
 # whatever the query string and the body send under it. Only a schema field that
-# names its own source reads that source instead.
+# names its own source reads that source instead. The field's own name decides,
+# not its `source_name`.
 
 private FORM      = "application/x-www-form-urlencoded"
 private MULTIPART = "multipart/form-data"
@@ -11,16 +12,24 @@ private CBOR_BODY = "application/cbor"
 private COSE_BODY = "application/cose"
 
 private BODY_FORMATS = {FORM, MULTIPART, JSON_BODY, CBOR_BODY, COSE_BODY}
-private VALUE_FROM   = {route: "1", query: "2", body: "3"}
+private VALUE_FROM   = {route: "1", query: "2", body: "3", record_id: "4"}
+
+# Whether a field's name, its `source_name`, both or neither is the route
+# parameter `id`, and the field to read.
+private NAME_CLASHES = {name_is_id: "id", source_name_is_id: "record", both_are_id: "id", neither_is_id: "record"}
 
 {% for name, declaration in {
-                              "Open"       => "field :title, String",
-                              "Closed"     => "field :title, String\nadditional_properties false",
-                              "PlainField" => "field :id, String",
-                              "BodyField"  => "from_body do\nfield :id, String\nend",
-                              "Renamed"    => "additional_properties false\nfield :id, String, source_name: \"recordId\"\nfield :record, String, source_name: \"id\"",
-                              "PathField"  => "from_path do\nfield :id, String\nend",
-                              "QueryField" => "from_query do\nfield :id, String\nend",
+                              "Open"           => "field :title, String",
+                              "Closed"         => "field :title, String\nadditional_properties false",
+                              "PlainField"     => "field :id, String",
+                              "BodyField"      => "from_body do\nfield :id, String\nend",
+                              "Renamed"        => "additional_properties false\nfield :id, String, source_name: \"recordId\"\nfield :record, String, source_name: \"id\"",
+                              "PathField"      => "from_path do\nfield :id, String\nend",
+                              "QueryField"     => "from_query do\nfield :id, String\nend",
+                              "NameIsId"       => "field :id, String, source_name: \"recordId\"",
+                              "SourceNameIsId" => "field :record, String, source_name: \"id\"",
+                              "BothAreId"      => "field :id, String, source_name: \"id\"",
+                              "NeitherIsId"    => "field :record, String, source_name: \"recordId\"",
                             } %}
   class RouteWins{{name.id}}Schema < Amber::Schema::Definition
     content_type {{FORM}}, {{MULTIPART}}, {{JSON_BODY}}, {{CBOR_BODY}}, {{COSE_BODY}}
@@ -45,6 +54,10 @@ class RouteWinsController < Amber::Controller::Base
   schema :query_field, RouteWinsQueryFieldSchema
   schema :renamed, RouteWinsRenamedSchema
   schema :nested, RouteWinsNestedSchema
+  schema :name_is_id, RouteWinsNameIsIdSchema
+  schema :source_name_is_id, RouteWinsSourceNameIsIdSchema
+  schema :both_are_id, RouteWinsBothAreIdSchema
+  schema :neither_is_id, RouteWinsNeitherIsIdSchema
 
   def no_schema
     params["id"]
@@ -68,6 +81,10 @@ class RouteWinsController < Amber::Controller::Base
     validate_request("no_schema").data.try(&.["id"]?).try(&.as_s) || "absent"
   end
 
+  def validated_text(name : String) : String?
+    validated_params.try(&.[name]?).try(&.as_s)
+  end
+
   # The value of `id` on every road an action can read it.
   def id_by_road(has_schema : Bool) : Hash(String, String?)
     by_road = {
@@ -77,7 +94,7 @@ class RouteWinsController < Amber::Controller::Base
       "fetch_all"     => params.fetch_all("id").first?.try(&.to_s),
       "raw to_h"      => raw_params.to_h["id"]?,
       "to_unsafe_h"   => params.to_unsafe_h["id"]?,
-      "validated"     => validated_params.try(&.["id"]?).try(&.as_s),
+      "validated"     => validated_text("id"),
       "params.to_h"   => nil,
       "without_scope" => nil,
     } of String => String?
@@ -98,6 +115,10 @@ private def sources_in_order(action : Symbol, road : String, format : String, se
     return raw_reads_body ? [:route, :body, :query] : [:route, :query]
   end
 
+  if road == "field"
+    return {name_is_id: [:route, :record_id], source_name_is_id: [:body], both_are_id: [:route, :body], neither_is_id: [:record_id]}[action]
+  end
+
   case action
   when :no_schema
     case road
@@ -106,14 +127,16 @@ private def sources_in_order(action : Symbol, road : String, format : String, se
     when "fetch_all"                then format.in?(FORM, MULTIPART) ? [:route, :query, :body] : [:route, :query]
     else                                 raw_reads_body ? [:route, :query, :body] : [:route, :query]
     end
-  when :open, :closed
+  when :source_name_is_id
+    road.in?("without_scope", "validated") ? [] of Symbol : [:route]
+  when :open, :closed, :neither_is_id
     if road == "without_scope" || (road == "validated" && !sent.includes?(:body))
       [] of Symbol
     else
       [:route, :body, :query]
     end
   else
-    declared = {plain_field: [:route, :body], body_field: [:body], path_field: [:route], query_field: [:query]}[action]
+    declared = {plain_field: [:route, :body], body_field: [:body], path_field: [:route], query_field: [:query], name_is_id: [:route, :record_id], both_are_id: [:route, :body]}[action]
     road == "without_scope" ? [] of Symbol : declared
   end
 end
@@ -148,6 +171,7 @@ private def controller_for(action : Symbol, format : String, sent : Set(Symbol))
   target = "/route-wins/#{action}#{"/1" if sent.includes?(:route)}#{"?id=2" if sent.includes?(:query)}"
   fields = {"title" => "t"}
   fields["id"] = VALUE_FROM[:body] if sent.includes?(:body)
+  fields["recordId"] = VALUE_FROM[:record_id] if sent.includes?(:record_id)
   request = HTTP::Request.from_io(request_bytes("PUT", target, format, body_bytes(format, fields)))
   raise "expected a request, got #{request.inspect}" unless request.is_a?(HTTP::Request)
   RouteWinsController.new(HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new)))
@@ -161,7 +185,7 @@ describe "A name the matched route declares" do
     Amber::Schema::COSE.configure(cose_provider)
     pipeline = Amber::Pipe::Pipeline.new
     Amber::Server.router.draw :web do
-      {% for action in %w(no_schema open closed plain_field body_field path_field query_field) %}
+      {% for action in %w(no_schema open closed plain_field body_field path_field query_field name_is_id source_name_is_id both_are_id neither_is_id) %}
         put "/route-wins/{{action.id}}", RouteWinsController, :open
         put "/route-wins/{{action.id}}/:id", RouteWinsController, :open
       {% end %}
@@ -185,11 +209,13 @@ describe "A name the matched route declares" do
   it "follows one order of sources for every state, format, schema and road" do
     cases = 0
     list_of_differences = [] of String
-    {:no_schema, :open, :closed, :plain_field, :body_field, :path_field, :query_field}.each do |action|
+    {:no_schema, :open, :closed, :plain_field, :body_field, :path_field, :query_field, :name_is_id, :source_name_is_id, :both_are_id, :neither_is_id}.each do |action|
       BODY_FORMATS.each do |format|
         8.times do |bits|
           sent = Set(Symbol).new
           {:route, :query, :body}.each_with_index { |source, bit| sent << source if bits.bit(bit) == 1 }
+          clashing_field = NAME_CLASHES[action]?
+          sent << :record_id if clashing_field && sent.includes?(:body)
           controller = controller_for(action, format, sent)
           controller.run_before_filter(action)
 
@@ -200,7 +226,9 @@ describe "A name the matched route declares" do
             next
           end
 
-          controller.id_by_road(has_schema: action != :no_schema).each do |road, value|
+          by_road = controller.id_by_road(has_schema: action != :no_schema)
+          by_road["field"] = controller.validated_text(clashing_field) if clashing_field
+          by_road.each do |road, value|
             cases += 1
             source = sources_in_order(action, road, format, sent).find { |candidate| sent.includes?(candidate) }
             wanted = source.try { |present| VALUE_FROM[present] }
@@ -210,8 +238,9 @@ describe "A name the matched route declares" do
       end
     end
     list_of_differences.first(12).should be_empty, "#{list_of_differences.size} of #{cases} cases differ:\n#{list_of_differences.first(12).join('\n')}"
-    # 7 actions * 5 formats * 8 states * 9 roads; a closed refusal is one case, not nine.
-    cases.should eq 2520 - 20 * 8
+    # 11 actions * 5 formats * 8 states * 9 roads, and the field's own value for the 4
+    # name clashes; a closed refusal is one case, not nine.
+    cases.should eq 3960 + 160 - 20 * 8
   end
 
   it "changes the record in the address for PUT /posts/1 with id=2 in the form" do
@@ -229,12 +258,12 @@ describe "A name the matched route declares" do
     end
   end
 
-  it "reads the route for a field whose name or source name is a route parameter, and a closed schema accepts its body key" do
+  it "reads the route for a field with a route parameter's name and the body for one with only its source name" do
     body = %({"id":"3","recordId":"4"}).to_slice
     request = HTTP::Request.from_io(request_bytes("PUT", "/route-wins/open/1", JSON_BODY, body)).as(HTTP::Request)
     controller = RouteWinsController.new(HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new)))
     controller.run_before_filter(:renamed)
-    controller.renamed.should eq({"1", "1"})
+    controller.renamed.should eq({"1", "3"})
   end
 
   it "leaves the same name inside a nested schema to the body" do

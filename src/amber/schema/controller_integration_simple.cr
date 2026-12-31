@@ -390,8 +390,9 @@ module Amber::Schema
     # `Path` field from the route, a `Query` field from the query string, a
     # `Cookie` field from the cookie, and a body field from the body key named
     # by its `source_name`. A field that names no source reads the body too,
-    # except when the matched route has a parameter of that name: then it reads
-    # the route.
+    # except when the matched route has a parameter with the field's own name:
+    # then it reads the route. A `source_name` that is a route parameter's name
+    # is still a body key.
     #
     # Body keys no field reads are additional properties and are passed on
     # under their own name. The exception is a body key that carries the name
@@ -430,11 +431,8 @@ module Amber::Schema
                   Amber::Router::Cookies::Store.from_headers(request.headers)[source_name]?.try { |cookie| JSON::Any.new(cookie.value) }
                 else
                   consumed_body_fields << source_name
-                  if field.has_a_declared_source?
-                    body_data[source_name]?
-                  else
-                    route_data[name]? || route_and_body_data[source_name]?
-                  end
+                  route_value = route_data[name]? unless field.has_a_declared_source?
+                  route_value || body_data[source_name]?
                 end
         data[name] = value if value
       end
