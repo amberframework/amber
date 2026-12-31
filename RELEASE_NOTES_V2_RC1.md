@@ -146,5 +146,3 @@ Minecart checks the installed source separately.
 
 [Report a fault](docs/release-candidate-1/testing.md) or read the [full changelog](https://github.com/amberframework/amber/blob/v2-dev/CHANGELOG.md).
 Thank you to everyone who tried a beta and shared a small example of a problem.
-
-Released next: asset_pipeline 0.45.0
