@@ -36,6 +36,21 @@ class NegotiationOpenController < Amber::Controller::Base
   end
 end
 
+private class ObservedFormatController < NegotiationOpenController
+  getter? ranked : Bool = false
+
+  # Observes whether the production selector needed the range reader.
+  def select_format(accept : String, offered : Array(String)) : Symbol?
+    @ranked = false
+    most_acceptable_format(accept, offered)
+  end
+
+  private def accepted_quality(accept : String, content_type : String, format_parameters : String) : {Int32, Int32}
+    @ranked = true
+    super
+  end
+end
+
 private def negotiated_content_type(controller_class, accept : String?) : {Int32, String?}
   headers = HTTP::Headers{"Content-Type" => "application/json"}
   headers["Accept"] = accept if accept
@@ -56,6 +71,46 @@ end
 
 describe Amber::Schema::ControllerIntegration do
   describe "#respond_with format negotiation" do
+    context "at the boundary: one bare offered type" do
+      it "selects an exact offer without ranking and agrees with the range reader for every offer order" do
+        controller = ObservedFormatController.new(create_context(HTTP::Request.new("GET", "/data")))
+        types = Amber::Schema::ControllerIntegration::SCHEMA_RESPONSE_CONTENT_TYPES
+        0_u8.upto(3_u8) do |size|
+          # Indexable decrements its index through -1, including for the empty list.
+          types.each_permutation(size.to_i) do |offered|
+            types.each do |accept|
+              selected = controller.select_format(accept, offered)
+              controller.ranked?.should be_false if offered.includes?(accept)
+              # An empty list member leaves the meaning intact and forces ranking.
+              controller.select_format("#{accept},", offered).should eq(selected)
+              controller.ranked?.should eq(!offered.empty?)
+            end
+          end
+        end
+      end
+
+      it "keeps exact selection within the allocation budget across repeated requests" do
+        controller = ObservedFormatController.new(create_context(HTTP::Request.new("GET", "/data")))
+        types = Amber::Schema::ControllerIntegration::SCHEMA_RESPONSE_CONTENT_TYPES
+        bytes_allocated_per_call(2_048) do
+          controller.select_format("application/cbor", types)
+        end.should eq(0_u64)
+      end
+    end
+
+    context "just past the boundary: a weight or another range" do
+      it "keeps exclusions, alternatives and case folding on the range reader" do
+        controller = ObservedFormatController.new(create_context(HTTP::Request.new("GET", "/data")))
+        types = Amber::Schema::ControllerIntegration::SCHEMA_RESPONSE_CONTENT_TYPES
+        controller.select_format("application/json;q=0", types).should be_nil
+        controller.ranked?.should be_true
+        controller.select_format("application/json, application/cbor", types).should eq(:cbor)
+        controller.ranked?.should be_true
+        controller.select_format("APPLICATION/JSON", types).should eq(:json)
+        controller.ranked?.should be_true
+      end
+    end
+
     describe "Vary on the response sent to a cache" do
       it "distinguishes an explicit extension and a fixed action from negotiated JSON" do
         Amber::Server.router.draw :vary_format do

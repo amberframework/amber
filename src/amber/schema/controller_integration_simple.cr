@@ -519,6 +519,12 @@ module Amber::Schema
     # The format among *list_of_content_types* the client accepts most, or nil
     # when it accepts none of them.
     private def most_acceptable_format(accept : String, list_of_content_types : Array(String)) : Symbol?
+      # A single bare type has full quality and no competing range. Match
+      # the entire field so parameters, weights and lists still get ranked.
+      if exact_format = SCHEMA_FORMAT_BY_CONTENT_TYPE[accept]?
+        return exact_format if list_of_content_types.includes?(accept)
+      end
+
       best_format = nil
       best_score = 0
       list_of_content_types.each do |content_type|
