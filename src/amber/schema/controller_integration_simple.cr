@@ -396,11 +396,12 @@ module Amber::Schema
     #
     # Body keys no field reads are additional properties and are passed on
     # under their own name. The exception is a body key that carries the name
-    # of a declared field: passing it on would let the request body supply a
-    # value for a field declared to come from somewhere else, so it is held
-    # back and listed in `list_of_shadowing_keys`. A query key that carries
-    # the name of a declared field without being a `Query` field's source is
-    # listed there too; it was never passed on.
+    # of a declared field, or the `source_name` of a field read from elsewhere:
+    # passing it on would let the request body supply a value for a field
+    # declared to come from somewhere else, so it is held back and listed in
+    # `list_of_shadowing_keys`. A query key that carries the name of a declared
+    # field without being a `Query` field's source is listed there too; it was
+    # never passed on.
     #
     # An additional property that carries the name of a route parameter is
     # passed on with the matched route's value, so the body cannot name
@@ -442,8 +443,10 @@ module Amber::Schema
       data = {} of String => JSON::Any
       consumed_body_fields = Set(String).new
       consumed_query_keys = Set(String).new
+      source_names_outside_the_body = Set(String).new
       schema_class.fields.each do |name, field|
         source_name = field.options["source_name"]?.try(&.as_s?) || name
+        source_names_outside_the_body << source_name unless field.source.body?
         value = case field.source
                 when Amber::Schema::ParamSource::Path
                   route_value(source_name)
@@ -464,7 +467,7 @@ module Amber::Schema
       list_of_shadowing_keys = [] of String
       body_data.each do |name, value|
         next if consumed_body_fields.includes?(name)
-        if schema_class.fields.has_key?(name)
+        if schema_class.fields.has_key?(name) || source_names_outside_the_body.includes?(name)
           list_of_shadowing_keys << name
         else
           data[name] = route_value(name) || value
