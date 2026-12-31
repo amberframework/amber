@@ -28,6 +28,8 @@ Check the linked example against your locked version on a copy of your data.
   Call `reload` on the record before you change it, or load it through its own class. `reset_counters` repairs the counts.
 - [Grant #787](https://github.com/crimson-knight/grant/issues/787) — For associations with `primary_key:`, nested attributes store the owner's id in the child's foreign key in place of the column you named, so the child belongs to nobody or to another owner. `where(owner: owner)`, `counter_cache:` and `touch:` look for the owner by its id too.
   Append the children to the saved owner in place of nested attributes, and filter by the foreign key column. The issue shows how to repair counts and links already stored.
+- [Grant #788](https://github.com/crimson-knight/grant/issues/788) — With the C library SQLite 3.51.0 or 3.51.1, `where.exists` can return the same row several times when the inner condition has an `OR`. The fault is in SQLite. Grant’s own SQLite engine, PostgreSQL and MySQL return each row once.
+  Use SQLite 3.51.2 or newer. `SELECT sqlite_version()` shows which library your app uses. The 3.51.0 that comes with macOS returned the right rows for the statement in the issue.
 - [Grant #485](https://github.com/crimson-knight/grant/issues/485) — On either SQLite engine, a schema dump of a table made with raw SQL leaves out UNIQUE or CHECK written on a column, `WITHOUT ROWID`, a generated column and COLLATE in a key. A database loaded from it takes values the original refuses.
   Use the SQL structure dump, which keeps the original text.
 - [Grant #384](https://github.com/crimson-knight/grant/issues/384) — Grant’s SQLite engine can report `ok` for a damaged file.
