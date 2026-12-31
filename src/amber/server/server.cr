@@ -303,13 +303,15 @@ module Amber
       if unix_socket_path
         Amber::Configuration::ServerConfig.check_unix_socket!(settings.server_terminates_tls?, settings.process_count)
       end
-      return if Amber::TLS.compiled_in?
-
-      raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::LISTENER) if ssl_enabled?
-      mailer = settings.mailer
-      if mailer.adapter_symbol == :smtp && (mailer.smtp.use_tls || mailer.smtp.use_implicit_tls)
-        raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::STARTTLS)
-      end
+      {% if Amber::TLS.has_constant?(:Backend) %}
+        Amber::TLS.check_listener_settings!(settings.server.ssl) if ssl_enabled?
+      {% else %}
+        raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::LISTENER) if ssl_enabled?
+        mailer = settings.mailer
+        if mailer.adapter_symbol == :smtp && (mailer.smtp.use_tls || mailer.smtp.use_implicit_tls)
+          raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::STARTTLS)
+        end
+      {% end %}
     end
 
     # :nodoc:
@@ -357,10 +359,7 @@ module Amber
     # `ArgumentError` before anything binds.
     def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool,
                                listen_backlog : UInt16 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
-      unless port.in?(0..UInt16::MAX.to_i32)
-        raise ArgumentError.new("server.port must be between 0 and 65535 to bind, got #{port}")
-      end
-      listener = TCPListener.new(host, port.to_u16, backlog: listen_backlog, reuse_port: reuse_port)
+      listener = TCPListener.new(host, port_for_binding(port), backlog: listen_backlog, reuse_port: reuse_port)
       listener.tcp_nodelay = tcp_nodelay
       begin
         server.bind(listener)

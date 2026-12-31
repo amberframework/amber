@@ -87,7 +87,7 @@ begin
   made = Process.run("/bin/bash", [CHAIN_SCRIPT, work_directory], output: Process::Redirect::Close, error: STDERR)
   abort "make_spec_chain.sh failed" unless made.success?
   server = Amber::HTTP2::DualProtocolServer.new(CountedAnswerHandler.new, Amber::Configuration::HTTP2Config.new)
-  address = Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 0,
+  address = Amber::TLS::BerylBackend.bind_listener(server, "127.0.0.1", 0,
     File.join(work_directory, "localhost_private_key.pem"), File.join(work_directory, "localhost_chain.pem"), false)
   spawn(name: "h2 tunnel send count server") { server.listen }
 

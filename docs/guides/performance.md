@@ -225,7 +225,7 @@ place of `\w` when the input is ASCII), or keep it as an ordinary literal.
 TLS is opt-in. Amber requires `http/server` (not `http`) and compiles its
 HTTPS listener and the mailer's TLS only into an app that adds
 `require "amber/tls"` after `require "amber"` in `config/application.cr`
-(`amber new --tls` writes it). That TLS is TLS 1.3 on Beryl, Amber's own
+(`amber new --tls` writes it). By default, TLS runs on Beryl, Amber's own
 TLS in Crystal, so on crystal-alpha, whose `http/server` leaves OpenSSL out
 until the program requires `openssl` or `http/server/tls`, every app, the
 `--tls` ones included, links no libssl or libcrypto with no flag at all. An app that sets `server.ssl`
@@ -246,7 +246,7 @@ and libz by default. With the flags, Amber does that work in Crystal:
 | Flag | What Amber uses instead | What the flag turns off |
 |---|---|---|
 | `-Dwithout_zlib` | `Amber::Pipe::Compression` compresses with Mica's Brotli and DEFLATE encoders (the Mica shard, a dependency of Amber), so `br` never needs libbrotli either. Grant's compressed encrypted columns and asset_pipeline's precompressed assets and cached pages use Mica too | `HTTP::Client` asks for no compression and raises on a compressed answer; the server never inflates a request body (Amber answers those `415` in any build) |
-| `-Dwithout_openssl` | `MessageVerifier`, `MessageEncryptor` and COSE run on Beryl (the Beryl shard, a dependency of Amber): cookies are sealed with XChaCha20-Poly1305 under a key from HKDF-SHA256 | Nothing in Amber: `require "amber/tls"` serves HTTPS and the mailer's TLS on Beryl either way. `HTTP::Client` cannot call `https://` URLs |
+| `-Dwithout_openssl` | `MessageVerifier`, `MessageEncryptor` and COSE run on Beryl (the Beryl shard, a dependency of Amber): cookies are sealed with XChaCha20-Poly1305 under a key from HKDF-SHA256 | Use Beryl for HTTPS and SMTP. The `-Duse_openssl` fallback requires a build without `-Dwithout_openssl`. `HTTP::Client` cannot call `https://` URLs |
 
 So `-Dwithout_openssl` fits any Amber app that calls no HTTPS service
 itself. `-Dwithout_zlib` fits

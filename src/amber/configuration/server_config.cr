@@ -6,7 +6,7 @@ require "./request_slots_config"
 
 module Amber::Configuration
   # The HTTPS listener's settings, under `server.ssl`. Amber speaks TLS 1.3
-  # only, on Beryl (`require "amber/tls"`); these name the certificate files
+  # only (`require "amber/tls"`); these name the certificate files
   # and the server's preferences within TLS 1.3.
   class SSLConfig
     include YAML::Serializable

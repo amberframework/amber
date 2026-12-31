@@ -1,12 +1,6 @@
 # Compiled and run by spec/amber/websockets/heartbeat_tls_error_spec.cr.
 #
-# The heartbeat (`ClientSocket#beat`) rescues `Beryl::TLS::Error` only
-# in an app that requires "amber/tls", and the spec suite does not, so this
-# program does. `ClientSocket` reaches the router, the validators and the
-# server context, so it requires the whole framework, as an app does.
-#
-# The socket's wire raises `Beryl::TLS::ConnectionClosed` on every
-# flush, as a TLS socket the peer has closed can: first on the ping, then on
+# The wire fails on every flush, first on the heartbeat ping, then on
 # the close frame `disconnect!` writes. The socket is wrapped as the server
 # wraps a connection (a `BoundedProtocol` that leaves the wire to the
 # server). Each result is printed as `key=value`.
@@ -14,7 +8,7 @@ require "../../../src/amber"
 require "../../../src/amber/tls"
 
 # A TLS wire whose peer is gone: reads see end of stream and every flush
-# raises the Beryl error.
+# raises the selected backend's error.
 class ClosedTLSWire < IO
   getter? closed = false
 
@@ -26,7 +20,18 @@ class ClosedTLSWire < IO
   end
 
   def flush
-    raise ::Beryl::TLS::ConnectionClosed.new("the peer closed the connection")
+    {% if flag?(:use_openssl) %}
+      # Get the library's own exception from a connection at EOF.
+      begin
+        ::OpenSSL::SSL::Socket::Server.new(IO::Memory.new)
+      rescue error : ::OpenSSL::SSL::Error
+        STDOUT.puts "wire_failure=#{error.class}"
+        raise error
+      end
+      raise "expected the closed TLS wire to fail"
+    {% else %}
+      raise ::Beryl::TLS::ConnectionClosed.new("the peer closed the connection")
+    {% end %}
   end
 
   def close
@@ -51,6 +56,9 @@ struct HeartbeatProbeSocket < Amber::WebSockets::ClientSocket
 
   def on_disconnect
     list_of_disconnects.push(id)
+    if context.request.path.starts_with?("/replay_")
+      STDOUT.puts "#{context.request.path}_disconnect=#{state},#{list_of_disconnects.size}"
+    end
   end
 
   def beat_once
@@ -78,6 +86,9 @@ Amber::WebSockets::ClientSockets.add_client_socket(client_socket)
 client_socket.join("probe_room:lobby")
 STDOUT.puts "registered_before=#{client_socket.registered?}"
 STDOUT.puts "present_before=#{client_socket.present?}"
+
+HeartbeatProbeChannel.broadcast_to("probe_room:lobby", "notice", {"text" => "still here"})
+STDOUT.puts "after_broadcast=#{client_socket.registered?}"
 
 begin
   client_socket.beat_once
@@ -135,4 +146,96 @@ end
   failed_connection.run
   STDOUT.puts "#{label}_final=#{failed_socket.registered?},#{failed_socket.present?},#{failed_socket.list_of_disconnects.size},#{failed_wire.flush_count}"
   STDOUT.puts "#{label}_closed=#{failed_connection.closed?},#{failed_wire.closed?}"
+end
+
+# Captures the text frame even when its flush raises a TLS error.
+class ReplyWire < ClosedTLSWire
+  getter frame = IO::Memory.new
+  getter flushes = 0_u8
+  getter failure = "none"
+
+  def initialize(@fail : Bool)
+  end
+
+  def write(slice : Bytes) : Nil
+    @frame.write(slice)
+  end
+
+  def flush : Nil
+    @flushes += 1_u8
+    super if @fail
+  rescue error : Amber::TLS::Backend::ProtocolError
+    @failure = error.class.to_s
+    raise error
+  end
+
+  def report(label : String) : Nil
+    STDOUT.puts "#{label}_frame=#{String.new(frame.to_slice[2..])}"
+    STDOUT.puts "#{label}_flush=#{flushes},#{failure}"
+  end
+end
+
+class RefusingProbeChannel < Amber::WebSockets::Channel
+  def handle_joined(client_socket, message) : Nil
+    raise Amber::WebSockets::JoinRefused.new("Private room")
+  end
+
+  def handle_message(client_socket, msg) : Nil; end
+end
+
+struct HeartbeatProbeSocket
+  channel "private_room:*", RefusingProbeChannel
+  getter list_of_errors = [] of String
+
+  def handle_error(ex : Exception, context : String = "unknown") : Nil
+    list_of_errors << "#{context},#{ex.class},#{ex.message}"
+  end
+
+  def on_reconnect : Nil
+    STDOUT.puts "#{context.request.path}_callback=#{state},#{Amber::WebSockets::ClientSockets.has_disconnected_connection?(connection_id)}"
+  end
+
+  def state : String
+    "#{registered?},#{subscribed_to_topic?("probe_room:lobby")},#{subscribed_to_topic?("private_room:lobby")},#{present?}"
+  end
+
+  def finish : String
+    disconnect!
+    "none"
+  rescue error : Amber::TLS::Backend::ProtocolError
+    error.class.to_s
+  end
+end
+
+{false, true}.each do |fail_send|
+  # A refused join keeps the existing membership until disconnect.
+  label = "refusal_#{fail_send}"
+  reply = ReplyWire.new(fail_send)
+  session = HTTP::WebSocket.new(Amber::WebSockets::BoundedProtocol.new(reply, 1024))
+  owner = HeartbeatProbeSocket.new(session, context)
+  Amber::WebSockets::ClientSockets.add_client_socket(owner)
+  owner.join("probe_room:lobby")
+  STDOUT.puts "#{label}_before=#{owner.state}"
+  owner.join("private_room:lobby")
+  reply.report(label)
+  STDOUT.puts "#{label}_after=#{owner.state}"
+  STDOUT.puts "#{label}_errors=#{owner.list_of_errors.join("|")}"
+  close_result = owner.finish
+  STDOUT.puts "#{label}_cleanup=#{owner.state},#{owner.list_of_disconnects.size},#{session.closed?},#{reply.closed?},#{close_result}"
+
+  # The same owner reconnects. The endpoint reads EOF after the replay.
+  label = "replay_#{fail_send}"
+  Amber::WebSockets::ClientSockets.buffer_message(owner.connection_id, "missed")
+  headers = HTTP::Headers{
+    "Host" => "localhost", "Upgrade" => "websocket", "Connection" => "Upgrade",
+    "Sec-WebSocket-Version" => "13", "Sec-WebSocket-Key" => "dGhlIHNhbXBsZSBub25jZQ==",
+  }
+  request = HTTP::Request.new("GET", "/#{label}?connection_id=#{owner.connection_id}", headers)
+  upgrade = HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
+  Amber::WebSockets::Server.create_endpoint("/#{label}", HeartbeatProbeSocket).call(upgrade)
+  handler = upgrade.response.upgrade_handler || raise "missing WebSocket upgrade"
+  replay = ReplyWire.new(fail_send)
+  handler.call(replay)
+  replay.report(label)
+  STDOUT.puts "#{label}_cleanup=#{Amber::WebSockets::ClientSockets.client_sockets.empty?},#{Amber::WebSockets::ClientSockets.has_disconnected_connection?(owner.connection_id)}"
 end
