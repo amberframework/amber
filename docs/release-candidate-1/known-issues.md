@@ -8,7 +8,7 @@ Check the linked example against your locked version on a copy of your data.
 
 - [Grant #761](https://github.com/crimson-knight/grant/issues/761) — On either SQLite engine, a sort, a range, or a greater or less comparison on a decimal or money column with a precision of 19 to 38 digits, for example `'price:decimal{38,10}'` from the help of `amber generate` in Amber CLI 2.0.19 to 2.0.34, uses the wrong order or finds the wrong rows without an error.
   Declare the column with a precision of up to 18 digits, for example `'price:decimal{12,2}'`.
-- [Grant #764](https://github.com/crimson-knight/grant/issues/764) — On SQLite, an update by a decimal primary key can change another record whose key has the same digits at another scale: with a scale of 2, 20.00 can reach 0.20.
+- [Grant #764](https://github.com/crimson-knight/grant/issues/764) — On SQLite, an update or a delete by a decimal primary key can hit another record whose key has the same digits at another scale: with a scale of 2, 20.00 can reach 0.20.
   Use an `Int64` primary key, which is unaffected.
 - [Grant #768](https://github.com/crimson-knight/grant/issues/768) — `insert`, `insert_all` and `upsert` on a model with a decimal primary key store the row and then raise, on SQLite, PostgreSQL and MySQL. On MySQL `insert_all` returns. A second try can write the row twice.
   Call `insert_all` with `returning: [] of Symbol` and read the rows by their key, or use `create!`.
