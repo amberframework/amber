@@ -129,7 +129,7 @@ if directory = ENV["TLS_TEST_CHAIN"]?
   begin
     Amber::Server.start
   rescue error : Amber::Exceptions::ConfigurationError
-    STDERR.puts "cluster_#{settings.process_count}_#{mode}_error=#{error.class}: #{error.message.to_s.sub(directory + "/", "")}"
+    STDERR.puts "cluster_#{settings.process_count}_#{mode}_error=#{error.class}: #{error.message.to_s.sub(directory, "DIRECTORY").gsub('\n', "\\n")}"
     STDERR.puts "cluster_#{settings.process_count}_#{mode}_jobs=#{Amber::Jobs.running?}"
     exit 1
   end
@@ -240,8 +240,26 @@ listener_settings = Amber::Configuration::SSLConfig.new
     Amber::TLS.check_listener_settings!(checked_settings)
     STDOUT.puts "check_#{change}=accepted"
   rescue error : Amber::Exceptions::ConfigurationError
-    STDOUT.puts "check_#{change}=#{error.message}"
+    STDOUT.puts "check_#{change}=#{error.message.to_s.gsub('\n', "\\n")}"
   end
+end
+
+# A program can also call start itself, without run's check before it.
+start_settings = Amber.settings
+auto_start = start_settings.jobs_v2.auto_start
+start_settings.jobs_v2.auto_start = true
+start_settings.server.ssl.key_file = key_file
+start_settings.server.ssl.cert_file = "absent.pem"
+begin
+  Amber::Server.instance.start
+  STDOUT.puts "direct_start=accepted"
+rescue error
+  STDOUT.puts "direct_start=#{error.class}: #{error.message.to_s.gsub('\n', "\\n")}"
+  STDOUT.puts "direct_start_jobs=#{Amber::Jobs.running?}"
+ensure
+  start_settings.jobs_v2.auto_start = auto_start
+  start_settings.server.ssl.key_file = nil
+  start_settings.server.ssl.cert_file = nil
 end
 
 # Refuses the listener it is offered, before taking ownership of it.
@@ -437,7 +455,11 @@ server = HTTPServerThatRecordsListener.new(&.response.print("served over TLS"))
 address = Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 0, key_file, chain_file, false, listen_backlog: 77, ssl_settings: listener_settings)
 spawn(name: "tls probe server") { server.listen }
 tls_listener = server.listener
-raise "Expected the bound TLS listener" unless tls_listener && tls_listener.responds_to?(:wrapped)
+{% if flag?(:use_openssl) %}
+  raise "Expected the bound TLS listener" unless tls_listener.is_a?(::OpenSSL::SSL::Server)
+{% else %}
+  raise "Expected the bound TLS listener" unless tls_listener.is_a?(BerylTLS::Server)
+{% end %}
 tcp_listener = tls_listener.wrapped
 raise "Expected TLS over TCP" unless tcp_listener.is_a?(TCPServer)
 raise "TLS listener port changed" unless tcp_listener.local_address.port == address.port

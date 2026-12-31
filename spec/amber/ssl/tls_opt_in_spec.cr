@@ -253,15 +253,15 @@ end
 # The words OpenSSL gives inside the parentheses differ between its versions.
 private REFUSED_STARTUPS = {
   "defaults" => {
-    "cert_file" => "server.ssl.cert_file cannot be used: unusable.pem (a certified key needs at least its leaf certificate)",
-    "key_file"  => "server.ssl.key_file cannot be used: unusable.pem (no PRIVATE KEY, EC PRIVATE KEY or RSA PRIVATE KEY block)",
+    "cert_file" => "server.ssl.cert_file cannot be used: DIRECTORY/unusable.pem (a certified key needs at least its leaf certificate)",
+    "key_file"  => "server.ssl.key_file cannot be used: DIRECTORY/unusable.pem (no PRIVATE KEY, EC PRIVATE KEY or RSA PRIVATE KEY block)",
   },
   "fallback" => {
-    "cert_file" => /\Aserver\.ssl\.cert_file cannot be used: unusable\.pem \(SSL_CTX_use_certificate_chain_file: [^\s)][^)]*\)\z/,
-    "key_file"  => /\Aserver\.ssl\.key_file cannot be used: unusable\.pem \(SSL_CTX_use_PrivateKey_file: [^\s)][^)]*\)\z/,
+    "cert_file" => /\Aserver\.ssl\.cert_file cannot be used: DIRECTORY\/unusable\.pem \(SSL_CTX_use_certificate_chain_file: [^\s)][^)]*\)\z/,
+    "key_file"  => /\Aserver\.ssl\.key_file cannot be used: DIRECTORY\/unusable\.pem \(SSL_CTX_use_PrivateKey_file: [^\s)][^)]*\)\z/,
     # The certificate holds a P-256 key. OpenSSL refuses the first key while loading it, the second only when asked.
-    "other_ec_key"  => /\Aserver\.ssl\.key_file cannot be used: other_ec_key\.pem \(SSL_CTX_use_PrivateKey_file: [^\s)][^)]*\)\z/,
-    "other_rsa_key" => /\Aserver\.ssl\.key_file cannot be used: other_rsa_key\.pem \(SSL_CTX_check_private_key: [^\s)][^)]*\)\z/,
+    "other_ec_key"  => /\Aserver\.ssl\.key_file cannot be used: DIRECTORY\/other_ec_key\.pem \(SSL_CTX_use_PrivateKey_file: [^\s)][^)]*\)\z/,
+    "other_rsa_key" => /\Aserver\.ssl\.key_file cannot be used: DIRECTORY\/other_rsa_key\.pem \(SSL_CTX_check_private_key: [^\s)][^)]*\)\z/,
     "group"         => "OpenSSL cannot apply server.ssl.key_exchange_groups: amber_test_group. Name groups this OpenSSL supports, such as x25519 and secp256r1, or drop -Duse_openssl.",
   },
 }
@@ -367,8 +367,17 @@ describe "TLS backend and version policy" do
         end
       end
 
+      # collar: none, start takes no value. The settings it refuses have their boundaries above.
+      describe "#start" do
+        it "refuses a missing certificate before starting jobs when a program calls it directly" do
+          outcome = HTTPSAppProbe.outcome(flags)
+          outcome.value_for("direct_start").to_s.should match(/\AAmber::Exceptions::ConfigurationError: server\.ssl\.cert_file cannot be used: absent\.pem \([^\s)].*\)\z/), outcome.output
+          outcome.value_for("direct_start_jobs").should eq "false"
+        end
+      end
+
       describe ".check_listener_settings!" do
-        it "refuses a preference before the files are read" do
+        it "reports a refused preference ahead of two missing files" do
           outcome = HTTPSAppProbe.outcome(flags)
           {"check_tickets", "check_tickets_and_missing_files"}.each do |key|
             outcome.value_for(key).should eq "server.ssl.session_ticket_count must be between 0 and 16, got 17"
@@ -408,7 +417,7 @@ describe "TLS backend and version policy" do
             it "adds the reason to #{setting}" do
               refusal = HTTPSAppProbe.outcome(flags).value_for("check_missing_#{setting}").to_s
               refusal.should_not eq "accepted"
-              refusal.should match /\Aserver\.ssl\.#{setting} cannot be used: absent\.pem \(.+\)\z/
+              refusal.should match /\Aserver\.ssl\.#{setting} cannot be used: absent\.pem \([^\s)].*\)\z/
             end
           end
         end
