@@ -59,8 +59,8 @@ On macOS, install the Xcode Command Line Tools.
 On Linux, install the C development tools and headers (`build-essential` on Ubuntu).
 For the native libraries used in CLI tests, install `libyaml` and `gmp` on macOS.
 On Ubuntu, the packages are `libyaml-dev`, `libgmp-dev`, `libssl-dev`, `zlib1g-dev` and `libsqlite3-dev`.
-A new app needs none of these packages, even when it stores uploads on S3.
-If you build it with `-Duse_openssl`, for S3, HTTPS or mail through OpenSSL, install `libssl-dev` on Ubuntu or Homebrew’s `openssl@4` on macOS.
+A new app needs OpenSSL, because Gemma 0.8.1 links it ([Gemma #25](https://github.com/crimson-knight/gemma/issues/25)), and none of the other packages.
+Install `libssl-dev` on Ubuntu or Homebrew’s `openssl@4` on macOS. The same package serves a build with `-Duse_openssl`, for HTTPS or mail through OpenSSL.
 For PostgreSQL console access, put `psql` on your path.
 
 Start in a new, empty folder.

@@ -147,6 +147,18 @@ One row applies to every database, #596.
 | [#393](https://github.com/crimson-knight/grant/issues/393) | An `INSERT` or `UPDATE` of several rows in a `STRICT` table that fails on a value of the wrong type, then `COMMIT` | Send `ROLLBACK` after the error and run the whole transaction again. |
 | [#386](https://github.com/crimson-knight/grant/issues/386) | An `UPDATE` of a row that refers to itself, with `ON UPDATE SET NULL`, a `TEXT` child column and a parent key without a type | Declare the parent key as `TEXT` too. |
 
+## File uploads with Gemma
+
+- [Gemma #25](https://github.com/crimson-knight/gemma/issues/25) — Gemma signs its storage requests with OpenSSL. Every app that includes Gemma 0.8.1 therefore links OpenSSL and needs it installed.
+  No way around is known yet.
+- [Gemma #23](https://github.com/crimson-knight/gemma/issues/23) — On MySQL, a schema change inside a save's callback, followed by a deadlock in the same transaction, can delete a file whose record is stored. We found this by reading the code and have not run it.
+  Run schema changes in a migration of their own.
+- [Gemma #24](https://github.com/crimson-knight/gemma/issues/24) — In an app with two databases, a replaced file can stay in storage as an extra one when a save on one database runs inside a transaction on the other and that transaction rolls back. Nothing is lost.
+  No way around is known.
+- [Gemma #18](https://github.com/crimson-knight/gemma/issues/18) — Gemma's S3 storage does not accept temporary AWS session tokens yet, and has no setting for the lowest TLS version.
+  Use an access key without a session token.
+- [Gemma #15](https://github.com/crimson-knight/gemma/issues/15) — What remains when an app stops partway through an upload is not tested yet. Saves that fail or roll back inside a running app are tested.
+
 ## Web requests
 
 - [Amber #2515](https://github.com/amberframework/amber/issues/2515) — An app with the nested `server:` settings, as `amber new` writes them, is not affected. An app with the older flat settings file, or without a settings file in development, ignores `AMBER_SERVER_SSL_KEY_FILE` and `AMBER_SERVER_SSL_CERT_FILE`. It serves plain HTTP without a warning, and its startup line shows `http://`.

@@ -147,7 +147,7 @@ encrypted with TLS 1.3.
 
 ## If you build with OpenSSL
 
-The normal build needs no OpenSSL library. Skip this part unless you build with `-Duse_openssl`, for example
+HTTPS in the normal build needs no OpenSSL library. Skip this part unless you build with `-Duse_openssl`, for example
 because your mail server offers only TLS 1.2.
 
 1. Install the library: `brew install openssl@4` on macOS, or
