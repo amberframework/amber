@@ -91,6 +91,11 @@ class RouteWinsController < Amber::Controller::Base
     field :role, String, source: Amber::Schema::ParamSource::Header, source_name: "X-Role", default: "guest"
   end
 
+  schema :required_role do
+    field :role, String, source: Amber::Schema::ParamSource::Header, source_name: "X-Role", required: true
+    field :cookie_role, String, source: Amber::Schema::ParamSource::Cookie, source_name: "X-Role", required: true
+  end
+
   schema :closed_role_or_guest do
     field :role, String, source: Amber::Schema::ParamSource::Header, source_name: "X-Role", default: "guest"
     additional_properties false
@@ -195,8 +200,9 @@ private FIELDS_FROM_ELSEWHERE = {
   "path_2" => {"12", "0"}, "query_2" => {"22", "0"}, "header_2" => {"32", "0"}, "cookie_2" => {"42", "0"},
 }
 
-# Each kind of value a JSON body can send, with the empty one of each kind.
-private JSON_VALUES = [%("from body"), %(""), "7", "0", "true", "false", "null", %(["from body"]), "[]", %({"role":"from body"}), "{}"]
+# Each kind of value a JSON body can send, whole and broken numbers apart, with
+# the empty one of each kind.
+private JSON_VALUES = [%("from body"), %(""), "7", "1.5", "0", "true", "false", "null", %(["from body"]), "[]", %({"role":"from body"}), "{}"]
 
 {% for kind, declaration in {"open" => "", "closed" => "additional_properties false"} %}
   class RouteWinsTwoFromEach{{kind.camelcase.id}}Schema < Amber::Schema::Definition
@@ -213,6 +219,102 @@ private JSON_VALUES = [%("from body"), %(""), "7", "0", "true", "false", "null",
     schema {{("two_from_each_" + kind).id.symbolize}}, RouteWinsTwoFromEach{{kind.camelcase.id}}Schema
   end
 {% end %}
+
+# Fields of other types and with constraints, each from a header, a cookie or the
+# query, with its `source_name` and what it answers, as JSON.
+private TYPED_FIELDS = {
+  "flag"  => {"wire_flag", "true"},
+  "ratio" => {"wire_ratio", "2.5"},
+  "tags"  => {"wire_tags", %(["red","blue"])},
+  "plan"  => {"wire_plan", %("pro")},
+  "code"  => {"wire_code", %("abc")},
+  "mail"  => {"wire_mail", %("a@example.com")},
+}
+
+class RouteWinsController
+  schema :typed_fields do
+    field :flag, Bool, source: Amber::Schema::ParamSource::Header, source_name: "wire_flag"
+    field :ratio, Float64, source: Amber::Schema::ParamSource::Query, source_name: "wire_ratio"
+    field :tags, Array(String), source: Amber::Schema::ParamSource::Header, source_name: "wire_tags"
+    field :plan, String, source: Amber::Schema::ParamSource::Header, source_name: "wire_plan", enum: ["free", "pro"]
+    field :code, String, source: Amber::Schema::ParamSource::Header, source_name: "wire_code", min_length: 2
+    field :mail, String, source: Amber::Schema::ParamSource::Cookie, source_name: "wire_mail", format: "email"
+  end
+end
+
+# One field that reads the name `wire`: its source, whether it is required or has
+# a default, and how it reads that name, as its own or by a `source_name`.
+private record WireField, source : Amber::Schema::ParamSource, is_required : Bool, has_default : Bool, name : String, source_name : String? do
+  def definition : Amber::Schema::Definition::FieldDef
+    default = has_default ? JSON::Any.new("guest") : nil
+    definition = Amber::Schema::Definition::FieldDef.new(name, "String", is_required, default, source, has_a_declared_source: true)
+    source_name.try { |text| definition.options["source_name"] = JSON::Any.new(text) }
+    definition
+  end
+end
+
+# What each source sends under the name `wire`.
+private WIRE_VALUES = {
+  Amber::Schema::ParamSource::Path   => "11",
+  Amber::Schema::ParamSource::Query  => "21",
+  Amber::Schema::ParamSource::Header => "31",
+  Amber::Schema::ParamSource::Cookie => "41",
+  Amber::Schema::ParamSource::Body   => "51",
+}
+
+# A schema that takes another declaration for each step of a walk, as the
+# `field` macro records it.
+class RouteWinsWireSchema < Amber::Schema::Definition
+  content_type "application/x-www-form-urlencoded", "application/json"
+
+  def self.declare(list_of_fields : Array(Amber::Schema::Definition::FieldDef), closed : Bool) : Nil
+    declared = declared_by_this_schema
+    declared.fields.clear
+    declared.required_fields.clear
+    list_of_fields.each do |field|
+      declared.fields[field.name] = field
+      declared.required_fields << field.name if field.required
+    end
+    declared.additional_properties = !closed
+  end
+end
+
+class RouteWinsController
+  schema :wire, RouteWinsWireSchema
+end
+
+# Every declaration of one, two or three fields that read `wire`: each source, in
+# each order, required or not, with a default or without.
+private def wire_declarations : Array(Array(WireField))
+  sources = WIRE_VALUES.keys
+  requirements = [false, true].cartesian_product([false, true])
+  field_kinds = sources.cartesian_product(requirements)
+  one_field = field_kinds.cartesian_product([{"wire", nil}, {"wire", "wire"}, {"field_1", "wire"}]).map do |(source, (is_required, has_default)), (name, source_name)|
+    [WireField.new(source, is_required, has_default, name, source_name)]
+  end
+  # Neither field, the first or the second has the name `wire` as its own.
+  two_fields = field_kinds.cartesian_product(field_kinds, [nil, 0, 1]).map do |first, second, owner|
+    [first, second].map_with_index do |(source, (is_required, has_default)), index|
+      WireField.new(source, is_required, has_default, index == owner ? "wire" : "field_#{index + 1}", index == owner ? nil : "wire")
+    end
+  end
+  three_fields = sources.cartesian_product(sources, sources, requirements).map do |first, second, third, (is_required, has_default)|
+    [first, second, third].map_with_index { |source, index| WireField.new(source, is_required, has_default, "field_#{index + 1}", "wire") }
+  end
+  one_field + two_fields + three_fields
+end
+
+# What a schema refuses: a required field whose source sends nothing and, in a
+# closed schema, the name `wire` when the body sends it and no field reads it
+# there, or when the query sends it, no field reads it there and a field has it
+# as its own name.
+private def wire_refusals(fields : Array(WireField), closed : Bool, in_body : Bool, elsewhere : Bool) : Array({String, String})
+  refusals = fields.select { |field| field.is_required && !(field.source.body? ? in_body : elsewhere) }.map { |field| {field.name, "required_field_missing"} }
+  body_key_is_unread = in_body && fields.none?(&.source.body?)
+  query_key_is_unread = elsewhere && fields.none?(&.source.query?) && fields.any? { |field| field.name == "wire" }
+  refusals << {"wire", "unexpected_field"} if closed && (body_key_is_unread || query_key_is_unread)
+  refusals.sort
+end
 
 # The names a closed schema refuses: those the body sends and no body field
 # reads, and a declared field's name in the query string.
@@ -329,6 +431,8 @@ describe "A name the matched route declares" do
       put "/route-wins-merged/:id", RouteWinsController, :merged_without_schema
       put "/route-wins-role", RouteWinsController, :header_role
       put "/route-wins-two", RouteWinsController, :open
+      put "/route-wins-wire", RouteWinsController, :open
+      put "/route-wins-wire/:wire", RouteWinsController, :open
       put "/route-wins-two/:wire_path_1/:wire_path_2", RouteWinsController, :open
     end
     pipeline.build :web do
@@ -431,10 +535,10 @@ describe "A name the matched route declares" do
       end
     end
     list_of_differences.first(12).should be_empty, "#{list_of_differences.size} of #{cases} cases differ:\n#{list_of_differences.first(12).join('\n')}"
-    # 2 kinds of name * 11 values * 3 * 38 sets of keys (none, each, each pair and
-    # all) = 2,508 requests for each schema. Each that is accepted reads 8 fields
-    # under 2 names on 6 roads. The closed schema accepts the 66 without a key.
-    cases.should eq 2_508 * (1 + 8 * 2 * 6) + 66 * (1 + 8 * 2 * 6) + 2_442
+    # 2 kinds of name * 12 values * 3 * 38 sets of keys (none, each, each pair and
+    # all) = 2,736 requests for each schema. Each that is accepted reads 8 fields
+    # under 2 names on 6 roads. The closed schema accepts the 72 without a key.
+    cases.should eq 2_736 * (1 + 8 * 2 * 6) + 72 * (1 + 8 * 2 * 6) + 2_664
   end
 
   it "answers the route's value whatever kind of value a JSON body sends under the name" do
@@ -456,8 +560,8 @@ describe "A name the matched route declares" do
     end
     list_of_differences.first(12).should be_empty, "#{list_of_differences.size} of #{cases} cases differ:\n#{list_of_differences.first(12).join('\n')}"
     # 2 names on the 8 roads that answer the route first, on 7 of them without a
-    # schema, for each of the 11 values.
-    cases.should eq 11 * (7 * 2 * 8 + 2 * 7)
+    # schema, for each of the 12 values.
+    cases.should eq 12 * (7 * 2 * 8 + 2 * 7)
   end
 
   it "changes the record in the address for a browser's PUT /posts/1 with id=2 in the form" do
@@ -531,11 +635,82 @@ describe "A name the matched route declares" do
     closed.validation_result.try(&.errors.map { |error| {error.field, error.code} }).should eq [{"X-Role", "unexpected_field"}]
   end
 
+  it "holds back the body key of two required fields that read the same name from a header and a cookie" do
+    headers = "X-Role: from header\r\nCookie: X-Role=from_cookie\r\n"
+    controller = controller_reading("/route-wins-two", JSON_BODY, %({"X-Role":"from body"}).to_slice, headers)
+    controller.run_before_filter(:required_role)
+    controller.checked_value("role").should eq({"from header", "from header", "from header"})
+    controller.checked_value("cookie_role").should eq({"from_cookie", "from_cookie", "from_cookie"})
+    controller.checked_value("X-Role").should eq({nil, nil, nil})
+  end
+
+  it "holds back the body keys of fields of every type and of fields with a constraint" do
+    body = TYPED_FIELDS.values.to_h { |source_name, _| {source_name, "from body"} }.to_json
+    headers = "wire_flag: true\r\nwire_tags: red,blue\r\nwire_plan: pro\r\nwire_code: abc\r\nCookie: wire_mail=a@example.com\r\n"
+    { {"/route-wins-two?wire_ratio=2.5", headers}, {"/route-wins-two", ""} }.each do |target, sent_headers|
+      controller = controller_reading(target, JSON_BODY, body.to_slice, sent_headers)
+      controller.run_before_filter(:typed_fields)
+      TYPED_FIELDS.each do |name, (source_name, answer_there)|
+        {name, controller.validated_params.try(&.[name]?).try(&.to_json)}.should eq({name, sent_headers.empty? ? nil : answer_there})
+        {source_name, controller.checked_value(source_name)}.should eq({source_name, {nil, nil, nil}})
+      end
+    end
+  end
+
+  it "answers each declaration of the fields that read one name from their own sources" do
+    cases = 0
+    list_of_differences = [] of String
+    bodies = {none: {JSON_BODY, "{}"}, json: {JSON_BODY, %({"wire":"51"})}, form: {FORM, "wire=51"}}
+    wire_declarations.each do |fields|
+      definitions = fields.map(&.definition)
+      [false, true].cartesian_product([false, true], bodies.keys.to_a).each do |closed, elsewhere, body|
+        RouteWinsWireSchema.declare(definitions, closed)
+        target, headers = elsewhere ? {"/route-wins-wire/11?wire=21", "wire: 31\r\nCookie: wire=41\r\n"} : {"/route-wins-wire", ""}
+        format, text = bodies[body]
+        controller = controller_reading(target, format, text.to_slice, headers)
+        controller.run_before_filter(:wire)
+        state = -> { "#{fields.map { |field| {field.source, field.is_required, field.has_default, field.name, field.source_name} }} closed: #{closed} elsewhere: #{elsewhere} body: #{body}" }
+
+        cases += 1
+        codes = controller.validation_result.try(&.errors.map { |error| {error.field, error.code} }) || [] of {String, String}
+        refusals = wire_refusals(fields, closed, body != :none, elsewhere)
+        list_of_differences << "#{state.call}: #{codes}, not #{refusals}" if codes.sort != refusals
+        next if refusals.any? || codes.any?
+
+        wanted_by_name = {"wire" => nil} of String => String?
+        fields.each do |field|
+          is_sent = field.source.body? ? body != :none : elsewhere
+          wanted_by_name[field.name] = is_sent ? WIRE_VALUES[field.source] : (field.has_default ? "guest" : nil)
+        end
+        is_a_field = fields.any? { |field| field.name == "wire" }
+        wanted_by_name.each do |name, wanted_value|
+          controller.value_by_road(name, has_schema: true).each do |road, value|
+            next if road.in?("raw to_h", "to_unsafe_h", "without_scope")
+            cases += 1
+            # `params` also answers a parameter of the matched route.
+            wanted = name == "wire" && !is_a_field && elsewhere && road != "validated" ? "11" : wanted_value
+            list_of_differences << "#{state.call} #{name} #{road}: #{value.inspect}, not #{wanted.inspect}" if value != wanted
+          end
+        end
+      end
+    end
+    list_of_differences.first(12).should be_empty, "#{list_of_differences.size} of #{cases} cases differ:\n#{list_of_differences.first(12).join('\n')}"
+    # 60 declarations of one field, 1,200 of two and 500 of three, each open and
+    # closed, with the other sources sent or left out, and with the body key in
+    # JSON, in a form or left out: 21,120 requests, one case each. The 10,172
+    # accepted ones also read `wire` and the fields' other names on 6 roads.
+    cases.should eq 21_120 + 176_952
+  ensure
+    RouteWinsWireSchema.declare([] of Amber::Schema::Definition::FieldDef, closed: false)
+  end
+
   it "passes on an undeclared body key that only resembles a source_name" do
-    controller = controller_reading("/route-wins-two", JSON_BODY, %({"x-role":"other case","X-Tool":"same length"}).to_slice, "")
+    # Another letter case, the same length, `_` for `-`, a longer name, a shorter one.
+    list_of_keys = ["x-role", "X-Tool", "X_Role", "X-Role-Id", "X-Rol"]
+    body = list_of_keys.to_h { |key| {key, "sent as #{key}"} }.to_json
+    controller = controller_reading("/route-wins-two", JSON_BODY, body.to_slice, "")
     controller.run_before_filter(:role_or_guest)
-    controller.checked_value("x-role").should eq({"other case", "other case", "other case"})
-    controller.checked_value("X-Tool").should eq({"same length", "same length", "same length"})
+    list_of_keys.each { |key| controller.checked_value(key).should eq({"sent as #{key}", "sent as #{key}", "sent as #{key}"}) }
   end
 
   it "leaves params without the body's X-Role beside a header field of that name, through the server" do
