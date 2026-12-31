@@ -68,7 +68,7 @@ module Amber::Schema
 
       # Get parser name for content type
       def self.get(content_type : String?) : String?
-        return nil unless content_type
+        return unless content_type
         normalized = normalize_content_type(content_type)
         parsers[normalized]?
       end
@@ -143,7 +143,7 @@ module Amber::Schema
         when "query"
           parse_query_request(request)
         when "cbor"
-          request.guard_body_read { CBOR.decode_object(request.body || IO::Memory.new, max_document_body_bytes(request)) }
+          request.guard_body_read { parse_cbor_body(request, max_document_body_bytes(request)) }
         when "cose"
           provider = COSE.key_provider || raise RequestParseError.new(
             "COSE request handling is not configured",
@@ -152,25 +152,54 @@ module Amber::Schema
           )
           request.guard_body_read { COSE.decrypt_object(request.body || IO::Memory.new, provider, max_document_body_bytes(request)) }
         else
-          return {} of String => JSON::Any unless request_has_body?(request)
-          if schema_class
-            raise UnsupportedMediaTypeError.new(media_type.empty? ? "missing" : media_type)
-          end
-
-          # Backward-compatible standalone parser behavior. Controller-bound
-          # schemas enforce declared media types before reaching this fallback.
-          body = request.read_document_body
-          if body.starts_with?("{") || body.starts_with?("[")
-            parse_json_body(body)
-          else
-            {} of String => JSON::Any
-          end
+          parse_unrecognized_type(request, schema_class, media_type)
         end
       rescue ex : Amber::Exceptions::BadRequest
         raise bad_request_error(ex)
         # Any other exception is the server's fault. It is raised as it is, so
         # that it is answered and logged as a server error (decision record
         # 0047). The readers above answer a body they cannot read with 400.
+      end
+
+      private def self.parse_unrecognized_type(request : HTTP::Request, schema_class : Definition.class | Nil, media_type : String) : Hash(String, JSON::Any)
+        return {} of String => JSON::Any unless request_has_body?(request)
+        if schema_class
+          raise UnsupportedMediaTypeError.new(media_type.empty? ? "missing" : media_type)
+        end
+
+        # Backward-compatible standalone parser behavior. Controller-bound
+        # schemas enforce declared media types before reaching this fallback.
+        body = request.read_document_body
+        if body.starts_with?("{") || body.starts_with?("[")
+          parse_json_body(body)
+        else
+          {} of String => JSON::Any
+        end
+      end
+
+      # The fixed-length reader caps the view at this body's last byte.
+      # Peek and consume through the outer reader so expiry, retirement
+      # and a failed read still apply. A partial view stays on the stream.
+      # The decoder applies its own size cap to the view and the stream alike.
+      private def self.parse_cbor_body(request : HTTP::Request, limit : UInt32) : Hash(String, JSON::Any)
+        body = request.body || IO::Memory.new
+        fixed = body.is_a?(Amber::Server::RequestBodyWithDeadline) ? body.body : body
+        fixed = fixed.wrapped_body if fixed.is_a?(Amber::Server::RetirableRequestBody)
+        if fixed.is_a?(HTTP::FixedLengthContent) && 0 < fixed.read_remaining <= limit
+          if (bytes = body.peek) && bytes.size == fixed.read_remaining
+            view = IO::Memory.new(bytes, false)
+            begin
+              return CBOR.decode_object(view, limit)
+            ensure
+              # On malformed input leave precisely the unread suffix.
+              body.skip(view.pos)
+            end
+          end
+        end
+        CBOR.decode_object(body, limit)
+      rescue ex : IO::Error
+        raise ex unless Amber::Support::RefusedBody.read_failure?(ex, body)
+        raise CBOR::DecodeError.new(Amber::Support::RefusedBody.text_for_client(Amber::Support::RefusedBody::UNREADABLE, ex))
       end
 
       private def self.max_document_body_bytes(request : HTTP::Request) : UInt32
