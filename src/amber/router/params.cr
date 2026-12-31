@@ -367,20 +367,23 @@ module Amber::Router
       end
     end
 
+    # The one rule for a name that arrives from several places: the value the
+    # matched route holds for it stands, whatever the query string or the body
+    # sent under that name. Neither hash is changed.
+    # :nodoc:
+    def self.route_values_over(sent : Hash(String, T), route_values : Hash(String, T)) : Hash(String, T) forall T
+      route_values.empty? ? sent : sent.merge(route_values)
+    end
+
+    # Every value of the request by name. When the query and the body carry the
+    # same name, the body's value stands; the matched route's stands over both.
     def to_h : Types::Params
       params_hash = Types::Params.new
       query.each { |key, _| params_hash[key] = query[key] }
       form.each { |key, _| params_hash[key] = form[key] }
-
-      route.each_key do |key|
-        if value = route[key]
-          params_hash[key] = value
-        end
-      end
-
       json.each_key { |key| params_hash[key] = json[key].to_s }
       multipart.each_key { |key| params_hash[key] = multipart[key].to_s }
-      params_hash
+      self.class.route_values_over(params_hash, route)
     end
 
     private def query

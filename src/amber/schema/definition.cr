@@ -15,7 +15,12 @@ module Amber::Schema
       property validators : Array(Validator::Base) = [] of Validator::Base
       property options : Hash(String, JSON::Any) = {} of String => JSON::Any
 
-      def initialize(@name : String, @type : String, @required : Bool = false, @default : JSON::Any? = nil, @source : ParamSource = ParamSource::Body)
+      # Whether the schema names this field's source (`source:` or a `from_...`
+      # block). A field without one reads the body, or the matched route when
+      # the route has a parameter of its name.
+      getter? has_a_declared_source : Bool
+
+      def initialize(@name : String, @type : String, @required : Bool = false, @default : JSON::Any? = nil, @source : ParamSource = ParamSource::Body, @has_a_declared_source : Bool = false)
       end
 
       # :nodoc:
@@ -290,7 +295,8 @@ module Amber::Schema
         {{type_name}},
         {{required}},
         {% if options.has_key?(:default) && !default.is_a?(NilLiteral) %}to_json_any({{default}}){% else %}nil{% end %},
-        {{source.id}}
+        {{source.id}},
+        has_a_declared_source: {{options[:source] ? true : false}}
       )
 
       {% if required %}

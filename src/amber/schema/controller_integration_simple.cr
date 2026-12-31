@@ -373,7 +373,8 @@ module Amber::Schema
     end
 
     # Request data with no schema bound: path, query and body values in one
-    # hash, the body winning.
+    # hash. The body wins over the query, and the matched route over both
+    # (`Amber::Router::Params.route_values_over`).
     private def merge_request_data : Hash(String, JSON::Any)
       merge_unscoped_request_data(parse_request_body(nil))
     end
@@ -388,7 +389,9 @@ module Amber::Schema
     # else: a `Header` field from the header named by its `source_name`, a
     # `Path` field from the route, a `Query` field from the query string, a
     # `Cookie` field from the cookie, and a body field from the body key named
-    # by its `source_name`.
+    # by its `source_name`. A field that names no source reads the body too,
+    # except when the matched route has a parameter of that name: then it reads
+    # the route.
     #
     # Body keys no field reads are additional properties and are passed on
     # under their own name. The exception is a body key that carries the name
@@ -397,11 +400,15 @@ module Amber::Schema
     # back and listed in `list_of_shadowing_keys`. A query key that carries
     # the name of a declared field without being a `Query` field's source is
     # listed there too; it was never passed on.
+    #
+    # An additional property that carries the name of a route parameter is
+    # passed on with the matched route's value, so the body cannot name
+    # another record than the address does.
     private def read_request_data_by_declared_source(schema_class : Amber::Schema::Definition.class) : RequestDataByDeclaredSource
       body_data = parse_request_body(schema_class)
 
-      route_data = {} of String => JSON::Any
-      route_params_of_this_request.each { |key, value| route_data[key] = JSON::Any.new(value) }
+      route_data = route_params_of_this_request
+      route_and_body_data = Amber::Router::Params.route_values_over(body_data, route_data)
 
       query_data = {} of String => JSON::Any
       request.query_params.each { |key, value| query_data[key] = JSON::Any.new(value) }
@@ -423,17 +430,21 @@ module Amber::Schema
                   Amber::Router::Cookies::Store.from_headers(request.headers)[source_name]?.try { |cookie| JSON::Any.new(cookie.value) }
                 else
                   consumed_body_fields << source_name
-                  body_data[source_name]?
+                  if field.has_a_declared_source?
+                    body_data[source_name]?
+                  else
+                    route_data[name]? || route_and_body_data[source_name]?
+                  end
                 end
         data[name] = value if value
       end
       list_of_shadowing_keys = [] of String
-      body_data.each do |name, value|
+      body_data.each_key do |name|
         next if consumed_body_fields.includes?(name)
         if schema_class.fields.has_key?(name)
           list_of_shadowing_keys << name
         else
-          data[name] = value
+          data[name] = route_and_body_data[name]
         end
       end
       query_data.each_key do |name|
@@ -445,18 +456,16 @@ module Amber::Schema
 
     # The path parameters of the matched route, or none when the request
     # matched no route.
-    private def route_params_of_this_request : Hash(String, String)
-      route = request.matched_route.payload?
-      return {} of String => String unless route
-      request.matched_route.params
+    private def route_params_of_this_request : Hash(String, JSON::Any)
+      return {} of String => JSON::Any unless request.matched_route.payload?
+      request.matched_route.params.transform_values { |value| JSON::Any.new(value) }
     end
 
     private def merge_unscoped_request_data(body_data : Hash(String, JSON::Any)) : Hash(String, JSON::Any)
       data = {} of String => JSON::Any
-      route_params_of_this_request.each { |key, value| data[key] = JSON::Any.new(value) }
       request.query_params.each { |key, value| data[key] = JSON::Any.new(value) }
       data.merge!(body_data)
-      data
+      Amber::Router::Params.route_values_over(data, route_params_of_this_request)
     end
 
     # Parse request body based on content type
