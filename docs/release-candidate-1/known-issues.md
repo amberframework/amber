@@ -231,6 +231,7 @@ The database comes from the title or a label, and `all` means that neither names
 | [amberframework/amber_cli#260](https://github.com/amberframework/amber_cli/issues/260) | &#96;amber routes --check&#96; prints double slashes and warns about a new scaffold's own routes | all |
 | [amberframework/amber_cli#263](https://github.com/amberframework/amber_cli/issues/263) | &#96;amber generate&#96; run twice adds a second &#96;create&#95;&#96; migration and reports success | all |
 | [amberframework/amber_cli#265](https://github.com/amberframework/amber_cli/issues/265) | Three stops of amber new have no example that notices their loss | all |
+| [amberframework/amber_cli#266](https://github.com/amberframework/amber_cli/issues/266) | &#96;amber mcp serve&#96; holds all of Amber's guides and works without a connection | all |
 | [crimson-knight/grant#37](https://github.com/crimson-knight/grant/issues/37) | Column macro should default to non-nil types with required defaults | all |
 | [crimson-knight/grant#184](https://github.com/crimson-knight/grant/issues/184) | HealthMonitor#start: the timer fiber can land on the main thread under -Dpreview&#95;mt, and CI has no -Dpreview&#95;mt job | all |
 | [crimson-knight/grant#229](https://github.com/crimson-knight/grant/issues/229) | SQLite engine: freelist leaf bytes under cache spills, and statements C journals because another statement reads (#160 leftovers) | SQLite |
@@ -446,6 +447,7 @@ The database comes from the title or a label, and `all` means that neither names
 | [crimson-knight/grant#778](https://github.com/crimson-knight/grant/issues/778) | SQLite: with statement&#95;limit: 0 a dropped statement stays open, and the connection cannot close | SQLite |
 | [crimson-knight/grant#780](https://github.com/crimson-knight/grant/issues/780) | PRAGMA table&#95;info raises IndexError for a type of four emoji (Grant's SQLite engine) | SQLite |
 | [crimson-knight/grant#782](https://github.com/crimson-knight/grant/issues/782) | An app's model named Contribution, Type or Handle is hidden by a constant of Grant | all |
+| [crimson-knight/grant#794](https://github.com/crimson-knight/grant/issues/794) | Grant's SQLite engine reads the whole table for a range on an indexed column | SQLite |
 <!-- open-issues:end -->
 
 Open issues of milestone 2.0.0 without a line on this page: 0
