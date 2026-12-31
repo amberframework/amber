@@ -1040,13 +1040,13 @@
       "section": "RFC 9110 12.4.2 Quality Values",
       "feature": "Schema responses (CBOR/COSE) read weights leniently: any number above 0 that `String#to_f?` reads counts, clamped to 1",
       "status": "yes",
-      "spec": "spec/amber/controller/respond_with_format_negotiation_spec.cr:197",
+      "spec": "spec/amber/controller/respond_with_format_negotiation_spec.cr:252",
       "issue": null,
       "evidence": {
-        "spec/amber/controller/respond_with_format_negotiation_spec.cr:197": "Amber::Schema::ControllerIntegration > #respond_with format negotiation > on an endpoint without a response schema > answers COSE to a client that names only COSE with any weight above 0",
-        "spec/amber/controller/respond_with_format_negotiation_spec.cr:210": "Amber::Schema::ControllerIntegration > #respond_with format negotiation > on an endpoint without a response schema > ranks a weight written as another kind of number by its value",
-        "spec/amber/controller/respond_with_format_negotiation_spec.cr:204": "Amber::Schema::ControllerIntegration > #respond_with format negotiation > on an endpoint without a response schema > refuses a type whose weight is 0, below 0 or not a number",
-        "spec/amber/controller/respond_with_format_negotiation_spec.cr:188": "Amber::Schema::ControllerIntegration > #respond_with format negotiation > on an endpoint without a response schema > treats an unreadable or missing q value as 0 and clamps q above 1"
+        "spec/amber/controller/respond_with_format_negotiation_spec.cr:252": "Amber::Schema::ControllerIntegration > #respond_with format negotiation > on an endpoint without a response schema > answers COSE to a client that names only COSE with any weight above 0",
+        "spec/amber/controller/respond_with_format_negotiation_spec.cr:265": "Amber::Schema::ControllerIntegration > #respond_with format negotiation > on an endpoint without a response schema > ranks a weight written as another kind of number by its value",
+        "spec/amber/controller/respond_with_format_negotiation_spec.cr:259": "Amber::Schema::ControllerIntegration > #respond_with format negotiation > on an endpoint without a response schema > refuses a type whose weight is 0, below 0 or not a number",
+        "spec/amber/controller/respond_with_format_negotiation_spec.cr:243": "Amber::Schema::ControllerIntegration > #respond_with format negotiation > on an endpoint without a response schema > treats an unreadable or missing q value as 0 and clamps q above 1"
       },
       "source": "`src/amber/support/accept_header.cr`",
       "limits": "Source maps positive parsed numbers to 1–1,000 thousandths and uses zero for missing values after q, text, NaN or nonpositive numbers. The examples select COSE at 1e-9 and 1, choose JSON over zero and rank infinity above 0.999.",
@@ -1122,8 +1122,8 @@
       "issue": null,
       "evidence": {
         "spec/amber/pipes/pipeline_spec.cr:312": "Pipeline > with given server config > #call > varies responses selected by an Accept constraint (RFC 9110 section 12.5.5)",
-        "spec/amber/controller/respond_with_format_negotiation_spec.cr:60": "Amber::Schema::ControllerIntegration > #respond_with format negotiation > Vary on the response sent to a cache > distinguishes an explicit extension and a fixed action from negotiated JSON",
-        "spec/amber/controller/respond_with_format_negotiation_spec.cr:59": "Amber::Schema::ControllerIntegration > #respond_with format negotiation > Vary on the response sent to a cache",
+        "spec/amber/controller/respond_with_format_negotiation_spec.cr:115": "Amber::Schema::ControllerIntegration > #respond_with format negotiation > Vary on the response sent to a cache > distinguishes an explicit extension and a fixed action from negotiated JSON",
+        "spec/amber/controller/respond_with_format_negotiation_spec.cr:114": "Amber::Schema::ControllerIntegration > #respond_with format negotiation > Vary on the response sent to a cache",
         "spec/amber/router/constraints/accept_spec.cr:352": "Amber::Support::AcceptHeader > .vary_by_accept",
         "spec/amber/pipes/error_spec.cr:164": "Error > at the boundary: the error page's media type from Accept weights > answers #{content_type} for #{accept.inspect}"
       },
@@ -3355,7 +3355,7 @@
       "evidence": {
         "spec/amber/router/engine/route_set/parameters/parameters_spec.cr:13": "parameters > URI decodes the parameters",
         "spec/amber/router/engine/routed_result_spec.cr:57": "Amber::Router::RoutedResult > #[]? > at the boundary: the last escape in a span > keeps the slash escaped",
-        "spec/amber/router/engine/route_path_spec.cr:59": "Amber::Router::RoutePath > .for_capture > just past the boundary: incomplete or non-hexadecimal escapes > prevents malformed escapes from reaching captures through routing",
+        "spec/amber/router/engine/route_path_spec.cr:104": "Amber::Router::RoutePath > .for_capture > just past the boundary: incomplete or non-hexadecimal escapes > prevents malformed escapes from reaching captures through routing",
         "spec/amber/router/engine/route_set/matching/best_match_spec.cr:90": "RFC 3986 route comparison > at the boundary: unreserved escapes and reserved delimiters > keeps encoded reserved bytes distinct in variables and globs"
       },
       "source": "`src/amber/router/engine/route_set.cr`<br>`src/amber/router/engine/routed_result.cr`",

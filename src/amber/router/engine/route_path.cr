@@ -7,7 +7,7 @@ module Amber::Router
       if path.includes?('%')
         path = decode(path, for_capture: false) || return
       end
-      return path unless path.includes?("/.") || path.starts_with?('.')
+      return path unless has_dot_segment?(path)
 
       remove_dot_segments(path)
     end
@@ -17,6 +17,21 @@ module Amber::Router
     def self.for_capture(value : String) : String
       return value unless value.includes?('%')
       decode(value, for_capture: true) || value
+    end
+
+    # A dot in a file name needs no new path. Check the two ASCII
+    # boundaries after decoding, since an escaped dot can be a segment.
+    private def self.has_dot_segment?(path : String) : Bool
+      offset = 0_u32
+      while index = path.byte_index(0x2e_u8, offset.to_i)
+        dot = index.to_u32
+        offset = dot + 1
+        next unless dot == 0 || path.byte_at(dot - 1) == 0x2f
+
+        offset += 1 if offset < path.bytesize && path.byte_at(offset) == 0x2e
+        return true if offset == path.bytesize || path.byte_at(offset) == 0x2f
+      end
+      false
     end
 
     private def self.decode(value : String, *, for_capture : Bool) : String?

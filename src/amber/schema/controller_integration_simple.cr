@@ -373,7 +373,8 @@ module Amber::Schema
     end
 
     # Request data with no schema bound: path, query and body values in one
-    # hash, the body winning.
+    # hash. The body wins over the query, and the matched route over both
+    # (`Amber::Router::Params.put_route_values_over`).
     private def merge_request_data : Hash(String, JSON::Any)
       merge_unscoped_request_data(parse_request_body(nil))
     end
@@ -388,7 +389,10 @@ module Amber::Schema
     # else: a `Header` field from the header named by its `source_name`, a
     # `Path` field from the route, a `Query` field from the query string, a
     # `Cookie` field from the cookie, and a body field from the body key named
-    # by its `source_name`.
+    # by its `source_name`. A field that names no source reads the body too,
+    # except when the matched route has a parameter with the field's own name:
+    # then it reads the route. A `source_name` that is a route parameter's name
+    # is still a body key.
     #
     # Body keys no field reads are additional properties and are passed on
     # under their own name. The exception is a body key that carries the name
@@ -397,15 +401,44 @@ module Amber::Schema
     # back and listed in `list_of_shadowing_keys`. A query key that carries
     # the name of a declared field without being a `Query` field's source is
     # listed there too; it was never passed on.
+    #
+    # An additional property that carries the name of a route parameter is
+    # passed on with the matched route's value, so the body cannot name
+    # another record than the address does.
     private def read_request_data_by_declared_source(schema_class : Amber::Schema::Definition.class) : RequestDataByDeclaredSource
       body_data = parse_request_body(schema_class)
-
-      route_data = {} of String => JSON::Any
-      route_params_of_this_request.each { |key, value| route_data[key] = JSON::Any.new(value) }
 
       query_data = {} of String => JSON::Any
       request.query_params.each { |key, value| query_data[key] = JSON::Any.new(value) }
 
+      fields = schema_class.fields
+      # A route parameter may answer a field or an additional property, so a
+      # route with parameters takes the general binding.
+      if query_data.empty? && request.matched_route.params.empty? && fields.all? { |_, field| field.source.body? && !field.options.has_key?("source_name") }
+        return bind_body_fields(fields, body_data)
+      end
+      bind_fields_by_source(schema_class, body_data, query_data)
+    end
+
+    # With no aliases, route parameters or other sources the declaration
+    # itself is the index of consumed names. Keep its order, then append
+    # extra keys.
+    private def bind_body_fields(fields : Hash(String, Amber::Schema::Definition::FieldDef),
+                                 body_data : Hash(String, JSON::Any)) : RequestDataByDeclaredSource
+      map_of_body_fields = {} of String => JSON::Any
+      fields.each_key do |name|
+        if value = body_data[name]?
+          map_of_body_fields[name] = value
+        end
+      end
+      if map_of_body_fields.size < body_data.size
+        body_data.each { |name, value| map_of_body_fields[name] = value unless fields.has_key?(name) }
+      end
+      RequestDataByDeclaredSource.new(map_of_body_fields, [] of String)
+    end
+
+    private def bind_fields_by_source(schema_class : Amber::Schema::Definition.class, body_data : Hash(String, JSON::Any),
+                                      query_data : Hash(String, JSON::Any)) : RequestDataByDeclaredSource
       data = {} of String => JSON::Any
       consumed_body_fields = Set(String).new
       consumed_query_keys = Set(String).new
@@ -413,7 +446,7 @@ module Amber::Schema
         source_name = field.options["source_name"]?.try(&.as_s?) || name
         value = case field.source
                 when Amber::Schema::ParamSource::Path
-                  route_data[source_name]?
+                  route_value(source_name)
                 when Amber::Schema::ParamSource::Query
                   consumed_query_keys << source_name
                   query_data[source_name]?
@@ -423,7 +456,8 @@ module Amber::Schema
                   Amber::Router::Cookies::Store.from_headers(request.headers)[source_name]?.try { |cookie| JSON::Any.new(cookie.value) }
                 else
                   consumed_body_fields << source_name
-                  body_data[source_name]?
+                  value_in_address = route_value(name) unless field.has_a_declared_source?
+                  value_in_address || body_data[source_name]?
                 end
         data[name] = value if value
       end
@@ -433,7 +467,7 @@ module Amber::Schema
         if schema_class.fields.has_key?(name)
           list_of_shadowing_keys << name
         else
-          data[name] = value
+          data[name] = route_value(name) || value
         end
       end
       query_data.each_key do |name|
@@ -443,20 +477,16 @@ module Amber::Schema
       RequestDataByDeclaredSource.new(data, list_of_shadowing_keys)
     end
 
-    # The path parameters of the matched route, or none when the request
-    # matched no route.
-    private def route_params_of_this_request : Hash(String, String)
-      route = request.matched_route.payload?
-      return {} of String => String unless route
-      request.matched_route.params
+    # The matched route's value for one path parameter.
+    private def route_value(name : String) : JSON::Any?
+      request.matched_route[name]?.try { |value| JSON::Any.new(value) }
     end
 
     private def merge_unscoped_request_data(body_data : Hash(String, JSON::Any)) : Hash(String, JSON::Any)
       data = {} of String => JSON::Any
-      route_params_of_this_request.each { |key, value| data[key] = JSON::Any.new(value) }
       request.query_params.each { |key, value| data[key] = JSON::Any.new(value) }
       data.merge!(body_data)
-      data
+      Amber::Router::Params.put_route_values_over(data, request.matched_route.params) { |value| JSON::Any.new(value) }
     end
 
     # Parse request body based on content type
@@ -517,6 +547,12 @@ module Amber::Schema
     # The format among *list_of_content_types* the client accepts most, or nil
     # when it accepts none of them.
     private def most_acceptable_format(accept : String, list_of_content_types : Array(String)) : Symbol?
+      # A single bare type has full quality and no competing range. Match
+      # the entire field so parameters, weights and lists still get ranked.
+      if exact_format = SCHEMA_FORMAT_BY_CONTENT_TYPE[accept]?
+        return exact_format if list_of_content_types.includes?(accept)
+      end
+
       best_format = nil
       best_score = 0
       list_of_content_types.each do |content_type|
