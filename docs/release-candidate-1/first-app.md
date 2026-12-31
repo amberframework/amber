@@ -1,7 +1,7 @@
 # Give a pet a page
 
 After [installing the tools](install.md), open a fresh shell in a folder where you can create `my_app`.
-Run `amber new` in a folder that has no app of that name: it replaces the files of an existing one ([Amber CLI #257](https://github.com/amberframework/amber_cli/issues/257)).
+Run `amber new` only with a name that has no folder there yet.
 A database URL from your shell takes priority over the app’s test settings.
 
 ## 1. Start a web app
