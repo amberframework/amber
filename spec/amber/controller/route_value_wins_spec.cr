@@ -21,6 +21,12 @@ private VALUES = {
   "post_id" => {route: "5", query: "6", body: "7", record_id: "4", header: "10", cookie: "11"},
 }
 
+# What *source* sends under *name*. A segment of the address is never empty; every
+# other source can send an empty text.
+private def value_sent(name : String, source : Symbol, sends_empty_text : Bool) : String
+  sends_empty_text && source != :route ? "" : VALUES[name][source]
+end
+
 # Whether a field's name, its `source_name`, both or neither is the route
 # parameter `id`, and the field to read.
 private NAME_CLASHES = {name_is_id: "id", source_name_is_id: "record", both_are_id: "id", neither_is_id: "record"}
@@ -75,6 +81,21 @@ class RouteWinsController < Amber::Controller::Base
   schema :both_are_id, RouteWinsBothAreIdSchema
   schema :neither_is_id, RouteWinsNeitherIsIdSchema
 
+  schema :body_field_first do
+    field :copy, String, source_name: "Shared"
+    field :role, String, source: Amber::Schema::ParamSource::Header, source_name: "Shared"
+    additional_properties false
+  end
+
+  schema :role_or_guest do
+    field :role, String, source: Amber::Schema::ParamSource::Header, source_name: "X-Role", default: "guest"
+  end
+
+  schema :closed_role_or_guest do
+    field :role, String, source: Amber::Schema::ParamSource::Header, source_name: "X-Role", default: "guest"
+    additional_properties false
+  end
+
   def no_schema
     params["id"]
   end
@@ -113,6 +134,11 @@ class RouteWinsController < Amber::Controller::Base
     raw_params.form_params
   end
 
+  # The value of *name* in `params` and in the validated data.
+  def checked_value(name : String) : {String?, String?, String?}
+    {params[name]?, params.to_h[name]?.try(&.to_s), validated_text(name)}
+  end
+
   # The value of *name* on every road an action can read it.
   def value_by_road(name : String, has_schema : Bool) : Hash(String, String?)
     by_road = {
@@ -129,7 +155,7 @@ class RouteWinsController < Amber::Controller::Base
     if has_schema
       by_road["params.to_h"] = params.to_h[name]?.try(&.to_s)
     else
-      by_road["without_scope"] = validate_request("no_schema").data.try(&.[name]?).try(&.as_s)
+      by_road["without_scope"] = validate_request("no_schema").data.try(&.[name]?).try(&.to_s)
     end
     by_road
   end
@@ -162,15 +188,15 @@ private RECORD_ACTIONS = {} of Symbol => {Symbol, Symbol}
   {% end %}
 {% end %}
 
-# Two fields from each source, a text and a number, with what that source sends.
-# Each reads the name `wire_` plus its own.
+# Two fields from each source, a text and a number, with what that source sends:
+# a value, or an empty text and a zero. Each reads the name `wire_` plus its own.
 private FIELDS_FROM_ELSEWHERE = {
-  "path_1" => "11", "query_1" => "21", "header_1" => "31", "cookie_1" => "41",
-  "path_2" => "12", "query_2" => "22", "header_2" => "32", "cookie_2" => "42",
+  "path_1" => {"11", "0"}, "query_1" => {"21", ""}, "header_1" => {"31", ""}, "cookie_1" => {"41", ""},
+  "path_2" => {"12", "0"}, "query_2" => {"22", "0"}, "header_2" => {"32", "0"}, "cookie_2" => {"42", "0"},
 }
 
-# One value of each kind a JSON body can send.
-private JSON_VALUES = [%("from body"), "7", "true", "null", %(["from body"]), %({"role":"from body"})]
+# Each kind of value a JSON body can send, with the empty one of each kind.
+private JSON_VALUES = [%("from body"), %(""), "7", "0", "true", "false", "null", %(["from body"]), "[]", %({"role":"from body"}), "{}"]
 
 {% for kind, declaration in {"open" => "", "closed" => "additional_properties false"} %}
   class RouteWinsTwoFromEach{{kind.camelcase.id}}Schema < Amber::Schema::Definition
@@ -269,15 +295,15 @@ private def request_bytes(method : String, target : String, format : String, bod
   raw.rewind
 end
 
-private def controller_for(action : Symbol, names : Array(String), format : String, sent : Set(Symbol)) : RouteWinsController
+private def controller_for(action : Symbol, names : Array(String), format : String, sent : Set(Symbol), sends_empty_text : Bool = false) : RouteWinsController
   target = "/route-wins"
   names.each { |name| target += "/#{VALUES[name][:route]}" } if sent.includes?(:route)
-  target += "?" + names.join('&') { |name| "#{name}=#{VALUES[name][:query]}" } if sent.includes?(:query)
+  target += "?" + names.join('&') { |name| "#{name}=#{value_sent(name, :query, sends_empty_text)}" } if sent.includes?(:query)
   fields = {"title" => "t"}
-  names.each { |name| fields[name] = VALUES[name][:body] } if sent.includes?(:body)
-  fields["recordId"] = VALUES["id"][:record_id] if sent.includes?(:record_id)
-  headers = sent.includes?(:header) ? names.join { |name| "#{name}: #{VALUES[name][:header]}\r\n" } : ""
-  headers += "Cookie: #{names.join("; ") { |name| "#{name}=#{VALUES[name][:cookie]}" }}\r\n" if sent.includes?(:cookie)
+  names.each { |name| fields[name] = value_sent(name, :body, sends_empty_text) } if sent.includes?(:body)
+  fields["recordId"] = value_sent("id", :record_id, sends_empty_text) if sent.includes?(:record_id)
+  headers = sent.includes?(:header) ? names.join { |name| "#{name}: #{value_sent(name, :header, sends_empty_text)}\r\n" } : ""
+  headers += "Cookie: #{names.join("; ") { |name| "#{name}=#{value_sent(name, :cookie, sends_empty_text)}" }}\r\n" if sent.includes?(:cookie)
   controller_reading(target, format, body_bytes(format, fields), headers)
 end
 
@@ -324,12 +350,12 @@ describe "A name the matched route declares" do
     list_of_differences = [] of String
     list_of_actions = [:no_schema, :open, :closed, :plain_field, :closed_field, :two_fields, :body_field, :path_field, :query_field, :name_is_id, :source_name_is_id, :both_are_id, :neither_is_id] + RECORD_ACTIONS.keys
     list_of_actions.each do |action|
-      BODY_FORMATS.to_a.cartesian_product([["id"], ["post_id", "id"]], (0...32).to_a).each do |format, names, bits|
+      BODY_FORMATS.to_a.cartesian_product([["id"], ["post_id", "id"]], (0...32).to_a, [false, true]).each do |format, names, bits, sends_empty_text|
         sent = Set(Symbol).new
         {:route, :query, :body, :header, :cookie}.each_with_index { |source, bit| sent << source if bits.bit(bit) == 1 }
         clashing_field = NAME_CLASHES[action]?
         sent << :record_id if clashing_field && sent.includes?(:body)
-        controller = controller_for(action, names, format, sent)
+        controller = controller_for(action, names, format, sent, sends_empty_text)
         controller.run_before_filter(action)
 
         if (refused = refused_names(action, names, sent)).any?
@@ -346,35 +372,40 @@ describe "A name the matched route declares" do
           by_road.each do |road, value|
             cases += 1
             source = sources_in_order(action, name, road, format, sent).find { |candidate| sent.includes?(candidate) }
-            wanted = source.try { |present| VALUES[name][present] }
-            list_of_differences << "#{action} #{names} #{format} #{sent.to_a} #{name} #{road}: #{value.inspect}, not #{wanted.inspect}" if value != wanted
+            wanted = source.try { |present| value_sent(name, present, sends_empty_text) }
+            list_of_differences << "#{action} #{names} #{format} #{sent.to_a}#{" empty" if sends_empty_text} #{name} #{road}: #{value.inspect}, not #{wanted.inspect}" if value != wanted
           end
         end
       end
     end
     list_of_differences.first(12).should be_empty, "#{list_of_differences.size} of #{cases} cases differ:\n#{list_of_differences.first(12).join('\n')}"
     # 5 formats * 32 states = 160 requests for each action and number of route
-    # names. One name is read on 9 roads, two names on 18. The 4 name clashes add
-    # the field's own value, the 16 record actions that and `copy`. A refusal is
-    # one case: 80 of `closed` and of each closed record action, 80 of
-    # `closed_field` (120 with two names) and, with two names, 80 of each closed copy.
-    cases.should eq (1_920 * 9 + 640 + 160) + (2_240 * 11 + 320) + (1_880 * 18 + 640 + 200) + (1_920 * 20 + 640)
+    # names, once with values and once with empty texts. One name is read on 9
+    # roads, two names on 18. The 4 name clashes add the field's own value, the 16
+    # record actions that and `copy`. A refusal is one case: 80 of `closed` and of
+    # each closed record action, 80 of `closed_field` (120 with two names) and,
+    # with two names, 80 of each closed copy.
+    cases.should eq 2 * ((1_920 * 9 + 640 + 160) + (2_240 * 11 + 320) + (1_880 * 18 + 640 + 200) + (1_920 * 20 + 640))
   end
 
   it "takes each of two fields per source only from that source, whatever kind of value the body sends" do
     cases = 0
     list_of_differences = [] of String
-    from_elsewhere = {"/route-wins-two/11/12?wire_query_1=21&wire_query_2=22", "wire_header_1: 31\r\nwire_header_2: 32\r\nCookie: wire_cookie_1=41; wire_cookie_2=42\r\n"}
+    from_elsewhere = {
+      value:   {"/route-wins-two/11/12?wire_query_1=21&wire_query_2=22", "wire_header_1: 31\r\nwire_header_2: 32\r\nCookie: wire_cookie_1=41; wire_cookie_2=42\r\n"},
+      empty:   {"/route-wins-two/0/0?wire_query_1=&wire_query_2=0", "wire_header_1: \r\nwire_header_2: 0\r\nCookie: wire_cookie_1=; wire_cookie_2=0\r\n"},
+      nothing: {"/route-wins-two", ""},
+    }
     list_of_names = FIELDS_FROM_ELSEWHERE.keys
     sets_of_names = [[] of String, list_of_names] + list_of_names.each_combination(1).to_a + list_of_names.each_combination(2).to_a
-    [:two_from_each_open, :two_from_each_closed].cartesian_product(["", "wire_"], JSON_VALUES, [true, false], sets_of_names).each do |action, prefix, json_value, is_sent, names|
+    [:two_from_each_open, :two_from_each_closed].cartesian_product(["", "wire_"], JSON_VALUES, from_elsewhere.keys.to_a, sets_of_names).each do |action, prefix, json_value, sent, names|
       keys = names.map { |name| prefix + name }
       fields = keys.map { |key| %("#{key}":#{json_value}) } << %("plain_1":"a") << %("plain_2":"b")
       fields << %("extra":#{json_value}) if action == :two_from_each_open
-      target, headers = is_sent ? from_elsewhere : {"/route-wins-two", ""}
+      target, headers = from_elsewhere[sent]
       controller = controller_reading(target, JSON_BODY, "{#{fields.join(',')}}".to_slice, headers)
       controller.run_before_filter(action)
-      state = "#{action} #{keys} #{json_value} sent elsewhere: #{is_sent}"
+      state = "#{action} #{keys} #{json_value} sent elsewhere: #{sent}"
 
       if action == :two_from_each_closed && keys.any?
         cases += 1
@@ -386,24 +417,47 @@ describe "A name the matched route declares" do
       cases += 1
       others = {controller.validated_text("plain_1"), controller.validated_text("plain_2"), controller.validated_text("extra").nil?}
       list_of_differences << "#{state}: #{others}" if others != {"a", "b", action == :two_from_each_closed}
-      FIELDS_FROM_ELSEWHERE.each do |name, sent_value|
+      FIELDS_FROM_ELSEWHERE.each do |name, (value_there, empty_there)|
         {name, "wire_#{name}"}.each do |key|
           controller.value_by_road(key, has_schema: true).each do |road, value|
             next if road.in?("raw to_h", "to_unsafe_h", "without_scope")
             cases += 1
             # `params` also answers a parameter of the matched route.
-            is_answered = is_sent && (key == name || (name.starts_with?("path") && road != "validated"))
-            wanted = is_answered ? sent_value : nil
+            is_answered = sent != :nothing && (key == name || (name.starts_with?("path") && road != "validated"))
+            wanted = is_answered ? (sent == :empty ? empty_there : value_there) : nil
             list_of_differences << "#{state} #{key} #{road}: #{value.inspect}, not #{wanted.inspect}" if value != wanted
           end
         end
       end
     end
     list_of_differences.first(12).should be_empty, "#{list_of_differences.size} of #{cases} cases differ:\n#{list_of_differences.first(12).join('\n')}"
-    # 2 kinds of name * 6 values * 2 * 38 sets of keys (none, each, each pair and
-    # all) = 912 requests for each schema. Each that is accepted reads 8 fields
-    # under 2 names on 6 roads. The closed schema accepts the 24 without a key.
-    cases.should eq 912 * (1 + 8 * 2 * 6) + 24 * (1 + 8 * 2 * 6) + 888
+    # 2 kinds of name * 11 values * 3 * 38 sets of keys (none, each, each pair and
+    # all) = 2,508 requests for each schema. Each that is accepted reads 8 fields
+    # under 2 names on 6 roads. The closed schema accepts the 66 without a key.
+    cases.should eq 2_508 * (1 + 8 * 2 * 6) + 66 * (1 + 8 * 2 * 6) + 2_442
+  end
+
+  it "answers the route's value whatever kind of value a JSON body sends under the name" do
+    list_of_actions = [:no_schema, :open, :plain_field, :two_fields, :path_field, :name_is_id, :both_are_id, :neither_is_id]
+    sent = Set{:route, :body}
+    cases = 0
+    list_of_differences = [] of String
+    list_of_actions.cartesian_product(JSON_VALUES).each do |action, json_value|
+      body = %({"title":"t","post_id":#{json_value},"id":#{json_value}})
+      controller = controller_reading("/route-wins/5/1", JSON_BODY, body.to_slice, "")
+      controller.run_before_filter(action)
+      {"id", "post_id"}.each do |name|
+        controller.value_by_road(name, has_schema: action != :no_schema).each do |road, value|
+          next unless sources_in_order(action, name, road, JSON_BODY, sent).first? == :route
+          cases += 1
+          list_of_differences << "#{action} #{json_value} #{name} #{road}: #{value.inspect}" if value != VALUES[name][:route]
+        end
+      end
+    end
+    list_of_differences.first(12).should be_empty, "#{list_of_differences.size} of #{cases} cases differ:\n#{list_of_differences.first(12).join('\n')}"
+    # 2 names on the 8 roads that answer the route first, on 7 of them without a
+    # schema, for each of the 11 values.
+    cases.should eq 11 * (7 * 2 * 8 + 2 * 7)
   end
 
   it "changes the record in the address for a browser's PUT /posts/1 with id=2 in the form" do
@@ -454,6 +508,34 @@ describe "A name the matched route declares" do
     controller = RouteWinsController.new(HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new)))
     controller.run_before_filter(:nested)
     controller.nested.should eq({"1", "4"})
+  end
+
+  it "accepts a body key that a body field reads, declared before a header field with the same source_name" do
+    controller = controller_reading("/route-wins-two", JSON_BODY, %({"Shared":"from body"}).to_slice, "Shared: from header\r\n")
+    controller.run_before_filter(:body_field_first)
+    controller.validation_result.try(&.errors.map(&.field)).should eq [] of String
+    controller.checked_value("copy").should eq({"from body", "from body", "from body"})
+    controller.checked_value("role").should eq({"from header", "from header", "from header"})
+    controller.checked_value("Shared").should eq({nil, nil, nil})
+  end
+
+  it "holds back the body key of a header field that answers its default" do
+    body = %({"X-Role":"from body"}).to_slice
+    controller = controller_reading("/route-wins-two", JSON_BODY, body, "")
+    controller.run_before_filter(:role_or_guest)
+    controller.checked_value("role").should eq({"guest", "guest", "guest"})
+    controller.checked_value("X-Role").should eq({nil, nil, nil})
+
+    closed = controller_reading("/route-wins-two", JSON_BODY, body, "")
+    closed.run_before_filter(:closed_role_or_guest)
+    closed.validation_result.try(&.errors.map { |error| {error.field, error.code} }).should eq [{"X-Role", "unexpected_field"}]
+  end
+
+  it "passes on an undeclared body key that only resembles a source_name" do
+    controller = controller_reading("/route-wins-two", JSON_BODY, %({"x-role":"other case","X-Tool":"same length"}).to_slice, "")
+    controller.run_before_filter(:role_or_guest)
+    controller.checked_value("x-role").should eq({"other case", "other case", "other case"})
+    controller.checked_value("X-Tool").should eq({"same length", "same length", "same length"})
   end
 
   it "leaves params without the body's X-Role beside a header field of that name, through the server" do
