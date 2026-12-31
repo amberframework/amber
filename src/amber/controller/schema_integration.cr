@@ -34,7 +34,9 @@ module Amber::Controller
       end
       
       # Every declared field's name and source name for the bound request
-      # schema. `params` answers these from the validated data only.
+      # schema. `params` answers these from the validated data only. A source
+      # name that is also a parameter of the matched route is left out: when no
+      # field has that name, `params` answers it with the route's value.
       private def names_answered_only_from_validated_data : Set(String)
         list_of_names = Set(String).new
         action = @schema_action
@@ -47,7 +49,7 @@ module Amber::Controller
           source_name = field.options["source_name"]?
           next unless source_name
           source_name_text = source_name.as_s?
-          list_of_names << source_name_text if source_name_text
+          list_of_names << source_name_text if source_name_text && !request.matched_route[source_name_text]?
         end
         list_of_names
       end
@@ -66,8 +68,9 @@ module Amber::Controller
   # `source_name`) is answered from the validated data and from nowhere
   # else: when validation left the field out, the key is absent here too,
   # whatever the query string, a form or the request body carries under that
-  # name. Every other key is answered from the validated data first and from
-  # the raw request params second.
+  # name. A `source_name` that is also a parameter of the matched route is
+  # answered with the route's value. Every other key is answered from the
+  # validated data first and from the raw request params second.
   #
   # Read typed values with the controller's `validated_as(T)`; this wrapper
   # answers strings only.
