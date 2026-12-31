@@ -28,6 +28,10 @@ Check the linked example against your locked version on a copy of your data.
   Declare both options, for example `precision: 12, scale: 2`, and change an existing column with the `ALTER TABLE` in the issue. Decimals already lost do not come back.
 - [Grant #809](https://github.com/crimson-knight/grant/issues/809) — On every database, a model with a column named `initialize` stores the text `after_initialize` in that column on `create`, `new` with `save` and `find_or_create_by`. On a loaded record, `save` and `update` return `true` and store nothing, for every column of the record.
   Rename the column in the database and in the model, set the rows that hold `after_initialize` again from a source you trust, and repeat the updates that were lost.
+- [Grant #815](https://github.com/crimson-knight/grant/issues/815) — `joins`, `left_joins`, `eager_load`, `where.associated` and `where.missing` on an association that has a scope raise "Cannot apply the scope of … it is not registered" in every request of a server started in the main file; specs pass. The call raises and returns no rows.
+  Until it is repaired, start the server at the end of `src/<app>.cr` like this: `macro finished`, `Amber::Server.start`, `end`. Run in an Amber app on SQLite, with one process and with workers.
+- [Grant #816](https://github.com/crimson-knight/grant/issues/816) — A list or `nil` as a value inside an `or { }` or `not { }` block raises (`or { }` on SQLite, PostgreSQL and MySQL; `not { }` was tested on SQLite). The call raises and returns no rows.
+  In place of `or { }`, give `or` a whole query. In place of `not { }`, use `where.not_in` or `where.is_not_null`. Both ways were tested on SQLite only; PostgreSQL and MySQL were not run. If the query has any other condition, put the whole "or" into one `and(...)`, as #800 shows.
 - [Grant #810](https://github.com/crimson-knight/grant/issues/810) — On MySQL and PostgreSQL, `find`, `where`, `order`, `pluck`, `update_all` and the `save` of a loaded record end in a syntax error when a column is named with a word the database reserves, such as `decimal` or `groups` on MySQL and `array` or `only` on PostgreSQL. `create` and `insert_all` work.
   Rename the column in the database and in the model.
 - [Grant #811](https://github.com/crimson-knight/grant/issues/811) — On SQLite, raw SQL and `Item.all(text, values)` with fewer values than parameters can use the values of an earlier call, also of another request.
@@ -487,8 +491,6 @@ The database comes from the title or a label, and `all` means that neither names
 | [crimson-knight/grant#794](https://github.com/crimson-knight/grant/issues/794) | Grant's SQLite engine reads the whole table for a range on an indexed column | SQLite |
 | [crimson-knight/grant#798](https://github.com/crimson-knight/grant/issues/798) | SQLite: find an amount of more than 18 digits with one search instead of up to three | SQLite |
 | [crimson-knight/grant#799](https://github.com/crimson-knight/grant/issues/799) | update&#95;all and delete&#95;all on a joined query raise when both tables have an id column | all |
-| [crimson-knight/grant#815](https://github.com/crimson-knight/grant/issues/815) | Joining an association with a scope raises "it is not registered" in every request of a web app | all |
-| [crimson-knight/grant#816](https://github.com/crimson-knight/grant/issues/816) | A list or nil inside an or { } or not { } block raises | all |
 <!-- open-issues:end -->
 
 Open issues of milestone 2.0.0 without a line on this page: 0
