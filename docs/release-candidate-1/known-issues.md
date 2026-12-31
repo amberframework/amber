@@ -149,8 +149,6 @@ One row applies to every database, #596.
 
 ## Web requests
 
-- [Amber #2512](https://github.com/amberframework/amber/issues/2512) — If only one of `server.ssl.key_file` and `server.ssl.cert_file` is set, the app serves plain HTTP and gives no warning.
-  Set both. Then check that the startup line shows `https://` and that `curl https://YOUR_HOST/` answers.
 - [Amber #2515](https://github.com/amberframework/amber/issues/2515) — An app with the nested `server:` settings, as `amber new` writes them, is not affected. An app with the older flat settings file, or without a settings file in development, ignores `AMBER_SERVER_SSL_KEY_FILE` and `AMBER_SERVER_SSL_CERT_FILE`. It serves plain HTTP without a warning, and its startup line shows `http://`.
   Move the file to the nested `server:` format, or set `ssl_key_file` and `ssl_cert_file` in the flat file. Then check that the startup line shows `https://`.
 - [Beryl #305](https://github.com/amberframework/beryl/issues/305) — An app that serves HTTPS itself starts with a private key that does not belong to its certificate, and then every HTTPS connection fails. The log says nothing about it.

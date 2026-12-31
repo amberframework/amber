@@ -40,6 +40,10 @@ See [Grant #761](https://github.com/crimson-knight/grant/issues/761).
 The address now wins. See [the notice](https://github.com/amberframework/amber/issues/2510) if you cannot update yet.
 In an action with a request schema, a schema field named like a route parameter now reads the address, not the request body. If your app needs the body's value, give the field `source: Amber::Schema::ParamSource::Body` or another name.
 
+**An app with only one of its two TLS files no longer starts.** Before rc.1 it served plain HTTP without a warning.
+Set both `server.ssl.key_file` and `server.ssl.cert_file` to serve HTTPS, or remove both to serve plain HTTP. An environment variable set to nothing is refused too, so unset it.
+See [Amber #2512](https://github.com/amberframework/amber/issues/2512).
+
 With the `signed_cookie` and `encrypted_cookie` stores and `session.adapter: memory`, a session that was signed out or replaced stays refused in the process that recorded it, even when its full list of revoked sessions overflows.
 It also stays refused when the server’s clock ran ahead and is corrected.
 With several processes, or to keep sign-outs across a restart, use a shared adapter. It was not affected.

@@ -184,6 +184,16 @@ For [beta.26.1](../../RELEASE_NOTES_V2_BETA26_1.md#apps-with-grant-or-asset_pipe
 every MySQL app pins crystal-mysql 0.22.2 and [updates `mysql` with Amber](../release-candidate-1/upgrade.md#update-the-dependencies)
 so all shards use Beryl 0.2.14.
 
+Set `server.ssl.key_file` and `server.ssl.cert_file` together, or neither of
+them. With one missing, or present but empty, the server stops at start and
+names it. An environment variable that is set to nothing counts as empty, so
+unset `AMBER_SERVER_SSL_KEY_FILE` and `AMBER_SERVER_SSL_CERT_FILE` in an app
+that serves plain HTTP:
+
+```text
+server.ssl.cert_file is not set; HTTPS needs both server.ssl.key_file and server.ssl.cert_file. Set both, or leave both out to serve plain HTTP
+```
+
 #### Running behind a TLS-terminating proxy
 
 When Caddy, nginx, a cloud load balancer, or a CDN terminates TLS and

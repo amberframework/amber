@@ -123,6 +123,7 @@ Check the range before converting a signed value. Keep `nil` for an unknown leng
 
 | Code to check | Beta.26.1 | rc.1 and what to change |
 |---|---|---|
+| `server.ssl.key_file` and `server.ssl.cert_file` | With only one set, the app served plain HTTP. | The app stops at startup and names the missing one. Set both for HTTPS, or remove both for plain HTTP. Unset an environment variable that is empty. |
 | `settings.params` getters and setters | `Int32` or `Int64` | Use `UInt16` for `max_nesting_depth`, `UInt64` for `max_multipart_body_bytes` and `max_multipart_restore_bytes`, and `UInt32` for all others, including `max_file_bytes`. Drop signed suffixes on literals. |
 | `ParamsConfig::INT32_RANGES` and `ParamsConfig::INT64_RANGES` | Two tables | Use `ParamsConfig::RANGES` with `UInt64` endpoints. Numeric defaults and bounds stay the same. |
 | `ParameterLimitExceeded` | Both constructors took `Int`. `limit_value` returned `Int64`. | Use `UInt64` in constructors and error handlers. |
