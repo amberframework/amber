@@ -3355,7 +3355,7 @@
       "evidence": {
         "spec/amber/router/engine/route_set/parameters/parameters_spec.cr:13": "parameters > URI decodes the parameters",
         "spec/amber/router/engine/routed_result_spec.cr:57": "Amber::Router::RoutedResult > #[]? > at the boundary: the last escape in a span > keeps the slash escaped",
-        "spec/amber/router/engine/route_path_spec.cr:59": "Amber::Router::RoutePath > .for_capture > just past the boundary: incomplete or non-hexadecimal escapes > prevents malformed escapes from reaching captures through routing",
+        "spec/amber/router/engine/route_path_spec.cr:104": "Amber::Router::RoutePath > .for_capture > just past the boundary: incomplete or non-hexadecimal escapes > prevents malformed escapes from reaching captures through routing",
         "spec/amber/router/engine/route_set/matching/best_match_spec.cr:90": "RFC 3986 route comparison > at the boundary: unreserved escapes and reserved delimiters > keeps encoded reserved bytes distinct in variables and globs"
       },
       "source": "`src/amber/router/engine/route_set.cr`<br>`src/amber/router/engine/routed_result.cr`",
