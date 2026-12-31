@@ -13,7 +13,9 @@ try first, which versions belong together and which issues are known.
   no longer starts** (#2512). Before, it served plain HTTP without a warning.
   The error names the missing file: set both to serve HTTPS, or remove both to
   serve plain HTTP. An empty value, such as an environment variable set to
-  nothing, is refused too.
+  nothing, is refused too. With the older flat settings file, or without a
+  settings file in development, Amber ignores the two environment variables
+  and still serves plain HTTP (#2515).
 - In an action with a request schema, `params[:id]` on `PUT /posts/:id` now
   answers the address and no longer an `id` in the body, whether the schema
   leaves `id` out or has a plain `field :id`. An app that relied on the body's

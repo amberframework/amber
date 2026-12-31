@@ -8,15 +8,21 @@ A scaffold adds a Grant model, a database migration, a controller, a request sch
 
 > [!IMPORTANT]
 > Grant's own SQLite engine is the default in a new app. It still has known faults that can give wrong data without an error.
-> [The table](docs/release-candidate-1/known-issues.md#rare-cases-in-grants-own-sqlite-engine) lists the ones we have checked, each with its way around; all others are in the [open issues](https://github.com/crimson-knight/grant/issues?q=is%3Aissue+is%3Aopen+sqlite).
-> Choose PostgreSQL for data that matters (`amber new my_app -d pg`): the table names the few rows that apply to every database.
+> Read [the known issues](docs/release-candidate-1/known-issues.md#sqlite-and-data) before you use your data: several of them can return, change or delete the wrong rows, some on every database.
+> [This table](docs/release-candidate-1/known-issues.md#rare-cases-in-grants-own-sqlite-engine) adds the rare cases of the SQLite engine, each with its way around; all others are in the [open issues](https://github.com/crimson-knight/grant/issues?q=is%3Aissue+is%3Aopen+sqlite).
+> Choose PostgreSQL for data that matters (`amber new my_app -d pg`): fewer of these faults apply to it.
 
 **Upgrading from a beta?** [Check breaking changes, return types and installed paths](docs/release-candidate-1/upgrade.md#compatibility-since-beta261) before updating.
 
-**One fault with prices is open on SQLite.** A `Grant::Decimal128` or `Grant::Money` column with 19 to 38 digits compares amounts as text: `order`, ranges and comparisons such as `where(:price, :gteq, low)` can use the wrong rows without an error, and `delete_all` or `update_all` then deletes or changes them.
-Columns with up to 18 digits are safe, for example `'price:decimal{12,2}'`.
-Check your columns if you generated them from the example `'price:decimal{38,10}'` in the help of `amber generate` (Amber CLI 2.0.19 to 2.0.34).
-See [Grant #761](https://github.com/crimson-knight/grant/issues/761).
+**Prices on SQLite need care with Grant 0.32.6.** This concerns `Grant::Decimal128` and `Grant::Money` columns.
+
+- With up to 18 digits and decimal places, several calls use the wrong amount or the wrong row without an error: `Product.where(price: 10).delete_all` deletes the product that costs 0.10.
+  Filter with a value of the column's own type, with two conditions in place of a range, and store prices with `create!` or `update!` on a record whose primary key is not a price.
+- With 19 to 38 digits, amounts compare as text: `order`, ranges and comparisons such as `where(:price, :gteq, low)` can use the wrong rows, and `delete_all` or `update_all` then deletes or changes them. See [Grant #761](https://github.com/crimson-knight/grant/issues/761).
+  Check your columns if you generated them from the example `'price:decimal{38,10}'` in the help of `amber generate` (Amber CLI 2.0.19 to 2.0.34).
+
+On every database, some calls that write `Grant::Money` lose or keep the wrong currency.
+[How to find and correct wrong prices, and which calls are safe](https://github.com/crimson-knight/grant/issues/762#issuecomment-8261635570).
 
 ## What to try first
 
@@ -43,6 +49,7 @@ In an action with a request schema, a schema field named like a route parameter 
 **An app with only one of its two TLS files no longer starts.** Before rc.1 it served plain HTTP without a warning.
 Set both `server.ssl.key_file` and `server.ssl.cert_file` to serve HTTPS, or remove both to serve plain HTTP. An environment variable set to nothing is refused too, so unset it.
 See [Amber #2512](https://github.com/amberframework/amber/issues/2512).
+The check needs to receive the setting. An app with the older flat settings file, or without a settings file in development, ignores `AMBER_SERVER_SSL_KEY_FILE` and `AMBER_SERVER_SSL_CERT_FILE` and still serves plain HTTP ([Amber #2515](https://github.com/amberframework/amber/issues/2515)). Check that the startup line shows `https://`.
 [HTTPS from your app](docs/guides/https.md) has every step for macOS and Linux.
 
 **OpenSSL is a build choice again.** Beryl stays the default for HTTPS and mail. Build with `-Duse_openssl` if your mail server offers only TLS 1.2.
@@ -153,5 +160,5 @@ Minecart checks the installed source separately.
 
 ## Feedback
 
-[Report a fault](docs/release-candidate-1/testing.md) or read the [full changelog](https://github.com/amberframework/amber/blob/v2-dev/CHANGELOG.md).
+[Report a fault](docs/release-candidate-1/testing.md) or read the [full changelog](https://github.com/amberframework/amber/blob/v2.0.0-rc.1/CHANGELOG.md).
 Thank you to everyone who tried a beta and shared a small example of a problem.

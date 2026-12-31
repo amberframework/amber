@@ -123,7 +123,7 @@ Check the range before converting a signed value. Keep `nil` for an unknown leng
 
 | Code to check | Beta.26.1 | rc.1 and what to change |
 |---|---|---|
-| `server.ssl.key_file` and `server.ssl.cert_file` | With only one set, the app served plain HTTP. | The app stops at startup and names the missing one. Set both for HTTPS, or remove both for plain HTTP. Unset an environment variable that is empty. |
+| `server.ssl.key_file` and `server.ssl.cert_file` | With only one set, the app served plain HTTP. | The app stops at startup and names the missing one. Set both for HTTPS, or remove both for plain HTTP. Unset an environment variable that is empty. With the older flat settings file, or without a settings file in development, the two environment variables are ignored and the app still serves plain HTTP ([#2515](https://github.com/amberframework/amber/issues/2515)); check that the startup line shows `https://`. |
 | `settings.params` getters and setters | `Int32` or `Int64` | Use `UInt16` for `max_nesting_depth`, `UInt64` for `max_multipart_body_bytes` and `max_multipart_restore_bytes`, and `UInt32` for all others, including `max_file_bytes`. Drop signed suffixes on literals. |
 | `ParamsConfig::INT32_RANGES` and `ParamsConfig::INT64_RANGES` | Two tables | Use `ParamsConfig::RANGES` with `UInt64` endpoints. Numeric defaults and bounds stay the same. |
 | `ParameterLimitExceeded` | Both constructors took `Int`. `limit_value` returned `Int64`. | Use `UInt64` in constructors and error handlers. |

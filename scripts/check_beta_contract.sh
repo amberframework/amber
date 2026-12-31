@@ -12,6 +12,28 @@ test "$source_version" = "$shard_version"
 files=(README.md docs/README.md docs/getting-started.md docs/beta-installation.md docs/migration-guide.md RELEASE_NOTES_V2_BETA8.md)
 candidate_files=(docs/release-candidate-1/install.md docs/release-candidate-1/first-app.md docs/release-candidate-1/upgrade.md docs/release-candidate-1/known-issues.md docs/release-candidate-1/testing.md)
 
+# A search in a missing or empty file finds nothing, which reads like a clean
+# page. So every page has to be there, with text, before any search.
+for doc in "${files[@]}" "${candidate_files[@]}"; do
+  if ! [ -f "$doc" ] || ! [ -r "$doc" ] || ! [ -s "$doc" ]; then
+    echo "$doc is missing, empty or not readable" >&2
+    exit 1
+  fi
+done
+
+# refuse_text MESSAGE GREP_ARGUMENTS...: only grep's status 1, "searched and
+# found nothing", passes. Status 0 is a match, and any other a failed search.
+refuse_text() {
+  local message="$1" status=0
+  shift
+  grep "$@" || status=$?
+  case "$status" in
+    0) echo "$message" >&2; exit 1 ;;
+    1) ;;
+    *) echo "grep could not search (status ${status}): $message" >&2; exit 1 ;;
+  esac
+}
+
 require_text() {
   if ! grep -qF -- "$2" "$1"; then
     echo "$1 does not contain: $2" >&2
@@ -65,10 +87,7 @@ require_ordered_lines "$install_guide" \
 # command, or a second command beside it, is a difference.
 require_ordered_lines "$install_guide" '**macOS**' '' '```bash' 'shasum -a 256 -c "${asset}.sha256"' '```'
 require_ordered_lines "$install_guide" '**Linux**' '' '```bash' 'sha256sum -c "${asset}.sha256"' '```'
-if grep -R -F 'Process.fork' src; then
-  echo "Amber V2 must compile with Crystal's default multithreaded runtime" >&2
-  exit 1
-fi
+refuse_text "Amber V2 must compile with Crystal's default multithreaded runtime" -R -F 'Process.fork' src
 
 # Type-check the public server entry point without starting a listener. The
 # runtime condition keeps the call reachable to the compiler. CRYSTAL names
@@ -76,15 +95,11 @@ fi
 # the script where the compiler on PATH is named crystal.
 "${CRYSTAL:-crystal}" eval 'require "./src/amber"; Amber::Server.start if ENV["AMBER_COMPILE_SERVER"]?'
 
-if grep -Ein 'crimson-knight/(amber|grant|gemma)|amberframework/amber-cli|brew install amber-cli|brew install amber_cli|branch: v2-dev|docs\.amberframework\.org/amber' "${files[@]}"; then
-  echo "Amber beta docs contain a stale install or dependency instruction" >&2
-  exit 1
-fi
+refuse_text "Amber beta docs contain a stale install or dependency instruction" \
+  -Ein 'crimson-knight/(amber|grant|gemma)|amberframework/amber-cli|brew install amber-cli|brew install amber_cli|branch: v2-dev|docs\.amberframework\.org/amber' "${files[@]}"
 # The candidate's guides may name Grant's and Gemma's repositories, which is
 # where the two live.
-if grep -Ein 'crimson-knight/amber|amberframework/amber-cli|brew install amber-cli|brew install amber_cli|branch: v2-dev|docs\.amberframework\.org/amber' "${candidate_files[@]}"; then
-  echo "The release candidate's guides contain a stale install or dependency instruction" >&2
-  exit 1
-fi
+refuse_text "The release candidate's guides contain a stale install or dependency instruction" \
+  -Ein 'crimson-knight/amber|amberframework/amber-cli|brew install amber-cli|brew install amber_cli|branch: v2-dev|docs\.amberframework\.org/amber' "${candidate_files[@]}"
 
 echo "Amber framework beta contract checks passed"

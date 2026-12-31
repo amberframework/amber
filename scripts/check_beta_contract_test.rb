@@ -24,9 +24,16 @@ class CheckBetaContractTest < Minitest::Test
   ].freeze
   VERSION = File.read(File.join(ROOT, INSTALL))[/^version=v.*$/]
 
+  SEARCHED = %w[
+    README.md docs/README.md docs/getting-started.md docs/beta-installation.md docs/migration-guide.md RELEASE_NOTES_V2_BETA8.md
+    docs/release-candidate-1/install.md docs/release-candidate-1/first-app.md docs/release-candidate-1/upgrade.md
+    docs/release-candidate-1/known-issues.md docs/release-candidate-1/testing.md
+  ].freeze
+
   # Returns whether the check passed, and what it printed, after `change` got
-  # the text of `path`.
-  def check(path = nil)
+  # the text of `path`. `prepare` gets the folder of the copy before the run,
+  # and `environment` is added to the run's own.
+  def check(path = nil, prepare: nil, environment: {})
     Dir.mktmpdir do |copy|
       (FILES + Dir.glob("docs/release-candidate-1/*.md", base: ROOT)).each do |file|
         FileUtils.mkdir_p(File.dirname(File.join(copy, file)))
@@ -38,7 +45,8 @@ class CheckBetaContractTest < Minitest::Test
         refute_equal before, after, "the change to #{path} found nothing"
         File.write(File.join(copy, path), after)
       end
-      output, status = Open3.capture2e({"CRYSTAL" => "true"}, "bash", "scripts/check_beta_contract.sh", chdir: copy)
+      prepare&.call(copy)
+      output, status = Open3.capture2e({"CRYSTAL" => "true"}.merge(environment), "bash", "scripts/check_beta_contract.sh", chdir: copy)
       [status.success?, output]
     end
   end
@@ -85,8 +93,13 @@ class CheckBetaContractTest < Minitest::Test
   end
 
   def test_the_two_checksum_commands_keep_their_platforms
+    exchange = {MAC => LINUX, LINUX => MAC}
     assert_refused(missing(MAC), INSTALL) do |text|
-      text.sub(MAC, "@").sub(LINUX, MAC).sub("@", LINUX)
+      changed = text.lines(chomp: true).map { |line| exchange.fetch(line, line) }
+      before = text.lines(chomp: true)
+      assert_equal [1, 1], [changed.count(MAC), changed.count(LINUX)]
+      assert_equal [MAC, LINUX], before.zip(changed).reject { |old, new| old == new }.map(&:first)
+      "#{changed.join("\n")}\n"
     end
   end
 
@@ -134,6 +147,43 @@ class CheckBetaContractTest < Minitest::Test
     end
     ["crimson-knight/amber", *STALE_EVERYWHERE].each do |stale_text|
       assert_stale("The release candidate's guides contain a stale install or dependency instruction", FIRST_APP, stale_text)
+    end
+  end
+
+  # A search in a page that is not there finds nothing, so the check asks for
+  # every page first. A folder stands for a page that cannot be read: it also
+  # refuses a reader who may read every file.
+  def test_every_searched_page_must_be_there
+    states = {
+      "missing" => ->(file) { File.delete(file) },
+      "empty" => ->(file) { File.write(file, "") },
+      "a folder" => ->(file) { File.delete(file); Dir.mkdir(file) }
+    }
+    states["not readable"] = ->(file) { File.chmod(0, file) } unless Process.uid.zero?
+    SEARCHED.product(states.to_a).each do |page, (state, change)|
+      passed, output = check(prepare: ->(copy) { change.call(File.join(copy, page)) })
+      refute passed, "accepted: #{page} is #{state}"
+      assert_equal "#{page} is missing, empty or not readable\n", output
+    end
+  end
+
+  # Each of the three searches, broken alone by a grep that answers status 2
+  # for that search and is the real one for every other.
+  def test_a_search_that_fails_is_not_a_clean_page
+    {"Process.fork" => "Amber V2 must compile with Crystal's default multithreaded runtime",
+     "crimson-knight/(amber|grant|gemma)" => "Amber beta docs contain a stale install or dependency instruction",
+     "crimson-knight/amber|" => "The release candidate's guides contain a stale install or dependency instruction"}.each do |pattern, message|
+      Dir.mktmpdir do |programs|
+        File.write(File.join(programs, "grep"), <<~SH)
+          #!/bin/sh
+          case "$*" in *'#{pattern}'*) exit 2 ;; esac
+          PATH="${PATH#*:}" exec grep "$@"
+        SH
+        File.chmod(0o755, File.join(programs, "grep"))
+        passed, output = check(environment: {"PATH" => "#{programs}:#{ENV.fetch("PATH")}"})
+        refute passed, "accepted: a failed search for #{pattern}"
+        assert_equal "grep could not search (status 2): #{message}\n", output.lines.last
+      end
     end
   end
 

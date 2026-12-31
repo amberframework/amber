@@ -14,6 +14,7 @@ Read the guide for the area you are changing. They are in `.claude/skills/amber-
 | Request and response contracts | `schema-api.md` |
 | Controller helpers | `action-helpers.md` |
 | Settings, proxies and environments | `configuration.md` |
+| HTTPS from the app | `https.md` |
 | Background jobs | `background-jobs.md` |
 | Mailers | `mailer.md` |
 | WebSockets and live pages | `websockets.md` |

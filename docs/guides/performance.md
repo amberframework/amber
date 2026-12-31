@@ -228,8 +228,10 @@ HTTPS listener and the mailer's TLS only into an app that adds
 (`amber new --tls` writes it). By default, TLS runs on Beryl, Amber's own
 TLS in Crystal, so on crystal-alpha, whose `http/server` leaves OpenSSL out
 until the program requires `openssl` or `http/server/tls`, every app, the
-`--tls` ones included, links no libssl or libcrypto with no flag at all. An app with
-Gemma 0.8.1 or older [links OpenSSL](https://github.com/crimson-knight/gemma/issues/25). An app that sets `server.ssl`
+`--tls` ones included, links no libssl or libcrypto with no flag at all. Two
+kinds of app are the exception and link both: one with Gemma 0.8.1 or older
+([Gemma #25](https://github.com/crimson-knight/gemma/issues/25)) and one built
+with `-Duse_openssl`. An app that sets `server.ssl`
 without the require stops at start with
 `Amber::Exceptions::TLSNotCompiledIn`, which names the require.
 
