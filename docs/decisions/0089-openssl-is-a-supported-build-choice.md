@@ -1,4 +1,4 @@
-# 0088. OpenSSL is a supported build choice for HTTPS and SMTP
+# 0089. OpenSSL is a supported build choice for HTTPS and SMTP
 
 Date: 2026-12-30. Pull request: #2503. Issue: #2504.
 
