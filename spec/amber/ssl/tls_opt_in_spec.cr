@@ -250,23 +250,31 @@ describe "Mail over STARTTLS, line by line (RFC 3207 section 4)" do
 end
 
 # What stops startup in each build. The two files hold the text "not a PEM file".
+# The words OpenSSL gives inside the parentheses differ between its versions.
 private REFUSED_STARTUPS = {
   "defaults" => {
     "cert_file" => "server.ssl.cert_file cannot be used: unusable.pem (a certified key needs at least its leaf certificate)",
     "key_file"  => "server.ssl.key_file cannot be used: unusable.pem (no PRIVATE KEY, EC PRIVATE KEY or RSA PRIVATE KEY block)",
   },
   "fallback" => {
-    "cert_file" => "server.ssl.cert_file cannot be used: unusable.pem (SSL_CTX_use_certificate_chain_file: ",
-    "key_file"  => "server.ssl.key_file cannot be used: unusable.pem (SSL_CTX_use_PrivateKey_file: ",
+    "cert_file" => /\Aserver\.ssl\.cert_file cannot be used: unusable\.pem \(SSL_CTX_use_certificate_chain_file: [^\s)][^)]*\)\z/,
+    "key_file"  => /\Aserver\.ssl\.key_file cannot be used: unusable\.pem \(SSL_CTX_use_PrivateKey_file: [^\s)][^)]*\)\z/,
     "group"     => "OpenSSL cannot apply server.ssl.key_exchange_groups: amber_test_group. Name groups this OpenSSL supports, such as x25519 and secp256r1, or drop -Duse_openssl.",
   },
 }
 
-# The parent must report an error that starts with *message*, exit with 1 and leave no process behind.
-private def expect_refused_startup(outcome : HTTPSAppProbe::Outcome, count : Int32, mode : String, message : String) : Nil
+# The parent must report exactly *message*, exit with 1, start no jobs and leave no process behind.
+private def expect_refused_startup(outcome : HTTPSAppProbe::Outcome, count : UInt8, mode : String, message : String | Regex) : Nil
   key = "cluster_#{count}_#{mode}"
-  outcome.value_for("#{key}_error").to_s.should start_with("Amber::Exceptions::ConfigurationError: #{message}"), outcome.output
+  error_class, _, reported_message = outcome.value_for("#{key}_error").to_s.partition(": ")
+  error_class.should eq("Amber::Exceptions::ConfigurationError"), outcome.output
+  if message.is_a?(Regex)
+    reported_message.should match(message)
+  else
+    reported_message.should eq message
+  end
   outcome.value_for("#{key}_exit").should eq "1"
+  outcome.value_for("#{key}_jobs").should eq "false"
   outcome.value_for("#{key}_workers").should eq "0"
   outcome.value_for("#{key}_empty").should eq "true"
 end
@@ -333,7 +341,7 @@ describe "TLS backend and version policy" do
         end
 
         context "at the boundary: usable files with one process and with two" do
-          {1 => "0 served by the parent", 2 => "2 served by a worker"}.each do |count, expected|
+          {1_u8 => "0 served by the parent, jobs running: true", 2_u8 => "2 served by a worker, jobs running: true"}.each do |count, expected|
             it "serves a verified HTTPS request with process_count #{count}" do
               outcome = HTTPSAppProbe.outcome(flags)
               workers, _, answer = expected.partition(' ')
@@ -345,8 +353,8 @@ describe "TLS backend and version policy" do
 
         context "just past the boundary: a certificate, key or group the backend cannot use" do
           REFUSED_STARTUPS[build].each do |mode, message|
-            {1, 2}.each do |count|
-              it "exits before starting workers for an unusable #{mode} with process_count #{count}" do
+            {1_u8, 2_u8}.each do |count|
+              it "exits before starting jobs or workers for an unusable #{mode} with process_count #{count}" do
                 outcome = HTTPSAppProbe.outcome(flags)
                 outcome.value_for("cluster_#{count}_#{mode}_exit").should_not eq("0"), outcome.output
                 expect_refused_startup(outcome, count, mode, message)
@@ -358,7 +366,10 @@ describe "TLS backend and version policy" do
 
       describe ".check_listener_settings!" do
         it "refuses a preference before the files are read" do
-          HTTPSAppProbe.outcome(flags).value_for("check_tickets").should eq "server.ssl.session_ticket_count must be between 0 and 16, got 17"
+          outcome = HTTPSAppProbe.outcome(flags)
+          {"check_tickets", "check_tickets_and_missing_files"}.each do |key|
+            outcome.value_for(key).should eq "server.ssl.session_ticket_count must be between 0 and 16, got 17"
+          end
         end
 
         context "at the boundary: both files set and readable" do
@@ -380,7 +391,7 @@ describe "TLS backend and version policy" do
 
       describe ".unusable_file" do
         it "names the setting and the path" do
-          HTTPSAppProbe.outcome(flags).value_for("check_missing_key_file").to_s.should start_with "server.ssl.key_file cannot be used: absent.pem"
+          HTTPSAppProbe.outcome(flags).value_for("check_missing_key_file").to_s.should match(/\Aserver\.ssl\.key_file cannot be used: absent\.pem \([^\s)].*\)\z/)
         end
 
         context "at the boundary: files that exist" do
@@ -542,7 +553,7 @@ describe "TLS backend and version policy" do
               {"implicit", "starttls"}.each do |mode|
                 key = "#{mode}_#{version}"
                 outcome.value_for(key).should_not eq "delivered"
-                outcome.value_for(key).to_s.should start_with("SMTP TLS with localhost failed: #{policy.mail_requirement}, and it did not ("), outcome.output
+                outcome.value_for(key).to_s.should match(/\ASMTP TLS with localhost failed: #{Regex.escape(policy.mail_requirement)}, and it did not \([^\s)].*\)\z/), outcome.output
                 outcome.value_for("#{key}_peer").should eq "refused"
               end
             end
@@ -692,7 +703,7 @@ describe "TLS backend and version policy" do
       it "translates a failed record write and releases the transport on cleanup" do
         outcome = HTTPSAppProbe.outcome("-Duse_openssl")
         outcome.value_for("write_error").should eq("IO::Error,OpenSSL::SSL::Error,true"), outcome.output
-        outcome.value_for("write_reason").to_s.should start_with("SSL_write:")
+        outcome.value_for("write_reason").to_s.should match(/\ASSL_write: \S/)
         outcome.value_for("write_closed").should eq "true,true"
       end
 
@@ -715,7 +726,7 @@ describe "TLS backend and version policy" do
       it "translates a failed close notification and releases the transport" do
         outcome = HTTPSAppProbe.outcome("-Duse_openssl")
         outcome.value_for("close_error").should eq("IO::Error,OpenSSL::SSL::Error,true"), outcome.output
-        outcome.value_for("close_reason").to_s.should start_with("SSL_shutdown:")
+        outcome.value_for("close_reason").to_s.should match(/\ASSL_shutdown: \S/)
         outcome.value_for("close_closed").should eq "true,true"
       end
     end

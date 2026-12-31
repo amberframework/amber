@@ -940,7 +940,7 @@ mailer:
     password: "secret"
     use_tls: true               # STARTTLS, TLS 1.3 by default
     use_implicit_tls: false     # TLS from the first byte (port 465)
-    ca_certificates_file: null  # PEM roots in place of the Mozilla roots
+    ca_certificates_file: null  # PEM roots in place of the build's own roots
     helo_domain: "example.com"
     connect_timeout: 30
     read_timeout: 300

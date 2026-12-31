@@ -72,7 +72,7 @@ private def probe_cluster(directory : String, count : UInt8, mode : String, clie
     end
     lines = File.read(log_path).lines
     STDOUT.puts "cluster_#{count}_#{mode}_workers=#{lines.count(&.starts_with?("worker="))}"
-    lines.each { |line| STDOUT.puts line if line.starts_with?("cluster_#{count}_#{mode}_error=") }
+    lines.each { |line| STDOUT.puts line if line.starts_with?("cluster_#{count}_#{mode}_error=") || line.starts_with?("cluster_#{count}_#{mode}_jobs=") }
   ensure
     if Process.exists?(-parent.pid)
       Process.signal(Signal::KILL, -parent.pid)
@@ -84,9 +84,11 @@ private def probe_cluster(directory : String, count : UInt8, mode : String, clie
 end
 
 class ClusterProbe < Amber::Controller::Base
-  # Tells which kind of process answered the HTTPS request.
+  # Tells which kind of process answered the HTTPS request, and whether it
+  # started the jobs system.
   def index : String
-    Amber::Cluster.worker? ? "served by a worker" : "served by the parent"
+    process = Amber::Cluster.worker? ? "a worker" : "the parent"
+    "served by #{process}, jobs running: #{Amber::Jobs.running?}"
   end
 end
 
@@ -99,6 +101,7 @@ if directory = ENV["TLS_TEST_CHAIN"]?
   settings.host = "127.0.0.1"
   settings.port = ENV.fetch("TLS_TEST_PORT").to_i
   settings.process_count = ENV.fetch("TLS_TEST_PROCESSES").to_i
+  settings.jobs.auto_start = true
   # Each mode has at most one unusable value beside supported settings.
   unusable_file = File.join(directory, "unusable.pem")
   settings.ssl.key_file = mode == "key_file" ? unusable_file : File.join(directory, "localhost_private_key.pem")
@@ -123,6 +126,7 @@ if directory = ENV["TLS_TEST_CHAIN"]?
     Amber::Server.start
   rescue error : Amber::Exceptions::ConfigurationError
     STDERR.puts "cluster_#{settings.process_count}_#{mode}_error=#{error.class}: #{error.message.to_s.sub(directory + "/", "")}"
+    STDERR.puts "cluster_#{settings.process_count}_#{mode}_jobs=#{Amber::Jobs.running?}"
     exit 1
   end
   exit
@@ -206,14 +210,19 @@ listener_settings = Amber::Configuration::SSLConfig.new
   STDOUT.puts "context=#{Amber::SSL.new(key_file, chain_file).generate_tls.class}"
 {% end %}
 
-# The startup check with one value changed at a time, then with none changed.
-{"valid", "tickets", "no_key_file", "no_cert_file", "missing_key_file", "missing_cert_file"}.each do |change|
+# The startup check with no value changed, with one changed at a time, and
+# with a bad preference beside two bad files to show which one it reports.
+{"valid", "tickets", "tickets_and_missing_files", "no_key_file", "no_cert_file", "missing_key_file", "missing_cert_file"}.each do |change|
   checked_settings = Amber::Configuration::SSLConfig.new
   checked_settings.list_of_key_exchange_groups = ["secp256r1"]
   checked_settings.key_file = key_file
   checked_settings.cert_file = chain_file
   if change == "tickets"
     checked_settings.session_ticket_count = 17
+  elsif change == "tickets_and_missing_files"
+    checked_settings.session_ticket_count = 17
+    checked_settings.key_file = "absent.pem"
+    checked_settings.cert_file = "absent.pem"
   elsif change == "no_key_file"
     checked_settings.key_file = nil
   elsif change == "no_cert_file"
