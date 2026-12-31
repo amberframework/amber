@@ -95,9 +95,9 @@ describe Amber::Schema::Parser::ParserRegistry do
 
   describe ".parse_request" do
     it "reads a chunked map through its framing" do
-      wire = IO::Memory.new("1\r\n\xA0\r\n0\r\n\r\n")
+      wire = IO::Memory.new("2\r\n\xA1a\r\n2\r\na\xF6\r\n0\r\n\r\n")
       request = cbor_post(HTTP::ChunkedContent.new(wire))
-      Amber::Schema::Parser::ParserRegistry.parse_request(request).empty?.should be_true
+      Amber::Schema::Parser::ParserRegistry.parse_request(request).should eq({"a" => JSON::Any.new(nil)})
     end
 
     it "keeps the body deadline even when all bytes are available" do
@@ -119,10 +119,10 @@ describe Amber::Schema::Parser::ParserRegistry do
         transport = CBORTransport.new(Bytes[0xa1, 0x61, 0x61, 0x01, 0x47], 5_u32)
         request = cbor_post(timed_cbor_body(transport))
         transport.wire.pos.should eq(0)
-        Amber::Schema::Parser::ParserRegistry.parse_request(request).size.should eq(1)
+        Amber::Schema::Parser::ParserRegistry.parse_request(request).should eq({"a" => JSON::Any.new(1_i64)})
         {transport.peeks, transport.skips, transport.reads}.should eq({1_u8, 1_u8, 0_u8})
         transport.wire.pos.should eq(4)
-        Amber::Schema::Parser::ParserRegistry.parse_request(request).size.should eq(1)
+        Amber::Schema::Parser::ParserRegistry.parse_request(request).should eq({"a" => JSON::Any.new(1_i64)})
         transport.wire.read_byte.should eq(0x47_u8)
       end
 
@@ -137,9 +137,9 @@ describe Amber::Schema::Parser::ParserRegistry do
     context "just past the boundary: incomplete, absent or over the limit" do
       it "streams at every split before the end and takes a complete view only at the end" do
         {nil, 0_u32, 1_u32, 2_u32, 3_u32, 4_u32}.each do |visible|
-          transport = CBORTransport.new(Bytes[0xa1, 0x61, 0x61, 0x01], visible)
+          transport = CBORTransport.new(Bytes[0xa1, 0x61, 0x61, 0xf6], visible)
           request = cbor_post(timed_cbor_body(transport))
-          Amber::Schema::Parser::ParserRegistry.parse_request(request).size.should eq(1)
+          Amber::Schema::Parser::ParserRegistry.parse_request(request).should eq({"a" => JSON::Any.new(nil)})
           transport.wire.pos.should eq(4)
           transport.skips.should eq(visible == 4 ? 1_u8 : 0_u8)
           (transport.reads > 0).should eq(visible != 4)
@@ -181,12 +181,13 @@ describe Amber::Schema::Parser::ParserRegistry do
 
       it "leaves the decoder's own cap to refuse a complete view one byte over it" do
         {1_048_576_u32, 1_048_577_u32}.each do |size|
-          wire = Amber::Schema::CBOR.encode({"" => JSON::Any.new("a" * (size - 7))})
+          document = {"" => JSON::Any.new("a" * (size - 7))}
+          wire = Amber::Schema::CBOR.encode(document)
           wire.size.should eq(size)
           transport = CBORTransport.new(wire, size)
           request = cbor_post(HTTP::FixedLengthContent.new(transport, size), 1_048_578_u32)
           if size == 1_048_576
-            Amber::Schema::Parser::ParserRegistry.parse_request(request).size.should eq(1)
+            (Amber::Schema::Parser::ParserRegistry.parse_request(request) == document).should be_true
           else
             expect_raises(Amber::Schema::CBOR::DecodeError, "Invalid CBOR: body exceeds 1048576 bytes") do
               Amber::Schema::Parser::ParserRegistry.parse_request(request)
