@@ -265,7 +265,7 @@ private REFUSED_STARTUPS = {
 # The parent must report an error that starts with *message*, exit with 1 and leave no process behind.
 private def expect_refused_startup(outcome : HTTPSAppProbe::Outcome, count : Int32, mode : String, message : String) : Nil
   key = "cluster_#{count}_#{mode}"
-  outcome.value_for("#{key}_error").should start_with("Amber::Exceptions::ConfigurationError: #{message}"), outcome.output
+  outcome.value_for("#{key}_error").to_s.should start_with("Amber::Exceptions::ConfigurationError: #{message}"), outcome.output
   outcome.value_for("#{key}_exit").should eq "1"
   outcome.value_for("#{key}_workers").should eq "0"
   outcome.value_for("#{key}_empty").should eq "true"
