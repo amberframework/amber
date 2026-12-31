@@ -31,7 +31,8 @@ settings file in step 3. `amber new` writes `127.0.0.1` for
 development, and then only programs inside that machine reach the app. The certificate must also name the
 address you open: the one from step 2 names only `localhost`.
 
-These steps were run on macOS 27 (Apple Silicon) and on Ubuntu 24.04 (ARM64, in a container).
+These steps were run on macOS 27 (Apple Silicon) and on Ubuntu 24.04 (ARM64, in a container). They have not been run on an
+Intel or AMD machine.
 
 ## 1. Require TLS
 
