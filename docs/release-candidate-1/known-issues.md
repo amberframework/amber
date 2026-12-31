@@ -149,9 +149,13 @@ One row applies to every database, #596.
 
 ## Web requests
 
+- [Amber #2512](https://github.com/amberframework/amber/issues/2512) — If only one of `server.ssl.key_file` and `server.ssl.cert_file` is set, the app serves plain HTTP and gives no warning.
+  Set both. Then check that the startup line shows `https://` and that `curl https://YOUR_HOST/` answers.
+- [Beryl #305](https://github.com/amberframework/beryl/issues/305) — An app that serves HTTPS itself starts with a private key that does not belong to its certificate, and then every HTTPS connection fails. The log says nothing about it.
+  Check the pair before you start. This prints nothing when they belong together: `diff <(openssl x509 -in cert.pem -noout -pubkey) <(openssl pkey -in key.pem -pubout)`.
 - [Amber #2333](https://github.com/amberframework/amber/issues/2333) — Amber can read a form POST for `_method` before your API handler runs.
   On JSON endpoints, send JSON with `Content-Type: application/json`.
-- [Amber #1496](https://github.com/amberframework/amber/issues/1496) — On Linux, JSON and CBOR requests used 1.08 to 1.24 times the CPU of an earlier Amber 2 build (`36bbceac`) in our server tests, against a limit of 1.05. Compare your app’s current build with rc.1 before sizing the server.
+- [Amber #1496](https://github.com/amberframework/amber/issues/1496) — On Linux, JSON and CBOR requests used 1.08 to 1.24 times the CPU of an earlier Amber 2 build (`36bbceac`) in our server tests, against a limit of 1.05. rc.1 also has four later changes that reduce this work, not yet measured on a server. Compare your app’s current build with rc.1 before sizing the server.
 - [Amber #2504](https://github.com/amberframework/amber/issues/2504) — HTTPS and mail have no OpenSSL build option in 2.0.0-rc.1, so mail to a server that offers only TLS 1.2 is refused. The option is planned to return in 2.0.0-rc.2.
   Use a mail server that offers TLS 1.3. For HTTPS clients that need TLS 1.2, let a proxy such as Caddy or nginx terminate TLS.
 - Text from a form sent in another charset, such as `windows-1251` or `shift_jis`, can be saved garbled.
@@ -208,15 +212,17 @@ The database comes from the title or a label, and `all` means that neither names
 | [amberframework/amber#2338](https://github.com/amberframework/amber/issues/2338) | Contributing: triage the v2-dev amber-lsp lint baseline | all |
 | [amberframework/amber#2339](https://github.com/amberframework/amber/issues/2339) | Tooling: build the pinned Ameba CLI with crystal-alpha | all |
 | [amberframework/amber#2352](https://github.com/amberframework/amber/issues/2352) | HTTP/2: group the shutdown specs by the drain deadline | all |
+| [amberframework/amber#2511](https://github.com/amberframework/amber/issues/2511) | OpenAPI lists a field without a source only under the request body | all |
 | [amberframework/amber_cli#106](https://github.com/amberframework/amber_cli/issues/106) | amber-lsp: lint rules for logic traps (unbounded collections, whole-list searches, boundary-test expectations) | all |
 | [amberframework/amber_cli#144](https://github.com/amberframework/amber_cli/issues/144) | Let pinned&#95;releases.yml own crystal-db, crystal-pg and crystal-sqlite3 | SQLite |
 | [amberframework/amber_cli#153](https://github.com/amberframework/amber_cli/issues/153) | amber-lsp lookup: index a Crystal checkout in one docs run, against its own standard library | all |
 | [amberframework/amber_cli#159](https://github.com/amberframework/amber_cli/issues/159) | Spec: assert exact content preservation in existing-channel generate boundary spec | all |
 | [amberframework/amber_cli#180](https://github.com/amberframework/amber_cli/issues/180) | amber-lsp: hook specs on stderr, one docs sentence, and the rule-pack warning's stream | all |
-| [amberframework/amber_cli#257](https://github.com/amberframework/amber_cli/issues/257) | &#96;amber new&#96; over an existing app replaces its files and reports success | all |
 | [amberframework/amber_cli#258](https://github.com/amberframework/amber_cli/issues/258) | &#96;amber database&#96; outside an app ends in a stack overflow after 27 seconds | all |
 | [amberframework/amber_cli#259](https://github.com/amberframework/amber_cli/issues/259) | Generators accept an unknown column type, and write files outside an app | all |
 | [amberframework/amber_cli#260](https://github.com/amberframework/amber_cli/issues/260) | &#96;amber routes --check&#96; prints double slashes and warns about a new scaffold's own routes | all |
+| [amberframework/amber_cli#263](https://github.com/amberframework/amber_cli/issues/263) | &#96;amber generate&#96; run twice adds a second &#96;create&#95;&#96; migration and reports success | all |
+| [amberframework/amber_cli#265](https://github.com/amberframework/amber_cli/issues/265) | Three stops of amber new have no example that notices their loss | all |
 | [crimson-knight/grant#37](https://github.com/crimson-knight/grant/issues/37) | Column macro should default to non-nil types with required defaults | all |
 | [crimson-knight/grant#184](https://github.com/crimson-knight/grant/issues/184) | HealthMonitor#start: the timer fiber can land on the main thread under -Dpreview&#95;mt, and CI has no -Dpreview&#95;mt job | all |
 | [crimson-knight/grant#229](https://github.com/crimson-knight/grant/issues/229) | SQLite engine: freelist leaf bytes under cache spills, and statements C journals because another statement reads (#160 leftovers) | SQLite |
