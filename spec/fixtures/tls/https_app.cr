@@ -101,7 +101,7 @@ if directory = ENV["TLS_TEST_CHAIN"]?
   settings.host = "127.0.0.1"
   settings.port = ENV.fetch("TLS_TEST_PORT").to_i
   settings.process_count = ENV.fetch("TLS_TEST_PROCESSES").to_i
-  settings.jobs.auto_start = true
+  Amber.settings.jobs_v2.auto_start = true
   # Each mode has at most one unusable value beside supported settings.
   unusable_file = File.join(directory, "unusable.pem")
   settings.ssl.key_file = mode == "key_file" ? unusable_file : File.join(directory, "localhost_private_key.pem")
