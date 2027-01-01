@@ -4,7 +4,7 @@ name: Version references
 # in scripts/version_references.yml.
 on:
   push:
-    branches: [v2-dev]
+    branches: [v2-dev, "release/**"]
   pull_request:
 
 concurrency:

@@ -79,6 +79,15 @@ class ThisRepositoryTest < Minitest::Test
     assert_passes
   end
 
+  def test_the_version_check_runs_on_pull_requests_and_release_and_development_pushes
+    workflow = YAML.safe_load(File.read(File.join(REPOSITORY, '.github/workflows/version-references.yml')))
+    assert_equal({'push' => {'branches' => %w[v2-dev release/**]}, 'pull_request' => nil}, workflow['on'] || workflow[true])
+    job = workflow.fetch('jobs').fetch('version-references')
+    refute job.key?('if')
+    steps = job.fetch('steps').reject { |step| step.key?('if') }
+    assert_includes steps.map { |step| step['run'] }, 'ruby scripts/version_references.rb check'
+  end
+
   def test_release_candidate_notes_are_history_but_an_ordinary_page_is_checked
     version = VersionReferences.new(@root).current_version
     put('RELEASE_NOTES_V2_RC0.md', "Amber #{version}")
