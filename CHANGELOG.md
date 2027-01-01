@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.0.0-rc.2, not yet released
+
+### Security
+
+- A field's value comes only from its declared source, under its own name and
+  under its `source_name`. With
+  `field :role, String, source: Header, source_name: "X-Role"`,
+  `params["X-Role"]` leaves out a body key `X-Role`, and `params["role"]`
+  answers the header. From 2.0.0-beta.5 to 2.0.0-rc.1,
+  `params["X-Role"]` answered that body key (#2523).
+
+### Upgrade notes
+
+- A body key named like the `source_name` of a `Header`, `Query`, `Cookie` or
+  `Path` field stays out of the validated data. An app that read such a key from
+  `validated_params` or `params` declares a body field with that `source_name`
+  and reads the field by its own name.
+
 ## 2.0.0-rc.1 (2026-12-31)
 
 The first release candidate. The [release notes](RELEASE_NOTES_V2_RC1.md) say what to
