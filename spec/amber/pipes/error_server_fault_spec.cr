@@ -1,5 +1,5 @@
 require "../../spec_helper"
-require "log/spec"
+require "../../support/plain_log"
 
 # What a failing database driver might say: none of it may reach a client
 # outside development.
@@ -55,7 +55,7 @@ private def answer_to(exception : Exception, accept : String? = nil) : HTTP::Cli
   pipe.next = ->(_context : HTTP::Server::Context) : Nil { raise exception }
   headers = HTTP::Headers.new
   headers["Accept"] = accept if accept
-  create_request_and_return_io(pipe, HTTP::Request.new("GET", "/", headers))
+  PlainLog.request(pipe, HTTP::Request.new("GET", "/", headers))
 end
 
 private def request_id_in(text : String) : String
@@ -220,7 +220,7 @@ describe Amber::Pipe::Error do
           pipeline.build(:web) { plug RaisesFromAPipe.new(exception) }
           pipeline.prepare_pipelines
           ::Log.capture("*", :error) do |logs|
-            response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/"))
+            response = PlainLog.request(pipeline, HTTP::Request.new("GET", "/"))
             response.status_code.should eq status_code
             response.body.should eq "#{PUBLIC_MESSAGE}\nRequest ID: #{request_id_in(response.body)}"
             logs.check(:error, "Error #{status_code} - GET / - Request ID: #{request_id_in(response.body)}")
@@ -244,7 +244,7 @@ describe Amber::Pipe::Error do
             "Sec-WebSocket-Version" => "13", "Sec-WebSocket-Key" => "dGhlIHNhbXBsZSBub25jZQ==",
           })
           ::Log.capture("*", :error) do |logs|
-            response = create_request_and_return_io(pipeline, request)
+            response = PlainLog.request(pipeline, request)
             response.status_code.should eq status_code
             response.body.should eq "#{PUBLIC_MESSAGE}\nRequest ID: #{request_id_in(response.body)}"
             logs.check(:error, "Error #{status_code} - GET /server-fault-socket-#{status_code} - Request ID: #{request_id_in(response.body)}")
@@ -265,7 +265,7 @@ describe Amber::Pipe::Error do
           pipeline.build(:web) { plug Amber::Pipe::Error.new }
           pipeline.prepare_pipelines
           ::Log.capture("*", :error) do |logs|
-            response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", path))
+            response = PlainLog.request(pipeline, HTTP::Request.new("GET", path))
             response.status_code.should eq 500
             response.body.should eq "#{PUBLIC_MESSAGE}\nRequest ID: #{request_id_in(response.body)}"
             logs.check(:error, "Error 500 - GET #{path} - Request ID: #{request_id_in(response.body)}")
@@ -451,4 +451,84 @@ private def written_by(error : Amber::Exceptions::Base) : {Int32, String}
   response.close
   received = HTTP::Client::Response.from_io(io.rewind)
   {received.status_code, received.body}
+end
+
+require "../../support/helpers/fiber_allocation_helper"
+
+describe Amber::Pipe::Error do
+  describe "log text in request specs" do
+    # The first two values are the process and Amber color settings. Only
+    # an ordinary request with both enabled gets a yellow warning.
+    {
+      {true, true, "\e[33mError 400 - GET /\e[39m"},
+      {true, false, "Error 400 - GET /"},
+      {false, true, "Error 400 - GET /"},
+      {false, false, "Error 400 - GET /"},
+    }.each do |process_color, amber_color, app_warning|
+      context "with Colorize=#{process_color}, Amber=#{amber_color}" do
+        around_each do |example|
+          logging = Amber.settings.logging
+          previous_process_color = Colorize.enabled?
+          previous_amber_color = logging.colorize
+          begin
+            Colorize.enabled = process_color
+            logging.colorize = amber_color
+            example.run
+          ensure
+            logging.colorize = previous_amber_color
+            Colorize.enabled = previous_process_color
+          end
+        end
+
+        it "compares the plain warning and preserves app color" do
+          fault = Amber::Exceptions::BadRequest.new("Invalid request")
+          ::Log.capture("error", :warn) do |logs|
+            answer_to(fault).status_code.should eq 400_u16
+            logs.next(:warn, "Error 400 - GET /")
+            Colorize.enabled?.should eq process_color
+            Amber.settings.logging.colorize.should eq amber_color
+
+            pipe = Amber::Pipe::Error.new
+            pipe.next = ->(_context : HTTP::Server::Context) { raise fault }
+            create_request_and_return_io(pipe, HTTP::Request.new("GET", "/")).status_code.should eq 400_u16
+            logs.next(:warn, app_warning)
+            logs.empty
+          end
+        end
+
+        it "restores the previous color after a nested request and a client disconnect" do
+          logging = Amber.settings.logging
+          logging.colorize.should eq amber_color
+          disconnected = HTTP::Server::ClientError.new("gone")
+          pipe = Amber::Pipe::Base.new
+          pipe.next = ->(_context : HTTP::Server::Context) {
+            logging.colorize.should be_false
+            Colorize.enabled?.should eq process_color
+            answer_to(Amber::Exceptions::BadRequest.new("Invalid request")).status_code.should eq 400_u16
+            logging.colorize.should be_false
+            raise disconnected
+          }
+
+          expect_raises(HTTP::Server::ClientError, "gone") do
+            PlainLog.request(pipe, HTTP::Request.new("GET", "/"))
+          end.should be disconnected
+          logging.colorize.should eq amber_color
+          Colorize.enabled?.should eq process_color
+        end
+      end
+    end
+
+    it "adds no allocations to a request with a plain log" do
+      pipe = Amber::Pipe::Base.new
+      pipe.next = ->(_context : HTTP::Server::Context) { }
+      request = HTTP::Request.new("GET", "/")
+      create_request_and_return_io(pipe, request)
+      PlainLog.request(pipe, request)
+
+      ordinary = bytes_requested_by_current_fiber { create_request_and_return_io(pipe, request) }
+      plain = bytes_requested_by_current_fiber { PlainLog.request(pipe, request) }
+      ordinary.should_not eq 0_u64
+      plain.should eq ordinary
+    end
+  end
 end

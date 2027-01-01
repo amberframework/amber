@@ -1,5 +1,5 @@
-require "log/spec"
 require "../../spec_helper"
+require "../../support/plain_log"
 
 private class ErrorOfAParserForTheLog < Exception
 end
@@ -27,7 +27,7 @@ private def registered_parser_answer(exception : Exception, path : String = "/lo
   pipeline = Amber::Pipe::Pipeline.new
   pipeline.build(:logged_exception) { plug Amber::Pipe::Error.new }
   pipeline.prepare_pipelines
-  create_request_and_return_io(pipeline, HTTP::Request.new("POST", path, HTTP::Headers{"Content-Type" => "application/x-logged-exception"}, "x"))
+  PlainLog.request(pipeline, HTTP::Request.new("POST", path, HTTP::Headers{"Content-Type" => "application/x-logged-exception"}, "x"))
 ensure
   Amber::Schema::Parser::ParserRegistry.request_body_parsers.delete("application/x-logged-exception")
 end
@@ -130,7 +130,7 @@ describe "text of a request in the log" do
       pipeline.build(:logged_exception) { plug Amber::Pipe::Error.new }
       pipeline.prepare_pipelines
       lines = lines_of_the_error_log do
-        create_request_and_return_io(pipeline, HTTP::Request.new("POST", "/nowhere?_method=#{URI.encode_www_form(forged)}")).status_code.should eq 404
+        PlainLog.request(pipeline, HTTP::Request.new("POST", "/nowhere?_method=#{URI.encode_www_form(forged)}")).status_code.should eq 404
       end
       lines.first.should end_with("Error 404 - A#{escape}2026-12-23T12:00:00Z  ERROR - FORGED /nowhere")
       lines.join.should_not contain(control)
