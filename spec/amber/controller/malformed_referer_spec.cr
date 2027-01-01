@@ -1,6 +1,5 @@
 require "../../spec_helper"
 require "../../support/plain_log"
-require "log/spec"
 
 private alias Reach = Amber::Controller::Helpers::RedirectReach
 

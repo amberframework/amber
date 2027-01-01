@@ -1,4 +1,3 @@
-require "log/spec"
 require "../../spec_helper"
 require "../../support/plain_log"
 

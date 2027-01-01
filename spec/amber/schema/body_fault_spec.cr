@@ -1,6 +1,5 @@
 require "../../spec_helper"
 require "../../support/plain_log"
-require "log/spec"
 require "beryl"
 require "compress/deflate"
 require "compress/gzip"
