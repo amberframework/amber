@@ -18,15 +18,32 @@ private module TLSFilesApp
   end
 
   # Runs the app and returns the values it printed by their names.
-  def self.run(arguments : Array(String)) : Hash(String, String)
+  def self.run(arguments : Array(String), variables : Hash(String, String) = {"AMBER_ENV" => "test"}) : Hash(String, String)
     output = IO::Memory.new
     log = IO::Memory.new
-    status = Process.run(File.join(work_directory, "tls_files_app"), arguments, env: {"AMBER_ENV" => "test"},
+    status = Process.run(File.join(work_directory, "tls_files_app"), arguments, env: variables, clear_env: true,
       chdir: work_directory, output: output, error: log)
     raise "tls_files_app #{arguments} ended with #{status}:\n#{output}\n#{log}" unless status.success?
     output.to_s.lines.select(&.matches?(/\A(key |answer=)/)).to_h do |line|
       name, _, value = line.partition('=')
       {name, String.from_json(value)}
+    end
+  end
+
+  # Starts a fresh app and returns the HTTPS response or the listener's other answer.
+  def self.serve(content : String?, environment : String = "development", *,
+                 key : String? = nil, cert : String? = nil) : String
+    directory = File.join(work_directory, "config", "environments")
+    Dir.mkdir_p(directory)
+    path = File.join(directory, "#{environment}.yml")
+    begin
+      File.write(path, content) if content
+      variables = {"AMBER_ENV" => environment}
+      variables["AMBER_SERVER_SSL_KEY_FILE"] = key if key
+      variables["AMBER_SERVER_SSL_CERT_FILE"] = cert if cert
+      run(["serve"], variables)["answer"]
+    ensure
+      File.delete?(path)
     end
   end
 
@@ -92,6 +109,23 @@ describe "server.ssl.key_file and server.ssl.cert_file belong together" do
 
     it "serves HTTPS with both files" do
       TLSFilesApp.run(["serve", TLSFilesApp.key_file, TLSFilesApp.cert_file]).should eq({"answer" => "https"})
+    end
+
+    it "serves HTTPS from both variables with a flat file and HTTP when both are absent" do
+      flat = "host: localhost\nport: 3000\n"
+      TLSFilesApp.serve(flat, key: TLSFilesApp.key_file, cert: TLSFilesApp.cert_file).should eq("200 https")
+      TLSFilesApp.serve(flat).should eq("http")
+    end
+
+    it "serves HTTPS from the flat paths and lets one variable replace a missing file" do
+      TLSFilesApp.serve("ssl_key_file: localhost_private_key.pem\nssl_cert_file: localhost_chain.pem\n").should eq("200 https")
+      TLSFilesApp.serve("ssl_key_file: missing.pem\nssl_cert_file: localhost_chain.pem\n", key: TLSFilesApp.key_file).should eq("200 https")
+    end
+
+    {"development", "test"}.each do |environment|
+      it "serves HTTPS from both variables without a #{environment} file" do
+        TLSFilesApp.serve(nil, environment, key: TLSFilesApp.key_file, cert: TLSFilesApp.cert_file).should eq("200 https")
+      end
     end
 
     it "opens no port with only the key file" do

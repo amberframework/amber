@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0-rc.2 (unreleased)
+
+### Upgrade notes
+
+- Flat settings files and the development and test defaults now read all
+  five `AMBER_SERVER_SSL_*` variables (#2515). Previously they ignored them.
+  Each path variable overrides its flat file value. To keep serving plain
+  HTTP, leave both paths out of the file and unset `AMBER_SERVER_SSL_KEY_FILE`
+  and `AMBER_SERVER_SSL_CERT_FILE`. A flat file still keeps its own port.
+
 ## 2.0.0-beta.27 (unreleased)
 
 ### Upgrade notes
