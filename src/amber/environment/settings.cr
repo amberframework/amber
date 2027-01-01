@@ -48,6 +48,12 @@ module Amber::Environment
     @ssl_key_file : String?
     @ssl_cert_file : String?
 
+    # Keep this load's TLS preferences until the first subsection lookup (decision 0091).
+    # Reading `server` at load time would also snapshot unrelated flat
+    # settings before the application's initializers can change them.
+    @[YAML::Field(ignore: true)]
+    @flat_ssl : Amber::Configuration::SSLConfig?
+
     @[YAML::Field(key: "logging")]
     property logging_config : Hash(String, String | Bool | Array(String)) = Logging::DEFAULTS
 
@@ -85,6 +91,28 @@ module Amber::Environment
 
     def initialize
       @secret_key_base = Random::Secure.urlsafe_base64(32)
+    end
+
+    # :nodoc:
+    # Loads flat YAML or the development and test defaults with the server
+    # overrides that apply to both.
+    def self.load_flat(content : String) : Settings
+      settings = from_yaml(content)
+      Amber::Configuration::EnvOverride.fill_secret_key_base(settings)
+      settings.load_flat_ssl
+      settings
+    end
+
+    # Applies the variables to each freshly decoded flat file or fallback.
+    # The two paths are readable even before the first subsection lookup.
+    protected def load_flat_ssl : Nil
+      ssl = Amber::Configuration::SSLConfig.new
+      ssl.key_file = @ssl_key_file
+      ssl.cert_file = @ssl_cert_file
+      Amber::Configuration::EnvOverride.apply_server_ssl(ssl)
+      @ssl_key_file = ssl.key_file
+      @ssl_cert_file = ssl.cert_file
+      @flat_ssl = ssl
     end
 
     # Returns the configured bind host, reading from `server.host` once the
@@ -475,6 +503,10 @@ module Amber::Environment
       config.server.port_reuse = @port_reuse
       config.server.process_count = @process_count
       config.server.secret_key_base = @secret_key_base
+      if ssl = @flat_ssl
+        config.server.ssl = ssl
+      end
+      # Code may have changed or cleared either path since the file loaded.
       config.server.ssl.key_file = @ssl_key_file
       config.server.ssl.cert_file = @ssl_cert_file
 

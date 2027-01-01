@@ -1,6 +1,6 @@
 # Configuration
 
-Amber V2 uses a typed configuration system organized into sections. Configuration is loaded from YAML files, with every value overridable via environment variables. Custom application configuration can be registered alongside the built-in sections.
+Amber V2 loads typed settings from YAML. [Environment variables](#environment-variable-overrides) can override individual settings. Applications can register custom sections alongside the built-in sections.
 
 ## Quick Start
 
@@ -1155,7 +1155,40 @@ This section is set in the settings file; it has no environment variable overrid
 
 ## Environment Variable Overrides
 
-The settings in the table below, and the scalar fields, nested sections and existing `Hash` keys of a registered custom section, can be overridden with an environment variable. Environment variables always take highest priority, overriding both YAML file values and compiled-in defaults. The `static` and `secrets` sections take no environment overrides.
+### Flat files and missing files
+
+In a flat file, settings such as `host` and `port` go at the top level.
+Amber reads the same five HTTPS listener variables as it does with a
+nested `server:` section.
+
+| Variable | Fallback with a flat file |
+|---|---|
+| `AMBER_SERVER_SSL_KEY_FILE` | Use `ssl_key_file` from the file, if present |
+| `AMBER_SERVER_SSL_CERT_FILE` | Use `ssl_cert_file` from the file, if present |
+| `AMBER_SERVER_SSL_CIPHER_SUITES` | Use the default cipher suites |
+| `AMBER_SERVER_SSL_KEY_EXCHANGE_GROUPS` | Use the default key exchange groups |
+| `AMBER_SERVER_SSL_SESSION_TICKET_COUNT` | Send one ticket per full handshake |
+
+Each variable overrides only its own setting. Supply both paths to
+[serve HTTPS](#serving-https-from-the-app-require-ambertls). A path set to
+an empty string replaces the file value and stops startup. To serve plain
+HTTP, leave both paths out of the file and unset both path variables.
+Use nested `server.ssl` to set the two preference lists or the ticket count
+in YAML.
+
+A flat file also reads `AMBER_PARAMS_*` and uses `AMBER_SERVER_SECRET_KEY_BASE`
+when its own secret is absent or blank. It rejects `AMBER_SERVER_TRUSTED_PROXIES`,
+`AMBER_SERVER_TRUSTED_PROXY_HEADERS`, `AMBER_SERVER_UNIX_SOCKET` and
+`AMBER_SECURITY_HEADERS_*`. Other server variables, including
+`AMBER_SERVER_HOST` and `AMBER_SERVER_PORT`, leave the flat settings unchanged.
+
+When [the file is missing](#when-the-environment-file-is-missing),
+development and test read the five TLS variables and the secret key base
+on top of the defaults. Other environments still require a file.
+
+### Nested files
+
+In a file with a `server:` section, the settings in the table below and the scalar fields, nested sections and existing `Hash` keys of a registered custom section can be overridden with an environment variable. The `static` and `secrets` sections take no environment overrides.
 
 The naming convention is `AMBER_{SECTION}_{KEY}`:
 
@@ -1425,7 +1458,9 @@ Validation checks include:
 
 ## Configuration Priority
 
-Configuration values are resolved in this order (highest priority first):
+For a nested settings file, Amber resolves configuration values in this
+order, highest priority first. [Flat files](#flat-files-and-missing-files)
+use the same priority for TLS and have their own rules for other settings.
 
 1. **Environment variables** (`AMBER_SERVER_PORT=8080`, `AMBER_STRIPE_API_KEY=...`)
 2. **Environment YAML file** (`config/environments/production.yml`), or the **credentials directory** for a section registered with `register_credentials`

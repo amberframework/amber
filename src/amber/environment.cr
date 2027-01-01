@@ -113,9 +113,7 @@ module Amber::Environment
       ::Log.for(Amber::Environment).warn do
         "Environment file missing for #{environment_name} at #{missing.yml_path} or #{missing.enc_path}. Using default settings."
       end
-      default_settings = Settings.from_yaml("default: settings")
-      Amber::Configuration::EnvOverride.fill_secret_key_base(default_settings)
-      default_settings
+      Settings.load_flat("default: settings")
     end
   end
 end

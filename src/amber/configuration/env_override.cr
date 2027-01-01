@@ -327,7 +327,10 @@ module Amber::Configuration
       end
     end
 
-    private def self.apply_server_ssl(config : SSLConfig) : Nil
+    # :nodoc:
+    # Applies the HTTPS listener's environment variables to *config* in
+    # both settings formats and when starting on the defaults.
+    def self.apply_server_ssl(config : SSLConfig) : Nil
       if v = ENV["AMBER_SERVER_SSL_KEY_FILE"]?
         config.key_file = v
       end
