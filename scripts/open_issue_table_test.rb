@@ -28,7 +28,7 @@ class OpenIssueTableTest < Minitest::Test
   ANSWERS = [nil, "Title", "New title"].freeze
   SITUATIONS = ANSWERS.product([true, false], [true, false]).freeze
 
-  # The rule in the words of the release: an open issue stands on the page once, and an excluded one is only counted.
+  # An open issue stands on the page once, and an excluded one is counted without naming it.
   def test_every_pair_of_issues_is_written_as_the_rule_says
     SITUATIONS.product(SITUATIONS).each do |pair|
       both = [A, B].zip(pair)
@@ -176,9 +176,54 @@ class OpenIssueTableTest < Minitest::Test
   def test_an_excluded_issue_is_counted_and_never_named
     code, words, text = run_command(excluded: "#{A}\ncrimson-knight/grant#77\n")
     assert_equal [0, "1 lines written; 1 open issues are not in the table\n"], [code, words]
-    assert_equal page([], Subject.render([issue(B)]), 1), text
+    checksum = "78183765df0fbf247c8e301a244c52851cb40258daf578462261096768bc3f8e"
+    assert_equal page([], Subject.render([issue(B)]), "1 <!-- sha256:#{checksum} -->"), text
     changed = Subject.faults(text, [issue(A), issue(B), issue("crimson-knight/grant#2")])
     assert_equal ["2 open issues are not in the table; the page says 1"], changed
+  end
+
+  # Every ordered subset, including a swap across repositories with the same issue number.
+  def test_only_the_same_omitted_issues_pass
+    ids = [A, B, "amberframework/amber#1", "amberframework/amber_cli#1"]
+    sets = (0..ids.size).flat_map { |size| ids.permutation(size).to_a }
+    assert_equal 65, sets.size
+    sets.product(sets) do |before, later|
+      original = before.map { |id| issue(id) }
+      changed = later.map { |id| issue(id, "New title") }
+      saved = Subject.write(page([], "", 0), original, ids)
+      expected = if before.size != later.size
+                   ["#{later.size} open issues are not in the table; the page says #{before.size}"]
+                 elsif (before - later).any?
+                   ["The set of open issues left out does not match the page"]
+                 else
+                   []
+                 end
+      assert_empty Subject.faults(saved, original)
+      assert_equal expected, Subject.faults(saved, changed), [before, later].inspect
+      renewed = Subject.write(saved, changed, ids)
+      assert_equal Subject.write(page([], "", 0), changed, ids), renewed
+      assert_empty Subject.faults(renewed, changed)
+      assert_equal saved, Subject.write(renewed, original, ids)
+    end
+  end
+
+  def test_a_count_alone_or_the_wrong_checksum_cannot_cover_an_omission
+    [1, "1 <!-- sha256:#{'0' * 64} -->"].each do |footer|
+      text = page([], Subject::HEAD, footer)
+      assert_equal ["The set of open issues left out does not match the page"], Subject.faults(text, [issue(A)])
+      assert_empty Subject.faults(Subject.write(text, [issue(A)], [A]), [issue(A)])
+    end
+  end
+
+  def test_the_checksum_has_exactly_64_lowercase_hex_digits
+    ["", "a" * 63, "a" * 65, "g" * 64, "A" * 64].each do |checksum|
+      text = page([], Subject::HEAD, "1 <!-- sha256:#{checksum} -->")
+      error = assert_raises(Subject::Invalid) { Subject.faults(text, [issue(A)]) }
+      assert_equal "#{Subject::PAGE} needs one line with the number of issues left out", error.message
+    end
+    saved = Subject.write(page([], "", 0), [issue(A)], [A])
+    stale = saved.sub("#{GAP}1", "#{GAP}0")
+    assert_equal ["The set of open issues left out does not match the page"], Subject.faults(stale, [])
   end
 
   def test_a_refusal_leaves_the_page_and_keeps_the_text_private

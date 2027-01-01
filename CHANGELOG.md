@@ -18,6 +18,12 @@
   `validated_params` or `params` declares a body field with that `source_name`
   and reads the field by its own name.
 
+### Fixed
+
+- Release checks now catch a swap of omitted issues even when the count stays
+  the same. The version check compares the candidate guides with `shard.yml`
+  and runs on pushes to release branches (#2521).
+
 ## 2.0.0-rc.1 (2026-12-31)
 
 The first release candidate. The [release notes](RELEASE_NOTES_V2_RC1.md) say what to

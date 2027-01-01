@@ -82,8 +82,12 @@ CLI that pins it passes the vision gate.
    GH_TOKEN=$(gh auth token) ruby scripts/open_issue_table.rb
    ```
 
-   The command takes the path of a file outside the repository with issues to
-   leave out, one `OWNER/REPO#N` per line. It counts them and never names them.
+   To leave out issues, pass the path of a file outside the repository with
+   one `OWNER/REPO#N` per line. The page shows their count. For a nonzero count,
+   the command adds one checksum in a Markdown comment so the check can detect
+   an exchange without printing the IDs. If the omitted set changes or an
+   older page has only a positive count, review the exclusions and run the
+   command again with that file.
 
    The same push starts **The known issues match GitHub**. It fails while an
    open issue of `docs/release-candidate-1/open-issues.txt` has no row in

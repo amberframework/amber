@@ -92,8 +92,8 @@ class CheckKnownIssuesTest < Minitest::Test
   end
 
   # Runs the whole check on this release's own files with chosen answers.
-  def run_check(page: PAGE, states: right_states, table: OPEN)
-    page = OpenIssueTable.write(page, OPEN, [])
+  def run_check(page: PAGE, states: right_states, table: OPEN, excluded: [])
+    page = OpenIssueTable.write(page, OPEN, excluded)
     Dir.mktmpdir do |root|
       FileUtils.mkdir_p(File.join(root, File.dirname(Subject::PAGE)))
       File.write(File.join(root, Subject::LIST), LISTED.join("\n") + "\n")
@@ -141,6 +141,13 @@ class CheckKnownIssuesTest < Minitest::Test
 
   def test_a_table_that_differs_from_github_fails
     assert_equal [1, ["#{A}: closed or outside milestone 2.0.0, so its line leaves the table", summary(PAGE, 1)]], run_check(table: [])
+  end
+
+  def test_a_different_omitted_issue_fails_the_release_check
+    assert_equal [0, [summary(PAGE, 0)]], run_check(excluded: [A])
+    replacement = OpenIssueTable::Issue.new(B, "Title", [])
+    assert_equal [1, ["The set of open issues left out does not match the page", summary(PAGE, 1)]],
+                 run_check(excluded: [A], table: [replacement])
   end
 
   def test_a_missing_file_fails

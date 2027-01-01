@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "digest/sha2"
 require "json"
 require "net/http"
 
@@ -21,7 +22,8 @@ class OpenIssueTable
   FIRST = "<!-- open-issues:start -->\n"
   LAST = "<!-- open-issues:end -->\n"
   HEAD = "| Issue | Title | Database |\n| --- | --- | --- |\n"
-  LEFT_OUT = /^Open issues of milestone #{Regexp.escape(MILESTONE)} without a line on this page: (\d+)$/
+  LEFT_OUT_LABEL = "Open issues of milestone #{MILESTONE} without a line on this page: "
+  LEFT_OUT = /^#{Regexp.escape(LEFT_OUT_LABEL)}(\d+)(?: <!-- sha256:([0-9a-f]{64}) -->)?$/
   MARKUP = /[&<>|`*_\[\]\\~$]/
   ATTEMPTS = 2
   SECONDS_PER_WAIT = 10
@@ -75,20 +77,26 @@ class OpenIssueTable
     [repository, number.to_i]
   end
 
-  def self.left_out(open_issues, written, excluded)
-    open_issues.count { |issue| excluded.include?(issue.id) && !written.include?(issue.id) }
+  # Identifies the set without printing its members. Zero alone identifies the empty set.
+  def self.omission_checksum(ids)
+    Digest::SHA256.hexdigest(ids.sort.join("\n")) unless ids.empty?
   end
 
-  # Returns the page with its table and number renewed.
+  # Returns the page with its table and omission line renewed.
   def self.write(page, open_issues, excluded)
     before, _, after = parts(page)
     written = written(page)
-    shown = open_issues.reject { |issue| written.include?(issue.id) || excluded.include?(issue.id) }
-    number = left_out(open_issues, written, excluded)
-    before + FIRST + render(shown) + LAST + after.sub(LEFT_OUT) { |line| line.sub(/\d+\z/, number.to_s) }
+    remaining = open_issues.reject { |issue| written.include?(issue.id) }
+    omitted, shown = remaining.partition { |issue| excluded.include?(issue.id) }
+    omitted_ids = omitted.map(&:id).uniq
+    line = "#{LEFT_OUT_LABEL}#{omitted_ids.size}"
+    if checksum = omission_checksum(omitted_ids)
+      line += " <!-- sha256:#{checksum} -->"
+    end
+    before + FIRST + render(shown) + LAST + after.sub(LEFT_OUT, line)
   end
 
-  # Names each line that differs from GitHub. An open issue without a line is only counted.
+  # Names changed rows and reports a change in the omitted set without naming its members.
   def self.faults(page, open_issues)
     _, table, after = parts(page)
     written = written(page)
@@ -98,9 +106,14 @@ class OpenIssueTable
     if faults.empty? && table != render(shown.uniq.map { |id| open.fetch(id) })
       faults << "The table is not the one that scripts/open_issue_table.rb writes"
     end
-    missing = (open.keys - shown - written).size
-    expected = after[LEFT_OUT, 1].to_i
-    faults << "#{missing} open issues are not in the table; the page says #{expected}" unless missing == expected
+    missing = open.keys - shown - written
+    recorded = after.match(LEFT_OUT)
+    expected = recorded[1].to_i
+    if missing.size != expected
+      faults << "#{missing.size} open issues are not in the table; the page says #{expected}"
+    elsif recorded[2] != omission_checksum(missing)
+      faults << "The set of open issues left out does not match the page"
+    end
     faults
   end
 

@@ -139,7 +139,14 @@ People and agents follow the same steps. Start with [AGENTS.md](AGENTS.md) (nine
 
 Each skill is a plain Markdown file: a person reads it as a checklist, and an agent loads it as instructions. The full process is in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
-The version is typed once, as `version:` in `shard.yml`. At a release, change it there and run `ruby scripts/version_references.rb write`, which updates `Amber::VERSION`, this README, the install docs and the release scripts that name it. CI runs `ruby scripts/version_references.rb check` on every pull request and fails when any of them differs from `shard.yml`.
+At release time, set `version:` in `shard.yml` and run `ruby scripts/version_references.rb write`.
+CI runs `ruby scripts/version_references.rb check` on pull requests and pushes to `v2-dev` and `release/**`.
+It fails if [a declared Amber version](scripts/version_references.yml) is missing or differs from `shard.yml`.
+That covers `Amber::VERSION`, this README, the installation, getting started and migration guides, and `scripts/release_checksums.sh`.
+
+In the current candidate guides, CI checks the Amber release links in the install, first app and upgrade pages.
+It also checks the version to look for in `shard.lock`, the upgrade table's Amber target, the dependency example, and the upgrade and testing headings.
+The changelog, beta and candidate release notes, known-issue reports, starting versions in the upgrade table and passages marked as history in the settings stay as written.
 
 Line coverage of `src/` is measured with kcov on Linux in CI (`scripts/coverage.sh`); `.coverage-floor` holds the floor, and a pull request that drops coverage below it fails. Raise the floor when coverage rises.
 
