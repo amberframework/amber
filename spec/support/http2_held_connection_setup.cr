@@ -1,5 +1,6 @@
 require "socket"
 require "http/server"
+require "../../src/amber/http2/client"
 
 # Lets a spec put requests at an exact instant of their request timeout.
 struct Amber::HTTP2::Client::RequestClock
@@ -325,8 +326,7 @@ class HeldConnectionDoor
 
   private def accept_connections : Nil
     while downstream = @listener.accept?
-      accepted = downstream
-      spawn(name: "held door relay") { relay(accepted) }
+      spawn relay(downstream), name: "held door relay"
     end
   end
 

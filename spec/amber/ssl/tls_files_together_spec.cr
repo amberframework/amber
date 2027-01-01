@@ -107,8 +107,8 @@ describe "server.ssl.key_file and server.ssl.cert_file belong together" do
     end
   end
 
-  describe "the settings when they load" do
-    it "refuses a certificate variable that is set to nothing beside a key path" do
+  describe "ServerConfig#validate!" do
+    it "refuses an empty certificate path from the environment when a key path is set" do
       earlier_value = ENV["AMBER_SERVER_SSL_CERT_FILE"]?
       config = Amber::Configuration::AppConfig.new
       config.server.ssl.key_file = __FILE__

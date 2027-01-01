@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/http2_connection_fiber"
 require "../../support/http2_test_client"
 
 # A WebSocket over HTTP/2 whose messages leave by the direct send
@@ -279,10 +280,7 @@ module DirectSendRaceSpec
         server_socket = wrap.call(socket)
         connection = Amber::HTTP2::ServeConnection.new(server_socket, handler, policy, inline_serve_limit: inline_serve_limit)
         accepted.send({server_socket, connection})
-        spawn(name: "direct send race connection") do
-          connection.perform
-          performed.try &.send(nil)
-        end
+        HTTP2ConnectionFiber.start(connection, "direct send race connection", performed)
       end
     end
     begin

@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/http2_connection_fiber"
 require "../../support/http2_test_client"
 
 # WebSockets over HTTP/2 (RFC 8441 extended CONNECT), served by
@@ -86,10 +87,9 @@ private def serving_h2ws(config : Amber::Configuration::HTTP2Config = Amber::Con
   end
 end
 
-# Serves every connection to a loopback port with a bare `ServeConnection`
-# of the spec pipeline whose inline serve limit is *inline_serve_limit*,
-# for the block, which gets the port. Each connection is also sent to
-# *accepted_connections*, when given.
+# Yields the loopback port and starts one `ServeConnection` per socket with
+# the spec pipeline and *inline_serve_limit*. Sends each connection to
+# *accepted_connections* when given.
 private def serving_h2ws_connections(inline_serve_limit : Time::Span = Amber::HTTP2::ServeConnection::INLINE_SERVE_LIMIT,
                                      accepted_connections : Channel(Amber::HTTP2::ServeConnection)? = nil, &)
   listener = TCPServer.new("127.0.0.1", 0)
@@ -99,7 +99,7 @@ private def serving_h2ws_connections(inline_serve_limit : Time::Span = Amber::HT
     while socket = listener.accept?
       connection = Amber::HTTP2::ServeConnection.new(socket, handler, policy, inline_serve_limit: inline_serve_limit)
       accepted_connections.try &.send(connection)
-      spawn(name: "h2ws spec connection") { connection.perform }
+      HTTP2ConnectionFiber.start(connection, "h2ws spec connection")
     end
   end
   begin
@@ -160,7 +160,7 @@ private def serving_failing_h2ws_connections(accepted_sockets : Channel(H2WSFail
       failing_socket = H2WSFailingSocket.new(socket)
       accepted_sockets.send(failing_socket)
       connection = Amber::HTTP2::ServeConnection.new(failing_socket, handler, policy)
-      spawn(name: "h2ws spec connection") { connection.perform }
+      HTTP2ConnectionFiber.start(connection, "h2ws spec connection")
     end
   end
   begin

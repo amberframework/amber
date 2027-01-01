@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0-rc.2 (unreleased)
+
+### Fixed
+
+- HTTP/2 specs keep each connection and request with its own fiber, so two
+  queued connections can no longer stall the test relay (#2514). The TLS file
+  example names the check it calls, `ServerConfig#validate!` (#2516).
+
 ## 2.0.0-beta.27 (unreleased)
 
 ### Upgrade notes

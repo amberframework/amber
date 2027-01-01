@@ -1,5 +1,6 @@
 require "log/spec"
 require "../../spec_helper"
+require "../../support/http2_connection_fiber"
 require "../../support/http2_test_client"
 
 # Answers the paths the HTTP/2 specs use.
@@ -220,16 +221,15 @@ private def serving_http2(handler : HTTP::Handler, config : Amber::Configuration
   end
 end
 
-# Serves every connection to a loopback port with a bare `ServeConnection`
-# whose inline serve limit is *inline_serve_limit*, for the block, which
-# gets the port.
+# Yields the loopback port and starts one `ServeConnection` per socket
+# with the given *handler* and *inline_serve_limit*.
 private def serving_http2_connections(handler : HTTP::Handler, inline_serve_limit : Time::Span, &)
   listener = TCPServer.new("127.0.0.1", 0)
   policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
   spawn(name: "http2 spec listener") do
     while socket = listener.accept?
       connection = Amber::HTTP2::ServeConnection.new(socket, handler, policy, inline_serve_limit: inline_serve_limit)
-      spawn(name: "http2 spec connection") { connection.perform }
+      HTTP2ConnectionFiber.start(connection, "http2 spec connection")
     end
   end
   begin
@@ -2274,7 +2274,7 @@ private def serving_http2_connections_under(policy : Amber::HTTP2::ConnectionPol
     while socket = listener.accept?
       connection = Amber::HTTP2::ServeConnection.new(socket, HTTP2SpecHandler.new, policy)
       accepted_connections.send(connection)
-      spawn(name: "http2 spec connection") { connection.perform }
+      HTTP2ConnectionFiber.start(connection, "http2 spec connection")
     end
   end
   begin

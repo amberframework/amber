@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/http2_connection_fiber"
 require "../../support/http2_test_client"
 
 # A lone stream's response leaves by the direct send
@@ -292,9 +293,8 @@ module ResponseDirectSendSpec
     end
   end
 
-  # Serves each connection to a loopback port with a bare `ServeConnection`
-  # of `Handler` over the socket *wrap* makes, and yields the port and a
-  # channel of each accepted socket and connection.
+  # Starts one `ServeConnection` per wrapped socket and yields the loopback
+  # port and a channel of the accepted socket and connection pairs.
   def self.serving(wrap : TCPSocket -> ObservedSocket, inline_serve_limit : Time::Span = Amber::HTTP2::ServeConnection::INLINE_SERVE_LIMIT,
                    config : Amber::Configuration::HTTP2Config = Amber::Configuration::HTTP2Config.new,
                    handler : HTTP::Handler = Handler.new, &) : Nil
@@ -310,7 +310,7 @@ module ResponseDirectSendSpec
         server_socket = wrap.call(socket)
         connection = Amber::HTTP2::ServeConnection.new(server_socket, handler, policy, inline_serve_limit: inline_serve_limit)
         accepted.send({server_socket, connection})
-        spawn(name: "response direct send connection") { connection.perform }
+        HTTP2ConnectionFiber.start(connection, "response direct send connection")
       end
     end
     begin
