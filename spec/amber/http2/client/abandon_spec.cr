@@ -370,10 +370,10 @@ describe "Amber::HTTP2::Client abandon" do
 end
 
 require "../../../support/held_connection_stories"
+require "../../../support/http2_test_client"
 
-# What the client holds while one request waits for the connection it
-# started. Over HTTP/1.1 the dial counts toward the cap and serves only that
-# request; over HTTP/2 others may join it.
+# A held HTTP/1.1 dial counts toward the cap and serves one request.
+# Other requests can join a held HTTP/2 dial.
 private def held_connection_state(protocol : String) : String
   if protocol == "HTTP/1.1"
     "dials=1 callers=1 counted=1 joinable=false open_sockets=1 busy=0 idle=0"
@@ -571,5 +571,42 @@ describe "Amber::HTTP2::Client abandon while connecting" do
       next GET: 200 ok
       at the end: #{answered_connection_state("HTTP/1.1", 2_u8)}
       STEPS
+  end
+end
+
+# Queues both clients before the listener can start either relay. Opening
+# the door also releases this wait if an example exits early.
+private class QueuedConnectionDoor < HeldConnectionDoor
+  private def accept_connections : Nil
+    @opened_signal.receive?
+    super
+  end
+end
+
+describe HeldConnectionDoor do
+  it "relays both HTTP/2 requests whole when two connections are queued before the first relay starts" do
+    upstream = HoldingUpstream.new
+    upstream.release_channel.send(nil)
+    serving_abandon_spec(upstream) do |port|
+      door = QueuedConnectionDoor.new(port, hold_point: :handshake)
+      begin
+        first = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", door.port, connect_timeout: 5.seconds))
+        second = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", door.port, connect_timeout: 5.seconds))
+        first_stream = first.send_request("GET", "/quick")
+        second_stream = second.send_request("GET", "/held")
+
+        door.open
+        SpecSignal.receive_or_fail(first.settings_received, "the first connection's HTTP/2 settings")
+        SpecSignal.receive_or_fail(second.settings_received, "the second connection's HTTP/2 settings")
+        first_reply = first.response(first_stream, 5.seconds)
+        second_reply = second.response(second_stream, 5.seconds)
+        {first_reply.status, first_reply.body_text, first_reply.has_ended?}.should eq({200, "quick", true})
+        {second_reply.status, second_reply.body_text, second_reply.has_ended?}.should eq({200, "held", true})
+      ensure
+        first.try &.close
+        second.try &.close
+        door.close
+      end
+    end
   end
 end

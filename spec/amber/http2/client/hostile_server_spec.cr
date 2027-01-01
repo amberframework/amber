@@ -196,13 +196,13 @@ describe "Amber::HTTP2::Client against a hostile server" do
           next
         end
         open_lock.synchronize { open_stream_id = request.stream_id }
-        stream_id = request.stream_id
-        path = request.path
-        spawn do
+        # The next request can arrive between releasing the slot and
+        # sending this reply. Keep the stream and its path together.
+        answer_in_fiber(request) do |accepted|
           sleep 10.milliseconds
           # The stream counts as closed before its END_STREAM leaves.
           open_lock.synchronize { open_stream_id = 0 }
-          peer.respond(stream_id, body: "ok #{path}")
+          peer.respond(accepted.stream_id, body: "ok #{accepted.path}")
         end
       end
     end
@@ -1116,6 +1116,10 @@ describe "HTTP/2 client CLIENT limits (RFC 9113 sections 6.5.2 and 10.5)" do
       end
     end
   end
+end
+
+private def answer_in_fiber(request : HTTP2HostileServer::Request, &answer : HTTP2HostileServer::Request ->) : Nil
+  spawn(name: "http2 hostile server reply") { answer.call(request) }
 end
 
 private def receive_client_settings(observed : Channel({Array({H2::SettingId, UInt32}), UInt32})) : {Array({H2::SettingId, UInt32}), UInt32}

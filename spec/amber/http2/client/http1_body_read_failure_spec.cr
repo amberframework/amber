@@ -29,7 +29,7 @@ private class ChunkedResponseServer
   private def accept_connections : Nil
     while socket = @server.accept?
       index = @accepted_count.add(1)
-      spawn(name: "http1 body read failure spec connection") { answer(socket, index) }
+      spawn answer(socket, index), name: "http1 body read failure spec connection"
     end
   rescue IO::Error
     # The spec closed the server.
