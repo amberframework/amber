@@ -4,6 +4,10 @@
 
 ### Upgrade notes
 
+- A body key named like the `source_name` of a `Header`, `Query`, `Cookie` or
+  `Path` field stays out of the validated data. An app that read such a key from
+  `validated_params` or `params` declares a body field with that `source_name`
+  and reads the field by its own name.
 - **An app with only one of `server.ssl.key_file` and `server.ssl.cert_file`
   no longer starts** (#2512). Before, it served plain HTTP without a warning.
   The error names the missing file: set both to serve HTTPS, or remove both to
@@ -217,6 +221,11 @@
 
 ### Security
 
+- A field's value comes only from its declared source, under its own name and
+  under its `source_name`. With
+  `field :role, String, source: Header, source_name: "X-Role"`,
+  `params["X-Role"]` leaves out a body key `X-Role`, and `params["role"]`
+  answers the header.
 - The value in the matched route wins over the query string and the body. In an
   action with a request schema, `params[:id]` answered an `id` sent in the body,
   so `PUT /posts/1` with `id=2` in the form changed post 2 in a generated
