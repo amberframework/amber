@@ -262,6 +262,11 @@ One row applies to every database, #596.
 
 - [CLI #237](https://github.com/amberframework/amber_cli/issues/237) — The CLI and the apps it generates are to pin one release set that agrees on Beryl 0.2.14.
   For an existing app, use the versions in the [upgrade guide](upgrade.md).
+- [Amber #2520](https://github.com/amberframework/amber/issues/2520) — Run in a terminal, 178 examples of Amber's own specs fail, because the log lines they compare are colored. An app's specs that compare the text of Amber's log lines can fail the same way.
+  For Amber's specs, run `NO_COLOR=1 crystal spec`.
+- [Amber #2514](https://github.com/amberframework/amber/issues/2514) — One of Amber's own HTTP/2 specs sometimes never ends. Its test helper mixes up two connections; the client and the server are not at fault.
+- [Amber #2516](https://github.com/amberframework/amber/issues/2516) — One of Amber's own TLS examples has a name that promises a check when the settings load. That check runs when the server starts.
+- [Amber #2521](https://github.com/amberframework/amber/issues/2521) — Two checks of Amber's release documents cover less than their words say.
 - [Grant #756](https://github.com/crimson-knight/grant/issues/756) — Grant's own test jobs on GitHub take uneven times. The library is unaffected.
 
 ## Compiler
