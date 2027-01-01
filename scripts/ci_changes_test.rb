@@ -11,7 +11,7 @@ class CiChangesTest < Minitest::Test
   ROOT = File.expand_path("..", __dir__)
   JOBS = YAML.safe_load(File.read(File.join(ROOT, ".github/workflows/ci.yml")), aliases: true).fetch("jobs")
   GROUPS = {
-    "spec" => %w[test test-macos test-floor crystal-alpha],
+    "spec" => %w[test test-macos test-floor crystal-alpha windows-uploads],
     "linkage" => %w[linkage linkage-macos],
     "regex" => %w[regex-on-mica],
     "lock" => %w[lock-checksums],
@@ -35,7 +35,7 @@ class CiChangesTest < Minitest::Test
   JOB_GROUPS = {
     "test" => %w[spec], "test-macos" => %w[spec macos], "test-floor" => %w[spec],
     "floor-build" => %w[floor], "crystal-alpha" => %w[spec], "linkage" => %w[linkage], "linkage-macos" => %w[linkage macos],
-    "regex-on-mica" => %w[regex], "lock-checksums" => %w[lock]
+    "regex-on-mica" => %w[regex], "lock-checksums" => %w[lock], "windows-uploads" => %w[spec]
   }.freeze
 
   def enabled(*paths)
@@ -400,9 +400,9 @@ class CiChangesTest < Minitest::Test
     all = JOB_GROUPS.keys - PULL_REQUEST_ONLY
     docs = GROUPS.keys.to_h { |group| [group, "false"] }.merge("complete" => "true")
     assert_empty scheduled(docs)
-    assert_equal %w[test test-floor crystal-alpha regex-on-mica],
+    assert_equal %w[test test-floor crystal-alpha regex-on-mica windows-uploads],
                  scheduled(docs.merge("spec" => "true", "regex" => "true"))
-    assert_equal %w[test test-macos test-floor crystal-alpha],
+    assert_equal %w[test test-macos test-floor crystal-alpha windows-uploads],
                  scheduled(docs.merge("spec" => "true", "macos" => "true"))
     assert_equal %w[linkage linkage-macos], scheduled(docs.merge("linkage" => "true", "macos" => "true"))
     assert_empty scheduled(docs.merge("macos" => "true"))
@@ -423,11 +423,11 @@ class CiChangesTest < Minitest::Test
     # A pull request also leaves out the full Crystal 1.22.0 run and the Linux
     # linkage check, and builds the library on Crystal 1.22.0 instead.
     pull_request = JOB_GROUPS.keys - %w[test-macos linkage-macos] - PUSH_ONLY
-    assert_equal %w[test floor-build crystal-alpha regex-on-mica lock-checksums], pull_request
+    assert_equal %w[test floor-build crystal-alpha regex-on-mica lock-checksums windows-uploads], pull_request
     assert_equal %w[floor-build], scheduled(docs.merge("floor" => "true"), event: "pull_request", ref: "refs/pull/1/merge")
     assert_empty scheduled(docs.merge("floor" => "true"), event: "push", ref: "refs/heads/v2-dev")
     assert_empty scheduled(docs.merge("floor" => "true"), event: "workflow_dispatch")
-    assert_equal %w[test crystal-alpha regex-on-mica],
+    assert_equal %w[test crystal-alpha regex-on-mica windows-uploads],
                  scheduled(docs.merge("spec" => "true", "regex" => "true"), event: "pull_request", ref: "refs/pull/1/merge")
     assert_equal pull_request, scheduled({}, result: "failure", event: "pull_request", ref: "refs/pull/1/merge")
     assert_equal pull_request, scheduled(everything, event: "pull_request", ref: "refs/pull/1/merge")
@@ -446,7 +446,7 @@ class CiChangesTest < Minitest::Test
              "Crystal 1.22.0 on ubuntu-24.04", "Crystal 1.22.0 builds the library on ubuntu-24.04",
              "crystal-alpha 1.22.3-incremental-12 on ubuntu-24.04${{ matrix.part.label }}",
              "#{linkage} ubuntu-24.04", "#{linkage} macos-15", "Every regex runs on Mica",
-             "shard.lock checksums verified by Minecart"]
+             "shard.lock checksums verified by Minecart", "Multipart forms on Windows x86-64"]
     assert_equal JOB_GROUPS.keys.sort, (JOBS.keys - %w[changes macos]).sort
     assert_equal names, JOB_GROUPS.keys.map { |id| JOBS.fetch(id).fetch("name") }
     steps = JOBS.fetch("changes").fetch("steps")
