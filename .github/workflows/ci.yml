@@ -745,6 +745,95 @@ jobs:
           key: ${{ steps.spec-data.outputs.key }}
           path: compiler-store
 
+  windows-uploads:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|')) }}
+    name: Multipart forms on Windows x86-64
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Keep the bytes the lock checks
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: amber
+          persist-credentials: false
+      # The generator from the failing run in #2519 has the active Pet example.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: amberframework/amber_cli
+          ref: 786b3efb3940d88259518236c4514c3499901135
+          path: cli
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: crimson-knight/gemma
+          ref: 2b79e810e86ada133f79cb689a9eac473e130f32 # v0.8.2
+          path: gemma
+          persist-credentials: false
+
+      - name: Verify Crystal 1.22.3 and SQLite 3.55.0
+        working-directory: ${{ runner.temp }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Invoke-WebRequest https://github.com/crystal-lang/crystal/releases/download/1.22.3/crystal-1.22.3-windows-x86_64-msvc-unsupported.zip -OutFile crystal.zip
+          if ((Get-FileHash crystal.zip).Hash -ne '23342bbff1c60ec3cf4e2ffb0111fb842d5de71a0d7706f8df62985d709b7b78') { throw 'Crystal checksum mismatch' }
+          Expand-Archive crystal.zip crystal
+          "$PWD\crystal" >> $env:GITHUB_PATH
+
+          Invoke-WebRequest https://www.sqlite.org/2026/sqlite-dll-win-x64-3550000.zip -OutFile sqlite.zip
+          if ((Get-FileHash sqlite.zip).Hash -ne '7a33322371a02704554eace07eeb93d05f424533bd58ca4208c982d944e5e046') { throw 'SQLite checksum mismatch' }
+          Expand-Archive sqlite.zip sqlite
+          $lib = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\lib.exe' | Select-Object -First 1
+          & $lib /def:sqlite\sqlite3.def /machine:x64 /out:sqlite\sqlite3.lib
+          "$PWD\sqlite" >> $env:GITHUB_PATH
+          "CRYSTAL_LIBRARY_PATH=$PWD\sqlite;$(.\crystal\crystal.exe env CRYSTAL_LIBRARY_PATH)" >> $env:GITHUB_ENV
+
+      - name: Build the generator's pinned Minecart
+        run: ./cli/scripts/install_pinned_minecart.ps1
+      - name: Install the verified shards shared by the generator and the app
+        id: shards
+        working-directory: cli
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          minecart install --frozen --skip-ai-docs
+          # The workspace supplies Amber and Gemma. Mica, Beryl and the
+          # remaining app dependencies come from the generator's frozen lock.
+          "CRYSTAL_PATH=$env:GITHUB_WORKSPACE;$PWD\lib;$(crystal env CRYSTAL_PATH)" >> $env:GITHUB_ENV
+      - name: Build the generator
+        working-directory: cli
+        timeout-minutes: 10
+        run: crystal build src/amber_cli.cr -Dwithout_openssl --no-debug -o amber.exe
+
+      - name: Run the generated Pet controller against this head
+        timeout-minutes: 10
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cli = (Resolve-Path cli/amber.exe).Path
+          & $cli new pets --type web -y --no-deps --skip-agent-setup --skip-git
+          Set-Location pets
+          & $cli assets build
+          & $cli generate scaffold Pet name:string:required species:string:required adopted:bool
+          $env:AMBER_ENV = 'test'
+          & $cli database migrate
+          crystal spec --verbose --junit_output pets.xml
+          $case = 'accepts the form when a browser sends files with it'
+          $report = [xml](Get-Content pets.xml -Raw)
+          $passed = $report.SelectNodes("//testcase[contains(@name,'$case') and not(*)]")
+          if ($passed.Count -ne 1) { throw "Expected one passing example: $case" }
+
+      - name: Check upload directories and both multipart readers
+        if: ${{ !cancelled() && steps.shards.outcome == 'success' }}
+        working-directory: amber
+        timeout-minutes: 10
+        env:
+          AMBER_ALLOCATION_RECORD: uploads.tsv
+        run: |
+          crystal spec spec/amber/router/upload_directory_spec.cr spec/amber/router/windows_upload_directory_spec.cr --verbose
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content uploads.tsv
+
   # One check that resolves whether the macOS jobs ran or were skipped. A pull
   # request never runs them (decision 0040), so it skips this check too and
   # keeps its runner slot (decision 0042).
