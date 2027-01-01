@@ -14,7 +14,7 @@
     <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/brand/badges-phone-dark.svg">
     <source media="(max-width: 600px)" srcset="docs/brand/badges-phone-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/badges-dark.svg">
-    <img src="docs/brand/badges-light.svg" alt="2.0 beta, Crystal 1.22 or newer, macOS and Linux, SQLite, Postgres and MySQL, MIT license">
+    <img src="docs/brand/badges-light.svg" alt="2.0 RC, Crystal 1.22 or newer, macOS and Linux, SQLite, Postgres and MySQL, MIT license">
   </picture>
 </p>
 
@@ -25,27 +25,13 @@
 
 ## Start
 
-```bash
-brew tap crimson-knight/agent-crystal
-brew tap amberframework/amber_cli
-brew trust --formula crimson-knight/agent-crystal/agent-crystal amberframework/amber_cli/minecart amberframework/amber_cli/amber_cli
-brew install amberframework/amber_cli/amber_cli
-amber new pet_tracker --type web
-cd pet_tracker
-amber generate scaffold Pet name:string:required species:string:required adopted:bool
-amber database migrate
-amber watch
-```
-
-The trust line lets Homebrew load the compiler and Minecart formulae that `amber_cli` depends on.
-
-Open <http://localhost:3000> for your first page, and `/pets` for the feature you just made.
+On Mac or Linux, [install the matching tools](docs/release-candidate-1/install.md) and [build your first app](docs/release-candidate-1/first-app.md).
+You’ll check the lock, generate a Pet scaffold and save your first record.
 
 > [!IMPORTANT]
-> **Amber 2.0.0-beta.26.1 is the newest release.** Use prereleases to try Amber and for new projects that can take breaking changes. Use a stable release in production.
-> A new app can start on an older release. [Update Amber, Grant, asset_pipeline and the MySQL driver together](docs/getting-started.md#create-the-application).
+> **Amber 2.0.0-rc.1 is the newest release.** Use prereleases to try Amber and for new projects that can take breaking changes. Use a stable release in production.
 
-[Installation guide](docs/beta-installation.md) · [First app, step by step](docs/getting-started.md) · [Coming from Amber 1.x](docs/migration-guide.md) · [Help build Amber](#help-build-amber)
+[Upgrade a beta app](docs/release-candidate-1/upgrade.md) · [Known issues](docs/release-candidate-1/known-issues.md) · [Windows and archive layout](docs/beta-installation.md) · [Coming from Amber 1.x](docs/migration-guide.md) · [Help build Amber](#help-build-amber)
 
 <img src="docs/brand/first-page.svg" width="100%" alt="The first page of a new Amber app in a browser. It says: Your new idea starts here. A card lists the first edits to make.">
 
@@ -96,7 +82,7 @@ A bad request never reaches your code:
 | <img src="docs/brand/icon-mail.svg" width="22" height="22" align="top" alt="">&nbsp; Email over SMTP | [Mailer](docs/guides/mailer.md) |
 | <img src="docs/brand/icon-sockets.svg" width="22" height="22" align="top" alt="">&nbsp; Live updates over WebSockets | [WebSockets](docs/guides/websockets.md) |
 | <img src="docs/brand/icon-tests.svg" width="22" height="22" align="top" alt="">&nbsp; Test helpers for requests and sockets | [Testing](docs/guides/testing.md) |
-| <img src="docs/brand/icon-models.svg" width="22" height="22" align="top" alt="">&nbsp; Models and migrations, through Grant and Micrate | [Models](https://amberframework.org/docs/v2/guides/models/grant) |
+| <img src="docs/brand/icon-models.svg" width="22" height="22" align="top" alt="">&nbsp; Grant models and migrations compatible with Micrate SQL and history | [Models](https://amberframework.org/docs/v2/guides/models/grant) |
 
 **In preview:** sign-in generators and native apps. **On the roadmap:** [see what's next](https://amberframework.org/roadmap/).
 
@@ -153,7 +139,14 @@ People and agents follow the same steps. Start with [AGENTS.md](AGENTS.md) (nine
 
 Each skill is a plain Markdown file: a person reads it as a checklist, and an agent loads it as instructions. The full process is in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
-The version is typed once, as `version:` in `shard.yml`. At a release, change it there and run `ruby scripts/version_references.rb write`, which updates `Amber::VERSION`, this README, the install docs and the release scripts that name it. CI runs `ruby scripts/version_references.rb check` on every pull request and fails when any of them differs from `shard.yml`.
+At release time, set `version:` in `shard.yml` and run `ruby scripts/version_references.rb write`.
+CI runs `ruby scripts/version_references.rb check` on pull requests and pushes to `v2-dev` and `release/**`.
+It fails if [a declared Amber version](scripts/version_references.yml) is missing or differs from `shard.yml`.
+That covers `Amber::VERSION`, this README, the installation, getting started and migration guides, and `scripts/release_checksums.sh`.
+
+In the current candidate guides, CI checks the Amber release links in the install, first app and upgrade pages.
+It also checks the version to look for in `shard.lock`, the upgrade table's Amber target, the dependency example, and the upgrade and testing headings.
+The changelog, beta and candidate release notes, known-issue reports, starting versions in the upgrade table and passages marked as history in the settings stay as written.
 
 Line coverage of `src/` is measured with kcov on Linux in CI (`scripts/coverage.sh`); `.coverage-floor` holds the floor, and a pull request that drops coverage below it fails. Raise the floor when coverage rises.
 
@@ -177,10 +170,10 @@ Amber 1.x is deprecated and takes no more changes. Its last release is [v1.5.0](
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.26.1
+    version: 2.0.0-rc.1
 ```
 
-Then run `minecart install` and follow [routing](docs/guides/routing.md) and [configuration](docs/guides/configuration.md).
+Follow the [manual installation and lock checks](docs/getting-started.md#manual-framework-installation), then see [routing](docs/guides/routing.md) and [configuration](docs/guides/configuration.md).
 
 </details>
 

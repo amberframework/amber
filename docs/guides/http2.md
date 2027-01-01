@@ -160,4 +160,4 @@ Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 8443, "config/tls/key.pem
 server.listen
 ```
 
-The [CI fixture](../../spec/fixtures/http2/h2spec_server.cr#L12) uses separate ports for `h2c` and TLS. When selected, the [`crystal-alpha` conformance step](../../.github/workflows/ci.yml#L601-L642) verifies TLS 1.3 with ALPN `h2` and requires `146 tests, 146 passed, 0 skipped, 0 failed` from `h2spec` 2.6.0 on each transport.
+The [CI fixture](../../spec/fixtures/http2/h2spec_server.cr#L12) uses separate ports for `h2c` and TLS. When selected, the [`crystal-alpha` conformance step](../../.github/workflows/ci.yml#L607-L648) verifies TLS 1.3 with ALPN `h2` and requires `146 tests, 146 passed, 0 skipped, 0 failed` from `h2spec` 2.6.0 on each transport.

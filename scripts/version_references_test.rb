@@ -37,6 +37,7 @@ module RunsTheScript
 
   def run_script(command)
     output, status = Open3.capture2e(RbConfig.ruby, File.join(@root, 'scripts/version_references.rb'), command)
+    assert_equal 1, status.exitstatus, output unless status.success?
     [output.force_encoding('UTF-8'), status.success?]
   end
 
@@ -79,15 +80,80 @@ class ThisRepositoryTest < Minitest::Test
     assert_passes
   end
 
+  # Take the targets from the guides themselves so dropping a declaration cannot drop its test.
+  CANDIDATE = 'docs/release-candidate-1'
+  GUIDES = {'first-app' => 2, 'install' => 1, 'upgrade' => 6, 'testing' => 1}.freeze
+
+  def test_each_candidate_amber_version_must_match_the_manifest
+    version = VersionReferences.new(@root).current_version
+    GUIDES.each do |guide, count|
+      path = "#{CANDIDATE}/#{guide}.md"
+      lines = get(path).lines
+      targets = lines.each_index.select { |i| lines[i].include?(version) }
+      assert_equal count, targets.size, path
+      targets.each do |i|
+        changed = lines.dup
+        changed[i] = lines[i].sub(version, @stale_version)
+        put(path, changed.join)
+        error = "#{path}:#{i + 1}: shows #{@stale_version}, the current version is #{version}; " \
+                "run `ruby scripts/version_references.rb write`\n1 version reference problem(s)\n"
+        assert_equal [error, false], run_script('check'), "#{path}:#{i + 1}"
+      end
+      put(path, lines.join)
+    end
+  end
+
+  def test_a_missing_or_extra_candidate_reference_is_refused
+    version = VersionReferences.new(@root).current_version
+    targets = LIST_OF_REFERENCES.select { |ref| ref['path'].start_with?("#{CANDIDATE}/") }
+    refute_empty targets
+    targets.each do |ref|
+      path, text, count = ref.fetch('path'), ref.fetch('text'), ref.fetch('count', 1)
+      original = get(path)
+      target = text.sub('{version}', version)
+      missing = original.sub(target, text.sub('{version}', ''))
+      extra = "#{original}\n#{target}\n"
+      {count - 1 => missing, count + 1 => extra}.each do |found, changed|
+        put(path, changed)
+        error = "#{path}: the declared text #{text.inspect} is here #{found} times, expected #{count}\n"
+        assert_equal ["#{error}1 version reference problem(s)\n", false], run_script('check'), path
+      end
+      put(path, original)
+    end
+  end
+
+  def test_write_updates_only_the_candidate_targets_and_leaves_history
+    version = VersionReferences.new(@root).current_version
+    paths = GUIDES.keys.map { |guide| "#{CANDIDATE}/#{guide}.md" }
+    expected = paths.map { |path| [path, get(path).gsub(version, @stale_version)] }
+    %W[CHANGELOG.md RELEASE_NOTES_V2_RC1.md #{CANDIDATE}/known-issues.md].each { |path| expected << [path, get(path)] }
+    put('shard.yml', get('shard.yml').sub("version: #{version}", "version: #{@stale_version}"))
+    assert_passes('write')
+    expected.each { |path, text| assert_equal text, get(path), path }
+    refute_includes assert_passes('write'), 'updated'
+  end
+
+  def test_the_version_check_runs_on_pull_requests_and_release_and_development_pushes
+    workflow = YAML.safe_load(File.read(File.join(REPOSITORY, '.github/workflows/version-references.yml')))
+    assert_equal({'push' => {'branches' => %w[v2-dev release/**]}, 'pull_request' => nil}, workflow['on'] || workflow[true])
+    job = workflow.fetch('jobs').fetch('version-references')
+    refute job.key?('if')
+    steps = job.fetch('steps').reject { |step| step.key?('if') }
+    assert_includes steps.map { |step| step['run'] }, 'ruby scripts/version_references.rb check'
+  end
+
   def test_release_candidate_notes_are_history_but_an_ordinary_page_is_checked
     version = VersionReferences.new(@root).current_version
+    put("#{CANDIDATE}/known-issues.md", "An issue reported on Amber #{version}.\n")
     put('RELEASE_NOTES_V2_RC0.md', "Amber #{version}")
     put('RELEASE_NOTES_V2_RC1.md', "Amber #{version}")
     put('RELEASE_NOTES_V2_RC1_1.md', "Amber #{version}")
     assert_passes
+    guide = "#{CANDIDATE}/testing.md"
+    put(guide, "#{get(guide)}\nAmber #{version}\n")
     put('RELEASE_NOTES_V2_RC.md', "Amber #{version}")
     put('other.md', "Amber #{version}")
-    assert_check_names('RELEASE_NOTES_V2_RC.md:1', 'other.md:1', "#{version} is typed here by hand")
+    assert_check_names("#{guide}:", 'RELEASE_NOTES_V2_RC.md:1', 'other.md:1', "#{version} is typed here by hand")
   end
 
   def test_check_catches_each_declared_reference_when_it_is_stale

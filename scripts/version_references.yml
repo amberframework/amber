@@ -29,6 +29,16 @@ references:
   - {path: docs/migration-guide.md, text: "`amber` at `{version}`."}
   - {path: docs/migration-guide.md, text: "github: amberframework/amber\n    version: {version}\n", count: 3}
   - {path: docs/migration-guide.md, text: "`amberframework/amber` at `{version}`"}
+  # The current candidate's Amber targets. The two starting versions in the upgrade table stay fixed.
+  - {path: docs/release-candidate-1/install.md, text: 'https://github.com/amberframework/amber/releases/tag/v{version})'}
+  - {path: docs/release-candidate-1/first-app.md, text: 'The Amber version must be `{version}` followed by'}
+  - {path: docs/release-candidate-1/first-app.md, text: 'https://github.com/amberframework/amber/releases/tag/v{version})'}
+  - {path: docs/release-candidate-1/upgrade.md, text: "# Upgrade an Amber V2 beta to {version}\n"}
+  - {path: docs/release-candidate-1/upgrade.md, text: 'https://github.com/amberframework/amber/releases/tag/v{version})', count: 2}
+  - {path: docs/release-candidate-1/upgrade.md, text: '| `amber` | 2.0.0-beta.26 | 2.0.0-beta.26.1 | {version} |'}
+  - {path: docs/release-candidate-1/upgrade.md, text: "github: amberframework/amber\n    version: {version}\n"}
+  - {path: docs/release-candidate-1/upgrade.md, text: 'Check for Amber `{version}`.'}
+  - {path: docs/release-candidate-1/testing.md, text: '# Test Amber {version} in one evening'}
   - {path: scripts/release_checksums.sh, text: "scripts/release_checksums.sh v{version}\n"}
 
 # Files searched for the current or previous version typed anywhere else.
@@ -44,7 +54,7 @@ scan:
 
 # History stays as written: whole files, and a version right after one of
 # these words.
-history_files: [CHANGELOG.md, "RELEASE_NOTES_V2_{BETA,RC}[0-9]*.md"]
+history_files: [CHANGELOG.md, "RELEASE_NOTES_V2_{BETA,RC}[0-9]*.md", docs/release-candidate-1/known-issues.md]
 history_words: [since, before, until, added in, changed in, fixed in, new in]
 
 # Sentences, as {path, text}, whose numbers stay as written: what the Amber
@@ -52,6 +62,7 @@ history_words: [since, before, until, added in, changed in, fixed in, new in]
 # and records of what 2.0.0-beta.21 and earlier wrote (decisions 0009 and 0010, the
 # configuration guide).
 allowed_text:
+  - {path: docs/release-candidate-1/upgrade.md, text: '| `amber` | 2.0.0-beta.26 | 2.0.0-beta.26.1 |'}
   - {path: docs/beta-installation.md, text: "(tag `v2.0.0-beta.21`) and Grant"}
   - {path: docs/getting-started.md, text: "(Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`)."}
   - {path: docs/migration-guide.md, text: "(Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`)."}

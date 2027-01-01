@@ -15,6 +15,9 @@ class CiChanges
   SPEC_INPUTS = %w[
     README.md docs/README.md docs/beta-installation.md docs/getting-started.md
     docs/migration-guide.md RELEASE_NOTES_V2_BETA8.md
+    docs/release-candidate-1/install.md docs/release-candidate-1/first-app.md
+    docs/release-candidate-1/upgrade.md docs/release-candidate-1/known-issues.md
+    docs/release-candidate-1/testing.md
     scripts/check_beta_contract.sh scripts/install_pinned_iproute2.sh
   ].freeze
 
