@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/plain_log"
 require "log/spec"
 require "beryl"
 require "compress/deflate"
@@ -197,7 +198,7 @@ private def answer(path : String, content_type : String, body : IO, content_leng
   request = HTTP::Request.new("POST", path, HTTP::Headers{"Content-Type" => content_type, "Accept" => "application/json"}, body)
   request.headers.delete("Content-Length")
   request.headers["Content-Length"] = content_length.to_s if content_length
-  create_request_and_return_io(pipeline, request)
+  PlainLog.request(pipeline, request)
 end
 
 # A JSON body that is refused in memory and streamed: 400 with Amber's text,

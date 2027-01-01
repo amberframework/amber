@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/plain_log"
 require "log/spec"
 
 private alias Reach = Amber::Controller::Helpers::RedirectReach
@@ -36,7 +37,7 @@ private def answer(path : String, referer : String?, accept : String = "text/pla
   pipeline.prepare_pipelines
   headers = HTTP::Headers{"Host" => "ours.example", "Accept" => accept}
   headers["Referer"] = referer if referer
-  create_request_and_return_io(pipeline, HTTP::Request.new("GET", path, headers))
+  PlainLog.request(pipeline, HTTP::Request.new("GET", path, headers))
 ensure
   Amber.env = :test
 end

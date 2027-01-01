@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-rc.2 (unreleased)
+
+### Fixed
+
+- Amber's specs now compare the same log text in a terminal and in CI.
+  Apps still show colored logs in a terminal (#2520).
+
 ## 2.0.0-beta.27 (unreleased)
 
 ### Upgrade notes
