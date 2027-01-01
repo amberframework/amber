@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0-rc.2 (unreleased)
+
+### Fixed
+
+- On Windows, Amber now reads multipart forms with file uploads and forms
+  with only fields that need a temporary body copy. Amber checks the upload
+  directory's Windows owner and access list. Previously it rejected even a
+  directory it had just created. Apps need no configuration change (#2519).
+
 ## 2.0.0-beta.27 (unreleased)
 
 ### Upgrade notes

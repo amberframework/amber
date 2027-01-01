@@ -830,7 +830,7 @@ jobs:
         env:
           AMBER_ALLOCATION_RECORD: uploads.tsv
         run: |
-          crystal spec spec/amber/router/upload_directory_spec.cr --verbose
+          crystal spec spec/amber/router/upload_directory_spec.cr spec/amber/router/windows_upload_directory_spec.cr --verbose
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Content uploads.tsv
 

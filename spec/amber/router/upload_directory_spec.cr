@@ -89,6 +89,30 @@ describe Amber::Router::File do
       end
     end
 
+    it "refuses a link to a private directory and leaves its target alone" do
+      target = File.tempname("amber-target-", nil)
+      link = File.tempname("amber-link-", nil)
+      fallback = File.tempname("amber-fallback-", nil)
+      begin
+        Amber::Router::File.select_for_upload_spec(target) { fail "Expected a private target" }.should eq target
+        {% if flag?(:win32) %}
+          script = "$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path $env:LINK -Target $env:TARGET"
+          Process.run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script],
+            env: {"LINK" => link, "TARGET" => target}, error: STDERR).success?.should be_true
+        {% else %}
+          File.symlink(target, link)
+        {% end %}
+        Dir.exists?(link).should be_true
+        Amber::Router::File.select_for_upload_spec(link) { fallback }.should eq fallback
+        Dir.empty?(target).should be_true
+        Dir.exists?(link).should be_true
+      ensure
+        File.delete?(link)
+        Dir.delete(target) if Dir.exists?(target)
+        Dir.delete(fallback) if Dir.exists?(fallback)
+      end
+    end
+
     it "bounds the allocation for each repeated directory check" do
       expected = Amber::Router::File.upload_directory
       expect_allocation_under(4_096_u64, "upload directory check", calls: 64) do
@@ -107,7 +131,7 @@ private def upload_request(body : String, limit : UInt64) : HTTP::Request
   request
 end
 
-describe "Multipart upload storage" do
+describe Amber::Router::Parsers::Multipart do
   field = "--Pet\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nSpot\r\n"
   fields_only = "#{field}--Pet--\r\n"
   length = fields_only.bytesize.to_u64
@@ -128,36 +152,60 @@ describe "Multipart upload storage" do
     File.exists?(upload.path).should be_false
   end
 
-  context "at the boundary: a form with only fields fits the restore limit exactly" do
-    it "rewinds the copy in the private directory and removes it at teardown" do
-      request = upload_request(fields_only, length)
+  describe ".copy_body_for_restore" do
+    it "starts using the private directory at one declared byte" do
+      one = upload_request("x", 1_u64)
+      copy = Amber::Router::Parsers::Multipart.copy_body_for_restore(one, one.param_budget.limits).should be_a(File)
       begin
-        request.params.multipart_form_params["name"].should eq "Spot"
-        request.params.files.empty?.should be_true
-        copy = request.body.should be_a(File)
+        one.body.should be copy
         File.dirname(copy.path).should eq Amber::Router::File.upload_directory
-        copy.gets_to_end.should eq fields_only
+        copy.gets_to_end.should eq "x"
       ensure
-        request.delete_uploaded_files
+        Amber::Router::File.discard(copy)
       end
-      copy.closed?.should be_true
       File.exists?(copy.path).should be_false
     end
-  end
 
-  context "just past the boundary: one byte over the restore limit or missing length" do
-    it "reads the fields directly and leaves the original stream drained" do
-      unknown = upload_request(fields_only, length)
-      unknown.headers.delete("Content-Length")
-      {upload_request(fields_only, length - 1_u64), unknown}.each do |request|
-        original = request.body || fail "Expected a body"
+    context "just past the boundary: zero declared bytes" do
+      it "returns nil and leaves the original stream in place" do
+        empty = upload_request("", 1_u64)
+        original = empty.body || fail "Expected a body"
+        Amber::Router::Parsers::Multipart.copy_body_for_restore(empty, empty.param_budget.limits).should be_nil
+        empty.body.should be original
+      end
+    end
+
+    context "at the boundary: a form with only fields fits the restore limit exactly" do
+      it "rewinds the copy in the private directory and removes it at teardown" do
+        request = upload_request(fields_only, length)
         begin
           request.params.multipart_form_params["name"].should eq "Spot"
           request.params.files.empty?.should be_true
-          request.body.should be original
-          original.gets_to_end.should eq ""
+          copy = request.body.should be_a(File)
+          File.dirname(copy.path).should eq Amber::Router::File.upload_directory
+          copy.gets_to_end.should eq fields_only
         ensure
           request.delete_uploaded_files
+        end
+        copy.closed?.should be_true
+        File.exists?(copy.path).should be_false
+      end
+    end
+
+    context "just past the boundary: one byte over the restore limit or missing length" do
+      it "reads the fields directly and leaves the original stream drained" do
+        unknown = upload_request(fields_only, length)
+        unknown.headers.delete("Content-Length")
+        {upload_request(fields_only, length - 1_u64), unknown}.each do |request|
+          original = request.body || fail "Expected a body"
+          begin
+            request.params.multipart_form_params["name"].should eq "Spot"
+            request.params.files.empty?.should be_true
+            request.body.should be original
+            original.gets_to_end.should eq ""
+          ensure
+            request.delete_uploaded_files
+          end
         end
       end
     end

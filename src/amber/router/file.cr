@@ -1,4 +1,5 @@
 require "http/headers"
+require "./windows_upload_directory"
 
 module Amber::Router
   # A file uploaded in a multipart request, held in a tempfile that Amber
@@ -42,7 +43,8 @@ module Amber::Router
 
     # Returns a directory only this user can enter, so no other local user
     # can create or replace files in it: a real directory, owned by this
-    # user, with mode 0700.
+    # user, with private Unix permissions or a Windows access list that
+    # grants access only to this user.
     #
     # It is `UPLOAD_DIRECTORY`, created when missing. If another user has
     # claimed that path in a shared temporary directory, this process uses a
@@ -73,23 +75,25 @@ module Amber::Router
       raise IO::Error.new("Could not create a private upload directory in #{Dir.tempdir}")
     end
 
-    # Creates *path* with mode 0700 when it does not exist, then reports
-    # whether it is a real directory owned by this user and closed to
-    # everyone else.
+    # Creates a private directory when missing and verifies every selection.
     private def self.prepare_private_directory?(path : String) : Bool
-      begin
-        Dir.mkdir(path, 0o700)
-      rescue ::File::AlreadyExistsError
-        # Created by an earlier run, another worker, or someone else.
-      end
+      {% if flag?(:win32) %}
+        WindowsUploadDirectory.prepare?(path)
+      {% else %}
+        begin
+          Dir.mkdir(path, 0o700)
+        rescue ::File::AlreadyExistsError
+          # Created by an earlier run, another worker, or someone else.
+        end
 
-      directory_info = ::File.info?(path, follow_symlinks: false)
-      return false unless directory_info
-      return false unless directory_info.directory? && (directory_info.permissions.value & 0o077) == 0
-      if user_id = current_user_id
-        return false unless directory_info.owner_id == user_id
-      end
-      true
+        directory_info = ::File.info?(path, follow_symlinks: false)
+        return false unless directory_info
+        return false unless directory_info.directory? && (directory_info.permissions.value & 0o077) == 0
+        if user_id = current_user_id
+          return false unless directory_info.owner_id == user_id
+        end
+        true
+      {% end %}
     end
 
     private def self.upload_directory_name : String
