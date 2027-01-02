@@ -74,8 +74,48 @@ CLI that pins it passes the vision gate.
    commit admits the tag. Match `headSha` to `$sha` and confirm the run
    concluded with `success`. Paste the report from the job summary into
    the release page.
-4. Publish the framework prerelease with its tag commit and source archive
-   checksum (`scripts/release_checksums.sh`).
+
+   Before this push, write the table of open issues as the last change. Milestones
+   and issue titles of 2.0.0 stay as they are from here to the tag:
+
+   ```bash
+   GH_TOKEN=$(gh auth token) ruby scripts/open_issue_table.rb
+   ```
+
+   The command takes the path of a file outside the repository with issues to
+   leave out, one `OWNER/REPO#N` per line. It counts them and never names them.
+
+   The same push starts **The known issues match GitHub**. It fails while an
+   open issue of `docs/release-candidate-1/open-issues.txt` has no row in
+   `known-issues.md`, while a row names a closed issue, while the table differs
+   from GitHub, and while GitHub gives no answer. Rows between the `repaired`
+   marks are the other way around: each names a closed issue whose repair the
+   pinned Grant version does not hold yet. Issues change without a push,
+   so run it again right before the tag. A rerun checks the same commit as the
+   push that started it.
+   Tag only after its last attempt is green on the commit you will tag:
+
+   ```bash
+   run=$(gh run list -R amberframework/amber --workflow known-issues.yml \
+     --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId')
+   gh run rerun "$run" -R amberframework/amber
+   gh run watch "$run" -R amberframework/amber --exit-status
+   ```
+4. Tag the verified commit. Run `scripts/release_checksums.sh` with the tag.
+   Attach the named archive and include its filename and tree in the release body.
+   After tagging, use a fresh consumer app on macOS or Linux with no existing lock.
+   Pin Amber to the full tag commit in `shard.yml`.
+   Run `minecart install`, check the Amber version and commit in `shard.lock` against the tag,
+   then verify the lock with `minecart install --frozen` in a clean copy of the app.
+   Publish these three fields together on the release page.
+
+   - **Amber commit** — the full commit from the script.
+   - **Amber Minecart checksum** — the entire `sha256-v2:` value under `amber` in the verified consumer lock.
+   - **Tarball SHA-256** — the script’s hash of the attached archive.
+
+   Fill the Amber row in the published dependency table with the commit and Minecart checksum.
+   After any source edit, repeat the checks on the new commit and regenerate both hashes.
+   Publish the prerelease only when all three fields match their sources.
 5. Move the Amber CLI's generated-app pin to it and release the CLI
    (amberframework/amber_cli `docs/RELEASE_CHECKLIST.md`).
 6. Publishing that CLI release starts the vision gate on its own
@@ -89,7 +129,7 @@ CLI that pins it passes the vision gate.
      -f sha256_darwin_arm64=<archive sha256> \
      -f sha256_linux_arm64=<archive sha256> \
      -f sha256_linux_x86_64=<archive sha256> \
-     -f compiler_version=<agent-crystal package version, e.g. 1.22.3-incremental-8_2> \
+     -f compiler_version=<agent-crystal package version, e.g. 1.22.3-incremental-12> \
      -f tap_commit=<40-hex crimson-knight/homebrew-agent-crystal commit>
    ```
 

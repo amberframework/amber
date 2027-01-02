@@ -8,11 +8,14 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failures=0
 
-# expect NAME STATUS MESSAGE: runs the matcher on $work/doc.md with the four
-# fixture lines and checks its exit status and its exact diagnostic.
+# The lines the matcher looks for.
+wanted_lines=('one &&' 'two &&' 'three &&' 'four')
+
+# expect NAME STATUS MESSAGE: runs the matcher on $work/doc.md with
+# wanted_lines and checks its exit status and its exact diagnostic.
 expect() {
   local name="$1" want_status="$2" want_message="$3" status=0 message
-  message="$( (require_ordered_lines "$work/doc.md" 'one &&' 'two &&' 'three &&' 'four') 2>&1 )" || status=$?
+  message="$( (require_ordered_lines "$work/doc.md" "${wanted_lines[@]}") 2>&1 )" || status=$?
   if [ "$status" != "$want_status" ] || [ "$message" != "$want_message" ]; then
     echo "FAIL $name: status $status, message: $message" >&2
     failures=$((failures + 1))
@@ -21,7 +24,7 @@ expect() {
   fi
 }
 fail_message() {
-  echo "$work/doc.md does not have the Homebrew install lines as one unbroken, ordered run; expected next: $1"
+  echo "$work/doc.md does not have the required lines as one unbroken, ordered run; expected next: $1"
 }
 
 printf 'intro\none &&\n  two &&\n  three &&\n  four\noutro\n' > "$work/doc.md"
@@ -53,6 +56,27 @@ expect "command inserted before the last line" 1 "$(fail_message 'four')"
 
 : > "$work/doc.md"
 expect "empty file" 1 "$(fail_message 'one &&')"
+
+wanted_lines=('**macOS**' '' 'check')
+printf '**macOS**\n\ncheck\n' > "$work/doc.md"
+expect "blank line present" 0 ""
+
+printf '**macOS**\ncheck\n' > "$work/doc.md"
+expect "blank line missing" 1 "$(fail_message '<blank line>')"
+
+printf '**macOS**\n\n# check\n' > "$work/doc.md"
+expect "line after the blank line changed" 1 "$(fail_message 'check')"
+
+wanted_lines=('' 'check')
+printf 'intro\ncheck\n' > "$work/doc.md"
+expect "blank first line missing" 1 "$(fail_message '<blank line>')"
+
+wanted_lines=('check' '')
+printf 'check\n\n' > "$work/doc.md"
+expect "blank last line present" 0 ""
+
+printf 'check\n' > "$work/doc.md"
+expect "blank last line missing" 1 "$(fail_message '<blank line>')"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures require_ordered_lines case(s) failed" >&2

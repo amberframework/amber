@@ -72,8 +72,10 @@ jobs:
             .github/workflows
             .github/actions
             docs/brand/source
+            docs/release-candidate-1
             scripts
             spec
+            src/amber
       # Checkout trusts the runner-owned mount only in its temporary HOME.
       - name: Trust the checked-out workspace for Git in this container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -87,6 +89,8 @@ jobs:
         run: ruby scripts/ci_changes_test.rb
       - name: Test the spec-part planner
         run: ruby scripts/ci_spec_parts_test.rb
+      - name: Test the guide check
+        run: ruby scripts/check_beta_contract_test.rb
       - name: Test the README version script
         run: ruby scripts/readme_versions_test.rb
       - name: Verify archive callers and install order
@@ -97,6 +101,8 @@ jobs:
         run: |
           ruby scripts/check_install_set_test.rb
           ruby scripts/install_set_workflow_test.rb
+      - name: Test the known-issues check
+        run: ruby scripts/check_known_issues_test.rb && ruby scripts/open_issue_table_test.rb
       # Verify every ordinary file and each complementary slot group once (decision 0042).
       - name: Split the spec runs into parts
         id: parts
@@ -284,7 +290,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/release/')) && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|') && !contains(needs.changes.outputs.skip, '|macos|')) }}
     name: Crystal 1.22.1 on macos-15
     runs-on: macos-15
-    timeout-minutes: 45 # median run 22 minutes (decision 0040)
+    timeout-minutes: 60 # 41:30 on 20ebb28b (2026-12-31), too close to the earlier 45 (decision 0042)
     env:
       CRYSTAL_VERSION: 1.22.1
       CRYSTAL_TARBALL: crystal-1.22.1-1-darwin-universal.tar.gz
